@@ -155,7 +155,7 @@ export const PAGE_LIMIT_MAX = 200;
 // reads the stored status.
 const TAB_STATUSES: Record<string, Status[]> = {
   to_submit: ["saved"],
-  applied: ["applied"],
+  applied: ["applied", "submitted_unconfirmed"],
   screening: ["screening"],
   interview: ["interview"],
   assessment: ["assessment"],

@@ -21,6 +21,9 @@ import {
   STAGE_TABS,
   isStatus,
   isSubmitted,
+  isConfirmedApplication,
+  confirmationPromotesUnconfirmed,
+  SUBMITTED_UNCONFIRMED,
   isFollowupDue,
   clearsFollowup,
   followupClearedNote,
@@ -42,7 +45,7 @@ import {
 
 test("the status list is the lower-case keys; old labels still read", () => {
   assert.equal(STATUSES[0], READY_TO_SUBMIT);
-  assert.deepEqual([...STATUSES], ["saved", "applied", "screening", "interview", "assessment", "offer", "accepted", "rejected", "withdrawn", "ghosted"]);
+  assert.deepEqual([...STATUSES], ["saved", "applied", "submitted_unconfirmed", "screening", "interview", "assessment", "offer", "accepted", "rejected", "withdrawn", "ghosted"]);
   assert.equal(normalizeStatus("Ready to submit"), "saved");
   assert.equal(normalizeStatus("Withdrawn"), "withdrawn");
   assert.equal(normalizeStatus(" screening "), "screening");
@@ -157,7 +160,16 @@ test("ghosted and won rows have ended, so their follow-ups clear", () => {
 
 test("Ready to submit is not a submitted application; everything else is", () => {
   assert.equal(isSubmitted("Ready to submit"), false);
-  for (const s of ["Applied", "Screening", "Interview", "Offer", "Rejected", "Withdrawn"]) assert.equal(isSubmitted(s), true, s);
+  for (const s of ["Applied", "Submitted, unconfirmed", "Screening", "Interview", "Offer", "Rejected", "Withdrawn"]) assert.equal(isSubmitted(s), true, s);
+  // The form was sent, so isSubmitted stays true. Confirmed counts leave it out.
+  assert.equal(isConfirmedApplication("Submitted, unconfirmed"), false);
+  assert.equal(isConfirmedApplication(SUBMITTED_UNCONFIRMED), false);
+  assert.equal(isConfirmedApplication("applied"), true);
+  assert.equal(isConfirmedApplication("saved"), false);
+  assert.equal(normalizeStatus("Submitted, unconfirmed"), "submitted_unconfirmed");
+  assert.equal(confirmationPromotesUnconfirmed("Thanks for applying. Your response has been recorded."), true);
+  assert.equal(confirmationPromotesUnconfirmed("Application submitted, awaiting confirmation"), false);
+  assert.equal(confirmationPromotesUnconfirmed("Form submitted, no confirmation yet"), false);
 });
 
 test("a follow-up is due only on a live, submitted row with a date in the past", () => {

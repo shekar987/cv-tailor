@@ -8,6 +8,7 @@ import { normalizeStatus, statusLabel, type Status } from "@/lib/tracker";
 const STAGE_ICONS: Record<Status, IconName> = {
   saved: "clipboard",
   applied: "mail",
+  submitted_unconfirmed: "mail",
   screening: "phone",
   interview: "users",
   assessment: "clipboard",

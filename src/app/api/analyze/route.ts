@@ -21,6 +21,9 @@ import {
 } from "@/lib/knockouts";
 import { MAX_CV_CHARS, MAX_JD_CHARS, MAX_ELIGIBILITY_JSON, MAX_POOL_CHARS, MAX_CLAIMS_JSON, CV_TOO_LONG, JD_TOO_LONG, POOL_TOO_LONG } from "@/lib/limits";
 import { classifySeniority, seniorityFit } from "@/lib/seniority";
+import { companyWindow, type LoggedRow } from "@/lib/applicationLog";
+import { readApplicationPages, type OrderableQuery } from "@/lib/applicationRows";
+import { DEFAULT_TIMEZONE, dayKey } from "@/lib/planTime";
 
 // Rows the user already saved with this exact job description. Goes through
 // an RPC because a 15k-char JD can't ride in a PostgREST filter URL; the
@@ -118,6 +121,11 @@ export async function POST(req: NextRequest) {
 
     // Free, and independent of the model call — run it alongside.
     const duplicatesPromise = findDuplicates(supabase, jobDescription);
+    // Rows for the 90-day company window. A failed read leaves the pre-check
+    // without it; the page can still compute the same function from its own list.
+    const windowPromise = readApplicationPages<LoggedRow>(
+      () => supabase.from("applications").select("id, company_name, role, status, date_applied, created_at").eq("user_id", userId) as unknown as OrderableQuery
+    );
 
     // The shared account out of credit: the same analysis on the user's own
     // OpenRouter key, once (lib/fallbackRoute); without a key, the 503 below.
@@ -182,6 +190,7 @@ export async function POST(req: NextRequest) {
       required_skills?: unknown;
       hard_gates?: unknown;
       role_title?: unknown;
+      company_name?: unknown;
     };
 
     // Knockout gates: deterministic detection is the source of truth; the
@@ -189,6 +198,13 @@ export async function POST(req: NextRequest) {
     const gates = mergeModelGates(detectGates(jobDescription), analysis.hard_gates, jobDescription);
     const verdicts = compareGates(gates, eligibility);
     const duplicateOf = await duplicatesPromise;
+    const windowRead = await windowPromise;
+    const companyName = typeof analysis.company_name === "string" ? analysis.company_name.trim() : "";
+    const roleTitle = typeof analysis.role_title === "string" ? analysis.role_title.trim() : "";
+    const today = dayKey(Date.now(), DEFAULT_TIMEZONE);
+    const recentCompanies = !windowRead.error && companyName
+      ? companyWindow(windowRead.rows, { company_name: companyName, role: roleTitle || "Role", date_applied: today }, today)
+      : null;
     const quality = jdQuality(jobDescription);
     // Seniority read (lib/seniority): which level the posting is written
     // for, against the candidate's stated years — before a credit is spent.
@@ -241,6 +257,7 @@ export async function POST(req: NextRequest) {
         seniority,
         jdQuality: quality,
         duplicateOf,
+        companyWindow: recentCompanies,
         fallback,
       });
     }
@@ -252,6 +269,7 @@ export async function POST(req: NextRequest) {
       seniority,
       jdQuality: quality,
       duplicateOf,
+      companyWindow: recentCompanies,
       fallback,
     });
   } catch (error) {

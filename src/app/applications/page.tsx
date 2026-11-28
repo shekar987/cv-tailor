@@ -75,7 +75,8 @@ import {
   isFollowupDueThisWeek,
   type Status,
 } from "@/lib/tracker";
-import type { TrackerCounts } from "@/lib/trackerCounts";
+import { dailyTargets, type TrackerCounts } from "@/lib/trackerCounts";
+import DailyTargetsStrip from "./DailyTargets";
 import { followupsDueToday, isFollowupDueToday } from "@/lib/followupsDue";
 import { byFollowupPriority } from "@/lib/followupPriority";
 import { closeNoResponseCandidates, closeNoResponseNote } from "@/lib/cadence";
@@ -565,6 +566,7 @@ function isDue(row: Application): boolean {
 const STATUS_TONES: Record<Status, string> = {
   saved: "muted",
   applied: "neutral",
+  submitted_unconfirmed: "neutral",
   screening: "neutral",
   interview: "neutral",
   assessment: "neutral",
@@ -698,6 +700,7 @@ export default function ApplicationsPage() {
   const [fullLoaded, setFullLoaded] = useState(false);
   const fullLoadedRef = useRef(false);
   const [serverCounts, setServerCounts] = useState<(TrackerCounts & { today?: string }) | null>(null);
+  const [outreachLogging, setOutreachLogging] = useState<string | null>(null);
   const [pageError, setPageError] = useState("");
   const [sessionExpired, setSessionExpired] = useState(false);
 
@@ -1360,6 +1363,13 @@ export default function ApplicationsPage() {
     if ("job_description" in body) rememberText(id, { job_description: body.job_description as string | null, gates: data.gates });
     if ("notes" in body) rememberText(id, { notes: body.notes as string | null, ...version });
     // An append_note: the notes as the database now holds them, on top of any open draft.
+    if (typeof data.promoted_to === "string") {
+      const stored = normalizeStatus(data.promoted_to);
+      if (stored) {
+        setRows((rs) => rs.map((r) => (r.id === id ? { ...r, status: stored } : r)));
+        showFlash("Confirmation logged. The application is now Applied.");
+      }
+    }
     if (typeof data.notes === "string") {
       const notes = data.notes;
       setRows((rs) => rs.map((r) => (r.id === id ? { ...r, ...notesListFields(notes) } : r)));
@@ -2095,6 +2105,7 @@ export default function ApplicationsPage() {
     }
     setSavingNew(true);
     setNewRowErr("");
+    const overriding = newRowErr.includes("Save again to log it anyway.");
     const { ok, status, data } = await api("POST", {
       ...newRow,
       date_applied: newRow.date_applied || null,
@@ -2103,10 +2114,12 @@ export default function ApplicationsPage() {
       source: newRow.source,
       // Made on this page: the "Logged by" badge marks only rows an automation logged.
       logged_by: "you",
+      ...(overriding ? { force: true, force_reason: "Added by hand on the Applications page" } : {}),
     });
     if (!ok) {
       if (status === 401) setSessionExpired(true);
-      setNewRowErr(status === 401 ? SESSION_EXPIRED : data.error || "Could not save that application.");
+      const blocked = status === 409 && (data.errorType === "duplicate" || data.errorType === "company_cap");
+      setNewRowErr(status === 401 ? SESSION_EXPIRED : blocked ? `${data.message || data.error} Save again to log it anyway.` : data.error || "Could not save that application.");
       setSavingNew(false);
       return;
     }
@@ -2129,6 +2142,7 @@ export default function ApplicationsPage() {
   }
 
   function updateNewRow<K extends keyof NewRow>(key: K, value: NewRow[K]) {
+    setNewRowErr("");
     setNewRow((d) => {
       if (!d) return d;
       const next = { ...d, [key]: value };
@@ -2877,6 +2891,22 @@ export default function ApplicationsPage() {
   const rejectedCount = rows.filter((r) => r.status === "rejected").length;
   const withdrawnCount = rows.filter((r) => r.status === "withdrawn").length;
   const ghostedCount = rows.filter((r) => r.status === "ghosted").length;
+  const todayKey = todayLocal();
+  const daily = (() => {
+    const server = serverCounts?.daily ?? null;
+    if (!fullLoaded) return server;
+    const fromRows = dailyTargets(
+      rows.map((r) => ({ status: r.status, source: r.source, date_applied: r.date_applied ?? null, followup_date: r.followup_date, notes: r.notes_preview ?? null })),
+      todayKey
+    );
+    return {
+      ...fromRows,
+      followups_sent_today: server?.followups_sent_today ?? fromRows.followups_sent_today,
+      followups_due: server?.followups_due ?? fromRows.followups_due,
+      linkedin_invites_today: server?.linkedin_invites_today ?? null,
+      linkedin_dms_today: server?.linkedin_dms_today ?? null,
+    };
+  })();
   const summary = !fullLoaded && serverCounts ? (
     <span data-apps-summary>
       <strong>{fmt(serverCounts.total)}</strong> tracked · <strong>{fmt(counts.applied)}</strong> applied · <strong>{fmt(counts.screening + counts.interview + counts.assessment)}</strong> in progress
@@ -3086,6 +3116,38 @@ export default function ApplicationsPage() {
             )
           }
         />
+
+        {daily && (
+          <DailyTargetsStrip
+            daily={daily}
+            logging={outreachLogging}
+            onLog={(kind) => {
+              setOutreachLogging(kind);
+              void fetch("/api/outreach-log", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ kind, logged_by: "you" }),
+              })
+                .then(async (res) => {
+                  const data = await res.json().catch(() => ({}));
+                  if (!res.ok) {
+                    setNotice(typeof data.error === "string" ? data.error : "Could not log that.");
+                    return;
+                  }
+                  setServerCounts((current) => {
+                    if (!current?.daily) return current;
+                    const next = { ...current.daily };
+                    if (kind === "linkedin_invite") next.linkedin_invites_today = (next.linkedin_invites_today ?? 0) + 1;
+                    else next.linkedin_dms_today = (next.linkedin_dms_today ?? 0) + 1;
+                    return { ...current, daily: next };
+                  });
+                  setNotice(kind === "linkedin_invite" ? "LinkedIn invite logged." : "LinkedIn DM logged.");
+                })
+                .catch(() => setNotice("Could not log that."))
+                .finally(() => setOutreachLogging(null));
+            }}
+          />
+        )}
 
         {/* Right under the title, so it is on screen on a phone too. Matching needs every row. */}
         {outcomeOpen && hasRows && (

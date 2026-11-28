@@ -299,7 +299,30 @@ describe("clean message", () => {
   });
 });
 
-// ── 8. Determinism ────────────────────────────────────────────────────────────
+// ── 8. A month next to MSc, UEL or graduating is refused ─────────────────────
+
+describe("degree month", () => {
+  it("blocks a month beside graduating, MSc or UEL", () => {
+    for (const text of [
+      "I am graduating in June 2027 and would like to join the team.",
+      "My MSc at UEL finishes in January.",
+      "I started the MSc in September.",
+    ]) {
+      const result = checkOutreach({ text, kind: "cold_email", masterText: MASTER_CV });
+      assert.ok(result.blocks.some((b) => b.code === "degree_month"), text);
+      assert.equal(result.ok, false);
+    }
+  });
+
+  it("leaves a degree with no month, and a month with no degree, alone", () => {
+    for (const text of ["I hold an MSc from UEL.", "I joined the team in March and shipped the API."]) {
+      const result = checkOutreach({ text, kind: "cold_email", masterText: MASTER_CV });
+      assert.equal(result.blocks.some((b) => b.code === "degree_month"), false, text);
+    }
+  });
+});
+
+// ── 9. Determinism ────────────────────────────────────────────────────────────
 
 describe("determinism", () => {
   it("gives the same result for the same input", () => {

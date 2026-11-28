@@ -5,18 +5,17 @@ import { parseCvFile, detectFileKind, CvParseError, MAX_FILE_BYTES } from "@/lib
 import { MAX_JD_CHARS, JD_TOO_LONG } from "@/lib/limits";
 import { DEFAULT_TIMEZONE, dayKey } from "@/lib/planTime";
 import { cleanNoteLine, stampNoteLine } from "@/lib/notesWrite";
-import { apiStatus, oldStatusLabel } from "@/lib/tracker";
+import { oldStatusLabel } from "@/lib/tracker";
 import { sha256Hex } from "@/lib/idempotency";
 import { idempotent } from "@/lib/idempotentRoute";
-import { FOLLOWUP_ERROR, followupTooEarly, readLoggedBy, validateEditable } from "@/lib/applicationFields";
+import { FOLLOWUP_ERROR, followupTooEarly, requireAgentLoggedBy, validateEditable } from "@/lib/applicationFields";
 import { MAX_APPLICATIONS, readApplicationPages, type OrderableQuery } from "@/lib/applicationRows";
 import { triageForUser, withTriage } from "@/lib/applicationTriage";
 import {
-  LOG_DEFAULT_LOGGED_BY,
-  duplicateMessage,
-  findRecentDuplicate,
+  guardNewApplication,
   logFormFingerprint,
   readForce,
+  readForceReason,
   readLogForm,
   readLogSource,
   windowStart,
@@ -151,15 +150,17 @@ async function logApplication(req: NextRequest) {
     if (followupTooEarly(fields.date_applied, fields.followup_date ?? null)) return NextResponse.json({ error: FOLLOWUP_ERROR, field: "followup_date" }, { status: 400 });
     const source = readLogSource(body.source);
     if ("error" in source) return NextResponse.json(source, { status: 400 });
-    const logged = readLoggedBy(body.logged_by);
-    if ("error" in logged) return NextResponse.json({ error: logged.error }, { status: 400 });
+    const logged = requireAgentLoggedBy(body.logged_by);
+    if ("error" in logged) return NextResponse.json({ error: logged.error, field: "logged_by" }, { status: 400 });
+    const forceReason = readForceReason(body.force_reason);
+    if ("error" in forceReason) return NextResponse.json({ error: forceReason.error, field: "force_reason" }, { status: 400 });
     const jobDescription = (body.job_description ?? "").trim();
     if (jobDescription.length > MAX_JD_CHARS) return NextResponse.json({ error: JD_TOO_LONG }, { status: 400 });
     let notes: string | null = null;
     if (body.append_note !== undefined && body.append_note.trim() !== "") {
       const cleaned = cleanNoteLine(body.append_note);
       if ("error" in cleaned) return NextResponse.json(cleaned, { status: 400 });
-      notes = stampNoteLine(cleaned.line, Date.now());
+      notes = stampNoteLine(cleaned.line, Date.now(), DEFAULT_TIMEZONE, logged.loggedBy);
     }
 
     // The files, checked before anything is written: size, and the kind from the bytes.
@@ -178,35 +179,31 @@ async function logApplication(req: NextRequest) {
     }
     if (uploads.reduce((n, u) => n + u.bytes.length, 0) > MAX_FILE_BYTES) return NextResponse.json({ error: TOO_LARGE }, { status: 400 });
 
-    // The same company and role in the last 90 days: say which row, unless force=1.
+    // The same company and role in the last 90 days, and the company-wide live
+    // cap. force=1 still overrides the same-role duplicate; the cap also needs
+    // force_reason. One live application is a warning on the saved row.
     const today = dayKey(Date.now(), DEFAULT_TIMEZONE);
-    if (!readForce(body.force)) {
-      const from = windowStart(fields.date_applied ?? today);
-      const recent = await readApplicationPages<LoggedRow>(
-        () =>
-          supabase
-            .from("applications")
-            .select("id, company_name, role, status, date_applied, created_at, sent_cv_name:sent_cv->>fileName")
-            .eq("user_id", userId)
-            .or(`date_applied.gte.${from},date_applied.is.null`) as unknown as OrderableQuery
-      );
-      if (recent.error) {
-        console.error("applications log duplicate read error:", recent.error.code ?? "unknown");
-        return NextResponse.json({ error: SAVE_FAILED }, { status: 500 });
-      }
-      const match = findRecentDuplicate(recent.rows, { company_name: fields.company_name as string, role: fields.role as string, date_applied: fields.date_applied ?? null }, today);
-      if (match) {
-        return NextResponse.json(
-          {
-            error: "duplicate",
-            errorType: "duplicate",
-            message: duplicateMessage(match),
-            existing: { id: match.id, company_name: match.company_name, role: match.role, status: apiStatus(match.status), date_applied: match.date_applied, has_sent_cv: !!match.sent_cv_name },
-          },
-          { status: 409 }
-        );
-      }
+    const from = windowStart(fields.date_applied ?? today);
+    const recent = await readApplicationPages<LoggedRow>(
+      () =>
+        supabase
+          .from("applications")
+          .select("id, company_name, role, status, date_applied, created_at, sent_cv_name:sent_cv->>fileName")
+          .eq("user_id", userId)
+          .or(`date_applied.gte.${from},date_applied.is.null`) as unknown as OrderableQuery
+    );
+    if (recent.error) {
+      console.error("applications log duplicate read error:", recent.error.code ?? "unknown");
+      return NextResponse.json({ error: SAVE_FAILED }, { status: 500 });
     }
+    const guard = guardNewApplication(
+      recent.rows,
+      { company_name: fields.company_name as string, role: fields.role as string, date_applied: fields.date_applied ?? null },
+      today,
+      { force: readForce(body.force), reason: forceReason.reason }
+    );
+    if (!guard.ok) return NextResponse.json(guard.body, { status: guard.status });
+    const companyWarning = guard.warning;
 
     // The cap, from a count that is trusted (a failed count is an error, not zero).
     const { count, error: countError } = await supabase.from("applications").select("id", { count: "exact", head: true }).eq("user_id", userId);
@@ -272,7 +269,7 @@ async function logApplication(req: NextRequest) {
       source: source.source,
       notes,
       job_description: jobDescription || null,
-      tailored_cv: withTriage({ loggedBy: logged.loggedBy ?? LOG_DEFAULT_LOGGED_BY }, triage),
+      tailored_cv: withTriage({ loggedBy: logged.loggedBy }, triage),
       ...(records.cv ? { [COLUMN_OF.cv]: records.cv } : {}),
       ...(records.cover_letter ? { [COLUMN_OF.cover_letter]: records.cover_letter } : {}),
     };
@@ -294,6 +291,12 @@ async function logApplication(req: NextRequest) {
       if (isMissingColumn(insertError) && names(insertError, "sent_cover_letter")) return NextResponse.json({ error: LETTER_NOT_SET_UP, errorType: "needs_migration" }, { status: 503 });
       if (isMissingColumn(insertError) && names(insertError, "sent_cv")) return NextResponse.json({ error: CV_NOT_SET_UP, errorType: "needs_migration" }, { status: 503 });
       if (insertError.code === "23502" && fields.date_applied === null) return NextResponse.json({ error: DATE_MIGRATION_HINT, errorType: "needs_migration" }, { status: 503 });
+      if (insertError.code === "23514" && fields.status === "submitted_unconfirmed") {
+        return NextResponse.json(
+          { error: "Submitted, unconfirmed needs the database migration supabase/migrations/20261128190239_unconfirmed_and_outreach.sql. Run it in the Supabase SQL editor, then try again.", errorType: "needs_migration" },
+          { status: 503 }
+        );
+      }
       console.error("applications log insert error:", insertError.code ?? "unknown", insertError.message);
       return NextResponse.json({ error: SAVE_FAILED }, { status: 500 });
     }
@@ -303,6 +306,7 @@ async function logApplication(req: NextRequest) {
       sentCv: publicSentCv(records.cv ?? null),
       sentCoverLetter: publicSentCv(records.cover_letter ?? null),
       ...(warning ? { warning } : {}),
+      ...(companyWarning ? { companyWarning } : {}),
     });
   } catch (err) {
     console.error("applications log error:", err instanceof Error ? err.message : "Unknown error");

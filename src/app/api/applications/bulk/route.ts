@@ -20,6 +20,8 @@ import { checkBurstLimit } from "@/lib/apiRateLimit";
 import { idempotent, jsonBodyOf } from "@/lib/idempotentRoute";
 import { BULK_CONCURRENCY, bulkAnswer, bulkItem, inBatches, itemBody, readBulkBody } from "@/lib/bulkUpdate";
 import { PUT } from "../route";
+import { cameFromPage } from "@/lib/pageOnly";
+import { agentName } from "@/lib/applicationFields";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -48,13 +50,24 @@ async function bulkUpdate(req: NextRequest) {
     if (!body) return invalidBody();
     const read = readBulkBody(body);
     if ("error" in read) return NextResponse.json({ error: read.error }, { status: 400 });
+    // An agent's line has to name the agent. The page's own bulk update does not.
+    if (read.patch.append_note && !cameFromPage(req.headers) && !agentName(read.patch.logged_by ?? null)) {
+      return NextResponse.json({ error: 'logged_by is required. Send the name of the agent that is writing, such as "Grok".', field: "logged_by" }, { status: 400 });
+    }
 
     // The single PUT, for each row, inside this request (its session, its cookies).
+    // Forward the page's fetch headers so a restore-or-append from the site is
+    // still the user's, and a sweep's call is still an agent's.
     const target = new URL("/api/applications", req.url);
+    const headers = new Headers({ "content-type": "application/json" });
+    for (const name of ["sec-fetch-site", "origin", "host"]) {
+      const value = req.headers.get(name);
+      if (value) headers.set(name, value);
+    }
     const results = await inBatches(read.ids, BULK_CONCURRENCY, async (id) => {
       try {
         const res = await PUT(
-          new NextRequest(target, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify(itemBody(id, read.patch)) })
+          new NextRequest(target, { method: "PUT", headers, body: JSON.stringify(itemBody(id, read.patch)) })
         );
         return bulkItem(id, res.status, await res.json().catch(() => null));
       } catch (err) {

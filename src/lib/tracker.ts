@@ -14,13 +14,17 @@ import { addDays, mondayOf } from "./planTime.ts";
 // application yet — the insights, the follow-up chip and the "applied" counts
 // leave it out. "accepted" is shown as "Won".
 // Order matters: the sheet sorts status in funnel order and the chips follow it.
-export const STATUSES = ["saved", "applied", "screening", "interview", "assessment", "offer", "accepted", "rejected", "withdrawn", "ghosted"] as const;
+export const STATUSES = ["saved", "applied", "submitted_unconfirmed", "screening", "interview", "assessment", "offer", "accepted", "rejected", "withdrawn", "ghosted"] as const;
 export type Status = (typeof STATUSES)[number];
 export const READY_TO_SUBMIT: Status = "saved";
+// A form was submitted and no confirmation has been seen yet. It is not
+// "Ready to submit" (never sent) and it is not Applied (confirmation logged).
+export const SUBMITTED_UNCONFIRMED: Status = "submitted_unconfirmed";
 
 export const STATUS_LABELS: Record<Status, string> = {
   saved: "Ready to submit",
   applied: "Applied",
+  submitted_unconfirmed: "Submitted, unconfirmed",
   screening: "Screening",
   interview: "Interview",
   assessment: "Assessment",
@@ -34,7 +38,12 @@ export const STATUS_LABELS: Record<Status, string> = {
 // Stored rows may still hold the old labels ("Applied", "Ready to submit"):
 // migration 20261103130000 rewrites them after the deploy, and the owner's sweeps still
 // write them through the API. Every read inside the app goes through here.
-const OLD_LABELS: Record<string, Status> = { "ready to submit": "saved" };
+const OLD_LABELS: Record<string, Status> = {
+  "ready to submit": "saved",
+  // The API label, and the same words without the comma.
+  "submitted, unconfirmed": "submitted_unconfirmed",
+  "submitted unconfirmed": "submitted_unconfirmed",
+};
 
 export function normalizeStatus(value: unknown): Status | null {
   if (typeof value !== "string") return null;
@@ -58,6 +67,7 @@ export const normaliseStatus = normalizeStatus;
 export const API_STATUS: Record<Status, string> = {
   saved: "Ready to submit",
   applied: "Applied",
+  submitted_unconfirmed: "Submitted, unconfirmed",
   screening: "Screening",
   interview: "Interview",
   assessment: "Assessment",
@@ -107,9 +117,17 @@ export function storedStatusValues(status: Status): string[] {
 }
 
 // Submitted = an application the user actually sent. Everything but the
-// not-yet-sent row.
+// not-yet-sent row. "Submitted, unconfirmed" WAS sent (the form went in);
+// it is only missing a confirmation, so it stays submitted here. Confirmed
+// counts use isConfirmedApplication and leave it out.
 export function isSubmitted(status: string): boolean {
   return normalizeStatus(status) !== READY_TO_SUBMIT;
+}
+
+/** Sent, and a confirmation has been logged. Excludes Ready to submit and Submitted, unconfirmed. */
+export function isConfirmedApplication(status: unknown): boolean {
+  const s = normalizeStatus(status);
+  return !!s && s !== READY_TO_SUBMIT && s !== SUBMITTED_UNCONFIRMED;
 }
 
 // The one rule for the plan and the stage tabs: an application is active only
@@ -171,7 +189,17 @@ export function endedWithoutProgress(status: unknown): boolean {
 // A follow-up is "due" while the application is still moving — a date in the
 // past on a Rejected row is history, and a row that was never sent has nothing
 // to follow up.
-export const LIVE_STATUSES: ReadonlySet<string> = new Set<Status>(["applied", "screening", "interview", "assessment"]);
+export const LIVE_STATUSES: ReadonlySet<string> = new Set<Status>(["applied", "submitted_unconfirmed", "screening", "interview", "assessment"]);
+
+// A live application to a company, for the 90-day company cap: still in play.
+// Ready to submit was never sent. An ending (rejected, withdrawn, no reply, won)
+// is not live. Offer is still open.
+export const LIVE_COMPANY_STATUSES: ReadonlySet<Status> = new Set<Status>(["applied", "submitted_unconfirmed", "screening", "interview", "assessment", "offer"]);
+
+export function isLiveCompanyApplication(status: unknown): boolean {
+  const s = normalizeStatus(status);
+  return !!s && LIVE_COMPANY_STATUSES.has(s);
+}
 
 export function isFollowupDue(row: { followup_date: string | null; status: string }, today: string): boolean {
   return !!row.followup_date && row.followup_date <= today && LIVE_STATUSES.has(normalizeStatus(row.status) ?? "");
@@ -275,6 +303,20 @@ const NOT_SUBMITTED_RE =
 
 export function notesSayNotSubmitted(notes: string | null | undefined): boolean {
   return !!notes && NOT_SUBMITTED_RE.test(notes);
+}
+
+// A confirmation has been seen, so a Submitted, unconfirmed row becomes Applied.
+// "Application submitted" alone is the unconfirmed act, not the confirmation.
+// A line that says the confirmation has not arrived does not promote.
+const CONFIRMATION_PROMOTE_RE =
+  /\b(?:confirmation (?:e-?mail |was |has been )?received|application confirmed|we have received your application|your response has been recorded|thanks for applying|thank you for applying)\b/i;
+const CONFIRMATION_NOT_YET_RE =
+  /\b(?:no confirmation|not (?:yet )?confirmed|awaiting confirmation|without (?:a )?confirmation|no (?:e-?mail|reply|confirmation) yet|confirmation not (?:yet )?(?:seen|received))\b/i;
+
+export function confirmationPromotesUnconfirmed(text: string | null | undefined): boolean {
+  const line = text ?? "";
+  if (!line.trim() || CONFIRMATION_NOT_YET_RE.test(line)) return false;
+  return CONFIRMATION_PROMOTE_RE.test(line);
 }
 
 // A live conversation with no record of what was applied to or sent: the row
