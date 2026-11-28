@@ -13,7 +13,7 @@ export const metadata: Metadata = {
 // this page in the same commit.
 export default function PrivacyPage() {
   return (
-    <LegalShell title="Privacy notice" updated="1 October 2026">
+    <LegalShell title="Privacy notice" updated="28 November 2026">
       <h2>Who runs Jobhuntz</h2>
       <p>
         Jobhuntz is built and run by Soma Shekar Keesari. It tailors your CV and cover letter to a job description, checks
@@ -43,7 +43,17 @@ export default function PrivacyPage() {
           your answers instead. Also, if you give them, the email
           address you applied from and the next deadline with a note of what is due. Every earlier version of a row&apos;s notes is kept, so
           you can restore one; it goes when the row or your account is deleted. A row an assistant logged for you through the API
-          also records the name it gave itself (for example &ldquo;Claude sweep&rdquo;), shown on the row.
+          also records the name it gave itself (for example &ldquo;Claude sweep&rdquo;), shown on the row. A form you submitted
+          before a confirmation arrived is stored as &ldquo;Submitted, unconfirmed&rdquo; until a confirmation is logged, when it becomes Applied.
+        </li>
+        <li>
+          <strong>Cold leads</strong> you or an assistant save before a cold email: the person&apos;s name, role, company, the published
+          address, the page it was found on, whether the mailbox check said verified, catch-all or failed, and the last day that
+          company was contacted. A catch-all address and a company contacted in the last 90 days are not emailed.
+        </li>
+        <li>
+          <strong>Outreach log.</strong> LinkedIn invites and direct messages you or an assistant record, with the day and who logged them.
+          They are counted on the Applications page. Until a row is logged, those two targets show as unknown.
         </li>
         <li>
           <strong>Repeat protection for automated writes.</strong> When a script or assistant sends a change with an

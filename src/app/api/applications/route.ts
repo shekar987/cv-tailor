@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { autoCloseMessage, closesOnConfirmation, confirmationAdded, confirmationIn } from "@/lib/autoClose";
+import { cameFromPage } from "@/lib/pageOnly";
 import { ACTION_MIGRATION_HINT } from "@/lib/planSchema";
 import { DEFAULT_TIMEZONE, dayKey } from "@/lib/planTime";
 import { DUPLICATE_NOTE, cleanNoteLine, decideNotesWrite, isRecentDuplicate, sameVersion, stampNoteLine, staleRefusal } from "@/lib/notesWrite";
@@ -12,7 +13,7 @@ import { matchAtsKeywords, tailoredSectionsText } from "@/lib/atsMatch";
 import { seniorityOf } from "@/lib/insights";
 import { GATE_CATEGORIES } from "@/lib/knockouts";
 import { SENT_CV_BUCKET, normalizeSentCv, publicSentCv, ownsPath } from "@/lib/sentCv";
-import { apiStatus, oldStatusLabel, clearsFollowup, followupClearedNote, appendNoteLine } from "@/lib/tracker";
+import { apiStatus, oldStatusLabel, clearsFollowup, followupClearedNote, appendNoteLine, confirmationPromotesUnconfirmed, normalizeStatus } from "@/lib/tracker";
 import { isFormatStyleId, type FormatStyleId } from "@/lib/formatStyles/ids";
 import { normalizeStyleCheck } from "@/lib/styleCheck";
 import { REFERRAL_MIGRATION_HINT } from "@/lib/referrals";
@@ -22,8 +23,9 @@ import {
   storedValuesFor, toListRow, toLiteRow, toPageRow, type ListFilters, type OrderableQuery,
 } from "@/lib/applicationRows";
 import {
-  FOLLOWUP_ERROR, MAX_NOTES, clampOptional, followupTooEarly, readLoggedBy, resolveSentDate, validateEditable,
+  FOLLOWUP_ERROR, MAX_NOTES, agentName, clampOptional, followupTooEarly, readLoggedBy, requireAgentLoggedBy, resolveSentDate, validateEditable,
 } from "@/lib/applicationFields";
+import { guardNewApplication, readForce, readForceReason, windowStart, type LoggedRow } from "@/lib/applicationLog";
 import { idempotent, jsonBodyOf } from "@/lib/idempotentRoute";
 import { MOVE_BACK_RECORDED, REOPEN_RECORDED, REPORT_DISMISSED, REPORT_HELD, UNDO_EXPIRED, decideClosingWrite, isEnding, mergePendingOutcome, normalizePendingOutcome, normalizeUndoSnapshot, reportTaken, reportedNote, undoIsLive, undoWrite, type ClosingCurrent, type PendingOutcome } from "@/lib/closing";
 
@@ -81,6 +83,11 @@ function listClauses(filters: ListFilters): ListClauses {
 // needs_migration rather than a 500.
 const STATUS_MIGRATION_HINT =
   "That status needs the database migration supabase/migrations/20261103120000_application_events.sql. Run it in the Supabase SQL editor, then try again.";
+const UNCONFIRMED_MIGRATION_HINT =
+  "Submitted, unconfirmed needs the database migration supabase/migrations/20261128120000_unconfirmed_and_outreach.sql. Run it in the Supabase SQL editor, then try again.";
+function statusMigrationHint(status: string | undefined): string {
+  return status === "submitted_unconfirmed" ? UNCONFIRMED_MIGRATION_HINT : STATUS_MIGRATION_HINT;
+}
 const OUTCOME_MIGRATION_HINT = STATUS_MIGRATION_HINT.replace("That status needs", "Saving a rejection reason needs");
 function isStatusCheckViolation(error: { code?: string; message?: string } | null): boolean {
   return !!error && error.code === "23514";
@@ -553,8 +560,11 @@ async function createApplication(req: NextRequest) {
     if (followupTooEarly(fields.date_applied, fields.followup_date ?? null)) {
       return NextResponse.json({ error: FOLLOWUP_ERROR }, { status: 400 });
     }
-    const logged = readLoggedBy(body.logged_by);
-    if ("error" in logged) return NextResponse.json({ error: logged.error }, { status: 400 });
+    const fromPage = cameFromPage(req.headers);
+    const logged = fromPage ? readLoggedBy(body.logged_by) : requireAgentLoggedBy(body.logged_by);
+    if ("error" in logged) return NextResponse.json({ error: logged.error, field: "logged_by" }, { status: 400 });
+    const forceReason = readForceReason(body.force_reason);
+    if ("error" in forceReason) return NextResponse.json({ error: forceReason.error, field: "force_reason" }, { status: 400 });
 
     const jobDescription = typeof body.job_description === "string" ? body.job_description.trim() : "";
     if (jobDescription.length > MAX_JD_CHARS) {
@@ -624,6 +634,32 @@ async function createApplication(req: NextRequest) {
       );
     }
 
+    // The same company and role within 90 days, and the company-wide live cap,
+    // on this create path as well as /log and /bulk-upsert. A tailored re-save
+    // of the same session returned above and never reaches here.
+    const today = londonToday();
+    const from = windowStart(fields.date_applied ?? today);
+    const recent = await readApplicationPages<LoggedRow>(
+      () =>
+        supabase
+          .from("applications")
+          .select("id, company_name, role, status, date_applied, created_at")
+          .eq("user_id", userId)
+          .or(`date_applied.gte.${from},date_applied.is.null`) as unknown as OrderableQuery
+    );
+    if (recent.error) {
+      console.error("applications duplicate read error:", recent.error.code ?? "unknown");
+      return NextResponse.json({ error: "Could not save that application" }, { status: 500 });
+    }
+    const guard = guardNewApplication(
+      recent.rows,
+      { company_name: fields.company_name as string, role: fields.role as string, date_applied: fields.date_applied ?? null },
+      today,
+      { force: readForce(body.force), reason: forceReason.reason }
+    );
+    if (!guard.ok) return NextResponse.json(guard.body, { status: guard.status });
+    const companyWarning = guard.warning;
+
     let { data: inserted, error: insertError } = await supabase
       .from("applications")
       .insert({ ...record, user_id: userId })
@@ -679,7 +715,7 @@ async function createApplication(req: NextRequest) {
         }
       }
       if (isStatusCheckViolation(insertError) && fields.status) {
-        return NextResponse.json({ error: STATUS_MIGRATION_HINT, errorType: "needs_migration" }, { status: 503 });
+        return NextResponse.json({ error: statusMigrationHint(fields.status), errorType: "needs_migration" }, { status: 503 });
       }
       if (isNotNullViolation(insertError) && fields.date_applied === null) {
         return NextResponse.json({ error: DATE_MIGRATION_HINT, errorType: "needs_migration" }, { status: 503 });
@@ -690,7 +726,7 @@ async function createApplication(req: NextRequest) {
       }
       return NextResponse.json({ error: "Could not save that application" }, { status: 500 });
     }
-    return NextResponse.json({ ok: true, id: inserted?.id, ...(warning ? { warning } : {}) });
+    return NextResponse.json({ ok: true, id: inserted?.id, ...(warning ? { warning } : {}), ...(companyWarning ? { companyWarning } : {}) });
   } catch (err) {
     console.error("applications POST error:", err instanceof Error ? err.message : "Unknown error");
     return NextResponse.json({ error: "Could not save that application" }, { status: 500 });
@@ -786,7 +822,7 @@ async function rulesFromNote(supabase: RouteSupabase, userId: string, applicatio
 // repeat: nothing is written and the answer says `skipped: "duplicate_note"`, with the notes
 // and version of that one read. Two identical appends in the same instant can both pass this
 // read; an Idempotency-Key is what makes a retry exactly-once.
-async function appendNote(supabase: RouteSupabase, userId: string, id: string, line: string): Promise<NextResponse | { notes: string; updated_at: string | null; skipped?: typeof DUPLICATE_NOTE }> {
+async function appendNote(supabase: RouteSupabase, userId: string, id: string, line: string, agent: string | null = null): Promise<NextResponse | { notes: string; updated_at: string | null; skipped?: typeof DUPLICATE_NOTE }> {
   const now = Date.now();
   const { data: current, error: currentError } = await supabase.from("applications").select("notes, updated_at").eq("id", id).eq("user_id", userId).maybeSingle();
   if (currentError) {
@@ -794,10 +830,10 @@ async function appendNote(supabase: RouteSupabase, userId: string, id: string, l
     return NextResponse.json({ error: "Could not add that note" }, { status: 500 });
   }
   if (!current) return NextResponse.json({ error: "Application not found" }, { status: 404 });
-  if (isRecentDuplicate(current.notes as string | null, line, now)) {
+  if (isRecentDuplicate(current.notes as string | null, line, now, DEFAULT_TIMEZONE, agent)) {
     return { notes: (current.notes as string | null) ?? "", updated_at: typeof current.updated_at === "string" ? current.updated_at : null, skipped: DUPLICATE_NOTE };
   }
-  const stamped = stampNoteLine(line, now);
+  const stamped = stampNoteLine(line, now, DEFAULT_TIMEZONE, agent);
   const { data, error } = await supabase.rpc("append_application_note", { p_id: id, p_line: stamped, p_max: MAX_NOTES });
   if (error?.code === "PGRST202") return NextResponse.json({ error: ACTION_MIGRATION_HINT, errorType: "needs_migration" }, { status: 503 });
   if (error) {
@@ -821,6 +857,22 @@ async function appendNote(supabase: RouteSupabase, userId: string, id: string, l
   return { notes: data, updated_at: pairOk && typeof after?.updated_at === "string" ? after.updated_at : null };
 }
 
+// A confirmation line on a Submitted, unconfirmed row moves it to Applied.
+// The note is already saved; a failed move is logged and does not undo the note.
+async function promoteUnconfirmed(supabase: RouteSupabase, userId: string, id: string, line: string): Promise<string | null> {
+  if (!confirmationPromotesUnconfirmed(line)) return null;
+  const { data, error } = await supabase.from("applications").select("status").eq("id", id).eq("user_id", userId).maybeSingle();
+  if (error || !data || normalizeStatus(data.status) !== "submitted_unconfirmed") return null;
+  const { error: writeError } = await supabase.from("applications").update({ status: "applied" }).eq("id", id).eq("user_id", userId).eq("status", data.status);
+  if (writeError) {
+    console.error("applications promote error:", writeError.code ?? "unknown");
+    return null;
+  }
+  return apiStatus("applied");
+}
+
+const LOGGED_BY_REQUIRED = { error: 'logged_by is required. Send the name of the agent that is writing, such as "Grok".', field: "logged_by" };
+
 // PATCH { id, append_note }: one dated line on top of the notes, in one UPDATE
 // (migration 20261104120000), so it can never replace them or lose another writer's
 // text. Past the tracker's cap it refuses rather than cut anything.
@@ -839,16 +891,22 @@ async function appendToApplication(req: NextRequest) {
       return NextResponse.json({ error: "No application specified" }, { status: 400 });
     }
     if (!isUuid(body.id)) return NextResponse.json({ error: "Application not found" }, { status: 404 });
+    const logged = readLoggedBy(body.logged_by);
+    if ("error" in logged) return NextResponse.json({ error: logged.error, field: "logged_by" }, { status: 400 });
+    const fromPage = cameFromPage(req.headers);
+    const writer = agentName(logged.loggedBy);
+    if (!fromPage && !writer) return NextResponse.json(LOGGED_BY_REQUIRED, { status: 400 });
     const cleaned = cleanNoteLine(body.append_note);
     if ("error" in cleaned) return NextResponse.json(cleaned, { status: 400 });
     const { line } = cleaned;
 
-    const appended = await appendNote(supabase, userId, body.id, line);
+    const appended = await appendNote(supabase, userId, body.id, line, writer);
     if (appended instanceof NextResponse) return appended;
     if (appended.skipped) return NextResponse.json({ ok: true, skipped: appended.skipped, notes: appended.notes, updated_at: appended.updated_at });
     const autoClose = confirmationAdded(null, line) ? await closeOnConfirmation(supabase, userId, body.id) : null;
     const companyRules = await rulesFromNote(supabase, userId, body.id, line);
-    return NextResponse.json({ ok: true, notes: appended.notes, updated_at: appended.updated_at, ...(autoClose ? { autoClose } : {}), ...(companyRules.length ? { companyRules } : {}) });
+    const promotedTo = await promoteUnconfirmed(supabase, userId, body.id, line);
+    return NextResponse.json({ ok: true, notes: appended.notes, updated_at: appended.updated_at, ...(autoClose ? { autoClose } : {}), ...(companyRules.length ? { companyRules } : {}), ...(promotedTo ? { promoted_to: promotedTo } : {}) });
   } catch (err) {
     console.error("applications PATCH error:", err instanceof Error ? err.message : "Unknown error");
     return NextResponse.json({ error: "Could not add that note" }, { status: 500 });
@@ -926,9 +984,16 @@ async function updateApplication(req: NextRequest) {
 
     // The notes (lib/notesWrite): append_note needs no read and can't lose text; a whole
     // replacement needs the version the caller read (if_updated_at), or nothing in this
-    // write lands. Decided before anything is read or written.
-    const notesWrite = decideNotesWrite(body);
+    // write lands. An agent, and any caller that is not the page, cannot replace notes
+    // even with a version: on 28 Nov a sweep overwrote a row that way. The page's own
+    // restore still replaces. An agent's append names them and requires logged_by.
+    const logged = readLoggedBy(body.logged_by);
+    if ("error" in logged) return NextResponse.json({ error: logged.error, field: "logged_by" }, { status: 400 });
+    const fromPage = cameFromPage(req.headers);
+    const writer = agentName(logged.loggedBy);
+    const notesWrite = decideNotesWrite(body, { agent: !fromPage || writer !== null });
     if ("refuse" in notesWrite) return NextResponse.json(notesWrite.refuse.body, { status: notesWrite.refuse.status });
+    if (notesWrite.mode === "append" && !fromPage && !writer) return NextResponse.json(LOGGED_BY_REQUIRED, { status: 400 });
 
     const validated = validateEditable(body, true);
     if ("error" in validated) {
@@ -956,12 +1021,13 @@ async function updateApplication(req: NextRequest) {
 
     // An append alone is one UPDATE in the database: nothing else to read or check.
     if (notesWrite.mode === "append" && !otherChanges) {
-      const appended = await appendNote(supabase, userId, id, notesWrite.line);
+      const appended = await appendNote(supabase, userId, id, notesWrite.line, writer);
       if (appended instanceof NextResponse) return appended;
       if (appended.skipped) return NextResponse.json({ ok: true, skipped: appended.skipped, notes: appended.notes, updated_at: appended.updated_at });
       const autoClose = confirmationAdded(null, notesWrite.line) ? await closeOnConfirmation(supabase, userId, id) : null;
       const companyRules = await rulesFromNote(supabase, userId, id, notesWrite.line);
-      return NextResponse.json({ ok: true, notes: appended.notes, updated_at: appended.updated_at, ...(autoClose ? { autoClose } : {}), ...(companyRules.length ? { companyRules } : {}) });
+      const promotedTo = await promoteUnconfirmed(supabase, userId, id, notesWrite.line);
+      return NextResponse.json({ ok: true, notes: appended.notes, updated_at: appended.updated_at, ...(autoClose ? { autoClose } : {}), ...(companyRules.length ? { companyRules } : {}), ...(promotedTo ? { promoted_to: promotedTo } : {}) });
     }
     // The version of the notes the server composes from, when it writes them itself (a
     // follow-up cleared, a Reopen's report): its write is conditional on it, like a replace.
@@ -1174,9 +1240,9 @@ async function updateApplication(req: NextRequest) {
     let noteSkipped = false;
     if (notesWrite.mode === "append") {
       const now = Date.now();
-      const stamped = stampNoteLine(notesWrite.line, now);
+      const stamped = stampNoteLine(notesWrite.line, now, DEFAULT_TIMEZONE, writer);
       const full = () => NextResponse.json({ error: `These notes are full (max ${MAX_NOTES.toLocaleString("en-GB")} characters). Nothing was changed.`, errorType: "notes_full" }, { status: 400 });
-      if ("notes" in fields && isRecentDuplicate(fields.notes as string | null, notesWrite.line, now)) {
+      if ("notes" in fields && isRecentDuplicate(fields.notes as string | null, notesWrite.line, now, DEFAULT_TIMEZONE, writer)) {
         noteSkipped = true;
       } else if ("notes" in fields) {
         const merged = fields.notes ? `${stamped}\n${fields.notes}` : stamped;
@@ -1194,7 +1260,7 @@ async function updateApplication(req: NextRequest) {
           return NextResponse.json({ error: "Could not save that application" }, { status: 500 });
         }
         if (!stored) return NextResponse.json({ error: "Application not found" }, { status: 404 });
-        if (isRecentDuplicate(stored.notes as string | null, notesWrite.line, now)) noteSkipped = true;
+        if (isRecentDuplicate(stored.notes as string | null, notesWrite.line, now, DEFAULT_TIMEZONE, writer)) noteSkipped = true;
         else {
           const room = MAX_NOTES - (typeof stored.notes === "string" && stored.notes ? stored.notes.length + 1 : 0);
           if (stamped.length > room) return full();
@@ -1242,7 +1308,7 @@ async function updateApplication(req: NextRequest) {
 
     if (updateError) {
       if (isStatusCheckViolation(updateError) && fields.status) {
-        return NextResponse.json({ error: STATUS_MIGRATION_HINT, errorType: "needs_migration" }, { status: 503 });
+        return NextResponse.json({ error: statusMigrationHint(fields.status), errorType: "needs_migration" }, { status: 503 });
       }
       if (isMissingColumn(updateError) && CLOSE_KEYS.some((k) => k in fields)) {
         return NextResponse.json({ error: CLOSED_MIGRATION_HINT, errorType: "needs_migration" }, { status: 503 });
@@ -1283,7 +1349,7 @@ async function updateApplication(req: NextRequest) {
     let noteWarning: string | undefined;
     if (notesWrite.mode === "append" && appendInWrite) appendedNotes = fields.notes as string;
     else if (notesWrite.mode === "append" && !noteSkipped) {
-      const appended = await appendNote(supabase, userId, id, notesWrite.line);
+      const appended = await appendNote(supabase, userId, id, notesWrite.line, writer);
       if (appended instanceof NextResponse) noteWarning = "Saved, but the note could not be added: another note filled the notes first. Add it again.";
       else if (appended.skipped) noteSkipped = true;
       else {
@@ -1303,6 +1369,7 @@ async function updateApplication(req: NextRequest) {
     // line back, but could not take back a rule, so a rejection logged on the wrong application
     // would leave its company blocked. The Notes panel offers the rule from the line instead.
     const companyRules = appendedNotes !== undefined && notesWrite.mode === "append" && !fields.undo_snapshot ? await rulesFromNote(supabase, userId, id, notesWrite.line) : [];
+    const promotedTo = appendedNotes !== undefined && notesWrite.mode === "append" && !noteSkipped ? await promoteUnconfirmed(supabase, userId, id, notesWrite.line) : null;
     const warning = [closeWarning, noteWarning].filter(Boolean).join(" ");
     return NextResponse.json({
       ok: true,
@@ -1316,6 +1383,7 @@ async function updateApplication(req: NextRequest) {
       ...(gates !== undefined ? { gates } : {}),
       ...(autoClose ? { autoClose } : {}),
       ...(companyRules.length ? { companyRules } : {}),
+      ...(promotedTo ? { promoted_to: promotedTo } : {}),
     });
   } catch (err) {
     console.error("applications PUT error:", err instanceof Error ? err.message : "Unknown error");

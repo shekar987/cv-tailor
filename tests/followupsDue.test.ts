@@ -63,7 +63,7 @@ test("the counts route answers the same number the page counts", () => {
 });
 
 test("the lite list's due_by keeps exactly those statuses, in every stored spelling, and leaves a pending ending out", () => {
-  assert.deepEqual([...LITE_DUE_STATUSES].sort(), ["applied", "assessment", "interview", "screening"]);
+  assert.deepEqual([...LITE_DUE_STATUSES].sort(), ["applied", "assessment", "interview", "screening", "submitted_unconfirmed"]);
   assert.deepEqual(LITE_DUE_STATUSES, FOLLOWUP_DUE_STATUSES);
   assert.ok(storedValuesFor(LITE_DUE_STATUSES).includes("Applied") && storedValuesFor(LITE_DUE_STATUSES).includes("applied"));
   assert.equal(
@@ -83,7 +83,7 @@ test("a notes write refused for want of a version names append_note first, with 
   assert.equal(missing.refuse.status, 409);
   assert.equal(missing.refuse.body.error, "stale_notes");
   assert.equal(missing.refuse.body.message, MISSING_VERSION_MESSAGE);
-  assert.deepEqual(missing.refuse.body.hint, { use: "append_note", example: { id: "<id>", append_note: "Follow-up sent" } });
+  assert.deepEqual(missing.refuse.body.hint, { use: "append_note", example: { id: "<id>", append_note: "Follow-up sent", logged_by: "Grok" } });
   assert.equal(staleRefusal().body.message, STALE_NOTES_MESSAGE);
   assert.ok(staleRefusal().body.hint);
 });

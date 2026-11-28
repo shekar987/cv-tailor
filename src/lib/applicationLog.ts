@@ -11,12 +11,12 @@
 // so "Wise" is not "Wise Owl Consulting" and "Software Engineer" is not "Software
 // Engineer in Test"; a place after the title ("- London") is not part of it.
 import { sameCompany, sameRole } from "./companyRules.ts";
-import { STATUS_LABELS, normalizeStatus } from "./tracker.ts";
+import { STATUS_LABELS, apiStatus, isLiveCompanyApplication, normalizeStatus } from "./tracker.ts";
 import { formatDate } from "./formatDate.ts";
 
 export const LOG_DUPLICATE_DAYS = 90;
-// Who logged a row sent through this endpoint when it doesn't say (the "Logged by" badge):
-// nothing but a script calls it.
+// Kept so an older caller can still name the old default. /log no longer
+// applies it: a log write has to send logged_by (the agent's own name).
 export const LOG_DEFAULT_LOGGED_BY = "assistant";
 
 // The text fields the form may carry; anything else is refused, so a typo
@@ -36,6 +36,7 @@ export const LOG_TEXT_FIELDS = [
   "next_deadline",
   "deadline_note",
   "force",
+  "force_reason",
 ] as const;
 export const LOG_FILE_FIELDS = ["cv", "cover_letter"] as const;
 export type LogFileField = (typeof LOG_FILE_FIELDS)[number];
@@ -67,7 +68,20 @@ export function readLogForm(entries: readonly FormEntry[]): { body: Record<strin
 
 /** force=1 (or true / yes): log even when the same company and role was logged recently. */
 export function readForce(value: unknown): boolean {
+  if (value === true || value === 1) return true;
   return typeof value === "string" && /^(1|true|yes)$/i.test(value.trim());
+}
+
+export const MAX_FORCE_REASON = 300;
+
+/** The reason that must accompany force when the company-wide cap would refuse the row. */
+export function readForceReason(value: unknown): { reason: string | null } | { error: string } {
+  if (value === undefined || value === null || value === "") return { reason: null };
+  if (typeof value !== "string") return { error: "force_reason must be text." };
+  const text = value.replace(/\s+/g, " ").trim();
+  if (!text) return { reason: null };
+  if (text.length > MAX_FORCE_REASON) return { error: `force_reason must be at most ${MAX_FORCE_REASON} characters.` };
+  return { reason: text };
 }
 
 // How a logged row may say it was made. Not where the job was found: that is a note.
@@ -149,4 +163,143 @@ export function logFormFingerprint(entries: readonly FormEntry[]): string {
     .map((e) => ("file" in e ? `${e.name}=file:${e.file.name}:${e.file.size}:${e.file.sha256}` : `${e.name}=${e.value}`))
     .sort();
   return JSON.stringify(parts);
+}
+
+// ── Company window (28 Nov 2026) ────────────────────────────────────────────
+// The same company and role within 90 days is a duplicate on every create path.
+// Separately, live applications to that company in the same window warn at one
+// and refuse at two, unless the caller sends force and a reason. "Wise" is not
+// "Wise Owl Consulting": sameCompany compares the whole name.
+
+export type CompanyMatch = {
+  id: string;
+  company_name: string;
+  role: string;
+  status: string;
+  date_applied: string | null;
+};
+
+export type CompanyWindow = {
+  /** same_role outranks the company cap: one row for this exact role. */
+  level: "ok" | "warn" | "block" | "same_role";
+  message: string | null;
+  /** Live applications to this company inside the window, newest first. */
+  matches: CompanyMatch[];
+  /** The same company and role inside the window, in the API's status spelling. */
+  sameRole: CompanyMatch | null;
+};
+
+function toMatch(row: LoggedRow): CompanyMatch {
+  return {
+    id: row.id,
+    company_name: row.company_name,
+    role: row.role,
+    status: apiStatus(row.status),
+    date_applied: row.date_applied ?? (row.created_at ? row.created_at.slice(0, 10) : null),
+  };
+}
+
+/** Live applications to this company whose applied (else created) date is inside the window. */
+export function findLiveCompanyApplications<T extends LoggedRow>(
+  rows: readonly T[],
+  draft: { company_name: string; date_applied: string | null },
+  today: string,
+  days: number = LOG_DUPLICATE_DAYS
+): T[] {
+  const ref = dayNumber(draft.date_applied ?? today);
+  if (ref === null || !draft.company_name.trim()) return [];
+  const hits: { row: T; when: number }[] = [];
+  for (const r of rows) {
+    if (!sameCompany(r.company_name, draft.company_name) || !isLiveCompanyApplication(r.status)) continue;
+    const when = dayNumber(r.date_applied ?? r.created_at ?? "");
+    if (when === null || Math.abs(when - ref) > days) continue;
+    hits.push({ row: r, when });
+  }
+  hits.sort((a, b) => b.when - a.when);
+  return hits.map((h) => h.row);
+}
+
+export function companyCapMessage(matches: readonly CompanyMatch[]): string {
+  const shown = matches.slice(0, 3).map((m) => `${m.company_name} — ${m.role} (${m.status})`).join("; ");
+  const more = matches.length > 3 ? `; and ${matches.length - 3} more` : "";
+  return `You already have ${matches.length} live applications to this company in the last ${LOG_DUPLICATE_DAYS} days (${shown}${more}). Nothing was saved. To log another, send force=1 and force_reason explaining why this one is different.`;
+}
+
+export function companyWarnMessage(matches: readonly CompanyMatch[]): string {
+  const m = matches[0];
+  const when = m?.date_applied ? `, applied ${formatDate(m.date_applied)}` : "";
+  return `One live application to ${m?.company_name ?? "this company"} in the last ${LOG_DUPLICATE_DAYS} days: ${m?.role ?? "a role"}${when} (${m?.status ?? "open"}). A third live application to this company is refused.`;
+}
+
+/** What the pre-check and every create path agree on, before force is applied. */
+export function companyWindow<T extends LoggedRow>(
+  rows: readonly T[],
+  draft: { company_name: string; role: string; date_applied: string | null },
+  today: string,
+  days: number = LOG_DUPLICATE_DAYS
+): CompanyWindow {
+  const same = findRecentDuplicate(rows, draft, today, days);
+  const live = findLiveCompanyApplications(rows, draft, today, days);
+  const matches = live.map(toMatch);
+  const sameRole = same ? toMatch(same) : null;
+  if (same) return { level: "same_role", message: duplicateMessage(same), matches, sameRole };
+  if (live.length >= 2) return { level: "block", message: companyCapMessage(matches), matches, sameRole: null };
+  if (live.length === 1) return { level: "warn", message: companyWarnMessage(matches), matches, sameRole: null };
+  return { level: "ok", message: null, matches: [], sameRole: null };
+}
+
+export type GuardDecision =
+  | { ok: true; warning: { message: string; matches: CompanyMatch[] } | null }
+  | { ok: false; status: 409; body: Record<string, unknown> };
+
+/**
+ * Whether a new row may be created. force overrides the same-role duplicate
+ * (the existing /log contract). The company cap (two live applications) also
+ * needs force_reason. A single live application is a warning, not a refusal.
+ */
+export function guardNewApplication<T extends LoggedRow>(
+  rows: readonly T[],
+  draft: { company_name: string; role: string; date_applied: string | null },
+  today: string,
+  override: { force: boolean; reason: string | null }
+): GuardDecision {
+  const same = findRecentDuplicate(rows, draft, today);
+  const live = findLiveCompanyApplications(rows, draft, today);
+  const matches = live.map(toMatch);
+  if (same && !override.force) {
+    return {
+      ok: false,
+      status: 409,
+      body: {
+        error: "duplicate",
+        errorType: "duplicate",
+        message: duplicateMessage(same),
+        // The shape /log has always answered: status in the API's spelling, and
+        // whether that row already has the CV file that was sent.
+        existing: {
+          id: same.id,
+          company_name: same.company_name,
+          role: same.role,
+          status: apiStatus(same.status),
+          date_applied: same.date_applied,
+          has_sent_cv: !!same.sent_cv_name,
+        },
+        matches,
+      },
+    };
+  }
+  if (live.length >= 2 && !(override.force && override.reason)) {
+    return {
+      ok: false,
+      status: 409,
+      body: {
+        error: "company_cap",
+        errorType: "company_cap",
+        message: companyCapMessage(matches),
+        matches,
+      },
+    };
+  }
+  if (live.length >= 1) return { ok: true, warning: { message: companyWarnMessage(matches), matches } };
+  return { ok: true, warning: null };
 }

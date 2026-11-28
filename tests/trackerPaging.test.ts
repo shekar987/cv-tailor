@@ -19,9 +19,9 @@ test("?stage=Applied&limit=50 is one page of Applied rows, both stored spellings
   const m = readListMode(q("stage=Applied&limit=50"));
   assert.equal(m.mode, "page");
   if (m.mode !== "page") return;
-  assert.deepEqual(m.statuses, ["applied"]);
+  assert.deepEqual(m.statuses, ["applied", "submitted_unconfirmed"]);
   assert.equal(m.limit, 50);
-  assert.deepEqual(storedValuesFor(m.statuses!), ["applied", "Applied"]);
+  assert.deepEqual(storedValuesFor(m.statuses!), ["applied", "Applied", "submitted_unconfirmed", "Submitted, unconfirmed"]);
   assert.deepEqual(stageStatuses("closed"), ["rejected", "withdrawn", "ghosted"]);
   assert.deepEqual(stageStatuses("to_submit"), ["saved"]);
   assert.deepEqual(stageStatuses("Ready to submit"), ["saved"]);

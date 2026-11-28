@@ -4,6 +4,8 @@ import { checkBurstLimit } from "@/lib/apiRateLimit";
 import { MAX_APPLICATIONS, readApplicationPages, type OrderableQuery } from "@/lib/applicationRows";
 import { coldEmailKey, coldEmailRecord, findRecentColdEmailMatches, MAX_BULK_ROWS, planBulkUpsert, readColdEmails, type ExistingRow } from "@/lib/coldEmails";
 import { apiStatus, oldStatusLabel } from "@/lib/tracker";
+import { guardNewApplication, readForce, readForceReason, type LoggedRow } from "@/lib/applicationLog";
+import { coldLeadDecision, type ColdLeadResult } from "@/lib/coldLeads";
 
 // POST /api/applications/bulk-upsert (6 Nov 2026, Chunk 18): cold emails a
 // Gmail Sent sweep found, logged on the tracker. Body: an array of
@@ -69,7 +71,7 @@ export async function POST(req: NextRequest) {
     }
 
     // Every row the user has, to dedupe against (RLS: only theirs).
-    const existingRead = await readApplicationPages<ExistingRow>(
+    const existingRead = await readApplicationPages<ExistingRow & { date_applied?: string | null }>(
       () => supabase.from("applications").select(EXISTING_COLUMNS) as unknown as OrderableQuery
     );
     if (existingRead.error) {
@@ -79,9 +81,63 @@ export async function POST(req: NextRequest) {
       console.error("bulk-upsert read error:", existingRead.error.message);
       return NextResponse.json({ error: "Could not read your tracker" }, { status: 500 });
     }
+    const forceReason = !Array.isArray(body) && body && typeof body === "object" ? readForceReason((body as { force_reason?: unknown }).force_reason) : { reason: null as string | null };
+    if ("error" in forceReason) return NextResponse.json({ error: forceReason.error, field: "force_reason" }, { status: 400 });
+    const force = !Array.isArray(body) && body && typeof body === "object" ? readForce((body as { force?: unknown }).force) : false;
+
+    // Verified leads, when the table exists. A missing table does not stop the
+    // sync: the company cap below still applies. A catch-all or a company
+    // contacted in 90 days is not inserted.
+    type LeadRow = { email: string; company: string; verify_result: string; last_contact_on: string | null };
+    const leadsRead = await supabase.from("cold_leads").select("email, company, verify_result, last_contact_on").eq("user_id", userId).limit(2000);
+    const leadsMissing = !!leadsRead.error && (leadsRead.error.code === "PGRST205" || leadsRead.error.code === "42P01" || leadsRead.error.code === "42703");
+    const leads = leadsMissing ? null : ((leadsRead.data ?? []) as LeadRow[]);
+    if (leadsRead.error && !leadsMissing) console.error("bulk-upsert leads read error:", leadsRead.error.message);
+
+    const today = todayInLondon();
+    const override = { force, reason: forceReason.reason };
+    const applyCreateGuards = (existing: (ExistingRow & { date_applied?: string | null })[], planned: ReturnType<typeof planBulkUpsert>) => {
+      const pool: LoggedRow[] = existing.map((r) => ({
+        id: r.id,
+        company_name: r.company_name ?? "",
+        role: r.role ?? "",
+        status: r.status ?? "applied",
+        date_applied: r.date_applied ?? null,
+      }));
+      const contacts = existing.map((r) => ({ company: r.company_name ?? "", on: r.date_applied ?? null }));
+      const refused: { index: number; error: string; errorType?: string; message?: string; matches?: unknown }[] = [];
+      const companyWarnings: { index: number; message: string; matches: unknown }[] = [];
+      const insert: typeof planned.insert = [];
+      for (const item of planned.insert) {
+        const lead = leads?.find((l) => l.email.toLowerCase() === item.row.contact_email.toLowerCase());
+        if (lead && (lead.verify_result === "CATCHALL" || lead.verify_result === "FAIL" || lead.verify_result === "VERIFIED_MAILBOX")) {
+          const decision = coldLeadDecision(
+            { company: item.row.company_name, verify: lead.verify_result as ColdLeadResult },
+            [...contacts, { company: lead.company, on: lead.last_contact_on }],
+            today
+          );
+          if (!decision.mayEmail) {
+            refused.push({ index: item.index, error: "cold_lead_blocked", errorType: "cold_lead_blocked", message: decision.reasons.join(" ") });
+            continue;
+          }
+        }
+        const guard = guardNewApplication(pool, { company_name: item.row.company_name, role: item.row.role, date_applied: item.row.date_sent }, today, override);
+        if (!guard.ok) {
+          refused.push({ index: item.index, error: String(guard.body.error), errorType: String(guard.body.errorType ?? guard.body.error), message: String(guard.body.message ?? ""), matches: guard.body.matches });
+          continue;
+        }
+        if (guard.warning) companyWarnings.push({ index: item.index, message: guard.warning.message, matches: guard.warning.matches });
+        insert.push(item);
+        pool.push({ id: `new-${item.index}`, company_name: item.row.company_name, role: item.row.role, status: "applied", date_applied: item.row.date_sent });
+        contacts.push({ company: item.row.company_name, on: item.row.date_sent });
+      }
+      return { plan: { ...planned, insert }, refused, companyWarnings };
+    };
+
     // Plan, insert; when the unique index refuses a row a concurrent post just inserted
     // (23505: a sweep retrying a timed-out request), read again and re-plan once.
-    let plan = planBulkUpsert(existingRead.rows, read.rows);
+    let guarded = applyCreateGuards(existingRead.rows, planBulkUpsert(existingRead.rows, read.rows));
+    let plan = guarded.plan;
     let inserted: { index: number; id: string }[] = [];
     for (let attempt = 0; ; attempt++) {
       if (existingRead.rows.length + plan.insert.length > MAX_APPLICATIONS) {
@@ -99,13 +155,14 @@ export async function POST(req: NextRequest) {
         ({ data, error } = await supabase.from("applications").insert(records(oldStatusLabel("applied") ?? "Applied")).select(back));
       }
       if (error && error.code === "23505" && attempt === 0) {
-        const again = await readApplicationPages<ExistingRow>(() => supabase.from("applications").select(EXISTING_COLUMNS) as unknown as OrderableQuery);
+        const again = await readApplicationPages<ExistingRow & { date_applied?: string | null }>(() => supabase.from("applications").select(EXISTING_COLUMNS) as unknown as OrderableQuery);
         if (again.error) {
           console.error("bulk-upsert re-read error:", again.error.message);
           return NextResponse.json({ error: "Could not save those cold emails" }, { status: 500 });
         }
         existingRead.rows.splice(0, existingRead.rows.length, ...again.rows);
-        plan = planBulkUpsert(existingRead.rows, read.rows);
+        guarded = applyCreateGuards(existingRead.rows, planBulkUpsert(existingRead.rows, read.rows));
+        plan = guarded.plan;
         continue;
       }
       if (error) {
@@ -138,6 +195,8 @@ export async function POST(req: NextRequest) {
       existing: plan.existing.map((e) => ({ ...e, status: e.status === null ? null : apiStatus(e.status) })),
       duplicateInPayload: plan.duplicateInPayload,
       recentCompanyDuplicates,
+      refused: guarded.refused,
+      companyWarnings: guarded.companyWarnings,
       problems: read.problems,
     });
   } catch (err) {

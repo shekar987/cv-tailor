@@ -27,7 +27,7 @@ export const STAGE_LABELS: Record<StageKey, string> = {
 const TEST_KINDS: readonly string[] = ["take_home", "assessment", "video", "work_trial"];
 const OPEN: ReadonlySet<string> = new Set(["scheduled", "to_book"]);
 // A row at these stages can be overtaken by an open test. An offer or an ending cannot.
-const OVERTAKEN: ReadonlySet<Status> = new Set<Status>(["saved", "applied", "screening", "interview", "assessment"]);
+const OVERTAKEN: ReadonlySet<Status> = new Set<Status>(["saved", "applied", "submitted_unconfirmed", "screening", "interview", "assessment"]);
 
 type StageEvent = Pick<PlanEvent, "kind" | "status" | "starts_at" | "due_at">;
 
@@ -50,8 +50,8 @@ export function deriveStage(status: unknown): StageKey {
 // that has not reached Interview; a test (assessment or take-home) moves a row that is out
 // but not yet shortlisted — never a "Ready to submit" row, whose test is a task to finish
 // before applying. Every other kind, and every finished or further-along row, stays put.
-const INTERVIEW_MOVES_FROM: ReadonlySet<Status> = new Set<Status>(["saved", "applied", "screening", "assessment"]);
-const ASSESSMENT_MOVES_FROM: ReadonlySet<Status> = new Set<Status>(["applied", "screening"]);
+const INTERVIEW_MOVES_FROM: ReadonlySet<Status> = new Set<Status>(["saved", "applied", "submitted_unconfirmed", "screening", "assessment"]);
+const ASSESSMENT_MOVES_FROM: ReadonlySet<Status> = new Set<Status>(["applied", "submitted_unconfirmed", "screening"]);
 
 /**
  * The stored stage a row should move to when an event of this kind is logged against it,
@@ -89,7 +89,8 @@ const WHEN_FULL: ReadonlySet<TabKey> = new Set<TabKey>(["assessment", "offer", "
 export function tabOfStage(stage: StageKey): TabKey {
   switch (stage) {
     case "saved": return "to_submit";
-    case "applied": return "applied";
+    case "applied":
+    case "submitted_unconfirmed": return "applied";
     case "screening": return "screening";
     case "interview": return "interview";
     case "assessment":

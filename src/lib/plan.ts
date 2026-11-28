@@ -581,6 +581,9 @@ export function buildFunnel(rows: readonly FunnelRow[]): Funnel {
   for (const row of rows) {
     const status = normalizeStatus(row.status);
     if (!status) { excluded++; continue; }
+    // Submitted, unconfirmed is on the Applied tab but not a confirmed application.
+    // It joins the funnel when a confirmation moves it to Applied.
+    if (status === "submitted_unconfirmed") { excluded++; continue; }
     const path = pathOf(row, status);
     // Unsent and never shortlisted: not an application, whatever an undone Submit left behind.
     if (status === "saved" && path.length === 1) { excluded++; continue; }

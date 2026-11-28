@@ -12,17 +12,17 @@
 // and shapes the answer.
 //
 // Relative .ts imports only, so it runs under node:test.
-import { isIsoDate } from "./applicationFields.ts";
+import { isIsoDate, readLoggedBy } from "./applicationFields.ts";
 import { cleanNoteLine } from "./notesWrite.ts";
 import { apiStatus, normalizeStatus } from "./tracker.ts";
 
 export const MAX_BULK_IDS = 100;
 // Rows written at once: each PUT is a few short queries, and the database is next door.
 export const BULK_CONCURRENCY = 5;
-const KEYS = new Set(["ids", "followup_date", "status", "append_line"]);
+const KEYS = new Set(["ids", "followup_date", "status", "append_line", "logged_by"]);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export type BulkPatch = { followup_date?: string | null; status?: string; append_note?: string };
+export type BulkPatch = { followup_date?: string | null; status?: string; append_note?: string; logged_by?: string };
 export type BulkRequest = { ids: string[]; patch: BulkPatch; repeatedIds: number };
 
 /** The body read and checked once, before any row is touched. */
@@ -55,6 +55,11 @@ export function readBulkBody(body: Record<string, unknown>): BulkRequest | { err
     const cleaned = cleanNoteLine(body.append_line);
     if ("error" in cleaned) return { error: cleaned.error.replaceAll("append_note", "append_line") };
     patch.append_note = cleaned.line;
+  }
+  if ("logged_by" in body) {
+    const logged = readLoggedBy(body.logged_by);
+    if ("error" in logged) return { error: logged.error };
+    if (logged.loggedBy) patch.logged_by = logged.loggedBy;
   }
   if (Object.keys(patch).length === 0) return { error: "Send at least one of followup_date, status or append_line." };
   return { ids, patch, repeatedIds: body.ids.length - ids.length };

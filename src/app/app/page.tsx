@@ -33,6 +33,7 @@ import { REPAIR_SECTION_LABEL, type RepairChange } from "@/lib/claimRepair";
 import { buildEvidenceMap, graftRules, type EvidenceMap, type EvidenceItem } from "@/lib/evidenceMap";
 import { coreGapBanner, gapFor, normalizeGapCheck, type GapCheck } from "@/lib/gapCheck";
 import { checkCompanyRules, mergeCompanyHits, normalizeRule, type CompanyRule } from "@/lib/companyRules";
+import { companyWindow, type CompanyWindow, type LoggedRow } from "@/lib/applicationLog";
 import type { TriageHit } from "@/lib/triage/jdTriage";
 import { DEFAULT_TIMEZONE, dayKey } from "@/lib/planTime";
 import type { SupportReport } from "@/lib/supportCheck";
@@ -280,9 +281,10 @@ type GateExtras = {
   required: AtsMatchResult | null;
   knockouts: { profileSet: boolean; verdicts: GateVerdict[]; read: { read: GateRead; reason: string } } | null;
   duplicateOf: { id: string; company_name: string; role: string; date_applied: string }[] | null;
-  // Tracker rows at the same company (by normalized name), newest first —
-  // a recruiter sees every application to their company in one screen.
-  sameCompany: { company: string; count: number; last: { role: string; date_applied: string; status: string } } | null;
+  // Live applications to this company in the last 90 days, matched on the whole
+  // name (Wise is not Wise Owl Consulting). Warns at one, and the tracker
+  // refuses a third. same_role is the same company and role inside 90 days.
+  companyWindow: CompanyWindow | null;
   // What this company said about applying again, and the same role before
   // (lib/companyRules), read for the JD in the box when the pre-check ran.
   companyHits: { jd: string; hits: TriageHit[] } | null;
@@ -1022,7 +1024,18 @@ export default function Home() {
       } else {
         const company = realValue(typeof data.result?.company_name === "string" ? data.result.company_name : "");
         const rows = company ? await rowsPromise : [];
-        const same = rows.filter((r) => typeof r.company_name === "string" && companyNamesMatch(company, r.company_name));
+        const fromServer = data.companyWindow && typeof data.companyWindow === "object" && typeof data.companyWindow.level === "string" ? (data.companyWindow as CompanyWindow) : null;
+        const windowRows: LoggedRow[] = rows.map((r) => ({
+          id: String(r.id ?? ""),
+          company_name: String(r.company_name ?? ""),
+          role: String(r.role ?? ""),
+          status: String(r.status ?? ""),
+          date_applied: typeof r.date_applied === "string" ? r.date_applied : null,
+          created_at: typeof r.created_at === "string" ? r.created_at : null,
+        }));
+        const localWindow = company
+          ? companyWindow(windowRows, { company_name: company, role: realValue(typeof data.result?.role_title === "string" ? data.result.role_title : "") || "Role", date_applied: dayKey(Date.now(), DEFAULT_TIMEZONE) }, dayKey(Date.now(), DEFAULT_TIMEZONE))
+          : null;
         // Before any credit: a wait in force, a closed intake, the same role again.
         const companyHits = company
           ? checkCompanyRules({
@@ -1042,13 +1055,7 @@ export default function Home() {
           fallback: data.fallback ?? null,
           duplicateOf: Array.isArray(data.duplicateOf) && data.duplicateOf.length > 0 ? data.duplicateOf : null,
           companyHits: { jd: jobDescription, hits: companyHits },
-          sameCompany: same.length
-            ? {
-                company,
-                count: same.length,
-                last: { role: String(same[0].role ?? ""), date_applied: String(same[0].date_applied ?? ""), status: String(same[0].status ?? "") },
-              }
-            : null,
+          companyWindow: fromServer ?? localWindow,
           seniority: data.seniority && typeof data.seniority === "object" && typeof data.seniority.reason === "string" ? (data.seniority as SeniorityFit) : null,
           evidence: data.evidence && typeof data.evidence === "object" && Array.isArray(data.evidence.items) ? (data.evidence as EvidenceMap) : null,
           gapCheck: normalizeGapCheck(data.gapCheck),
@@ -1920,6 +1927,7 @@ export default function Home() {
           status: "applied",
           source: "tailored",
           logged_by: "you",
+          ...(force ? { force: true, force_reason: "Confirmed on the Tailor page" } : {}),
           // The JD's literal figure with its unit ("£480 per day"),
           // "Voluntary (unpaid)", or an explicit "Not Specified".
           salary: salaryFromJd(jdForRow),
@@ -1976,13 +1984,19 @@ export default function Home() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
+        if (!force && (data.errorType === "duplicate" || data.errorType === "company_cap")) {
+          setAppliedState("idle");
+          setAppliedConfirm([typeof data.message === "string" ? data.message : "This company is already in your tracker."]);
+          return;
+        }
         setAppliedState("error");
-        setAppliedError(data.error || "Couldn't save to Applications. Try again.");
+        setAppliedError(data.message || data.error || "Couldn't save to Applications. Try again.");
         return;
       }
       setAppliedState(data.alreadySaved ? "already" : "saved");
       // Saved, but without the CV snapshot (database migration pending).
-      setAppliedNotice(typeof data.warning === "string" ? data.warning : "");
+      const companyNote = data.companyWarning && typeof data.companyWarning.message === "string" ? data.companyWarning.message : "";
+      setAppliedNotice([typeof data.warning === "string" ? data.warning : "", companyNote].filter(Boolean).join(" "));
       // The result stays: the user downloads the CV, copies the letter and the form
       // answers from it next (Chunk 24; the workspace used to empty here). "Saved to
       // tracker" links to the row, and the tracker opens on it (lib/justSaved).
@@ -2448,13 +2462,19 @@ export default function Home() {
                     . Continue only if this is a genuinely new application.
                   </div>
                 )}
-                {gateExtras?.sameCompany && (
-                  <div className="limitNotice" role="status" style={{ marginBottom: 'var(--space-4)' }} data-gate-same-company>
-                    You have already applied to <strong>{gateExtras.sameCompany.company}</strong>{" "}
-                    {gateExtras.sameCompany.count === 1 ? "once" : `${gateExtras.sameCompany.count} times`}
-                    {" "}(last: {gateExtras.sameCompany.last.role}{gateExtras.sameCompany.last.date_applied ? `, ${formatDay(gateExtras.sameCompany.last.date_applied)}` : ""}
-                    {gateExtras.sameCompany.last.status ? `, ${statusLabel(gateExtras.sameCompany.last.status)}` : ""}). Recruiters see every application to
-                    their company in one screen; apply again only for a genuinely different role.
+                {gateExtras?.companyWindow && gateExtras.companyWindow.level !== "ok" && (
+                  <div className="limitNotice" role="status" style={{ marginBottom: 'var(--space-4)' }} data-gate-company-window={gateExtras.companyWindow.level}>
+                    {gateExtras.companyWindow.message}
+                    {gateExtras.companyWindow.matches.length > 0 && (
+                      <ul>
+                        {gateExtras.companyWindow.matches.map((m) => (
+                          <li key={m.id}>
+                            <strong>{m.company_name} — {m.role}</strong>
+                            {m.date_applied ? `, applied ${formatDay(m.date_applied)}` : ""} ({statusLabel(m.status) || m.status})
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                   </div>
                 )}
                 {jdInfo.partial && (

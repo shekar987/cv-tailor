@@ -111,6 +111,25 @@ function countOccurrences(phrase: string, texts: readonly string[]): number {
 
 // Verbs that assert a past action — not intent ("I would"), not state ("I am").
 const EXPERIENCE_RE = /^I (?:built|created|developed|shipped|delivered|led|launched|wrote|designed|implemented|used|worked|ran|managed|reduced|increased|improved|automated|integrated|set up|mentored|deployed|refactored|migrated|architected|fixed|added|removed|found|made|spent|helped)/i;
+
+// Full names and short forms. "may" the verb is not the month: only "May"
+// with a capital, or "May" beside a year, counts.
+const MONTH_NAMES = "january|february|march|april|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec";
+const DEGREE_WORD = "msc|uel|graduating";
+const DEGREE_MONTH_RE = new RegExp(
+  String.raw`\b(${MONTH_NAMES})\b([^.\n]{0,40})\b(${DEGREE_WORD})\b|\b(${DEGREE_WORD})\b([^.\n]{0,40})\b(${MONTH_NAMES})\b`,
+  "i"
+);
+const MAY_DEGREE_RE = new RegExp(
+  String.raw`\bMay\b([^.\n]{0,40})\b(${DEGREE_WORD})\b|\b(${DEGREE_WORD})\b([^.\n]{0,40})\bMay\b`
+);
+
+function degreeMonthPhrase(text: string): string | null {
+  const hit = DEGREE_MONTH_RE.exec(text) ?? MAY_DEGREE_RE.exec(text);
+  if (!hit) return null;
+  const phrase = hit[0].replace(/\s+/g, " ").trim();
+  return phrase.length > 80 ? phrase.slice(0, 80) + "…" : phrase;
+}
 const MIN_OVERLAP_OUTREACH = 0.3;
 
 // ── Main checker ──────────────────────────────────────────────────────────────
@@ -203,7 +222,20 @@ export function checkOutreach(input: OutreachCheckInput): OutreachCheckResult {
     }
   }
 
-  // ── 7. First-person experience sentences not in master CV ─────────────────
+  // ── 7. A month next to MSc, UEL or graduating ──────────────────────────────
+  // "graduating in June" and "MSc, January 2027" name a date the CV must not
+  // invent in a draft. The month has to sit beside those words; a month on
+  // its own, or the degree with no month, is left alone.
+  const degreeMonth = degreeMonthPhrase(text);
+  if (degreeMonth) {
+    blocks.push({
+      code: "degree_month",
+      phrase: degreeMonth,
+      fix: "Remove the month next to MSc, UEL or graduating. A draft must not name when a degree finishes.",
+    });
+  }
+
+  // ── 8. First-person experience sentences not in master CV ─────────────────
   const masterLines = masterText.split(/\n/).filter(Boolean);
   for (const sentence of splitSentences(text)) {
     if (!EXPERIENCE_RE.test(sentence.trim())) continue;
