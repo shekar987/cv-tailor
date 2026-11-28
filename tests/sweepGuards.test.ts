@@ -10,6 +10,7 @@ import { reconcileNotes, stripAgentMarks } from "../src/lib/notePrivacy.ts";
 import {
   companyWindow,
   guardNewApplication,
+  precheckApplication,
   type LoggedRow,
 } from "../src/lib/applicationLog.ts";
 import { tabOfRow } from "../src/lib/applicationStage.ts";
@@ -120,6 +121,85 @@ test("one live application to a company warns, and two are refused unless force 
   // Outside 90 days is not a match.
   const old = [row({ id: "old", company_name: "Abound", role: "Backend Engineer", date_applied: "2026-01-01" })];
   assert.equal(companyWindow(old, { company_name: "Abound", role: "Data Engineer", date_applied: TODAY }, TODAY).level, "ok");
+});
+
+type PrecheckRow = LoggedRow & { source?: string | null };
+
+function preRow(partial: Partial<PrecheckRow> & Pick<PrecheckRow, "id" | "company_name" | "role">): PrecheckRow {
+  return { status: "applied", date_applied: "2026-11-01", ...partial };
+}
+
+const CHECK = { company_name: "Northwind", role: "Platform Engineer" };
+
+test("a pre-apply check with no history is ok", () => {
+  const result = precheckApplication([], CHECK, TODAY);
+  assert.equal(result.verdict, "ok");
+  assert.equal(result.window_days, 90);
+  assert.deepEqual(result.matches, []);
+  assert.equal(result.message, null);
+});
+
+test("the same role rejected 6 days ago is a duplicate, and a withdrawn row is included", () => {
+  const rows = [
+    preRow({ id: "rejected", company_name: "Northwind Ltd", role: "Junior Software Engineer - London", status: "rejected", date_applied: "2026-11-22" }),
+    preRow({ id: "withdrawn", company_name: "northwind", role: "Junior Software Engineer", status: "withdrawn", date_applied: "2026-11-08" }),
+    preRow({ id: "other", company_name: "Northwind Ltd", role: "Data Engineer", status: "applied", date_applied: "2026-11-20" }),
+  ];
+  const result = precheckApplication(rows, { company_name: "northwind", role: "Junior Software Engineer" }, TODAY);
+  assert.equal(result.verdict, "duplicate");
+  assert.equal(result.window_days, 90);
+  assert.deepEqual(result.matches.map((m) => m.id), ["rejected", "withdrawn"]);
+  assert.equal(result.matches[0].status, "Rejected");
+  assert.equal(result.matches[1].status, "Withdrawn");
+  assert.equal(result.matches[0].date_applied, "2026-11-22");
+  assert.match(result.message ?? "", /Already in your tracker/);
+});
+
+test("two live applications at a company are the cap, and one is a warning", () => {
+  const one = [preRow({ id: "1", company_name: "Contoso Ltd", role: "Backend Engineer", date_applied: "2026-11-01" })];
+  const warn = precheckApplication(one, { company_name: "contoso", role: "Data Engineer" }, TODAY);
+  assert.equal(warn.verdict, "warn");
+  assert.equal(warn.matches.length, 1);
+  assert.match(warn.message ?? "", /One live application/);
+
+  const two = [
+    ...one,
+    preRow({ id: "2", company_name: "Contoso", role: "Data Engineer", status: "screening", date_applied: "2026-10-15" }),
+  ];
+  const blocked = precheckApplication(two, { company_name: "Contoso Ltd", role: "Platform Engineer" }, TODAY);
+  assert.equal(blocked.verdict, "company_cap");
+  assert.deepEqual(blocked.matches.map((m) => m.id), ["1", "2"]);
+  assert.match(blocked.message ?? "", /2 live applications/);
+});
+
+test("cold-email rows do not count toward the company cap", () => {
+  const onlyCold = [
+    preRow({ id: "c1", company_name: "Fabrikam", role: "Cold email", source: "cold-email", status: "applied", date_applied: "2026-11-02" }),
+    preRow({ id: "c2", company_name: "Fabrikam Ltd", role: "Cold email to the hiring manager", status: "applied", date_applied: "2026-11-10" }),
+    // A real title still does not count when the row was a cold email.
+    preRow({ id: "c3", company_name: "Fabrikam", role: "Backend Engineer", source: "cold-email", status: "applied", date_applied: "2026-11-18" }),
+  ];
+  const clear = precheckApplication(onlyCold, { company_name: "fabrikam", role: "Software Engineer" }, TODAY);
+  assert.equal(clear.verdict, "ok");
+  assert.deepEqual(clear.matches, []);
+
+  // One real application still warns; the cold emails beside it do not make a cap.
+  const withOne = [...onlyCold, preRow({ id: "real", company_name: "Fabrikam", role: "Backend Engineer", date_applied: "2026-11-12" })];
+  const warn = precheckApplication(withOne, { company_name: "Fabrikam", role: "Platform Engineer" }, TODAY);
+  assert.equal(warn.verdict, "warn");
+  assert.deepEqual(warn.matches.map((m) => m.id), ["real"]);
+});
+
+test("history older than 90 days is not a duplicate or a cap", () => {
+  const old = [
+    preRow({ id: "same", company_name: "Litware", role: "Platform Engineer", status: "rejected", date_applied: "2026-08-29" }),
+    preRow({ id: "a", company_name: "Litware Ltd", role: "Backend Engineer", date_applied: "2026-01-01" }),
+    preRow({ id: "b", company_name: "Litware", role: "Data Engineer", status: "interview", date_applied: "2026-01-15" }),
+  ];
+  const result = precheckApplication(old, { company_name: "Litware", role: "Platform Engineer" }, TODAY);
+  assert.equal(result.verdict, "ok");
+  assert.equal(result.window_days, 90);
+  assert.deepEqual(result.matches, []);
 });
 
 test("Submitted, unconfirmed sits on the Applied tab and outside confirmed counts", () => {

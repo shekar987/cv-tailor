@@ -121,6 +121,33 @@ export function windowStart(reference: string, days: number = LOG_DUPLICATE_DAYS
 }
 
 /**
+ * Every same company and role inside the window, nearest first. Status is not
+ * consulted: a rejected or withdrawn row is still the same application. Equal
+ * gaps keep the earlier row, which is what findRecentDuplicate has always done.
+ */
+function sameRoleInWindow<T extends LoggedRow>(
+  rows: readonly T[],
+  draft: { company_name: string; role: string; date_applied: string | null },
+  today: string,
+  days: number
+): T[] {
+  const ref = dayNumber(draft.date_applied ?? today);
+  if (ref === null) return [];
+  const hits: { row: T; gap: number; index: number }[] = [];
+  for (let index = 0; index < rows.length; index++) {
+    const r = rows[index];
+    if (!sameCompany(r.company_name, draft.company_name) || !sameRole(r.role, draft.role)) continue;
+    const when = dayNumber(r.date_applied ?? r.created_at ?? "");
+    if (when === null) continue;
+    const gap = Math.abs(when - ref);
+    if (gap > days) continue;
+    hits.push({ row: r, gap, index });
+  }
+  hits.sort((a, b) => a.gap - b.gap || a.index - b.index);
+  return hits.map((h) => h.row);
+}
+
+/**
  * The row this log would repeat: the same company and role, applied (else created) within
  * `days` of the new row's date (else today). The nearest in time wins.
  */
@@ -130,18 +157,7 @@ export function findRecentDuplicate<T extends LoggedRow>(
   today: string,
   days: number = LOG_DUPLICATE_DAYS
 ): T | null {
-  const ref = dayNumber(draft.date_applied ?? today);
-  if (ref === null) return null;
-  let best: { row: T; gap: number } | null = null;
-  for (const r of rows) {
-    if (!sameCompany(r.company_name, draft.company_name) || !sameRole(r.role, draft.role)) continue;
-    const when = dayNumber(r.date_applied ?? r.created_at ?? "");
-    if (when === null) continue;
-    const gap = Math.abs(when - ref);
-    if (gap > days) continue;
-    if (!best || gap < best.gap) best = { row: r, gap };
-  }
-  return best?.row ?? null;
+  return sameRoleInWindow(rows, draft, today, days)[0] ?? null;
 }
 
 /** The 409's sentence: which row it matched and how to log anyway. */
@@ -301,4 +317,62 @@ export function guardNewApplication<T extends LoggedRow>(
   }
   if (live.length >= 1) return { ok: true, warning: { message: companyWarnMessage(matches), matches } };
   return { ok: true, warning: null };
+}
+
+// ── Read-only pre-apply check (28 Nov 2026) ─────────────────────────────────
+// GET /api/applications/precheck answers this before a sweep tailors or applies.
+// The verdicts are the create-path guard above, with nothing written and no
+// force override: a same role inside the window is a duplicate at any status,
+// two live applications to the company are the cap, and one is a warning.
+// A cold email is outreach, not an application, so it does not count toward
+// the cap. The log route's guard does not read `source`, so a cold email whose
+// role is a real title still counts there; this check reads source (and a role
+// that starts "Cold email") and leaves those rows out of the cap only.
+
+export type PrecheckVerdict = "ok" | "duplicate" | "company_cap" | "warn";
+
+export type PrecheckResult = {
+  verdict: PrecheckVerdict;
+  window_days: number;
+  matches: CompanyMatch[];
+  message: string | null;
+};
+
+/** source "cold-email", or a role that starts "Cold email" (the hand-logged title). */
+function isColdEmailRow(row: { source?: string | null; role?: string | null }): boolean {
+  const source = typeof row.source === "string" ? row.source.trim().toLowerCase().replace(/_/g, "-") : "";
+  if (source === "cold-email") return true;
+  const role = typeof row.role === "string" ? row.role.trim().toLowerCase().replace(/-/g, " ").replace(/\s+/g, " ") : "";
+  return role.startsWith("cold email");
+}
+
+/**
+ * Whether this company and role may be applied to, from the tracker's rows.
+ * `draft.date_applied` defaults to today: the application has not been sent yet.
+ * Cold-email rows stay in the same-role check (the log route would refuse that
+ * role) and are left out of the live company count.
+ */
+export function precheckApplication<T extends LoggedRow & { source?: string | null }>(
+  rows: readonly T[],
+  draft: { company_name: string; role: string; date_applied?: string | null },
+  today: string,
+  days: number = LOG_DUPLICATE_DAYS
+): PrecheckResult {
+  const dated = { company_name: draft.company_name, role: draft.role, date_applied: draft.date_applied ?? null };
+  const same = sameRoleInWindow(rows, dated, today, days);
+  if (same.length > 0) {
+    return { verdict: "duplicate", window_days: days, matches: same.map(toMatch), message: duplicateMessage(same[0]) };
+  }
+  const cap = companyWindow(
+    rows.filter((row) => !isColdEmailRow(row)),
+    dated,
+    today,
+    days
+  );
+  if (cap.level === "block") return { verdict: "company_cap", window_days: days, matches: cap.matches, message: cap.message };
+  if (cap.level === "warn") return { verdict: "warn", window_days: days, matches: cap.matches, message: cap.message };
+  if (cap.level === "same_role" && cap.sameRole) {
+    return { verdict: "duplicate", window_days: days, matches: [cap.sameRole], message: cap.message };
+  }
+  return { verdict: "ok", window_days: days, matches: [], message: null };
 }
