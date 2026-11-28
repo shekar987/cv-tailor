@@ -293,7 +293,7 @@ async function logApplication(req: NextRequest) {
       if (insertError.code === "23502" && fields.date_applied === null) return NextResponse.json({ error: DATE_MIGRATION_HINT, errorType: "needs_migration" }, { status: 503 });
       if (insertError.code === "23514" && fields.status === "submitted_unconfirmed") {
         return NextResponse.json(
-          { error: "Submitted, unconfirmed needs the database migration supabase/migrations/20261128120000_unconfirmed_and_outreach.sql. Run it in the Supabase SQL editor, then try again.", errorType: "needs_migration" },
+          { error: "Submitted, unconfirmed needs the database migration supabase/migrations/20261128190239_unconfirmed_and_outreach.sql. Run it in the Supabase SQL editor, then try again.", errorType: "needs_migration" },
           { status: 503 }
         );
       }

@@ -84,7 +84,7 @@ function listClauses(filters: ListFilters): ListClauses {
 const STATUS_MIGRATION_HINT =
   "That status needs the database migration supabase/migrations/20261103120000_application_events.sql. Run it in the Supabase SQL editor, then try again.";
 const UNCONFIRMED_MIGRATION_HINT =
-  "Submitted, unconfirmed needs the database migration supabase/migrations/20261128120000_unconfirmed_and_outreach.sql. Run it in the Supabase SQL editor, then try again.";
+  "Submitted, unconfirmed needs the database migration supabase/migrations/20261128190239_unconfirmed_and_outreach.sql. Run it in the Supabase SQL editor, then try again.";
 function statusMigrationHint(status: string | undefined): string {
   return status === "submitted_unconfirmed" ? UNCONFIRMED_MIGRATION_HINT : STATUS_MIGRATION_HINT;
 }

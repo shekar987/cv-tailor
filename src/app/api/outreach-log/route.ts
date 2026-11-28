@@ -12,7 +12,7 @@ export const runtime = "nodejs";
 
 const KINDS = ["linkedin_invite", "linkedin_dm"] as const;
 const MIGRATION_HINT =
-  "The outreach log needs the database migration supabase/migrations/20261128120000_unconfirmed_and_outreach.sql. Run it in the Supabase SQL editor, then try again.";
+  "The outreach log needs the database migration supabase/migrations/20261128190239_unconfirmed_and_outreach.sql. Run it in the Supabase SQL editor, then try again.";
 
 export async function POST(req: NextRequest) {
   try {

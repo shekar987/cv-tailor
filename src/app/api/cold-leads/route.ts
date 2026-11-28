@@ -14,7 +14,7 @@ import { cameFromPage } from "@/lib/pageOnly";
 export const runtime = "nodejs";
 
 const MIGRATION_HINT =
-  "Cold leads need the database migration supabase/migrations/20261128120000_unconfirmed_and_outreach.sql. Run it in the Supabase SQL editor, then try again.";
+  "Cold leads need the database migration supabase/migrations/20261128190239_unconfirmed_and_outreach.sql. Run it in the Supabase SQL editor, then try again.";
 
 function missing(error: { code?: string } | null): boolean {
   return error?.code === "PGRST205" || error?.code === "42P01" || error?.code === "42703";
