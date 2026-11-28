@@ -42,8 +42,8 @@ export default function PrivacyPage() {
           recognition turns your voice into text and may send audio to your browser&apos;s provider (Google for Chrome, Apple for Safari); you can type
           your answers instead. Also, if you give them, the email
           address you applied from and the next deadline with a note of what is due. Every earlier version of a row&apos;s notes is kept, so
-          you can restore one; it goes when the row or your account is deleted. A row an assistant logged for you through the API
-          also records the name it gave itself (for example &ldquo;Claude sweep&rdquo;), shown on the row. A form you submitted
+          you can restore one; it goes when the row or your account is deleted. A row logged through the API may record the
+          caller&apos;s name. That name is stored on the row and is shown in the tracker only for an admin account. A form you submitted
           before a confirmation arrived is stored as &ldquo;Submitted, unconfirmed&rdquo; until a confirmation is logged, when it becomes Applied.
         </li>
         <li>
@@ -52,8 +52,9 @@ export default function PrivacyPage() {
           company was contacted. A catch-all address and a company contacted in the last 90 days are not emailed.
         </li>
         <li>
-          <strong>Outreach log.</strong> LinkedIn invites and direct messages you or an assistant record, with the day and who logged them.
-          They are counted on the Applications page. Until a row is logged, those two targets show as unknown.
+          <strong>Outreach log.</strong> LinkedIn invites and direct messages you or an assistant record, with the day. A caller&apos;s
+          name, if one was sent, is stored and shown only for an admin account. They are counted on the Applications page. Until a
+          row is logged, those two targets show as unknown.
         </li>
         <li>
           <strong>Repeat protection for automated writes.</strong> When a script or assistant sends a change with an

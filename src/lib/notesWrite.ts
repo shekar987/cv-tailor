@@ -30,23 +30,20 @@ export const STALE_NOTES_MESSAGE =
 export const MISSING_VERSION_MESSAGE =
   `${APPEND_FIRST} Nothing was saved: replacing the notes whole needs if_updated_at, the row's updated_at from a fresh read (GET /api/applications?id=<id>).`;
 // Beside the message, for a caller that reads fields rather than prose.
-export const STALE_NOTES_HINT = { use: "append_note", example: { id: "<id>", append_note: "Follow-up sent", logged_by: "Grok" } } as const;
+export const STALE_NOTES_HINT = { use: "append_note", example: { id: "<id>", append_note: "Follow-up sent" } } as const;
 
-// An agent (or any caller that is not the page restoring notes) must not replace
-// the notes, even with if_updated_at. On 28 Nov a sweep sent a full replacement
-// and the row's history was overwritten. The page's own restore still replaces.
+// An automated write (anything that is not the page restoring notes) must not
+// replace the notes, even with if_updated_at. On 28 Nov a sweep sent a full
+// replacement and the row's history was overwritten. The page's own restore
+// still replaces. The stamp is the date and time only; a caller's name, when
+// one is sent, stays in logged_by and is not written into the line.
 export const NOTES_APPEND_ONLY = "notes_append_only";
 export const NOTES_APPEND_ONLY_MESSAGE =
-  'Notes are append-only for an agent. Nothing was saved. Send append_note, not a replacement: PUT /api/applications {"id": "<id>", "append_note": "Confirmation received", "logged_by": "Grok"}. The line is stamped with the date, the time and the agent.';
+  'Notes are append-only for an automated write. Nothing was saved. Send append_note, not a replacement: PUT /api/applications {"id": "<id>", "append_note": "Confirmation received"}. The line is stamped with the date and the time.';
 
-/**
- * "10 Nov 2026 16:22 <line>", the time where the user is: the one form of an added line.
- * An agent's line names them: "28 Nov 2026 17:52 Agent: Grok <line>".
- * `agent` is the logged_by name; "you" and an empty name add nothing.
- */
-export function stampNoteLine(line: string, now: number, tz: string = DEFAULT_TIMEZONE, agent?: string | null): string {
-  const who = agent && agent !== "you" ? `Agent: ${agent} ` : "";
-  return `${dayMonthYear(dayKey(now, tz))} ${clockTime(now, tz)} ${who}${line}`;
+/** "10 Nov 2026 16:22 <line>", the time where the user is: the one form of an added line. */
+export function stampNoteLine(line: string, now: number, tz: string = DEFAULT_TIMEZONE): string {
+  return `${dayMonthYear(dayKey(now, tz))} ${clockTime(now, tz)} ${line}`;
 }
 
 // The same line appended again within this many minutes is a repeat, not news (12 Nov
@@ -61,11 +58,11 @@ export const DUPLICATE_NOTE = "duplicate_note";
  * of the window (one ahead too, for a server whose clock runs fast), and any line of the
  * notes may be the match: another note can have landed on top of it since.
  */
-export function isRecentDuplicate(notes: string | null | undefined, line: string, now: number, tz: string = DEFAULT_TIMEZONE, agent?: string | null): boolean {
+export function isRecentDuplicate(notes: string | null | undefined, line: string, now: number, tz: string = DEFAULT_TIMEZONE): boolean {
   if (!notes) return false;
   const lines = new Set(notes.split("\n").map((l) => l.trim()));
   for (let k = -1; k <= DUPLICATE_NOTE_MINUTES; k++) {
-    if (lines.has(stampNoteLine(line, now - k * 60_000, tz, agent))) return true;
+    if (lines.has(stampNoteLine(line, now - k * 60_000, tz))) return true;
   }
   return false;
 }
@@ -100,10 +97,10 @@ const stale = (message: string): { refuse: NotesRefusal } => ({ refuse: { status
 /**
  * What a PUT body asks of the notes, decided before anything is read: an append needs
  * no version (the database prepends it); a replace without one is refused outright.
- * `agent`: this write is not the user's own page restore. A replacement is refused
- * even when if_updated_at is present. The page passes agent false.
+ * `automated`: this write is not the user's own page restore. A replacement is
+ * refused even when if_updated_at is present. The page passes automated false.
  */
-export function decideNotesWrite(body: Record<string, unknown>, opts?: { agent?: boolean }): NotesWrite {
+export function decideNotesWrite(body: Record<string, unknown>, opts?: { automated?: boolean }): NotesWrite {
   const appending = body.append_note !== undefined && body.append_note !== null;
   const replacing = "notes" in body;
   if (appending && replacing) return { refuse: { status: 400, body: { error: "Send notes or append_note, not both." } } };
@@ -112,7 +109,7 @@ export function decideNotesWrite(body: Record<string, unknown>, opts?: { agent?:
     return "error" in cleaned ? { refuse: { status: 400, body: { ...cleaned } } } : { mode: "append", line: cleaned.line };
   }
   if (replacing) {
-    if (opts?.agent) {
+    if (opts?.automated) {
       return {
         refuse: {
           status: 409,

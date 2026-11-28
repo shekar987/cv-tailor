@@ -10,6 +10,8 @@
 // Read-only: nothing here writes, and the table grants the user SELECT alone.
 import { NextRequest, NextResponse } from "next/server";
 import { signedIn, unauthorized } from "@/lib/routeAuth";
+import { isAdminEmail } from "@/lib/admin";
+import { stripAgentMarks } from "@/lib/notePrivacy";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MAX_VERSIONS = 50;
@@ -20,7 +22,8 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
   try {
     const caller = await signedIn();
     if (!caller) return unauthorized();
-    const { supabase, userId } = caller;
+    const { supabase, userId, email } = caller;
+    const admin = isAdminEmail(email);
     const { id } = await params;
     if (!UUID_RE.test(id)) return NextResponse.json({ error: "Application not found" }, { status: 404 });
     const all = new URL(req.url).searchParams.get("all") === "1";
@@ -35,7 +38,11 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     }
     // How many there are in all, so the page can offer the rest.
     const { count: total } = all ? { count } : await supabase.from("notes_history").select("id", { count: "exact", head: true }).eq("application_id", id).eq("user_id", userId);
-    return NextResponse.json({ history: data ?? [], all, shown: (data ?? []).length, matching: count ?? (data ?? []).length, total: total ?? count ?? 0 });
+    const history = (data ?? []).map((row) => {
+      if (admin || typeof row.old_notes !== "string") return row;
+      return { ...row, old_notes: stripAgentMarks(row.old_notes) };
+    });
+    return NextResponse.json({ history, all, shown: history.length, matching: count ?? history.length, total: total ?? count ?? 0 });
   } catch (err) {
     console.error("notes history GET error:", err instanceof Error ? err.message : "Unknown error");
     return NextResponse.json({ error: "Could not load the notes history" }, { status: 500 });

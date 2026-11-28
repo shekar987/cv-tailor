@@ -23,8 +23,10 @@ import {
   storedValuesFor, toListRow, toLiteRow, toPageRow, type ListFilters, type OrderableQuery,
 } from "@/lib/applicationRows";
 import {
-  FOLLOWUP_ERROR, MAX_NOTES, agentName, clampOptional, followupTooEarly, readLoggedBy, requireAgentLoggedBy, resolveSentDate, validateEditable,
+  FOLLOWUP_ERROR, MAX_NOTES, clampOptional, followupTooEarly, readLoggedBy, resolveSentDate, validateEditable,
 } from "@/lib/applicationFields";
+import { isAdminEmail } from "@/lib/admin";
+import { notesForViewer, reconcileNotes, snapshotWithoutCaller, stripAgentMarks } from "@/lib/notePrivacy";
 import { guardNewApplication, readForce, readForceReason, windowStart, type LoggedRow } from "@/lib/applicationLog";
 import { idempotent, jsonBodyOf } from "@/lib/idempotentRoute";
 import { MOVE_BACK_RECORDED, REOPEN_RECORDED, REPORT_DISMISSED, REPORT_HELD, UNDO_EXPIRED, decideClosingWrite, isEnding, mergePendingOutcome, normalizePendingOutcome, normalizeUndoSnapshot, reportTaken, reportedNote, undoIsLive, undoWrite, type ClosingCurrent, type PendingOutcome } from "@/lib/closing";
@@ -301,7 +303,14 @@ export async function GET(req: NextRequest) {
   try {
     const caller = await signedIn();
     if (!caller) return unauthorized();
-    const { supabase, userId } = caller;
+    const { supabase, userId, email } = caller;
+    const admin = isAdminEmail(email);
+    const forViewer = (row: Record<string, unknown>, shape: "list" | "page" = "list") => {
+      const notes = typeof row.notes === "string" && !admin ? stripAgentMarks(row.notes) : row.notes;
+      const source: Record<string, unknown> = { ...row, notes };
+      if (!admin) delete source.logged_by;
+      return shape === "page" ? toPageRow(source) : toListRow(source);
+    };
 
     // ?due=48h: what is due in the next 48 hours (lib/deadlines), the same list as the red
     // strip on /applications, so a sweep can push it at 07:00. The plain list is unchanged.
@@ -377,8 +386,17 @@ export async function GET(req: NextRequest) {
       // The uploaded CV's record without its storage path (lib/sentCv).
       const sentCv = publicSentCv(normalizeSentCv(row.sent_cv));
       const sentLetter = publicSentCv(normalizeSentCv(row.sent_cover_letter));
+      const visibleNotes = typeof row.notes === "string" ? notesForViewer(row.notes, admin) : row.notes;
       return NextResponse.json({
-        application: { ...row, status: apiStatus(row.status), tailored_cv: snapshot, prep_pack: prepPack, sent_cv: sentCv, sent_cover_letter: sentLetter },
+        application: {
+          ...row,
+          status: apiStatus(row.status),
+          notes: visibleNotes,
+          tailored_cv: admin ? snapshot : snapshotWithoutCaller(snapshot),
+          prep_pack: prepPack,
+          sent_cv: sentCv,
+          sent_cover_letter: sentLetter,
+        },
         ...(warning ? { warning } : {}),
       });
     }
@@ -454,7 +472,7 @@ export async function GET(req: NextRequest) {
         const data = (res.data ?? []) as unknown as Record<string, unknown>[];
         const page = data.slice(0, mode.limit);
         const nextCursor = data.length > mode.limit ? encodeCursor(page[page.length - 1]) : null;
-        return NextResponse.json({ applications: page.map(toPageRow), nextCursor });
+        return NextResponse.json({ applications: page.map((row) => forViewer(row, "page")), nextCursor });
       }
     }
     // Offset paging and the full list (Chunk JH-3): status / company / q filters,
@@ -506,7 +524,7 @@ export async function GET(req: NextRequest) {
         return NextResponse.json({ error: "Could not load your applications" }, { status: 500 });
       }
       return NextResponse.json(
-        { applications: pageRows.map(toListRow), total, next: nextOffset(offset, limit, total), limit, offset },
+        { applications: pageRows.map((row) => forViewer(row)), total, next: nextOffset(offset, limit, total), limit, offset },
         { headers: totalHeader }
       );
     }
@@ -530,7 +548,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: "Could not load your applications" }, { status: 500 });
     }
     return NextResponse.json(
-      { applications: (rows ?? []).map(toListRow), total, next: nextAfterFull(rows?.length ?? 0, total) },
+      { applications: (rows ?? []).map((row) => forViewer(row)), total, next: nextAfterFull(rows?.length ?? 0, total) },
       { headers: totalHeader }
     );
   } catch (err) {
@@ -560,8 +578,7 @@ async function createApplication(req: NextRequest) {
     if (followupTooEarly(fields.date_applied, fields.followup_date ?? null)) {
       return NextResponse.json({ error: FOLLOWUP_ERROR }, { status: 400 });
     }
-    const fromPage = cameFromPage(req.headers);
-    const logged = fromPage ? readLoggedBy(body.logged_by) : requireAgentLoggedBy(body.logged_by);
+    const logged = readLoggedBy(body.logged_by);
     if ("error" in logged) return NextResponse.json({ error: logged.error, field: "logged_by" }, { status: 400 });
     const forceReason = readForceReason(body.force_reason);
     if ("error" in forceReason) return NextResponse.json({ error: forceReason.error, field: "force_reason" }, { status: 400 });
@@ -822,7 +839,7 @@ async function rulesFromNote(supabase: RouteSupabase, userId: string, applicatio
 // repeat: nothing is written and the answer says `skipped: "duplicate_note"`, with the notes
 // and version of that one read. Two identical appends in the same instant can both pass this
 // read; an Idempotency-Key is what makes a retry exactly-once.
-async function appendNote(supabase: RouteSupabase, userId: string, id: string, line: string, agent: string | null = null): Promise<NextResponse | { notes: string; updated_at: string | null; skipped?: typeof DUPLICATE_NOTE }> {
+async function appendNote(supabase: RouteSupabase, userId: string, id: string, line: string): Promise<NextResponse | { notes: string; updated_at: string | null; skipped?: typeof DUPLICATE_NOTE }> {
   const now = Date.now();
   const { data: current, error: currentError } = await supabase.from("applications").select("notes, updated_at").eq("id", id).eq("user_id", userId).maybeSingle();
   if (currentError) {
@@ -830,10 +847,10 @@ async function appendNote(supabase: RouteSupabase, userId: string, id: string, l
     return NextResponse.json({ error: "Could not add that note" }, { status: 500 });
   }
   if (!current) return NextResponse.json({ error: "Application not found" }, { status: 404 });
-  if (isRecentDuplicate(current.notes as string | null, line, now, DEFAULT_TIMEZONE, agent)) {
+  if (isRecentDuplicate(current.notes as string | null, line, now)) {
     return { notes: (current.notes as string | null) ?? "", updated_at: typeof current.updated_at === "string" ? current.updated_at : null, skipped: DUPLICATE_NOTE };
   }
-  const stamped = stampNoteLine(line, now, DEFAULT_TIMEZONE, agent);
+  const stamped = stampNoteLine(line, now);
   const { data, error } = await supabase.rpc("append_application_note", { p_id: id, p_line: stamped, p_max: MAX_NOTES });
   if (error?.code === "PGRST202") return NextResponse.json({ error: ACTION_MIGRATION_HINT, errorType: "needs_migration" }, { status: 503 });
   if (error) {
@@ -871,7 +888,10 @@ async function promoteUnconfirmed(supabase: RouteSupabase, userId: string, id: s
   return apiStatus("applied");
 }
 
-const LOGGED_BY_REQUIRED = { error: 'logged_by is required. Send the name of the agent that is writing, such as "Grok".', field: "logged_by" };
+/** Notes in a response: an admin sees the stored text, everyone else the hidden form. */
+function outgoingNotes(notes: string | null | undefined, admin: boolean): string | null | undefined {
+  return notesForViewer(notes, admin);
+}
 
 // PATCH { id, append_note }: one dated line on top of the notes, in one UPDATE
 // (migration 20261104120000), so it can never replace them or lose another writer's
@@ -884,7 +904,8 @@ async function appendToApplication(req: NextRequest) {
   try {
     const caller = await signedIn();
     if (!caller) return unauthorized();
-    const { supabase, userId } = caller;
+    const { supabase, userId, email } = caller;
+    const admin = isAdminEmail(email);
     const body = await readJsonBody(req);
     if (!body) return invalidBody();
     if (body.id === undefined || body.id === null || body.id === "") {
@@ -893,20 +914,17 @@ async function appendToApplication(req: NextRequest) {
     if (!isUuid(body.id)) return NextResponse.json({ error: "Application not found" }, { status: 404 });
     const logged = readLoggedBy(body.logged_by);
     if ("error" in logged) return NextResponse.json({ error: logged.error, field: "logged_by" }, { status: 400 });
-    const fromPage = cameFromPage(req.headers);
-    const writer = agentName(logged.loggedBy);
-    if (!fromPage && !writer) return NextResponse.json(LOGGED_BY_REQUIRED, { status: 400 });
     const cleaned = cleanNoteLine(body.append_note);
     if ("error" in cleaned) return NextResponse.json(cleaned, { status: 400 });
     const { line } = cleaned;
 
-    const appended = await appendNote(supabase, userId, body.id, line, writer);
+    const appended = await appendNote(supabase, userId, body.id, line);
     if (appended instanceof NextResponse) return appended;
-    if (appended.skipped) return NextResponse.json({ ok: true, skipped: appended.skipped, notes: appended.notes, updated_at: appended.updated_at });
+    if (appended.skipped) return NextResponse.json({ ok: true, skipped: appended.skipped, notes: outgoingNotes(appended.notes, admin), updated_at: appended.updated_at });
     const autoClose = confirmationAdded(null, line) ? await closeOnConfirmation(supabase, userId, body.id) : null;
     const companyRules = await rulesFromNote(supabase, userId, body.id, line);
     const promotedTo = await promoteUnconfirmed(supabase, userId, body.id, line);
-    return NextResponse.json({ ok: true, notes: appended.notes, updated_at: appended.updated_at, ...(autoClose ? { autoClose } : {}), ...(companyRules.length ? { companyRules } : {}), ...(promotedTo ? { promoted_to: promotedTo } : {}) });
+    return NextResponse.json({ ok: true, notes: outgoingNotes(appended.notes, admin), updated_at: appended.updated_at, ...(autoClose ? { autoClose } : {}), ...(companyRules.length ? { companyRules } : {}), ...(promotedTo ? { promoted_to: promotedTo } : {}) });
   } catch (err) {
     console.error("applications PATCH error:", err instanceof Error ? err.message : "Unknown error");
     return NextResponse.json({ error: "Could not add that note" }, { status: 500 });
@@ -922,6 +940,7 @@ async function updateApplication(req: NextRequest) {
     const caller = await signedIn();
     if (!caller) return unauthorized();
     const { supabase, userId } = caller;
+    const admin = isAdminEmail(caller.email);
 
     const body = await readJsonBody(req);
     if (!body) return invalidBody();
@@ -979,21 +998,21 @@ async function updateApplication(req: NextRequest) {
       }
       if (!restored) return NextResponse.json({ error: UNDO_EXPIRED, errorType: "undo_expired" }, { status: 409 });
       const answer = restored as unknown as Record<string, unknown>;
+      if (!admin && typeof answer.notes === "string") answer.notes = stripAgentMarks(answer.notes);
       return NextResponse.json({ ok: true, restored: { ...answer, status: apiStatus(answer.status) } });
     }
 
     // The notes (lib/notesWrite): append_note needs no read and can't lose text; a whole
     // replacement needs the version the caller read (if_updated_at), or nothing in this
-    // write lands. An agent, and any caller that is not the page, cannot replace notes
-    // even with a version: on 28 Nov a sweep overwrote a row that way. The page's own
-    // restore still replaces. An agent's append names them and requires logged_by.
+    // write lands. An automated write, and any caller that is not the page, cannot
+    // replace notes even with a version: on 28 Nov a sweep overwrote a row that way.
+    // The page's own restore still replaces. logged_by is optional and is not stamped
+    // into the line.
     const logged = readLoggedBy(body.logged_by);
     if ("error" in logged) return NextResponse.json({ error: logged.error, field: "logged_by" }, { status: 400 });
     const fromPage = cameFromPage(req.headers);
-    const writer = agentName(logged.loggedBy);
-    const notesWrite = decideNotesWrite(body, { agent: !fromPage || writer !== null });
+    const notesWrite = decideNotesWrite(body, { automated: !fromPage });
     if ("refuse" in notesWrite) return NextResponse.json(notesWrite.refuse.body, { status: notesWrite.refuse.status });
-    if (notesWrite.mode === "append" && !fromPage && !writer) return NextResponse.json(LOGGED_BY_REQUIRED, { status: 400 });
 
     const validated = validateEditable(body, true);
     if ("error" in validated) {
@@ -1001,6 +1020,20 @@ async function updateApplication(req: NextRequest) {
     }
     const { fields } = validated;
     const otherChanges = Object.keys(fields).length > 0 || "formatStyle" in body;
+    // A non-admin replace is made from the text they could see. Put the stored
+    // "Agent: …" marks back on lines they did not change, and on a restore of
+    // an earlier version whose visible text matches.
+    if (!admin && notesWrite.mode === "replace" && typeof fields.notes === "string") {
+      const submitted = fields.notes;
+      const { data: prior } = await supabase.from("applications").select("notes").eq("id", id).eq("user_id", userId).maybeSingle();
+      const storedNotes = (prior?.notes as string | null) ?? "";
+      let history: string[] = [];
+      if (stripAgentMarks(storedNotes) !== submitted) {
+        const past = await supabase.from("notes_history").select("old_notes").eq("application_id", id).eq("user_id", userId).order("changed_at", { ascending: false }).limit(50);
+        if (!past.error) history = (past.data ?? []).map((row) => (typeof row.old_notes === "string" ? row.old_notes : "")).filter(Boolean);
+      }
+      fields.notes = reconcileNotes(storedNotes, submitted, history);
+    }
 
     // A replace: the version the caller read must still be the row's. The write below is
     // conditional on it too, so a writer that slips in between is caught there.
@@ -1021,13 +1054,13 @@ async function updateApplication(req: NextRequest) {
 
     // An append alone is one UPDATE in the database: nothing else to read or check.
     if (notesWrite.mode === "append" && !otherChanges) {
-      const appended = await appendNote(supabase, userId, id, notesWrite.line, writer);
+      const appended = await appendNote(supabase, userId, id, notesWrite.line);
       if (appended instanceof NextResponse) return appended;
-      if (appended.skipped) return NextResponse.json({ ok: true, skipped: appended.skipped, notes: appended.notes, updated_at: appended.updated_at });
+      if (appended.skipped) return NextResponse.json({ ok: true, skipped: appended.skipped, notes: outgoingNotes(appended.notes, admin), updated_at: appended.updated_at });
       const autoClose = confirmationAdded(null, notesWrite.line) ? await closeOnConfirmation(supabase, userId, id) : null;
       const companyRules = await rulesFromNote(supabase, userId, id, notesWrite.line);
       const promotedTo = await promoteUnconfirmed(supabase, userId, id, notesWrite.line);
-      return NextResponse.json({ ok: true, notes: appended.notes, updated_at: appended.updated_at, ...(autoClose ? { autoClose } : {}), ...(companyRules.length ? { companyRules } : {}), ...(promotedTo ? { promoted_to: promotedTo } : {}) });
+      return NextResponse.json({ ok: true, notes: outgoingNotes(appended.notes, admin), updated_at: appended.updated_at, ...(autoClose ? { autoClose } : {}), ...(companyRules.length ? { companyRules } : {}), ...(promotedTo ? { promoted_to: promotedTo } : {}) });
     }
     // The version of the notes the server composes from, when it writes them itself (a
     // follow-up cleared, a Reopen's report): its write is conditional on it, like a replace.
@@ -1240,9 +1273,9 @@ async function updateApplication(req: NextRequest) {
     let noteSkipped = false;
     if (notesWrite.mode === "append") {
       const now = Date.now();
-      const stamped = stampNoteLine(notesWrite.line, now, DEFAULT_TIMEZONE, writer);
+      const stamped = stampNoteLine(notesWrite.line, now);
       const full = () => NextResponse.json({ error: `These notes are full (max ${MAX_NOTES.toLocaleString("en-GB")} characters). Nothing was changed.`, errorType: "notes_full" }, { status: 400 });
-      if ("notes" in fields && isRecentDuplicate(fields.notes as string | null, notesWrite.line, now, DEFAULT_TIMEZONE, writer)) {
+      if ("notes" in fields && isRecentDuplicate(fields.notes as string | null, notesWrite.line, now)) {
         noteSkipped = true;
       } else if ("notes" in fields) {
         const merged = fields.notes ? `${stamped}\n${fields.notes}` : stamped;
@@ -1260,7 +1293,7 @@ async function updateApplication(req: NextRequest) {
           return NextResponse.json({ error: "Could not save that application" }, { status: 500 });
         }
         if (!stored) return NextResponse.json({ error: "Application not found" }, { status: 404 });
-        if (isRecentDuplicate(stored.notes as string | null, notesWrite.line, now, DEFAULT_TIMEZONE, writer)) noteSkipped = true;
+        if (isRecentDuplicate(stored.notes as string | null, notesWrite.line, now)) noteSkipped = true;
         else {
           const room = MAX_NOTES - (typeof stored.notes === "string" && stored.notes ? stored.notes.length + 1 : 0);
           if (stamped.length > room) return full();
@@ -1349,7 +1382,7 @@ async function updateApplication(req: NextRequest) {
     let noteWarning: string | undefined;
     if (notesWrite.mode === "append" && appendInWrite) appendedNotes = fields.notes as string;
     else if (notesWrite.mode === "append" && !noteSkipped) {
-      const appended = await appendNote(supabase, userId, id, notesWrite.line, writer);
+      const appended = await appendNote(supabase, userId, id, notesWrite.line);
       if (appended instanceof NextResponse) noteWarning = "Saved, but the note could not be added: another note filled the notes first. Add it again.";
       else if (appended.skipped) noteSkipped = true;
       else {
@@ -1374,12 +1407,12 @@ async function updateApplication(req: NextRequest) {
     return NextResponse.json({
       ok: true,
       ...(updatedAt ? { updated_at: updatedAt } : {}),
-      ...(appendedNotes !== undefined ? { notes: appendedNotes } : {}),
+      ...(appendedNotes !== undefined ? { notes: outgoingNotes(appendedNotes, admin) } : {}),
       ...(noteSkipped ? { skipped: DUPLICATE_NOTE } : {}),
       ...(dateDefaulted ? { date_applied: dateDefaulted } : {}),
-      ...(reportNotes !== undefined ? { reportNotes } : {}),
+      ...(reportNotes !== undefined ? { reportNotes: outgoingNotes(reportNotes, admin) } : {}),
       ...(warning ? { warning } : {}),
-      ...(followupCleared ? { followupCleared } : {}),
+      ...(followupCleared ? { followupCleared: { ...followupCleared, notes: outgoingNotes(followupCleared.notes, admin) ?? null } } : {}),
       ...(gates !== undefined ? { gates } : {}),
       ...(autoClose ? { autoClose } : {}),
       ...(companyRules.length ? { companyRules } : {}),

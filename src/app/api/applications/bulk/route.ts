@@ -20,8 +20,6 @@ import { checkBurstLimit } from "@/lib/apiRateLimit";
 import { idempotent, jsonBodyOf } from "@/lib/idempotentRoute";
 import { BULK_CONCURRENCY, bulkAnswer, bulkItem, inBatches, itemBody, readBulkBody } from "@/lib/bulkUpdate";
 import { PUT } from "../route";
-import { cameFromPage } from "@/lib/pageOnly";
-import { agentName } from "@/lib/applicationFields";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -50,14 +48,10 @@ async function bulkUpdate(req: NextRequest) {
     if (!body) return invalidBody();
     const read = readBulkBody(body);
     if ("error" in read) return NextResponse.json({ error: read.error }, { status: 400 });
-    // An agent's line has to name the agent. The page's own bulk update does not.
-    if (read.patch.append_note && !cameFromPage(req.headers) && !agentName(read.patch.logged_by ?? null)) {
-      return NextResponse.json({ error: 'logged_by is required. Send the name of the agent that is writing, such as "Grok".', field: "logged_by" }, { status: 400 });
-    }
 
     // The single PUT, for each row, inside this request (its session, its cookies).
-    // Forward the page's fetch headers so a restore-or-append from the site is
-    // still the user's, and a sweep's call is still an agent's.
+    // Forward the page's fetch headers so a restore from the site is still the
+    // user's, and a sweep's call is still an automated write.
     const target = new URL("/api/applications", req.url);
     const headers = new Headers({ "content-type": "application/json" });
     for (const name of ["sec-fetch-site", "origin", "host"]) {

@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import { signedIn, unauthorized } from "@/lib/routeAuth";
+import { isAdminEmail } from "@/lib/admin";
+import { snapshotWithoutCaller, stripAgentMarks } from "@/lib/notePrivacy";
 import { normalizeSentCv, publicSentCv } from "@/lib/sentCv";
 import { readApplicationPages, type OrderableQuery } from "@/lib/applicationRows";
 import { accountExportChunks } from "@/lib/account";
@@ -83,12 +85,32 @@ export async function GET() {
         return row.status === "finished" ? row : { ...row, plan: null, planNote: "withheld until the interview is finished" };
       });
     }
+    const admin = isAdminEmail(email);
     // The uploaded CV's and cover letter's records without their storage paths.
+    // A non-admin export hides "Agent: …" marks in notes and the caller's name.
     if (applications.rows) {
       applications.rows = applications.rows.map((r) => {
         const row = { ...(r as Record<string, unknown>) };
         if ("sent_cv" in row) row.sent_cv = publicSentCv(normalizeSentCv(row.sent_cv));
         if ("sent_cover_letter" in row) row.sent_cover_letter = publicSentCv(normalizeSentCv(row.sent_cover_letter));
+        if (!admin) {
+          if (typeof row.notes === "string") row.notes = stripAgentMarks(row.notes);
+          if ("tailored_cv" in row) row.tailored_cv = snapshotWithoutCaller(row.tailored_cv);
+        }
+        return row;
+      });
+    }
+    if (!admin && notesHistory.rows) {
+      notesHistory.rows = notesHistory.rows.map((r) => {
+        const row = { ...(r as Record<string, unknown>) };
+        if (typeof row.old_notes === "string") row.old_notes = stripAgentMarks(row.old_notes);
+        return row;
+      });
+    }
+    if (!admin && outreachLog.rows) {
+      outreachLog.rows = outreachLog.rows.map((r) => {
+        const row = { ...(r as Record<string, unknown>) };
+        delete row.logged_by;
         return row;
       });
     }

@@ -8,7 +8,7 @@ import { cleanNoteLine, stampNoteLine } from "@/lib/notesWrite";
 import { oldStatusLabel } from "@/lib/tracker";
 import { sha256Hex } from "@/lib/idempotency";
 import { idempotent } from "@/lib/idempotentRoute";
-import { FOLLOWUP_ERROR, followupTooEarly, requireAgentLoggedBy, validateEditable } from "@/lib/applicationFields";
+import { FOLLOWUP_ERROR, followupTooEarly, readLoggedBy, validateEditable } from "@/lib/applicationFields";
 import { MAX_APPLICATIONS, readApplicationPages, type OrderableQuery } from "@/lib/applicationRows";
 import { triageForUser, withTriage } from "@/lib/applicationTriage";
 import {
@@ -150,7 +150,7 @@ async function logApplication(req: NextRequest) {
     if (followupTooEarly(fields.date_applied, fields.followup_date ?? null)) return NextResponse.json({ error: FOLLOWUP_ERROR, field: "followup_date" }, { status: 400 });
     const source = readLogSource(body.source);
     if ("error" in source) return NextResponse.json(source, { status: 400 });
-    const logged = requireAgentLoggedBy(body.logged_by);
+    const logged = readLoggedBy(body.logged_by);
     if ("error" in logged) return NextResponse.json({ error: logged.error, field: "logged_by" }, { status: 400 });
     const forceReason = readForceReason(body.force_reason);
     if ("error" in forceReason) return NextResponse.json({ error: forceReason.error, field: "force_reason" }, { status: 400 });
@@ -160,7 +160,7 @@ async function logApplication(req: NextRequest) {
     if (body.append_note !== undefined && body.append_note.trim() !== "") {
       const cleaned = cleanNoteLine(body.append_note);
       if ("error" in cleaned) return NextResponse.json(cleaned, { status: 400 });
-      notes = stampNoteLine(cleaned.line, Date.now(), DEFAULT_TIMEZONE, logged.loggedBy);
+      notes = stampNoteLine(cleaned.line, Date.now());
     }
 
     // The files, checked before anything is written: size, and the kind from the bytes.
@@ -269,7 +269,7 @@ async function logApplication(req: NextRequest) {
       source: source.source,
       notes,
       job_description: jobDescription || null,
-      tailored_cv: withTriage({ loggedBy: logged.loggedBy }, triage),
+      tailored_cv: withTriage(logged.loggedBy ? { loggedBy: logged.loggedBy } : null, triage),
       ...(records.cv ? { [COLUMN_OF.cv]: records.cv } : {}),
       ...(records.cover_letter ? { [COLUMN_OF.cover_letter]: records.cover_letter } : {}),
     };
