@@ -3,8 +3,10 @@
 // confirmed counts, and the day's targets. Made-up companies throughout.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { NOTES_APPEND_ONLY, decideNotesWrite, stampNoteLine } from "../src/lib/notesWrite.ts";
-import { requireAgentLoggedBy } from "../src/lib/applicationFields.ts";
+import { NOTES_APPEND_ONLY, NOTES_APPEND_ONLY_MESSAGE, decideNotesWrite, stampNoteLine } from "../src/lib/notesWrite.ts";
+import { readLoggedBy } from "../src/lib/applicationFields.ts";
+import { isAdminEmail } from "../src/lib/admin.ts";
+import { reconcileNotes, stripAgentMarks } from "../src/lib/notePrivacy.ts";
 import {
   companyWindow,
   guardNewApplication,
@@ -23,25 +25,45 @@ function row(partial: Partial<LoggedRow> & Pick<LoggedRow, "id" | "company_name"
 
 test("an agent cannot replace notes, even with if_updated_at; the page still can", () => {
   const version = "2026-11-28T17:00:00.000Z";
-  const agent = decideNotesWrite({ id: "x", notes: "Replacement that drops the history", if_updated_at: version }, { agent: true });
+  const agent = decideNotesWrite({ id: "x", notes: "Replacement that drops the history", if_updated_at: version }, { automated: true });
   assert.ok("refuse" in agent);
   assert.equal(agent.refuse.status, 409);
   assert.equal(agent.refuse.body.error, NOTES_APPEND_ONLY);
   const page = decideNotesWrite({ id: "x", notes: "Restored from history", if_updated_at: version });
   assert.deepEqual(page, { mode: "replace", ifUpdatedAt: version });
-  const append = decideNotesWrite({ id: "x", append_note: "Confirmation received" }, { agent: true });
+  const append = decideNotesWrite({ id: "x", append_note: "Confirmation received" }, { automated: true });
   assert.deepEqual(append, { mode: "append", line: "Confirmation received" });
 });
 
-test("an agent's appended line is stamped with the date, the time and the agent", () => {
+test("an appended line is stamped with the date and the time only, and logged_by stays optional", () => {
+  assert.equal(stampNoteLine("Confirmation received", Date.parse("2026-11-28T17:52:00Z")), "28 Nov 2026 17:52 Confirmation received");
+  assert.equal(stampNoteLine("Done", Date.parse("2026-11-28T17:52:00Z"), "Europe/London"), "28 Nov 2026 17:52 Done");
+  assert.doesNotMatch(NOTES_APPEND_ONLY_MESSAGE, /agent/i);
+  assert.deepEqual(readLoggedBy(undefined), { loggedBy: null });
+  assert.deepEqual(readLoggedBy("Grok"), { loggedBy: "Grok" });
+});
+
+test("admin addresses come from ADMIN_EMAILS and match ignoring case", () => {
+  const list = "keesarishekar99@gmail.com, Other@Example.com";
+  assert.equal(isAdminEmail("KeesariShekar99@gmail.com", list), true);
+  assert.equal(isAdminEmail("  other@example.com ", list), true);
+  assert.equal(isAdminEmail("someone@example.com", list), false);
+  assert.equal(isAdminEmail("keesarishekar99@gmail.com", ""), false);
+  assert.equal(isAdminEmail("", list), false);
+});
+
+test("stored Agent marks are hidden for everyone but an unchanged save keeps them", () => {
+  const stored = "28 Nov 2026 17:52 Agent: Grok Confirmation received\n28 Nov 2026 18:01 Agent: Claude sweep Follow-up sent";
   assert.equal(
-    stampNoteLine("Confirmation received", Date.parse("2026-11-28T17:52:00Z"), "Europe/London", "Grok"),
-    "28 Nov 2026 17:52 Agent: Grok Confirmation received"
+    stripAgentMarks(stored),
+    "28 Nov 2026 17:52 Confirmation received\n28 Nov 2026 18:01 Follow-up sent"
   );
-  assert.equal(stampNoteLine("Done", Date.parse("2026-11-28T17:52:00Z"), "Europe/London", "you"), "28 Nov 2026 17:52 Done");
-  assert.ok("error" in requireAgentLoggedBy(undefined));
-  assert.ok("error" in requireAgentLoggedBy("you"));
-  assert.deepEqual(requireAgentLoggedBy("Grok"), { loggedBy: "Grok" });
+  assert.equal(stripAgentMarks("28 Nov 2026 17:52 Agent: Grok applied via the form"), "28 Nov 2026 17:52 applied via the form");
+  assert.equal(reconcileNotes(stored, stripAgentMarks(stored)), stored);
+  const edited = "28 Nov 2026 17:52 Confirmation received\n28 Nov 2026 18:01 Called them";
+  assert.equal(reconcileNotes(stored, edited), "28 Nov 2026 17:52 Agent: Grok Confirmation received\n28 Nov 2026 18:01 Called them");
+  const older = "28 Nov 2026 09:00 Agent: Grok First line";
+  assert.equal(reconcileNotes("something else", stripAgentMarks(older), [older]), older);
 });
 
 test("the same company and role within 90 days is refused, and Wise is not Wise Owl", () => {

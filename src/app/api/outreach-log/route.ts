@@ -5,8 +5,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { signedIn, unauthorized, readJsonBody, invalidBody } from "@/lib/routeAuth";
 import { checkBurstLimit } from "@/lib/apiRateLimit";
 import { DEFAULT_TIMEZONE, dayKey } from "@/lib/planTime";
-import { agentName, readLoggedBy, requireAgentLoggedBy } from "@/lib/applicationFields";
-import { cameFromPage } from "@/lib/pageOnly";
+import { readLoggedBy } from "@/lib/applicationFields";
 
 export const runtime = "nodejs";
 
@@ -29,8 +28,7 @@ export async function POST(req: NextRequest) {
     if (typeof kind !== "string" || !(KINDS as readonly string[]).includes(kind)) {
       return NextResponse.json({ error: 'kind must be "linkedin_invite" or "linkedin_dm".' }, { status: 400 });
     }
-    const fromPage = cameFromPage(req.headers);
-    const logged = fromPage ? readLoggedBy(body.logged_by) : requireAgentLoggedBy(body.logged_by);
+    const logged = readLoggedBy(body.logged_by);
     if ("error" in logged) return NextResponse.json({ error: logged.error, field: "logged_by" }, { status: 400 });
     const note = typeof body.note === "string" ? body.note.replace(/\s+/g, " ").trim().slice(0, 300) : "";
     const today = dayKey(Date.now(), DEFAULT_TIMEZONE);
@@ -39,7 +37,7 @@ export async function POST(req: NextRequest) {
       kind,
       logged_on: today,
       note: note || null,
-      logged_by: agentName(logged.loggedBy) ?? (logged.loggedBy === "you" ? "you" : null),
+      logged_by: logged.loggedBy,
     });
     if (error && (error.code === "PGRST205" || error.code === "42P01" || error.code === "42703")) {
       return NextResponse.json({ error: MIGRATION_HINT, errorType: "needs_migration" }, { status: 503 });

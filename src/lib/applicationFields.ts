@@ -302,24 +302,6 @@ export function readLoggedBy(value: unknown): { loggedBy: string | null } | { er
   return { loggedBy: text };
 }
 
-/** The name an agent gave, or null when the write is the user's own ("you") or unnamed. */
-export function agentName(loggedBy: string | null | undefined): string | null {
-  if (!loggedBy || loggedBy === LOGGED_BY_YOU) return null;
-  return loggedBy;
-}
-
-/**
- * Agent and log writes name who wrote them. Missing, "you", or a bad value is a
- * refusal: a silent default hid which sweep overwrote a row.
- */
-export function requireAgentLoggedBy(value: unknown): { loggedBy: string } | { error: string } {
-  const read = readLoggedBy(value);
-  if ("error" in read) return read;
-  const name = agentName(read.loggedBy);
-  if (!name) return { error: 'logged_by is required. Send the name of the agent that is writing, such as "Grok".' };
-  return { loggedBy: name };
-}
-
 /** The badge's label, or null when the row was logged by its owner or nobody said. */
 export function loggedByBadge(loggedBy: unknown): string | null {
   if (typeof loggedBy !== "string") return null;

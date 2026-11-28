@@ -8,8 +8,7 @@ import { checkBurstLimit } from "@/lib/apiRateLimit";
 import { coldLeadDecision, readColdLead, type ColdContact } from "@/lib/coldLeads";
 import { readApplicationPages, type OrderableQuery } from "@/lib/applicationRows";
 import { DEFAULT_TIMEZONE, dayKey } from "@/lib/planTime";
-import { requireAgentLoggedBy } from "@/lib/applicationFields";
-import { cameFromPage } from "@/lib/pageOnly";
+import { readLoggedBy } from "@/lib/applicationFields";
 
 export const runtime = "nodejs";
 
@@ -33,10 +32,8 @@ export async function POST(req: NextRequest) {
     if (!body) return invalidBody();
     const read = readColdLead(body);
     if ("error" in read) return NextResponse.json({ error: read.error }, { status: 400 });
-    if (!cameFromPage(req.headers)) {
-      const logged = requireAgentLoggedBy(body.logged_by);
-      if ("error" in logged) return NextResponse.json({ error: logged.error, field: "logged_by" }, { status: 400 });
-    }
+    const logged = readLoggedBy(body.logged_by);
+    if ("error" in logged) return NextResponse.json({ error: logged.error, field: "logged_by" }, { status: 400 });
     const today = dayKey(Date.now(), DEFAULT_TIMEZONE);
     const { lead } = read;
 

@@ -61,10 +61,13 @@ Next.js 16 (App Router) · React 19 · TypeScript · Supabase (Postgres, Auth, R
 npm install
 # create .env.local with the variables listed under "Commands" in CLAUDE.md
 # (Supabase URL + publishable key, ANTHROPIC_API_KEY, KEY_ENCRYPTION_SECRET)
+# and, to see caller names on tracker rows, ADMIN_EMAILS (see .env.example)
 npm run dev                  # http://localhost:3000
 npm test                     # unit tests
 npm run build                # production build + type check
 ```
+
+`ADMIN_EMAILS` is a server-only, comma-separated list of account addresses. Matching ignores case. Those accounts see who logged a row and the older "Agent: …" marks stored in notes. Everyone else does not. The list is never sent to the browser.
 
 The schema lives in `supabase/migrations/`. `CLAUDE.md` documents the architecture, the honesty rules and the known gotchas in detail.
 

@@ -15,8 +15,7 @@ import { STATUS_LABELS, apiStatus, isLiveCompanyApplication, normalizeStatus } f
 import { formatDate } from "./formatDate.ts";
 
 export const LOG_DUPLICATE_DAYS = 90;
-// Kept so an older caller can still name the old default. /log no longer
-// applies it: a log write has to send logged_by (the agent's own name).
+// No longer applied. logged_by is optional; a missing one is stored as unnamed.
 export const LOG_DEFAULT_LOGGED_BY = "assistant";
 
 // The text fields the form may carry; anything else is refused, so a typo
@@ -101,7 +100,7 @@ export function readLogSource(value: unknown): { source: LogSource } | { error: 
   const refuse = (error: string) => ({ error, field: "source" as const, allowed: LOG_SOURCES });
   if (text === "tailored") return refuse(`source "tailored" is only for a CV made on the Tailor page, which saves its own application. Allowed here: "manual" or "cold-email". Send "manual", or leave source out.`);
   return refuse(
-    `source "${text.slice(0, 40)}" is not allowed. Allowed values: "manual" (the default: leave source out) or "cold-email". source says how the application was made, not where the job was found: put the job board or the agent's name in append_note or logged_by.`
+    `source "${text.slice(0, 40)}" is not allowed. Allowed values: "manual" (the default: leave source out) or "cold-email". source says how the application was made, not where the job was found: put the job board in append_note or logged_by.`
   );
 }
 

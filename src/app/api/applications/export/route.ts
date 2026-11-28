@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { signedIn, unauthorized, readJsonBody, invalidBody } from "@/lib/routeAuth";
+import { isAdminEmail } from "@/lib/admin";
+import { stripAgentMarks } from "@/lib/notePrivacy";
 
 // CSV export of the signed-in user's application tracker. RLS scopes the read;
 // no LLM call, so no burst limiter.
@@ -70,7 +72,8 @@ export async function POST(req: NextRequest) {
     if (!ids || ids.length === 0) return NextResponse.json({ error: "Nothing to export." }, { status: 400 });
     if (ids.length > MAX_APPLICATIONS) return NextResponse.json({ error: "Too many rows to export." }, { status: 400 });
     const position = new Map(ids.map((id, i) => [id, i]));
-    const { supabase, userId } = caller;
+    const { supabase, userId, email } = caller;
+    const admin = isAdminEmail(email);
     const { data: prof } = await supabase.from("profiles").select("is_unlimited").eq("id", userId).maybeSingle();
     const owner = prof?.is_unlimited === true;
     const columns = owner ? [...COLUMNS, STYLE_COLUMN] : COLUMNS;
@@ -83,11 +86,16 @@ export async function POST(req: NextRequest) {
     }
     const slug = (typeof body.label === "string" ? body.label : "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40);
     const chosen = (rows ?? []).filter((r) => position.has(r.id as string)).sort((a, b) => (position.get(a.id as string) ?? 0) - (position.get(b.id as string) ?? 0));
-    return csvResponse(chosen, columns, ["applications", ...(slug ? [slug] : [])]);
+    return csvResponse(admin ? chosen : chosen.map(hideNotes), columns, ["applications", ...(slug ? [slug] : [])]);
   } catch (err) {
     console.error("applications export error:", err instanceof Error ? err.message : "Unknown error");
     return NextResponse.json({ error: "Could not export your applications" }, { status: 500 });
   }
+}
+
+function hideNotes(row: Record<string, unknown>): Record<string, unknown> {
+  if (typeof row.notes !== "string") return row;
+  return { ...row, notes: stripAgentMarks(row.notes) };
 }
 
 function csvResponse(rows: Record<string, unknown>[], columns: { header: string; key: string }[], nameParts: string[]): NextResponse {
@@ -111,7 +119,8 @@ export async function GET(req: NextRequest) {
   try {
     const caller = await signedIn();
     if (!caller) return unauthorized();
-    const { supabase, userId } = caller;
+    const { supabase, userId, email } = caller;
+    const admin = isAdminEmail(email);
 
     const params = new URL(req.url).searchParams;
     const status = params.get("status");
@@ -174,7 +183,7 @@ export async function GET(req: NextRequest) {
     }
     if (style) nameParts.push(`style-${style}`);
 
-    return csvResponse(matching, columns, nameParts);
+    return csvResponse(admin ? matching : matching.map(hideNotes), columns, nameParts);
   } catch (err) {
     console.error("applications export error:", err instanceof Error ? err.message : "Unknown error");
     return NextResponse.json({ error: "Could not export your applications" }, { status: 500 });
