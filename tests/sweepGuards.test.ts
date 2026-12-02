@@ -211,6 +211,8 @@ test("Submitted, unconfirmed sits on the Applied tab and outside confirmed count
     { id: "u", status: "submitted_unconfirmed", date_applied: TODAY, source: "manual" },
     { id: "a", status: "applied", date_applied: TODAY, source: "manual" },
     { id: "c", status: "applied", date_applied: TODAY, source: "cold-email" },
+    { id: "cb", status: "withdrawn", date_applied: TODAY, source: "cold-email" },
+    { id: "cs", status: "saved", date_applied: TODAY, source: "cold-email" },
     { id: "s", status: "screening", date_applied: TODAY, source: "tailored" },
     { id: "y", status: "applied", date_applied: "2026-11-01", source: "manual" },
   ];
@@ -219,7 +221,7 @@ test("Submitted, unconfirmed sits on the Applied tab and outside confirmed count
   assert.equal(counts.daily.confirmed_today, 2, "applied and screening today, not the unconfirmed row and not the cold email");
   assert.equal(counts.daily.unconfirmed_today, 1);
   assert.equal(counts.daily.unconfirmed_open, 1);
-  assert.equal(counts.daily.cold_emails_today, 1);
+  assert.equal(counts.daily.cold_emails_today, 1, "bounced (withdrawn) and draft (saved) cold emails do not count toward today's delivered target");
   assert.equal(counts.daily.confirmed_target, 15);
   assert.equal(counts.daily.cold_emails_target, 20);
   assert.equal(counts.daily.linkedin_invites_today, null);

@@ -109,7 +109,7 @@ export function dailyTargets(rows: readonly DailyRow[], today: string, outreach:
     }
     if (!onDay(row.date_applied, today)) continue;
     if (row.source === "cold-email") {
-      cold++;
+      if (status && status !== "saved" && status !== "withdrawn") cold++;
       continue;
     }
     if (isConfirmedApplication(row.status)) confirmed++;
