@@ -12,6 +12,7 @@ import { FOLLOWUP_ERROR, followupTooEarly, readLoggedBy, validateEditable } from
 import { MAX_APPLICATIONS, readApplicationPages, type OrderableQuery } from "@/lib/applicationRows";
 import { triageForUser, withTriage } from "@/lib/applicationTriage";
 import {
+  checkCvAbTag,
   guardNewApplication,
   logFormFingerprint,
   readForce,
@@ -39,6 +40,12 @@ import {
 // were sent, in ONE multipart request — the row, its job description, a stamped note, the
 // CV (`cv`) and the cover letter (`cover_letter`), stored like /api/applications/cv stores
 // them. Answers { ok, id, sentCv, sentCoverLetter }.
+//
+// A row that is not a cold email must send cv_reference with an A/B letter
+// ("<file>.pdf | AB:A", lib/applicationLog checkCvAbTag). Missing it is a 422
+// cv_ab_tag_required. allow_untagged=1 saves the row and answers warning "untagged_cv".
+// Cold email (source "cold-email", or a role that starts "Cold email") is not checked.
+// The in-app "+ Add application" form posts to /api/applications and is not part of this.
 //
 // All or nothing: the files are checked before anything is written, stored under the new
 // row's id, and the row is inserted with them in one insert; a failure after a file was
@@ -179,6 +186,15 @@ async function logApplication(req: NextRequest) {
     }
     if (uploads.reduce((n, u) => n + u.bytes.length, 0) > MAX_FILE_BYTES) return NextResponse.json({ error: TOO_LARGE }, { status: 400 });
 
+    // After the field and file checks, so those stay 400. Before any read or write.
+    const cvTag = checkCvAbTag({
+      source: source.source,
+      role: fields.role ?? null,
+      cvReference: body.cv_reference,
+      allowUntagged: body.allow_untagged,
+    });
+    if (!cvTag.ok) return NextResponse.json({ error: cvTag.error, hint: cvTag.hint }, { status: 422 });
+
     // The same company and role in the last 90 days, and the company-wide live
     // cap. force=1 still overrides the same-role duplicate; the cap also needs
     // force_reason. One live application is a warning on the saved row.
@@ -267,6 +283,7 @@ async function logApplication(req: NextRequest) {
       id,
       user_id: userId,
       source: source.source,
+      cv_reference: cvTag.cvReference,
       notes,
       job_description: jobDescription || null,
       tailored_cv: withTriage(logged.loggedBy ? { loggedBy: logged.loggedBy } : null, triage),
@@ -300,12 +317,15 @@ async function logApplication(req: NextRequest) {
       console.error("applications log insert error:", insertError.code ?? "unknown", insertError.message);
       return NextResponse.json({ error: SAVE_FAILED }, { status: 500 });
     }
+    // allow_untagged reports untagged_cv. A missing-column sentence is kept only
+    // when that is the only warning, so the caller can still read the tag warning.
+    const responseWarning = cvTag.warning ?? warning;
     return NextResponse.json({
       ok: true,
       id,
       sentCv: publicSentCv(records.cv ?? null),
       sentCoverLetter: publicSentCv(records.cover_letter ?? null),
-      ...(warning ? { warning } : {}),
+      ...(responseWarning ? { warning: responseWarning } : {}),
       ...(companyWarning ? { companyWarning } : {}),
     });
   } catch (err) {

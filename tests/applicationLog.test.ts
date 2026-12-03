@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  LOG_DUPLICATE_DAYS, duplicateMessage, findRecentDuplicate, logFormFingerprint, readForce, readLogForm, readLogSource, windowStart, type FormEntry, type LoggedRow,
+  CV_AB_TAG_HINT, LOG_DUPLICATE_DAYS, checkCvAbTag, duplicateMessage, findRecentDuplicate, logFormFingerprint, readForce, readLogForm, readLogSource, windowStart, type FormEntry, type LoggedRow,
 } from "../src/lib/applicationLog.ts";
 import { displayFileName, ownsPath, readSentDoc, sentCvPath } from "../src/lib/sentCv.ts";
 
@@ -26,6 +26,71 @@ test("the form: known text fields, cv and cover_letter as files, nothing else", 
     [{ name: "role", value: "A" }, { name: "role", value: "B" }],
   ];
   for (const entries of bad) assert.ok("error" in readLogForm(entries), JSON.stringify(entries));
+});
+
+test("the form accepts cv_reference and allow_untagged", () => {
+  const ok = readLogForm([
+    { name: "company_name", value: "Sage" },
+    { name: "cv_reference", value: "Alex_Morgan_CV.pdf | AB:A" },
+    { name: "allow_untagged", value: "1" },
+  ]);
+  assert.deepEqual(ok, {
+    body: { company_name: "Sage", cv_reference: "Alex_Morgan_CV.pdf | AB:A", allow_untagged: "1" },
+    files: [],
+  });
+});
+
+const TAG = "Alex_Morgan_CV.pdf | AB:A";
+const manual = { source: "manual" as const, role: "Graduate Engineer" };
+
+test("cv_reference: a valid A/B tag is stored", () => {
+  assert.deepEqual(checkCvAbTag({ ...manual, cvReference: `  ${TAG}  ` }), { ok: true, cvReference: TAG });
+  assert.equal(checkCvAbTag({ ...manual, cvReference: "notes.docx | AB:B" }).ok, true);
+  assert.equal(checkCvAbTag({ ...manual, cvReference: "AB:Z" }).ok, true);
+  // A second letter is not a word boundary, and a lower-case letter is not a variant.
+  assert.equal(checkCvAbTag({ ...manual, cvReference: "file.pdf | AB:AB" }).ok, false);
+  assert.equal(checkCvAbTag({ ...manual, cvReference: "file.pdf | ab:a" }).ok, false);
+});
+
+test("cv_reference: missing or with no A/B letter is refused", () => {
+  for (const cvReference of [undefined, null, "", "   ", "Alex_Morgan_CV.pdf"]) {
+    const result = checkCvAbTag({ ...manual, cvReference });
+    assert.deepEqual(result, { ok: false, error: "cv_ab_tag_required", hint: CV_AB_TAG_HINT });
+  }
+  assert.equal(CV_AB_TAG_HINT, "cv_reference must look like '<file>.pdf | AB:A'");
+});
+
+test("cv_reference: a cold email is exempt", () => {
+  assert.deepEqual(checkCvAbTag({ source: "cold-email", role: "Engineer", cvReference: undefined }), { ok: true, cvReference: null });
+  assert.deepEqual(checkCvAbTag({ source: "cold_email", role: "Engineer", cvReference: "  " }), { ok: true, cvReference: null });
+  // A hand-logged title, whatever the source. The tag is not required; a value sent is kept.
+  assert.deepEqual(
+    checkCvAbTag({ source: "manual", role: "Cold email — Acme", cvReference: undefined }),
+    { ok: true, cvReference: null }
+  );
+  const kept = checkCvAbTag({ source: "manual", role: "cold-email to Acme", cvReference: "plain.pdf" });
+  assert.equal(kept.ok && kept.cvReference, "plain.pdf");
+  assert.equal("warning" in checkCvAbTag({ source: "cold-email", role: "Engineer", allowUntagged: "1" }), false);
+});
+
+test("cv_reference: allow_untagged=1 saves and warns", () => {
+  assert.deepEqual(checkCvAbTag({ ...manual, cvReference: "", allowUntagged: "1" }), {
+    ok: true,
+    cvReference: null,
+    warning: "untagged_cv",
+  });
+  assert.deepEqual(checkCvAbTag({ ...manual, cvReference: "Alex_Morgan_CV.pdf", allowUntagged: "1" }), {
+    ok: true,
+    cvReference: "Alex_Morgan_CV.pdf",
+    warning: "untagged_cv",
+  });
+  // A real tag does not warn, and any other value still refuses.
+  const tagged = checkCvAbTag({ ...manual, cvReference: TAG, allowUntagged: "1" });
+  assert.equal(tagged.ok, true);
+  assert.equal("warning" in tagged, false);
+  assert.equal(checkCvAbTag({ ...manual, cvReference: undefined, allowUntagged: "0" }).ok, false);
+  const yes = checkCvAbTag({ ...manual, cvReference: undefined, allowUntagged: "yes" });
+  assert.equal(yes.ok && yes.warning, "untagged_cv");
 });
 
 test("source: by hand or a cold email; tailored rows come from /app", () => {
