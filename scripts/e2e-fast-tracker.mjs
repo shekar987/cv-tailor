@@ -41,7 +41,7 @@ try {
 
   // The sweep's one call: the row, its JD, a note and the CV it sent.
   const fd = new FormData();
-  for (const [k, v] of Object.entries({ company_name: "Made Up Sage", role: "Graduate Engineer", date_applied: "2026-11-11", job_description: "Graduate Engineer at Made Up Sage. Python and PostgreSQL.", append_note: "Applied on the careers site", logged_by: "Claude sweep" })) fd.append(k, v);
+  for (const [k, v] of Object.entries({ company_name: "Made Up Sage", role: "Graduate Engineer", date_applied: "2026-11-11", job_description: "Graduate Engineer at Made Up Sage. Python and PostgreSQL.", append_note: "Applied on the careers site", logged_by: "Claude sweep", cv_reference: "Alex Tester CV.pdf | AB:A" })) fd.append(k, v);
   fd.append("cv", new Blob([CV_PDF], { type: "application/pdf" }), "Alex Tester CV.pdf");
   const logged = await (await fetch(`${BASE}/api/applications/log`, { method: "POST", headers: { cookie }, body: fd })).json();
   check("one call logs the row with its CV", typeof logged.id === "string" && logged.sentCv?.fileName === "Alex Tester CV.pdf", JSON.stringify(logged).slice(0, 120));

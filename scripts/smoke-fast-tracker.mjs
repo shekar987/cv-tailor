@@ -30,6 +30,7 @@ function pdfBytes(lines) {
   return new Uint8Array(doc.output("arraybuffer"));
 }
 const CV_PDF = pdfBytes(["Alex Tester", "alex.tester@example.com", "Software Engineer at Northwind Apps", "Built REST APIs in Python and PostgreSQL for 40,000 users.", "Wrote tests with pytest; shipped weekly."]);
+const CV_REF = "Alex Tester CV.pdf | AB:A";
 const LETTER_TXT = new TextEncoder().encode("Dear Hiring Team,\n\nI am applying for the Graduate Engineer role at Smoke Sage Ltd. I built REST APIs in Python.\n\nKind regards,\nAlex Tester\n");
 
 const users = [];
@@ -198,10 +199,10 @@ try {
   // ── Step 4: one-call logging ─────────────────────────────────────────────────
   const cvFile = { bytes: CV_PDF, type: "application/pdf", name: "Alex Tester CV.pdf" };
   const letterFile = { bytes: LETTER_TXT, type: "text/plain", name: "Cover letter.txt" };
-  const logged = await a.form("/api/applications/log", { company_name: "Smoke Sage Ltd", role: "Graduate Engineer", date_applied: "2026-11-11", job_description: "Graduate Engineer at Smoke Sage. Python and PostgreSQL.", append_note: "Applied on the careers site", logged_by: "Claude sweep" }, { cv: cvFile });
+  const logged = await a.form("/api/applications/log", { company_name: "Smoke Sage Ltd", role: "Graduate Engineer", date_applied: "2026-11-11", job_description: "Graduate Engineer at Smoke Sage. Python and PostgreSQL.", append_note: "Applied on the careers site", logged_by: "Claude sweep", cv_reference: CV_REF }, { cv: cvFile });
   check("log: one call makes the row with its CV", logged.status === 200 && typeof logged.body.id === "string" && logged.body.sentCv?.fileName === "Alex Tester CV.pdf" && logged.body.sentCoverLetter === null, JSON.stringify(logged.body).slice(0, 160));
   const row = await detail(logged.body.id);
-  check("log: the row holds the JD, the stamped note, the CV and its text", row.job_description?.startsWith("Graduate Engineer") && /^\d{1,2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2} Applied on the careers site$/.test(row.notes) && row.sent_cv?.fileName === "Alex Tester CV.pdf" && /REST APIs/.test(row.sent_cv?.text ?? ""));
+  check("log: the row holds the JD, the stamped note, the CV, its text and the A/B tag", row.job_description?.startsWith("Graduate Engineer") && /^\d{1,2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2} Applied on the careers site$/.test(row.notes) && row.sent_cv?.fileName === "Alex Tester CV.pdf" && /REST APIs/.test(row.sent_cv?.text ?? "") && row.cv_reference === CV_REF);
   const download = await a.raw(`/api/applications/cv?id=${logged.body.id}`);
   const bytes = new Uint8Array(await download.arrayBuffer());
   check("log: the stored CV downloads byte for byte", download.status === 200 && bytes.length === CV_PDF.length && bytes.every((v, i) => v === CV_PDF[i]));
@@ -209,9 +210,9 @@ try {
   check("log: the list marks the CV and who logged it", listRow?.sent_cv_name === "Alex Tester CV.pdf" && listRow?.logged_by === "Claude sweep" && listRow?.status === "Applied");
   check("log: another user can't read the file", (await b.raw(`/api/applications/cv?id=${logged.body.id}`)).status === 404);
 
-  const dup = await a.form("/api/applications/log", { company_name: "Smoke Sage Ltd.", role: "Graduate Engineer - London", date_applied: "2026-11-12" }, { cv: cvFile });
+  const dup = await a.form("/api/applications/log", { company_name: "Smoke Sage Ltd.", role: "Graduate Engineer - London", date_applied: "2026-11-12", cv_reference: CV_REF }, { cv: cvFile });
   check("log: the same company and role within 90 days is a 409 naming the row", dup.status === 409 && dup.body.error === "duplicate" && dup.body.existing?.id === logged.body.id && dup.body.existing?.has_sent_cv === true, JSON.stringify(dup.body).slice(0, 160));
-  const forced = await a.form("/api/applications/log", { company_name: "Smoke Sage Ltd", role: "Graduate Engineer", date_applied: "2026-11-12", force: "1" });
+  const forced = await a.form("/api/applications/log", { company_name: "Smoke Sage Ltd", role: "Graduate Engineer", date_applied: "2026-11-12", force: "1", cv_reference: CV_REF });
   check("log: force=1 logs it again", forced.status === 200 && forced.body.id !== logged.body.id);
   const defaultBy = (await a.call("/api/applications")).body.applications.find((r) => r.id === forced.body.id);
   check("log: an unnamed logger is 'assistant'", defaultBy?.logged_by === "assistant");
@@ -230,7 +231,11 @@ try {
     check(`log: ${name} is a 400 and saves nothing`, res.status === 400 && (await a.call("/api/applications?lite=1&q=smoke%20bad")).body.applications.length === 0, `${res.status} ${JSON.stringify(res.body).slice(0, 100)}`);
   }
 
-  const withLetter = await a.form("/api/applications/log", { company_name: "Smoke Letter Ltd", role: "Backend Engineer", date_applied: "2026-11-12" }, { cv: cvFile, cover_letter: letterFile });
+  const untagged = await a.form("/api/applications/log", { company_name: "Smoke Untagged Ltd", role: "Engineer", date_applied: "2026-11-12" });
+  check("log: a non-cold row with no A/B tag is a 422 and saves nothing", untagged.status === 422 && untagged.body.error === "cv_ab_tag_required" && /AB:A/.test(untagged.body.hint ?? "") && (await a.call("/api/applications?lite=1&q=smoke%20untagged")).body.applications.length === 0, `${untagged.status} ${JSON.stringify(untagged.body).slice(0, 120)}`);
+  const cold = await a.form("/api/applications/log", { company_name: "Smoke Cold Ltd", role: "Cold email — hiring", source: "cold-email", date_applied: "2026-11-12" });
+  check("log: a cold email needs no A/B tag", cold.status === 200 && typeof cold.body.id === "string" && !cold.body.warning, `${cold.status} ${JSON.stringify(cold.body).slice(0, 120)}`);
+  const withLetter = await a.form("/api/applications/log", { company_name: "Smoke Letter Ltd", role: "Backend Engineer", date_applied: "2026-11-12", cv_reference: CV_REF }, { cv: cvFile, cover_letter: letterFile });
   if (withLetter.status === 503) {
     check("log: a cover letter names the migration, and nothing is left behind", withLetter.body.errorType === "needs_migration" && /20261112120000/.test(withLetter.body.error) && (await a.call("/api/applications?lite=1&q=smoke%20letter")).body.applications.length === 0);
     skipped("log with a cover letter");
@@ -241,8 +246,8 @@ try {
   }
 
   const lkey = crypto.randomUUID();
-  const l1 = await a.form("/api/applications/log", { company_name: "Smoke Retry Ltd", role: "Engineer", date_applied: "2026-11-12" }, { cv: cvFile }, { "Idempotency-Key": lkey });
-  const l2 = await a.form("/api/applications/log", { role: "Engineer", company_name: "Smoke Retry Ltd", date_applied: "2026-11-12" }, { cv: cvFile }, { "Idempotency-Key": lkey });
+  const l1 = await a.form("/api/applications/log", { company_name: "Smoke Retry Ltd", role: "Engineer", date_applied: "2026-11-12", cv_reference: CV_REF }, { cv: cvFile }, { "Idempotency-Key": lkey });
+  const l2 = await a.form("/api/applications/log", { role: "Engineer", company_name: "Smoke Retry Ltd", date_applied: "2026-11-12", cv_reference: CV_REF }, { cv: cvFile }, { "Idempotency-Key": lkey });
   const retried = (await a.call("/api/applications?lite=1&q=smoke%20retry")).body.applications;
   check("log: a retry never makes a second row (replayed, or a 409 naming the first)", l1.status === 200 && retried.length === 1 && ((l2.status === 200 && l2.body.id === l1.body.id) || (l2.status === 409 && l2.body.existing?.id === l1.body.id)), `${l2.status}`);
 
