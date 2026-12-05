@@ -10,6 +10,8 @@
 // rules' (lib/companyRules sameCompany / sameRole): the whole name and the whole title,
 // so "Wise" is not "Wise Owl Consulting" and "Software Engineer" is not "Software
 // Engineer in Test"; a place after the title ("- London") is not part of it.
+// A row that is not a cold email must name the CV file and its A/B letter
+// (checkCvAbTag); a cold email is left alone.
 import { sameCompany, sameRole } from "./companyRules.ts";
 import { STATUS_LABELS, apiStatus, isLiveCompanyApplication, normalizeStatus } from "./tracker.ts";
 import { formatDate } from "./formatDate.ts";
@@ -36,6 +38,10 @@ export const LOG_TEXT_FIELDS = [
   "deadline_note",
   "force",
   "force_reason",
+  // The file that was sent and its A/B letter ("<file>.pdf | AB:A"). allow_untagged=1
+  // saves a non-cold row without one and warns, instead of refusing.
+  "cv_reference",
+  "allow_untagged",
 ] as const;
 export const LOG_FILE_FIELDS = ["cv", "cover_letter"] as const;
 export type LogFileField = (typeof LOG_FILE_FIELDS)[number];
@@ -344,6 +350,46 @@ function isColdEmailRow(row: { source?: string | null; role?: string | null }): 
   if (source === "cold-email") return true;
   const role = typeof row.role === "string" ? row.role.trim().toLowerCase().replace(/-/g, " ").replace(/\s+/g, " ") : "";
   return role.startsWith("cold email");
+}
+
+// The CV A/B experiment: a logged application that is not a cold email must name
+// the file and the letter ("<file>.pdf | AB:A"). On 28 Nov, 2 Dec and 3 Dec the
+// rows were saved with cv_reference empty, and the caller was not told.
+// Same cap as a tailored row (POST /api/applications). The tag is judged on the
+// text that will be stored, so a longer value cannot pass and then be cut short of it.
+export const CV_REFERENCE_MAX = 200;
+export const CV_AB_TAG_RE = /AB:[A-Z]\b/;
+export const CV_AB_TAG_HINT = "cv_reference must look like '<file>.pdf | AB:A'";
+
+export type CvAbTagResult =
+  | { ok: true; cvReference: string | null; warning?: "untagged_cv" }
+  | { ok: false; error: "cv_ab_tag_required"; hint: string };
+
+function cvReferenceValue(value: unknown): { stored: string | null; tagged: boolean } {
+  if (typeof value !== "string") return { stored: null, tagged: false };
+  const full = value.trim();
+  if (!full) return { stored: null, tagged: false };
+  const stored = full.slice(0, CV_REFERENCE_MAX);
+  return { stored, tagged: CV_AB_TAG_RE.test(stored) };
+}
+
+/**
+ * Whether this log may be saved, and the cv_reference to store.
+ * Cold email (source "cold-email", or a role that starts "Cold email") is not
+ * part of the experiment. Anything else needs a non-empty reference matching
+ * /AB:[A-Z]\b/, unless allow_untagged is 1 (then it saves with warning "untagged_cv").
+ */
+export function checkCvAbTag(input: {
+  source?: string | null;
+  role?: string | null;
+  cvReference?: unknown;
+  allowUntagged?: unknown;
+}): CvAbTagResult {
+  const { stored, tagged } = cvReferenceValue(input.cvReference);
+  if (isColdEmailRow({ source: input.source, role: input.role })) return { ok: true, cvReference: stored };
+  if (tagged) return { ok: true, cvReference: stored };
+  if (readForce(input.allowUntagged)) return { ok: true, cvReference: stored, warning: "untagged_cv" };
+  return { ok: false, error: "cv_ab_tag_required", hint: CV_AB_TAG_HINT };
 }
 
 /**

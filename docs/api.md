@@ -72,6 +72,35 @@ A filter narrows `total` and the pages to the matching rows.
 - Send an `Idempotency-Key` header (a fresh UUID per intended write) so a retry
   after a timeout returns the first answer instead of writing twice.
 
+## Logging one application — `POST /api/applications/log`
+
+Multipart. One call creates the tracker row and, when sent, stores the files
+`cv` and `cover_letter`. Text fields: `company_name`, `role`, `status`,
+`date_applied`, `followup_date`, `salary`, `source` (`manual`, the default, or
+`cold-email`), `job_description`, `append_note`, `logged_by`,
+`applied_from_email`, `next_deadline`, `deadline_note`, `force`,
+`force_reason`, `cv_reference`, `allow_untagged`. An unknown field is a 400.
+
+`cv_reference` is required when the row is not a cold email. A cold email is
+`source` `cold-email`, or a role that starts with "Cold email". Every other
+row must send a non-empty `cv_reference` matching `/AB:[A-Z]\b/`, the file
+that was sent and its A/B letter:
+
+```
+Alex_Morgan_CV.pdf | AB:A
+```
+
+Without that tag the call is **422**:
+
+```json
+{ "error": "cv_ab_tag_required", "hint": "cv_reference must look like '<file>.pdf | AB:A'" }
+```
+
+Nothing is saved. `allow_untagged=1` saves the row anyway and the response
+includes `"warning": "untagged_cv"`. The value is stored on
+`applications.cv_reference` (200 characters). Cold-email rows are not checked.
+The in-app "+ Add application" form does not use this route.
+
 ---
 
 ## POST /api/check/outreach (JH-7, 26 Nov 2026)

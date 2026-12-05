@@ -68,7 +68,7 @@ try {
   const coldBody = await cold.json().catch(() => ({}));
   check("the cold-email route reports it and inserts nothing", cold.status === 503 || (Array.isArray(coldBody.problems) && coldBody.problems.length === 1 && (coldBody.inserted ?? []).length === 0), `${cold.status} ${json(coldBody).slice(0, 160)}`);
   check("none of that created a row", (await count()) === 0, `${await count()}`);
-  const ok = await log({ ...GOOD, source: "manual", append_note: "Applied on the company site", logged_by: "Smoke test" });
+  const ok = await log({ ...GOOD, source: "manual", append_note: "Applied on the company site", logged_by: "Smoke test", cv_reference: "Harbourline_CV.pdf | AB:A" });
   check("a good log still saves", ok.status === 200 && !!ok.body.id, `${ok.status} ${json(ok.body).slice(0, 120)}`);
   const rename = await a.call("/api/applications", { method: "PUT", body: json({ id: ok.body.id, company_name: "undefined" }) });
   check("a row can't be renamed to it", rename.status === 400 && (await rename.json()).field === "company_name");
