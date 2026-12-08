@@ -47,6 +47,7 @@ export default function LoginPage() {
   const [checkInbox, setCheckInbox]   = useState(false)
   const [resetLoading, setResetLoading] = useState(false)
   const [resetSent, setResetSent]     = useState(false)
+  const [showPassword, setShowPassword] = useState(false)
 
   useEffect(() => {
     if (new URLSearchParams(window.location.search).get('mode') === 'signup') {
@@ -276,17 +277,31 @@ export default function LoginPage() {
             )}
           </div>
           <label className="authLabel">
-            <Input
-              id="password"
-              variant="auth"
-              type="password"
-              value={password}
-              onChange={e => setPassword(e.target.value)}
-              placeholder={mode === 'signup' ? 'At least 8 characters' : ''}
-              required
-              autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-            />
+            <div className="authPasswordWrap">
+              <Input
+                id="password"
+                variant="auth"
+                type={showPassword ? 'text' : 'password'}
+                value={password}
+                onChange={e => setPassword(e.target.value)}
+                required
+                autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                minLength={mode === 'signup' ? 8 : undefined}
+                aria-describedby={mode === 'signup' ? 'password-help' : undefined}
+              />
+              <button
+                type="button"
+                className="authEyeBtn"
+                aria-label={showPassword ? 'Hide password' : 'Show password'}
+                onClick={() => setShowPassword(p => !p)}
+              >
+                {showPassword ? 'Hide' : 'Show'}
+              </button>
+            </div>
           </label>
+          {mode === 'signup' && (
+            <p id="password-help" className="authHelp">At least 8 characters.</p>
+          )}
 
           {error && (
             <StatusText role="alert" className="msgBelow">{error}</StatusText>

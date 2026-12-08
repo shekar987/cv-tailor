@@ -1842,8 +1842,8 @@ button.claimChip:focus-visible { outline: none; box-shadow: var(--focus-ring); }
   margin-bottom: var(--space-6);
 }
 .authToggle button {
-  flex: 0 0 auto;
-  min-height: 36px;
+  flex: 1 1 0;
+  min-height: 44px;
   font-size: var(--text-sm);
   font-weight: 600;
   background: transparent;
@@ -1908,8 +1908,38 @@ button.claimChip:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 .authLinkBtn:hover:not(:disabled) { color: var(--amber-bright); }
 .authLinkBtn:disabled { opacity: 0.5; cursor: not-allowed; }
 .authForgotRow { display: flex; justify-content: flex-end; margin-top: var(--space-2); }
-.authForgot { font-size: var(--text-sm); color: var(--muted); text-decoration-color: var(--border-strong); }
+.authForgot { font-size: var(--text-sm); color: var(--muted); text-decoration-color: var(--border-strong); display: inline-flex; align-items: center; min-height: 44px; }
 .authForgot:hover:not(:disabled) { color: var(--text); text-decoration-color: var(--amber); }
+
+.authPasswordWrap { position: relative; }
+.authPasswordWrap .authInput { padding-right: 56px; }
+.authEyeBtn {
+  position: absolute;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  width: 52px;
+  min-width: 44px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: 0;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  cursor: pointer;
+  border-radius: 0 var(--r-sm) var(--r-sm) 0;
+}
+.authEyeBtn:hover { color: var(--text); }
+.authEyeBtn:focus-visible { outline: var(--focus-ring); outline-offset: -2px; }
+.authHelp {
+  font-size: var(--text-sm);
+  color: var(--muted);
+  margin: var(--space-1) 0 0;
+}
+
 .authSubmit { margin-top: var(--space-5); }
 .authStrong { color: var(--text); }
 
@@ -2169,9 +2199,9 @@ button.claimChip:focus-visible { outline: none; box-shadow: var(--focus-ring); }
   border-top: 1px solid var(--border);
 }
 .lpFooterLinks { display: flex; gap: var(--space-4); flex-wrap: wrap; }
-.lpFooterLinks a { color: var(--muted); text-decoration: none; transition: color var(--duration-fast) var(--ease); }
+.lpFooterLinks a { color: var(--muted); text-decoration: none; transition: color var(--duration-fast) var(--ease); min-height: 44px; padding: 12px 8px; display: inline-flex; align-items: center; }
 .lpFooterLinks a:hover { color: var(--text); text-decoration: underline; }
-.lpFooterCredit a { color: var(--text-subtle); text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; transition: color var(--duration-fast) var(--ease); }
+.lpFooterCredit a { color: var(--text-subtle); text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; transition: color var(--duration-fast) var(--ease); min-height: 44px; padding: 12px 8px; display: inline-flex; align-items: center; }
 .lpFooterCredit a:hover { color: var(--amber-bright); text-decoration-color: currentColor; }
 .lpFooterCredit a:active { color: var(--amber); }
 
@@ -2239,7 +2269,7 @@ button.claimChip:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 }
 .legalTodo strong { color: var(--amber); }
 .legalFoot { margin-top: var(--space-10); }
-.authLegal a { color: var(--text-subtle); text-decoration-color: var(--border-strong); text-underline-offset: 3px; }
+.authLegal a { color: var(--text-subtle); text-decoration-color: var(--border-strong); text-underline-offset: 3px; display: inline-flex; align-items: center; min-height: 44px; }
 .authLegal a:hover { color: var(--amber-bright); text-decoration-color: currentColor; }
 
 /* ── Application tracker (/applications) ────────────────────────────────────
