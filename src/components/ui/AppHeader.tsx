@@ -8,32 +8,29 @@ import { clearAllWorkspaces } from "@/lib/workspace";
 import { clearAllPrepProgress } from "@/lib/prepProgress";
 import { clearAllGameCounts } from "@/lib/games/pick";
 import Wordmark from "./Wordmark";
+import Icon from "./Icon";
 import FirstRunBanner from "@/components/FirstRunBanner";
 
 // The one header for every signed-in page. Previously each page hand-wrote
 // its own bar and they drifted: Sign out existed only on /app, Applications
 // was linked only from /app, and three pages had no <h1>.
 //
-// The nav renders immediately — these pages sit behind the auth middleware,
-// so there is always a session — and only the account chip waits for it.
-// That removes the bar popping in after load, and keeps Sign out reachable
-// for an account whose provider released no email address (the chip then
-// shows no initial but still opens).
-//
-// Four sections in the bar; the account's initial opens a small menu with
-// Settings and Sign out, so a destructive action never sits as a sibling of
-// Tailor and Applications. At phone width the whole list, Settings and Sign
-// out included, sits behind one Menu button. Under the bar, the page's title
-// and tagline sit on the dossier's left rule.
+// JH-14: four primary links (Tailor, Applications, Interviews, My CV) with a
+// "More" dropdown holding the power tools (To do, Schedule, Auto-apply) and a
+// visible Settings link with the sliders icon on desktop. At phone width the
+// whole list sits behind one Menu button as before.
 
-const NAV = [
-  { href: "/app/actions", label: "To do" },
-  { href: "/app/next", label: "Schedule" },
+const NAV_PRIMARY = [
   { href: "/app", label: "Tailor" },
   { href: "/applications", label: "Applications" },
-  { href: "/interviews", label: "Interview" },
-  { href: "/agent", label: "Auto-apply" },
+  { href: "/interviews", label: "Interviews" },
   { href: "/customize", label: "My CV" },
+];
+
+const NAV_MORE = [
+  { href: "/app/actions", label: "To do" },
+  { href: "/app/next", label: "Schedule" },
+  { href: "/agent", label: "Auto-apply" },
 ];
 
 export default function AppHeader({
@@ -63,6 +60,11 @@ export default function AppHeader({
   const [accountOpen, setAccountOpen] = useState(false);
   const accountRef = useRef<HTMLDivElement>(null);
   const accountBtnRef = useRef<HTMLButtonElement>(null);
+  // The More dropdown: desktop-only, same open/close discipline.
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreRef = useRef<HTMLDivElement>(null);
+  const moreBtnRef = useRef<HTMLButtonElement>(null);
+
   function closeMenu(refocus = false) {
     setOpen(false);
     if (refocus) menuBtnRef.current?.focus();
@@ -94,6 +96,25 @@ export default function AppHeader({
     };
   }, [accountOpen]);
 
+  useEffect(() => {
+    if (!moreOpen) return;
+    function onDown(e: MouseEvent) {
+      if (moreRef.current && !moreRef.current.contains(e.target as Node)) setMoreOpen(false);
+    }
+    function onKey(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        setMoreOpen(false);
+        moreBtnRef.current?.focus();
+      }
+    }
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [moreOpen]);
+
   async function handleSignOut() {
     if (signingOut) return;
     setSigningOut(true);
@@ -106,6 +127,7 @@ export default function AppHeader({
     await supabase.auth.signOut({ scope: "local" });
     setOpen(false);
     setAccountOpen(false);
+    setMoreOpen(false);
     router.refresh();
     router.push("/auth/login");
   }
@@ -141,7 +163,8 @@ export default function AppHeader({
           </button>
           {open && <div className="appBarScrim" onClick={() => closeMenu()} aria-hidden="true" />}
           <nav id="appBarNav" className={"appBarActions" + (open ? " open" : "")} aria-label="Main">
-            {NAV.map((item) => (
+            {/* Four primary links — always visible */}
+            {NAV_PRIMARY.map((item) => (
               <Link
                 key={item.href}
                 href={item.href}
@@ -152,7 +175,57 @@ export default function AppHeader({
                 {item.label}
               </Link>
             ))}
-            {/* On a phone the whole list is the menu; on a desktop these two live under the account chip. */}
+            {/* More dropdown — desktop only */}
+            <div className="appBarMore appBarDesktopOnly" ref={moreRef}>
+              <button
+                ref={moreBtnRef}
+                type="button"
+                className="customizeLink"
+                aria-expanded={moreOpen}
+                aria-haspopup="menu"
+                onClick={() => setMoreOpen((v) => !v)}
+              >
+                More
+              </button>
+              {moreOpen && (
+                <div className="appBarMoreDrop" role="menu">
+                  {NAV_MORE.map((item) => (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      className="dlItem"
+                      role="menuitem"
+                      aria-current={isCurrent(item.href) ? "page" : undefined}
+                      onClick={() => { setMoreOpen(false); closeMenu(); }}
+                    >
+                      {item.label}
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </div>
+            {/* Settings — desktop visible, icon + label */}
+            <Link
+              href="/settings"
+              className="customizeLink appBarDesktopOnly appBarSettingsLink"
+              aria-current={isCurrent("/settings") ? "page" : undefined}
+              onClick={() => closeMenu()}
+            >
+              <Icon name="sliders" />
+              Settings
+            </Link>
+            {/* Phone menu: More items, Settings, Sign out */}
+            {NAV_MORE.map((item) => (
+              <Link
+                key={item.href}
+                href={item.href}
+                className="customizeLink appBarPhoneOnly"
+                aria-current={isCurrent(item.href) ? "page" : undefined}
+                onClick={() => closeMenu()}
+              >
+                {item.label}
+              </Link>
+            ))}
             <Link href="/settings" className="customizeLink appBarPhoneOnly" aria-current={isCurrent("/settings") ? "page" : undefined} onClick={() => closeMenu()}>
               Settings
             </Link>
@@ -176,9 +249,6 @@ export default function AppHeader({
               {accountOpen && (
                 <div className="appBarMenu" role="menu">
                   {email && <span className="appBarMenuEmail" title={email}>{email}</span>}
-                  <Link href="/settings" className="dlItem" role="menuitem" aria-current={isCurrent("/settings") ? "page" : undefined} onClick={() => setAccountOpen(false)}>
-                    Settings
-                  </Link>
                   <button type="button" className="dlItem" role="menuitem" onClick={handleSignOut} disabled={signingOut}>
                     {signOutLabel}
                   </button>
