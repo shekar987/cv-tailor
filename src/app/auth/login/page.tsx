@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
@@ -47,6 +47,12 @@ export default function LoginPage() {
   const [checkInbox, setCheckInbox]   = useState(false)
   const [resetLoading, setResetLoading] = useState(false)
   const [resetSent, setResetSent]     = useState(false)
+
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get('mode') === 'signup') {
+      setMode('signup')
+    }
+  }, [])
 
   function switchMode(next: Mode) {
     setMode(next)
