@@ -321,18 +321,12 @@ export default function Landing() {
             <h2 className="lpH2">Free to start. Honest about what happens after.</h2>
             <dl className="lpCostRows">
               <div>
-                <dt>3 free tailored CVs. No payment card needed.</dt>
-                <dd>Your first 3 tailored CVs are free. That is 3 in total, not 3 a day. Each one comes with a cover letter and a keyword score. They are written by Claude (an AI model), and we pay for it.</dd>
+                <dt>Free to start</dt>
+                <dd>Your first 3 tailored CVs are free (3 in total). Each one comes with a cover letter and a keyword score, written by Claude, and we pay for it.</dd>
               </div>
               <div>
-                <dt>The daily limit</dt>
-                <dd>3 tailored CVs a day. The limit is the same on the free ones and on your own free AI account.</dd>
-              </div>
-              <div>
-                <dt>After that: a free AI account</dt>
-                <dd>
-                  Connect a free AI account in about 2 minutes and keep tailoring at no cost. Settings shows each step. The account is with OpenRouter, a service with free AI models. One honest note: OpenRouter&apos;s free models may train on what you send. Settings says how to check that in your OpenRouter account.
-                </dd>
+                <dt>After that</dt>
+                <dd>Add a free OpenRouter key and tailor up to 3 CVs a day.</dd>
               </div>
             </dl>
           </Reveal>

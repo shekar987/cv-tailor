@@ -14,6 +14,7 @@ export default function NotFound() {
         <div className="actions" style={{ marginTop: 0 }}>
           <Button href="/app/next">Open the app</Button>
           <Button variant="secondary" href="/">Home</Button>
+          <Button variant="secondary" href="/auth/login">Sign in</Button>
         </div>
       </div>
     </main>

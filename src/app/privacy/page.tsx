@@ -37,7 +37,7 @@ export default function PrivacyPage() {
         <li>
           <strong>Your application tracker.</strong> For each row: company, role, dates, status, salary, your notes, the job description
           you pasted, the tailored CV and cover letter you saved with it, the CV and cover letter files you uploaded as the ones you sent, the
-          interview prep pack, when and why you closed it with any lesson you noted, an outcome detected from your inbox while it waits for you to confirm it, and the transcript and feedback of each mock interview. The mock interview stores text only:
+          interview prep pack, when and why you closed it with any lesson you noted, an outcome detected from your inbox while it waits for you to confirm it, and the transcript and feedback of each mock interview. The mock interview stores text only:{' '}
           <strong>Jobhuntz never receives or stores your audio, only the text of your answers</strong>. When you answer out loud, your browser&apos;s speech
           recognition turns your voice into text and may send audio to your browser&apos;s provider (Google for Chrome, Apple for Safari); you can type
           your answers instead. Also, if you give them, the email

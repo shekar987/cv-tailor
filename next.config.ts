@@ -1,5 +1,6 @@
 import type { NextConfig } from "next";
 import { securityHeaders } from "./src/lib/securityHeaders";
+import { authRedirects } from "./src/lib/authRedirects";
 
 // The app is reachable at several Vercel-issued hostnames (per-deployment,
 // per-branch, per-project) in addition to the real domain. Users should
@@ -28,8 +29,9 @@ const nextConfig: NextConfig = {
     return securityHeaders({ supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL, dev: process.env.NODE_ENV !== "production" });
   },
   async redirects() {
-    if (process.env.VERCEL_ENV !== "production") return [];
+    if (process.env.VERCEL_ENV !== "production") return authRedirects;
     return [
+      ...authRedirects,
       {
         source: "/:path*",
         has: [{ type: "host", value: "^.*\\.vercel\\.app$" }],
