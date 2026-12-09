@@ -1046,7 +1046,7 @@ textarea { resize: vertical; min-height: 96px; }
 }
 
 /* ── Download disclosure (PDF / Word) ──────────────────────────────────────── */
-.dlWrap { position: relative; display: inline-block; }
+.dlWrap { position: relative; display: inline-flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
 .dlBtn { display: inline-flex; align-items: center; gap: var(--space-2); }
 .dlCaret { font-size: var(--text-xs); line-height: var(--leading-none); opacity: 0.8; }
 .dlMenu {
@@ -2907,6 +2907,38 @@ button.claimChip:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 }
 .gateRole strong { color: var(--text); font-weight: 600; }
 .loadingBody { display: flex; flex-direction: column; gap: var(--space-3); }
+.researchDisclosure > summary,
+.checksPassed > summary {
+  cursor: pointer;
+  font-weight: 600;
+  color: var(--text);
+}
+.researchDisclosure > summary:focus-visible,
+.checksPassed > summary:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+  border-radius: var(--radius-xs);
+}
+.researchDisclosure__body,
+.checksPassed__body { margin-top: var(--space-4); }
+.checksPassed { margin-top: var(--space-4); }
+.checksPassed > summary { font-size: var(--text-sm); color: var(--text-subtle); width: fit-content; }
+.checksPassed__body { display: flex; flex-direction: column; gap: var(--space-4); }
+.tailorProgress__bar {
+  position: relative;
+  height: 8px;
+  max-width: 420px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-3);
+  overflow: hidden;
+}
+.tailorProgress__barFill {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, var(--amber), var(--amber-bright));
+  transform-origin: left center;
+}
+
 .loadingMeta {
   font-size: var(--text-xs);
   color: var(--muted);

@@ -4,15 +4,30 @@
 // files are touched; everything else loads exactly as before.
 // Used by `npm test` (`--import ./tests/support/tsxLoader.mjs`).
 import { registerHooks } from "node:module";
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { existsSync, readFileSync } from "node:fs";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import ts from "typescript";
+
+// `@/` is the app's src alias (tsconfig paths). A rendered component such as
+// DownloadButton imports through it; node:test has no tsconfig of its own.
+function resolveSrcAlias(specifier) {
+  if (!specifier.startsWith("@/")) return null;
+  const base = fileURLToPath(new URL("../../src/" + specifier.slice(2), import.meta.url));
+  const candidates = [base, `${base}.ts`, `${base}.tsx`, `${base}.js`, `${base}/index.ts`, `${base}/index.tsx`];
+  for (const file of candidates) {
+    if (existsSync(file)) return pathToFileURL(file).href;
+  }
+  return null;
+}
 
 registerHooks({
   // A component that links with next/link (components/FirstRunGuide): Node's ESM resolver
   // needs the file name next's package does not export. Only that one specifier.
   resolve(specifier, context, nextResolve) {
-    return nextResolve(specifier === "next/link" ? "next/link.js" : specifier, context);
+    if (specifier === "next/link") return nextResolve("next/link.js", context);
+    const aliased = resolveSrcAlias(specifier);
+    if (aliased) return { url: aliased, shortCircuit: true };
+    return nextResolve(specifier, context);
   },
   load(url, context, nextLoad) {
     if (!url.startsWith("file:") || !url.endsWith(".tsx")) return nextLoad(url, context);
