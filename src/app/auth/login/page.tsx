@@ -55,6 +55,14 @@ export default function LoginPage() {
     }
   }, [])
 
+  useEffect(() => {
+    createClient().auth.getSession().then(({ data }) => {
+      if (data.session) {
+        router.replace(getSafeNext())
+      }
+    })
+  }, [])
+
   function switchMode(next: Mode) {
     setMode(next)
     setError(null)

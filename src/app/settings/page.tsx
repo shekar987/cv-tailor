@@ -359,7 +359,6 @@ export default function SettingsPage() {
           <div className="keyList">
             <Card variant="ruled"><Skeleton lines={2} label="Loading your account" /></Card>
             <Card variant="ruled"><Skeleton lines={3} label="Loading your keys" /></Card>
-            <Card variant="ruled"><Skeleton lines={3} label="Loading your keys" /></Card>
           </div>
         </div>
       </main>
@@ -451,6 +450,7 @@ export default function SettingsPage() {
 
           {SLOTS.map((slot, i) => {
             const saved = savedKeys[slot.provider];
+            if (slot.provider === "gemini" && !saved) return null;
             const isBusy = status[slot.provider] === "saving";
             const err = slotErrors[slot.provider];
             const isReplacing = showInput[slot.provider];

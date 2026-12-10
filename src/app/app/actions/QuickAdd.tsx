@@ -17,7 +17,7 @@ import { statusLabel } from "@/lib/tracker";
 export type EmailSource = "manual" | "gmail" | "aiapply";
 const SOURCES: { value: EmailSource; label: string }[] = [
   { value: "gmail", label: "Gmail" },
-  { value: "aiapply", label: "AIApply inbox" },
+  { value: "aiapply", label: "Another job app's emails" },
   { value: "manual", label: "Somewhere else" },
 ];
 

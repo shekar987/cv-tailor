@@ -58,3 +58,13 @@ describe('authForm — password field accessibility (JH-11)', () => {
     );
   });
 });
+
+describe('authForm — signed-in redirect (JH-12)', () => {
+  it('calls getSession() on mount to detect an existing session', () => {
+    assert.match(src, /getSession\(\)/, 'getSession() not found — add signed-in redirect useEffect');
+  });
+
+  it('calls router.replace to redirect a signed-in user', () => {
+    assert.match(src, /router\.replace/, 'router.replace not found — add signed-in redirect useEffect');
+  });
+});

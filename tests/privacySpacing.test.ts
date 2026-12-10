@@ -1,4 +1,4 @@
-import { test } from "node:test";
+import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -22,14 +22,36 @@ function simulateJsxWhitespace(source: string): string {
   return collapsed.replace(/__JSXSPACE__/g, " ");
 }
 
-const src = readFileSync(
+// General regex check: does any line end with a closing inline tag and the
+// next non-empty line start with a letter? That would render as a joined word.
+// Tags that are mid-line (followed by space or more content) are fine.
+function findJoinedWords(source: string): string[] {
+  const INLINE_CLOSE = /<\/(strong|em|a|Link|span)>/;
+  const lines = source.split("\n");
+  const hits: string[] = [];
+  for (let i = 0; i < lines.length - 1; i++) {
+    const trimmed = lines[i].trimEnd();
+    if (INLINE_CLOSE.test(trimmed) && trimmed.endsWith(">")) {
+      // Find next non-empty line
+      let j = i + 1;
+      while (j < lines.length && lines[j].trim() === "") j++;
+      if (j < lines.length && /^[a-zA-Z]/.test(lines[j].trim())) {
+        hits.push(`Line ${i + 1}: …${trimmed.slice(-40)} | next: ${lines[j].trim().slice(0, 40)}`);
+      }
+    }
+  }
+  return hits;
+}
+
+// ── privacy/page.tsx ────────────────────────────────────────────────────────
+
+const privacySrc = readFileSync(
   resolve(process.cwd(), "src/app/privacy/page.tsx"),
   "utf8"
 );
-const rendered = simulateJsxWhitespace(src);
+const privacyRendered = simulateJsxWhitespace(privacySrc);
 
-// These strings would appear if a </strong> ends a line and the following text
-// starts on the next line without an explicit {' '} between them.
+// Specific-string regression guard (original tests)
 const BAD_STRINGS = [
   "Cold leadsyou",
   "Outreach log.LinkedIn",
@@ -43,8 +65,32 @@ const BAD_STRINGS = [
 for (const bad of BAD_STRINGS) {
   test(`privacy page: no "${bad}" (spaces after bold labels)`, () => {
     assert.ok(
-      !rendered.includes(bad),
+      !privacyRendered.includes(bad),
       `Found "${bad}" — add {' '} after the </strong> on that line`
     );
   });
 }
+
+describe("privacySpacing — general inline-tag check", () => {
+  test("privacy page: no closing inline tag at end of line followed by text on next line", () => {
+    const hits = findJoinedWords(privacySrc);
+    assert.deepEqual(
+      hits,
+      [],
+      `Found potential joined words in privacy/page.tsx:\n${hits.join("\n")}`
+    );
+  });
+
+  test("terms page: no closing inline tag at end of line followed by text on next line", () => {
+    const termsSrc = readFileSync(
+      resolve(process.cwd(), "src/app/terms/page.tsx"),
+      "utf8"
+    );
+    const hits = findJoinedWords(termsSrc);
+    assert.deepEqual(
+      hits,
+      [],
+      `Found potential joined words in terms/page.tsx:\n${hits.join("\n")}`
+    );
+  });
+});

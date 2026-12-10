@@ -26,7 +26,7 @@ type Load = "loading" | "ready" | "expired" | "needs_migration" | "error";
 type Toast = { message: string; undo?: () => Promise<void> | void };
 
 const TOAST_MS = 8000;
-const SOURCE_LABELS: Record<string, string> = { gmail: "Gmail", aiapply: "AIApply inbox", calendar: "Calendar" };
+const SOURCE_LABELS: Record<string, string> = { gmail: "Gmail", aiapply: "Another job app's emails", calendar: "Calendar" };
 const URGENCY_ICONS = { red: "alert", amber: "clock", green: "check", none: "clock" } as const;
 
 async function jsonFrom(res: Response): Promise<Record<string, unknown>> {
