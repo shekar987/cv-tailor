@@ -160,7 +160,7 @@ export default function Landing() {
             ) : (
               <>
                 <Link href="/auth/login" className="lpNavLink">Sign in</Link>
-                <Link href="/app" className="customizeLink">Open the tool</Link>
+                <Link href="/auth/login?mode=signup&next=%2Fapp%2Fnext" className="customizeLink">Open the tool</Link>
               </>
             )}
           </div>
@@ -183,7 +183,7 @@ export default function Landing() {
               asks you the questions out loud, UK round by UK round.
             </p>
             <div className="lpHeroCta">
-              <Button href="/app">Tailor my CV →</Button>
+              <Button href="/auth/login?mode=signup&next=%2Fapp%2Fnext">Tailor my CV →</Button>
               <a href="#journey" className="cta secondary">See how it works ↓</a>
             </div>
           </div>
@@ -337,7 +337,7 @@ export default function Landing() {
             <p className="lpCloseSub">
               A CV with ten skills you can defend beats one with twenty that fall apart under questioning.
             </p>
-            <Button href="/app">Tailor my CV →</Button>
+            <Button href="/auth/login?mode=signup&next=%2Fapp%2Fnext">Tailor my CV →</Button>
           </Reveal>
         </div>
 
@@ -354,7 +354,7 @@ export default function Landing() {
           </span>
           <nav className="lpFooterLinks" aria-label="Footer">
             <Link href="/auth/login">Sign in</Link>
-            <Link href="/app">Tailor my CV</Link>
+            <Link href="/auth/login?mode=signup&next=%2Fapp%2Fnext">Tailor my CV</Link>
             <a href="#example">See an example</a>
             <Link href="/privacy">Privacy</Link>
             <Link href="/terms">Terms</Link>

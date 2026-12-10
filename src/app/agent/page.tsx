@@ -531,7 +531,7 @@ export default function AgentPage() {
                 <Button type="button" onClick={copyToken}>
                   {copied ? "Copied ✓" : "Copy token"}
                 </Button>
-                <span className="cvHelp">Paste it into the Jobhuntz worker when you set it up (Chunk 34).</span>
+                <span className="cvHelp">Paste it into the Jobhuntz worker when you set it up (set up on the Auto-apply page).</span>
               </div>
             </div>
           )}
