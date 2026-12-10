@@ -14,7 +14,7 @@ from jobhuntz_agent.browser.observer import build_observation
 from jobhuntz_agent.runner import ObserverRunner, RunContext
 
 from conftest import make_job, make_settings
-from test_observer import greenhouse_raw, raw_el
+from test_observer import greenhouse_raw, plain_raw, raw_el
 
 
 # ── fakes ──────────────────────────────────────────────────────────────────--
@@ -87,7 +87,7 @@ def _runner(observation, *, uploader=None, clicked=False, session=None):
 
 # ── tests ─────────────────────────────────────────────────────────────────--
 def test_dry_run_writes_observed_and_screenshot_and_returns_dry_run_done():
-    obs = build_observation(greenhouse_raw())
+    obs = build_observation(plain_raw())
     client = FakeReportClient()
     uploader = FakeUploader()
     runner = _runner(obs, uploader=uploader)
@@ -155,7 +155,7 @@ def test_captcha_returns_needs_human():
 
 
 def test_null_uploader_skips_the_screenshot_but_still_completes():
-    obs = build_observation(greenhouse_raw())
+    obs = build_observation(plain_raw())
     client = FakeReportClient()
     result = _runner(obs, uploader=NullUploader()).run(make_job(), _ctx(client))
 
@@ -165,7 +165,7 @@ def test_null_uploader_skips_the_screenshot_but_still_completes():
 
 
 def test_upload_failure_is_not_fatal():
-    obs = build_observation(greenhouse_raw())
+    obs = build_observation(plain_raw())
     client = FakeReportClient()
     uploader = FakeUploader(raises=ArtifactUploadError("signer down"))
     result = _runner(obs, uploader=uploader).run(make_job(), _ctx(client))
@@ -177,7 +177,7 @@ def test_upload_failure_is_not_fatal():
 
 
 def test_submit_mode_logs_a_no_op_note():
-    obs = build_observation(greenhouse_raw())
+    obs = build_observation(plain_raw())
     client = FakeReportClient()
     _runner(obs).run(make_job(mode="submit"), _ctx(client, effective_mode="submit"))
     assert "submit_noop" in client.steps()
