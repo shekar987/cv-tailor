@@ -104,6 +104,9 @@ _TOPIC_PATTERNS: dict[str, list[str]] = {
         r"\bplease\s+describe\b",
         r"\badditional\s+(information|comments|notes|message)\b",
         r"\banything\s+else\b",
+        r"\bin\s+your\s+own\s+words\b",
+        r"\bdo\s+not\s+use\s+(ai|artificial\s+intelligence)\b",
+        r"\bno\s+ai\s+(tools?|generated|assistance)\b",
     ],
     "date_of_birth": [
         r"\bdate\s+of\s+birth\b",

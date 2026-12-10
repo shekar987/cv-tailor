@@ -22,6 +22,7 @@ from .artifacts import ArtifactUploader, ArtifactUploadError, NullUploader
 from .browser.observer import PageObservation, observe_page
 from .browser.session import BrowserSession, open_and_settle
 from .config import Settings
+from .fields.profile_bank import ProfileBank
 from .models import Job
 
 # A button/link whose visible text starts like this is treated as "Apply".
@@ -40,6 +41,7 @@ class RunContext:
     log: Any
     settings: Settings
     effective_mode: str
+    bank: Optional[ProfileBank] = None
 
 
 @dataclass
@@ -165,6 +167,30 @@ class ObserverRunner:
                     message=reason,
                 )
 
+            # Try the Greenhouse adapter; more adapters can be added here.
+            fill_result = _try_fill(page, job.job_url, observation, ctx)
+            if fill_result is not None:
+                summary = fill_result.summary()
+                fill_data = {
+                    "filled": fill_result.filled,
+                    "needs_you": fill_result.needs_you,
+                    "unknown": fill_result.unknown,
+                    "cv_field_found": fill_result.cv_field_found,
+                    "summary": summary,
+                }
+                ctx.client.log_event(job.id, "info", "fill_done", summary, data=fill_data)
+                if fill_result.needs_you > 0:
+                    return RunResult(
+                        status="needs_review",
+                        data={**(_status_data(screenshot_path) or {}), **fill_data},
+                        message=summary,
+                    )
+                return RunResult(
+                    status="dry_run_done",
+                    data={**(_status_data(screenshot_path) or {}), **fill_data},
+                    message=summary,
+                )
+
             if ctx.effective_mode == "submit":
                 ctx.client.log_event(
                     job.id,
@@ -223,3 +249,19 @@ def _observed_message(obs: PageObservation) -> str:
 
 def _status_data(screenshot_path: Optional[str]) -> Optional[dict]:
     return {"screenshot_path": screenshot_path} if screenshot_path else None
+
+
+def _try_fill(
+    page: Any,
+    url: str,
+    observation: PageObservation,
+    ctx: RunContext,
+) -> "Optional[Any]":
+    """Try the Greenhouse adapter; return a FillResult or None if not applicable."""
+    from .adapters import greenhouse as _gh
+    from .fields.profile_bank import ProfileBank
+
+    if not _gh.detect(url, observation):
+        return None
+    bank = ctx.bank or ProfileBank()
+    return _gh.fill(page, observation, bank, cv_path=None, letter_path=None, pause=0.0)
