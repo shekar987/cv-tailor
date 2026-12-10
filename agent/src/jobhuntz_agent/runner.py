@@ -23,7 +23,9 @@ from .browser.observer import PageObservation, observe_page
 from .browser.session import BrowserSession, open_and_settle
 from .config import Settings
 from .fields.profile_bank import ProfileBank
+from .handoff import emit_pending_questions, notify_needs_human
 from .models import Job
+from .safety import check_observation
 
 # A button/link whose visible text starts like this is treated as "Apply".
 APPLY_TEXT_RE = re.compile(r"^\s*(apply|apply now|apply for|apply to|start application)\b", re.IGNORECASE)
@@ -146,6 +148,7 @@ class ObserverRunner:
                     session.pause()
 
             observation = self.observe(page)
+            safety_result = check_observation(observation, ctx.bank)
             ctx.client.log_event(
                 job.id,
                 "info",
@@ -159,6 +162,7 @@ class ObserverRunner:
             if observation.has_wall:
                 step = "login_wall" if observation.login_wall else "captcha"
                 reason = observation.wall_reason or "A human needs to take over this page."
+                notify_needs_human(ctx.log, job.id, reason)
                 ctx.client.log_event(job.id, "warn", step, reason)
                 ctx.log.warning(step, job_id=job.id)
                 return RunResult(
@@ -179,7 +183,8 @@ class ObserverRunner:
                     "summary": summary,
                 }
                 ctx.client.log_event(job.id, "info", "fill_done", summary, data=fill_data)
-                if fill_result.needs_you > 0:
+                if safety_result.needs_review:
+                    emit_pending_questions(ctx.client, job.id, safety_result)
                     return RunResult(
                         status="needs_review",
                         data={**(_status_data(screenshot_path) or {}), **fill_data},

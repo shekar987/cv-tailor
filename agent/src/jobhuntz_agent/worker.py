@@ -20,6 +20,7 @@ from typing import Callable, Optional
 import structlog
 
 from .config import Settings
+from .fields.profile_bank import ProfileBank
 from .models import Job
 from .runner import JobRunner, ObserverRunner, RunContext
 from .supabase import InvalidDeviceToken, SupabaseAgentClient, SupabaseError
@@ -98,10 +99,12 @@ class Worker:
         sleep: Callable[[float], None] = time.sleep,
         runner: Optional[JobRunner] = None,
         heartbeat_factory: Optional[HeartbeatFactory] = None,
+        bank: Optional[ProfileBank] = None,
     ) -> None:
         self.client = client
         self.settings = settings
         self.log = logger
+        self.bank: Optional[ProfileBank] = bank
         # `_sleep` paces the poll loop. `_runner` does the per-job work (the
         # browser observer by default; a fake in tests).
         self._sleep = sleep
@@ -137,7 +140,7 @@ class Worker:
             heartbeat.start()
 
             effective = self.effective_mode(job)
-            ctx = RunContext(client=self.client, log=self.log, settings=self.settings, effective_mode=effective)
+            ctx = RunContext(client=self.client, log=self.log, settings=self.settings, effective_mode=effective, bank=self.bank)
             result = self._runner.run(job, ctx)
 
             self.client.update_job_status(job.id, result.status, data=result.data)
