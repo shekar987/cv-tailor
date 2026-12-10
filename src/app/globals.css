@@ -5118,3 +5118,63 @@ button.inlineLink { margin-block: -8px; }
   .freePractice { padding: var(--space-3) 0; }
   .freePractice__table th:nth-child(n+2), .freePractice__table td:nth-child(n+2) { padding: var(--space-1) var(--space-1); }
 }
+
+/* Guided setup (/start, Chunk JH-15A). One column at every width, including 375px.
+   The file zone, the paste button, the detail fields, the cards and the chips
+   are all at least a 44px tap. */
+.start { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; max-width: 40rem; }
+.start .pageTitle { margin-bottom: 0; }
+.start .tagline { margin-top: 0; }
+.startFields { display: flex; flex-direction: column; gap: var(--space-3); margin-top: var(--space-3); }
+.startField { display: flex; flex-direction: column; gap: var(--space-1); font-size: var(--text-sm); font-weight: 600; color: var(--text-subtle); min-width: 0; }
+.startField .fitEvidence { font-weight: 400; }
+.startGroup { border: 0; padding: 0; margin: 0; display: flex; flex-direction: column; gap: var(--space-3); min-width: 0; }
+.startGroup > legend.label { margin-bottom: 0; }
+.startChoices { display: flex; flex-direction: column; gap: var(--space-2); }
+.startChoice {
+  min-height: 44px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--space-1);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  cursor: pointer;
+  text-align: left;
+}
+.startChoice:focus-within { box-shadow: var(--focus-ring); border-color: var(--amber); }
+.startChoice:has(:checked),
+.startChoice[data-selected="true"] { border-color: var(--amber-border); background: var(--amber-dim); }
+.startChoice__label { font-weight: 600; color: var(--text); }
+.startChoice__detail { font-weight: 400; font-size: var(--text-sm); color: var(--muted); line-height: var(--leading-snug); }
+.startChips { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.startChip {
+  min-height: 44px;
+  min-width: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--space-2) var(--space-4);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--bg);
+  color: var(--text);
+  cursor: pointer;
+  font-weight: 600;
+}
+.startChip:focus-within { box-shadow: var(--focus-ring); border-color: var(--amber); }
+.startChip:has(:checked),
+.startChip[data-selected="true"] { border-color: var(--amber-border); background: var(--amber-dim); }
+.startActions { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-3); margin-top: var(--space-4); }
+.startActions .cta { width: 100%; }
+.startReading { margin: 0; }
+.startPaste { display: flex; flex-direction: column; gap: var(--space-2); margin-top: var(--space-4); }
+.startUpload .dropBrowse {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 var(--space-3);
+}

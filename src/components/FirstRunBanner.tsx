@@ -29,7 +29,7 @@ export function forgetSavedCv(userId: string | null | undefined): void {
 
 // Pages that show the first step themselves, or are where it is taken.
 export function bannerIsOwnedByPage(pathname: string): boolean {
-  return pathname === "/app" || pathname === "/app/next" || pathname === "/customize" || pathname.startsWith("/customize/");
+  return pathname === "/app" || pathname === "/app/next" || pathname === "/customize" || pathname.startsWith("/customize/") || pathname === "/start" || pathname.startsWith("/start/");
 }
 
 export default function FirstRunBanner() {
