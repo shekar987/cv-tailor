@@ -2,6 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   board,
+  cssVariables,
+  DEFAULT_LOOK,
   lineHeight,
   motionDurations,
   MOTION_EASE,
@@ -11,6 +13,14 @@ import {
   tapMinPx,
   trace,
   typeScaleRem,
+  verdict,
+  verdictMotionDurations,
+  verdictRadiusPx,
+  VERDICT_MOTION_MS,
+  VERDICT_SHADOW_HOVER,
+  VERDICT_THUMP,
+  VERDICT_THUMP_EASE,
+  VIEW_TRANSITION_MS,
 } from "../src/lib/design/tokens.ts";
 
 // WCAG 2 relative luminance. Body text is 4.5:1. Large text and UI edges are 3:1.
@@ -57,9 +67,15 @@ const pairs: Pair[] = [
   { name: "board amber-dim edge on tile", fg: board.amberDim, bg: board.tile, min: 3 },
   { name: "board focus on bg", fg: board.focus, bg: board.bg, min: 3 },
   { name: "board focus on tile", fg: board.focus, bg: board.tile, min: 3 },
+  { name: "verdict ink on paper", fg: verdict.ink, bg: verdict.paper, min: 4.5 },
+  { name: "verdict ink on stamp", fg: verdict.ink, bg: verdict.stamp, min: 4.5 },
+  { name: "verdict stamp-text on paper", fg: verdict.stampText, bg: verdict.paper, min: 4.5 },
+  { name: "verdict skip on paper", fg: verdict.skip, bg: verdict.paper, min: 4.5 },
+  { name: "verdict skip on paper-2", fg: verdict.skip, bg: verdict.paper2, min: 4.5 },
+  { name: "verdict paper on ink", fg: verdict.paper, bg: verdict.ink, min: 4.5 },
 ];
 
-test("design tokens lock the Trace and Board palette, type, space and motion", () => {
+test("design tokens lock the Verdict, Trace and Board palette, type, space and motion", () => {
   assert.deepEqual(trace, {
     paper: "#F6F5F1",
     paper2: "#EDEBE4",
@@ -91,6 +107,33 @@ test("design tokens lock the Trace and Board palette, type, space and motion", (
   assert.equal(MOTION_MS.rise, 240);
   assert.equal(MOTION_MS.linkDraw, 420);
   assert.equal(MOTION_MS.flip, 90);
+  assert.deepEqual(verdict, {
+    paper: "#F2EFE8",
+    paper2: "#FBFAF6",
+    ink: "#15130F",
+    inkMuted: "#5E584E",
+    line: "#CFC8BA",
+    stamp: "#E8552B",
+    stampText: "#B5320F",
+    skip: "#6B655B",
+    skipLine: "#A39C90",
+  });
+  assert.equal(verdictRadiusPx.sm, 4);
+  assert.equal(verdictRadiusPx.lg, 6);
+  assert.equal(VERDICT_THUMP_EASE, "cubic-bezier(.2,.9,.3,1.3)");
+  assert.equal(VERDICT_MOTION_MS.thump, 340);
+  assert.equal(VERDICT_MOTION_MS.rise, 300);
+  assert.equal(VERDICT_MOTION_MS.fill, 1100);
+  assert.deepEqual(VERDICT_THUMP, {
+    scaleFrom: 2.4,
+    scaleMid: 0.94,
+    scaleTo: 1,
+    rotate: "-7deg",
+  });
+  assert.equal(VERDICT_SHADOW_HOVER, "3px 3px 0 #15130F");
+  assert.equal(VIEW_TRANSITION_MS, 350);
+  assert.equal(DEFAULT_LOOK, "verdict");
+  assert.deepEqual(cssVariables(), cssVariables("verdict"));
 });
 
 test("every listed text and edge pair meets WCAG AA", () => {
@@ -105,12 +148,17 @@ test("every listed text and edge pair meets WCAG AA", () => {
 });
 
 test("reduced motion zeroes every duration", () => {
-  const full = motionDurations(false);
-  const zero = motionDurations(true);
-  assert.deepEqual(Object.keys(zero), Object.keys(full));
-  assert.equal(Object.keys(full).length, 3);
-  for (const key of Object.keys(full) as Array<keyof typeof full>) {
-    assert.ok(full[key] > 0, key);
-    assert.equal(zero[key], 0, key);
+  const groups = [motionDurations(false), verdictMotionDurations(false)];
+  const zeroes = [motionDurations(true), verdictMotionDurations(true)];
+  assert.equal(Object.keys(groups[0]!).length, 3);
+  assert.equal(Object.keys(groups[1]!).length, 3);
+  for (let i = 0; i < groups.length; i++) {
+    const full = groups[i]!;
+    const zero = zeroes[i]!;
+    assert.deepEqual(Object.keys(zero), Object.keys(full));
+    for (const key of Object.keys(full)) {
+      assert.ok(full[key as keyof typeof full] > 0, key);
+      assert.equal(zero[key as keyof typeof zero], 0, key);
+    }
   }
 });

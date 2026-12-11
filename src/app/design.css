@@ -1,6 +1,52 @@
 /* Opt-in looks. These custom properties exist only under [data-look].
+   Verdict is the default for new pages. Trace and Board are deprecated.
    The charcoal + amber tokens on :root in globals.css are unchanged.
    Variable values match src/lib/design/tokens.ts (tests/designCss.test.ts). */
+
+[data-look="verdict"] {
+  --jh-leading-body: 1.5;
+  --jh-leading-display: 1.1;
+  --jh-radius-sm: 4px;
+  --jh-radius-lg: 6px;
+  --jh-tap: 44px;
+  --jh-motion-thump: 340ms;
+  --jh-motion-thump-ease: cubic-bezier(.2,.9,.3,1.3);
+  --jh-motion-rise: 300ms;
+  --jh-motion-ease: cubic-bezier(.2,.7,.2,1);
+  --jh-motion-fill: 1100ms;
+  --jh-thump-from: 2.4;
+  --jh-thump-mid: 0.94;
+  --jh-thump-to: 1;
+  --jh-thump-rotate: -7deg;
+  --jh-shadow-hover: 3px 3px 0 #15130F;
+  --jh-paper: #F2EFE8;
+  --jh-paper-2: #FBFAF6;
+  --jh-ink: #15130F;
+  --jh-ink-muted: #5E584E;
+  --jh-line: #CFC8BA;
+  --jh-stamp: #E8552B;
+  --jh-stamp-text: #B5320F;
+  --jh-skip: #6B655B;
+  --jh-skip-line: #A39C90;
+  --jh-font-stamp: var(--font-big-shoulders-stencil), "Big Shoulders Stencil", sans-serif;
+  --jh-font-body: var(--font-familjen-grotesk), "Familjen Grotesk", sans-serif;
+  --jh-font-mono: var(--font-jetbrains-mono), "JetBrains Mono", monospace;
+  --jh-text-sm: 0.875rem;
+  --jh-text-base: 1rem;
+  --jh-text-md: 1.125rem;
+  --jh-text-lg: 1.375rem;
+  --jh-text-xl: 1.75rem;
+  --jh-text-2xl: 2.5rem;
+  --jh-text-3xl: 3.5rem;
+  --jh-space-4: 4px;
+  --jh-space-8: 8px;
+  --jh-space-12: 12px;
+  --jh-space-16: 16px;
+  --jh-space-24: 24px;
+  --jh-space-32: 32px;
+  --jh-space-48: 48px;
+  --jh-space-64: 64px;
+}
 
 [data-look="trace"] {
   --jh-leading-body: 1.5;
@@ -86,6 +132,11 @@
     --jh-motion-rise: 0ms;
     --jh-motion-link-draw: 0ms;
     --jh-motion-flip: 0ms;
+  }
+  [data-look="verdict"] {
+    --jh-motion-thump: 0ms;
+    --jh-motion-rise: 0ms;
+    --jh-motion-fill: 0ms;
   }
 }
 
@@ -459,6 +510,232 @@
   [data-look="trace"] .jh-display {
     font-size: var(--jh-text-2xl);
   }
+  [data-look="verdict"] {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Verdict. Paper, ink, and one stamp colour. Trace and Board rules above
+   are unchanged. */
+
+@property --n {
+  syntax: "<integer>";
+  inherits: false;
+  initial-value: 0;
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 350ms;
+}
+
+[data-look="verdict"] {
+  background: var(--jh-paper);
+  color: var(--jh-ink);
+  font-family: var(--jh-font-body);
+  font-size: var(--jh-text-base);
+  line-height: var(--jh-leading-body);
+  color-scheme: light;
+  padding: var(--jh-space-16);
+  border-radius: var(--jh-radius-lg);
+  min-width: 0;
+}
+
+[data-look="verdict"] .jh-display {
+  font-family: var(--jh-font-body);
+  font-weight: 700;
+  font-size: var(--jh-text-xl);
+  line-height: var(--jh-leading-display);
+  text-wrap: balance;
+}
+
+[data-look="verdict"] .jh-note {
+  margin-top: var(--jh-space-8);
+  font-size: var(--jh-text-sm);
+  line-height: var(--jh-leading-body);
+  color: var(--jh-ink-muted);
+}
+
+[data-look="verdict"] .jh-meta {
+  font-family: var(--jh-font-mono);
+  font-weight: 500;
+  font-size: var(--jh-text-sm);
+  line-height: var(--jh-leading-body);
+  color: var(--jh-ink-muted);
+}
+
+[data-look="verdict"] .jh-figure {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--jh-space-8);
+  margin-top: var(--jh-space-16);
+}
+
+[data-look="verdict"] .jh-count {
+  --n: 0;
+  display: inline-block;
+  min-width: 2ch;
+  font-family: var(--jh-font-stamp);
+  font-weight: 800;
+  font-size: var(--jh-text-3xl);
+  line-height: var(--jh-leading-display);
+  color: var(--jh-ink);
+  font-variant-numeric: tabular-nums;
+  counter-reset: n var(--n);
+  animation: jh-count-up var(--jh-motion-fill) var(--jh-motion-ease) forwards;
+}
+
+[data-look="verdict"] .jh-count::after {
+  content: counter(n);
+}
+
+@keyframes jh-count-up {
+  from { --n: 0; }
+  to { --n: var(--jh-count-to, 0); }
+}
+
+[data-look="verdict"] .jh-stamps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jh-space-16);
+  margin-top: var(--jh-space-16);
+}
+
+[data-look="verdict"] .jh-stamp {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--jh-tap);
+  padding: var(--jh-space-8) var(--jh-space-12);
+  border: 2px solid var(--jh-ink);
+  border-radius: var(--jh-radius-sm);
+  font-family: var(--jh-font-stamp);
+  font-weight: 800;
+  font-size: var(--jh-text-lg);
+  line-height: 1;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  transform: rotate(var(--jh-thump-rotate));
+  animation: jh-thump var(--jh-motion-thump) var(--jh-motion-thump-ease) both;
+}
+
+[data-look="verdict"] .jh-stamp--apply {
+  background: var(--jh-stamp);
+  color: var(--jh-ink);
+  border-color: var(--jh-stamp);
+  font-size: var(--jh-text-xl);
+  font-weight: 900;
+}
+
+[data-look="verdict"] .jh-stamp--skip {
+  background: var(--jh-paper);
+  color: var(--jh-skip);
+  border-color: var(--jh-skip);
+  box-shadow: inset 0 0 0 1px var(--jh-skip-line);
+  font-weight: 800;
+}
+
+[data-look="verdict"] .jh-stamp--ready {
+  background: var(--jh-paper);
+  color: var(--jh-stamp);
+  border-color: var(--jh-stamp);
+  font-size: var(--jh-text-xl);
+  font-weight: 900;
+}
+
+[data-look="verdict"] .jh-stamp--needs-you {
+  background: var(--jh-paper-2);
+  color: var(--jh-stamp-text);
+  border-color: var(--jh-stamp);
+  border-style: dashed;
+  font-size: var(--jh-text-sm);
+  font-weight: 800;
+}
+
+[data-look="verdict"] .jh-stamp--sent-postmark {
+  background: transparent;
+  color: var(--jh-stamp-text);
+  border-color: var(--jh-stamp);
+  border-radius: 999px;
+  font-size: var(--jh-text-sm);
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  box-shadow: inset 0 0 0 3px var(--jh-paper), inset 0 0 0 5px var(--jh-stamp);
+}
+
+@keyframes jh-thump {
+  0% { transform: scale(var(--jh-thump-from)) rotate(var(--jh-thump-rotate)); }
+  62% { transform: scale(var(--jh-thump-mid)) rotate(var(--jh-thump-rotate)); }
+  100% { transform: scale(var(--jh-thump-to)) rotate(var(--jh-thump-rotate)); }
+}
+
+[data-look="verdict"] .jh-btn,
+[data-look="verdict"] .jh-input {
+  min-height: var(--jh-tap);
+  min-width: var(--jh-tap);
+  border-radius: var(--jh-radius-sm);
+  font-size: var(--jh-text-base);
+  line-height: var(--jh-leading-body);
+  font-family: inherit;
+}
+
+[data-look="verdict"] .jh-btn {
+  padding: var(--jh-space-8) var(--jh-space-16);
+  width: 100%;
+  font-weight: 600;
+}
+
+[data-look="verdict"] .jh-btn--primary {
+  background: var(--jh-stamp);
+  color: var(--jh-ink);
+  border: 1px solid var(--jh-stamp);
+}
+
+[data-look="verdict"] .jh-btn--secondary {
+  background: var(--jh-ink);
+  color: var(--jh-paper);
+  border: 1px solid var(--jh-ink);
+}
+
+[data-look="verdict"] .jh-btn--quiet {
+  background: transparent;
+  color: var(--jh-ink);
+  border: 1px solid var(--jh-ink);
+}
+
+[data-look="verdict"] .jh-btn:hover {
+  box-shadow: var(--jh-shadow-hover);
+}
+
+[data-look="verdict"] .jh-input {
+  width: 100%;
+  padding: var(--jh-space-8) var(--jh-space-12);
+  background: var(--jh-paper);
+  color: var(--jh-ink);
+  border: 1px solid var(--jh-ink);
+}
+
+[data-look="verdict"] .jh-input::placeholder { color: var(--jh-ink-muted); }
+
+[data-look="verdict"] .jh-btn:focus-visible,
+[data-look="verdict"] .jh-input:focus-visible,
+[data-look="verdict"] a:focus-visible {
+  outline: 2px solid var(--jh-ink);
+  outline-offset: 2px;
+  border-radius: var(--jh-radius-sm);
+}
+
+[data-look="verdict"] .jh-card {
+  margin-top: var(--jh-space-16);
+  padding: var(--jh-space-16);
+  border-radius: var(--jh-radius-lg);
+  background: var(--jh-paper-2);
+  color: var(--jh-ink);
+  border: 1px solid var(--jh-line);
+  animation: jh-rise var(--jh-motion-rise) var(--jh-motion-ease) both;
 }
 
 /* After the component animations, so a zero duration is a still cell. */
@@ -466,13 +743,35 @@
   [data-look="trace"] .jh-card,
   [data-look="board"] .jh-card,
   [data-look="trace"] .jh-link-line::before,
-  [data-look="board"] .jh-flap::before {
+  [data-look="board"] .jh-flap::before,
+  [data-look="verdict"] .jh-card,
+  [data-look="verdict"] .jh-stamp,
+  [data-look="verdict"] .jh-count {
     animation: none;
+  }
+  [data-look="verdict"] .jh-count {
+    --n: var(--jh-count-to, 0);
+  }
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation-duration: 0ms;
   }
   [data-look="trace"] .jh-link-line::before {
     transform: scaleX(1);
   }
   [data-look="board"] .jh-flap::before {
     opacity: 0;
+  }
+}
+
+/* After the verdict component rules, so these win on the same specificity. */
+@media (min-width: 480px) {
+  [data-look="verdict"] .jh-controls { flex-wrap: wrap; }
+  [data-look="verdict"] .jh-btn { width: auto; }
+}
+
+@media (min-width: 1280px) {
+  [data-look="verdict"] .jh-display {
+    font-size: var(--jh-text-2xl);
   }
 }
