@@ -13,6 +13,7 @@
 // A row that is not a cold email must name the CV file and its A/B letter
 // (checkCvAbTag); a cold email is left alone.
 import { sameCompany, sameRole } from "./companyRules.ts";
+import { companyRootDomain, nearCompanyNames } from "./companyNearMatch.ts";
 import { STATUS_LABELS, apiStatus, isLiveCompanyApplication, normalizeStatus } from "./tracker.ts";
 import { formatDate } from "./formatDate.ts";
 
@@ -190,7 +191,8 @@ export function logFormFingerprint(entries: readonly FormEntry[]): string {
 // The same company and role within 90 days is a duplicate on every create path.
 // Separately, live applications to that company in the same window warn at one
 // and refuse at two, unless the caller sends force and a reason. "Wise" is not
-// "Wise Owl Consulting": sameCompany compares the whole name.
+// "Wise Owl Consulting": sameCompany compares the whole name. The precheck's
+// near-name warning does not apply on this path and must not become a 409.
 
 export type CompanyMatch = {
   id: string;
@@ -334,6 +336,13 @@ export function guardNewApplication<T extends LoggedRow>(
 // the cap. The log route's guard does not read `source`, so a cold email whose
 // role is a real title still counts there; this check reads source (and a role
 // that starts "Cold email") and leaves those rows out of the cap only.
+//
+// After that strict pass, a near match inside the same window warns and never
+// answers "ok". A near match is a whole-word prefix of the folded names, or
+// the same registrable domain (optional url / domain on the check, against a
+// row's job URL, contact_email or applied_from_email). It does not change
+// duplicate or company_cap, and the log route does not read it. A rejected
+// row in the near list is named in the message.
 
 export type PrecheckVerdict = "ok" | "duplicate" | "company_cap" | "warn";
 
@@ -392,15 +401,76 @@ export function checkCvAbTag(input: {
   return { ok: false, error: "cv_ab_tag_required", hint: CV_AB_TAG_HINT };
 }
 
+type NearRow = LoggedRow & {
+  job_url?: string | null;
+  contact_email?: string | null;
+  applied_from_email?: string | null;
+};
+
+type NearHit = { row: LoggedRow; prefix: boolean; domain: string | null; when: number };
+
+function rowRootDomains(row: NearRow): string[] {
+  const roots = [companyRootDomain(row.job_url), companyRootDomain(row.contact_email), companyRootDomain(row.applied_from_email)];
+  return [...new Set(roots.filter((root): root is string => !!root))];
+}
+
+/** Rows the strict whole-name rule missed, inside the same window. Exact sameCompany rows stay on the strict path. */
+function findNearCompanyMatches<T extends NearRow>(
+  rows: readonly T[],
+  draft: { company_name: string; date_applied: string | null; url?: string | null; domain?: string | null },
+  today: string,
+  days: number
+): NearHit[] {
+  const ref = dayNumber(draft.date_applied ?? today);
+  if (ref === null || !draft.company_name.trim()) return [];
+  const queryRoots = [...new Set([companyRootDomain(draft.url), companyRootDomain(draft.domain)].filter((root): root is string => !!root))];
+  const hits: NearHit[] = [];
+  for (const row of rows) {
+    if (sameCompany(row.company_name, draft.company_name)) continue;
+    const when = dayNumber(row.date_applied ?? row.created_at ?? "");
+    if (when === null || Math.abs(when - ref) > days) continue;
+    const prefix = nearCompanyNames(draft.company_name, row.company_name);
+    const domain = queryRoots.find((root) => rowRootDomains(row).includes(root)) ?? null;
+    if (!prefix && !domain) continue;
+    hits.push({ row, prefix, domain, when });
+  }
+  hits.sort((a, b) => {
+    const aRejected = normalizeStatus(a.row.status) === "rejected" ? 0 : 1;
+    const bRejected = normalizeStatus(b.row.status) === "rejected" ? 0 : 1;
+    return aRejected - bRejected || b.when - a.when;
+  });
+  return hits;
+}
+
+function describeNearRow(row: LoggedRow): string {
+  const status = normalizeStatus(row.status);
+  const label = status ? STATUS_LABELS[status] : row.status;
+  const when = row.date_applied ? `applied ${formatDate(row.date_applied)}` : row.created_at ? `logged ${formatDate(row.created_at)}` : "logged before";
+  return `${row.company_name} — ${row.role}, ${when} (${label})`;
+}
+
+function nearMatchMessage(hits: readonly NearHit[], days: number): string {
+  const prefix = hits.some((hit) => hit.prefix);
+  const domains = [...new Set(hits.map((hit) => hit.domain).filter((domain): domain is string => !!domain))].sort();
+  const rules: string[] = [];
+  if (prefix) rules.push("whole-word prefix");
+  if (domains.length > 0) rules.push(`website domain ${domains.join(", ")}`);
+  const shown = hits.slice(0, 3).map((hit) => describeNearRow(hit.row)).join("; ");
+  const more = hits.length > 3 ? `; and ${hits.length - 3} more` : "";
+  const rejected = hits.some((hit) => normalizeStatus(hit.row.status) === "rejected") ? " This includes a rejected application." : "";
+  return `Near match (${rules.join("; ")}) in the last ${days} days: ${shown}${more}.${rejected}`;
+}
+
 /**
  * Whether this company and role may be applied to, from the tracker's rows.
  * `draft.date_applied` defaults to today: the application has not been sent yet.
  * Cold-email rows stay in the same-role check (the log route would refuse that
  * role) and are left out of the live company count.
+ * `url` / `domain` are optional and only feed the near-domain warning.
  */
-export function precheckApplication<T extends LoggedRow & { source?: string | null }>(
+export function precheckApplication<T extends NearRow & { source?: string | null }>(
   rows: readonly T[],
-  draft: { company_name: string; role: string; date_applied?: string | null },
+  draft: { company_name: string; role: string; date_applied?: string | null; url?: string | null; domain?: string | null },
   today: string,
   days: number = LOG_DUPLICATE_DAYS
 ): PrecheckResult {
@@ -419,6 +489,10 @@ export function precheckApplication<T extends LoggedRow & { source?: string | nu
   if (cap.level === "warn") return { verdict: "warn", window_days: days, matches: cap.matches, message: cap.message };
   if (cap.level === "same_role" && cap.sameRole) {
     return { verdict: "duplicate", window_days: days, matches: [cap.sameRole], message: cap.message };
+  }
+  const near = findNearCompanyMatches(rows, { ...dated, url: draft.url ?? null, domain: draft.domain ?? null }, today, days);
+  if (near.length > 0) {
+    return { verdict: "warn", window_days: days, matches: near.map((hit) => toMatch(hit.row)), message: nearMatchMessage(near, days) };
   }
   return { verdict: "ok", window_days: days, matches: [], message: null };
 }
