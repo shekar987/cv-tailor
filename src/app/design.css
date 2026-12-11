@@ -1,0 +1,478 @@
+/* Opt-in looks. These custom properties exist only under [data-look].
+   The charcoal + amber tokens on :root in globals.css are unchanged.
+   Variable values match src/lib/design/tokens.ts (tests/designCss.test.ts). */
+
+[data-look="trace"] {
+  --jh-leading-body: 1.5;
+  --jh-leading-display: 1.1;
+  --jh-radius-sm: 6px;
+  --jh-radius-lg: 12px;
+  --jh-tap: 44px;
+  --jh-motion-rise: 240ms;
+  --jh-motion-ease: cubic-bezier(.2,.7,.2,1);
+  --jh-motion-link-draw: 420ms;
+  --jh-motion-flip: 90ms;
+  --jh-ok: #1F7A4D;
+  --jh-miss: #B4532A;
+  --jh-chip-label: #F6F5F1;
+  --jh-text-sm: 0.875rem;
+  --jh-text-base: 1rem;
+  --jh-text-md: 1.125rem;
+  --jh-text-lg: 1.375rem;
+  --jh-text-xl: 1.75rem;
+  --jh-text-2xl: 2.5rem;
+  --jh-text-3xl: 3.5rem;
+  --jh-space-4: 4px;
+  --jh-space-8: 8px;
+  --jh-space-12: 12px;
+  --jh-space-16: 16px;
+  --jh-space-24: 24px;
+  --jh-space-32: 32px;
+  --jh-space-48: 48px;
+  --jh-space-64: 64px;
+  --jh-paper: #F6F5F1;
+  --jh-paper-2: #EDEBE4;
+  --jh-ink: #121417;
+  --jh-ink-muted: #565A61;
+  --jh-line: #D9D6CD;
+  --jh-match: #2F5BFF;
+  --jh-focus: #2F5BFF;
+  --jh-font-display: var(--font-newsreader), "Newsreader", serif;
+  --jh-font-body: var(--font-inter), "Inter", sans-serif;
+}
+
+[data-look="board"] {
+  --jh-leading-body: 1.5;
+  --jh-leading-display: 1.1;
+  --jh-radius-sm: 6px;
+  --jh-radius-lg: 12px;
+  --jh-tap: 44px;
+  --jh-motion-rise: 240ms;
+  --jh-motion-ease: cubic-bezier(.2,.7,.2,1);
+  --jh-motion-link-draw: 420ms;
+  --jh-motion-flip: 90ms;
+  --jh-ok: #1F7A4D;
+  --jh-miss: #B4532A;
+  --jh-chip-label: #F6F5F1;
+  --jh-text-sm: 0.875rem;
+  --jh-text-base: 1rem;
+  --jh-text-md: 1.125rem;
+  --jh-text-lg: 1.375rem;
+  --jh-text-xl: 1.75rem;
+  --jh-text-2xl: 2.5rem;
+  --jh-text-3xl: 3.5rem;
+  --jh-space-4: 4px;
+  --jh-space-8: 8px;
+  --jh-space-12: 12px;
+  --jh-space-16: 16px;
+  --jh-space-24: 24px;
+  --jh-space-32: 32px;
+  --jh-space-48: 48px;
+  --jh-space-64: 64px;
+  --jh-bg: #0B0B0C;
+  --jh-tile: #17171A;
+  --jh-amber: #F2B33D;
+  --jh-amber-dim: #8A6A2A;
+  --jh-text: #F4EFE4;
+  --jh-muted: #9A968C;
+  --jh-focus: #F2B33D;
+  --jh-font-label: var(--font-archivo), "Archivo", sans-serif;
+  --jh-font-flap: var(--font-doto), "Doto", sans-serif;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-look="trace"],
+  [data-look="board"] {
+    --jh-motion-rise: 0ms;
+    --jh-motion-link-draw: 0ms;
+    --jh-motion-flip: 0ms;
+  }
+}
+
+[data-look="trace"] {
+  background: var(--jh-paper);
+  color: var(--jh-ink);
+  font-family: var(--jh-font-body);
+  font-size: var(--jh-text-base);
+  line-height: var(--jh-leading-body);
+  color-scheme: light;
+}
+
+[data-look="board"] {
+  background: var(--jh-bg);
+  color: var(--jh-text);
+  font-family: var(--jh-font-label);
+  font-size: var(--jh-text-base);
+  line-height: var(--jh-leading-body);
+  color-scheme: dark;
+}
+
+[data-look="trace"],
+[data-look="board"] {
+  padding: var(--jh-space-16);
+  border-radius: var(--jh-radius-lg);
+  min-width: 0;
+}
+
+[data-look="board"] {
+  border: 1px solid var(--jh-amber-dim);
+}
+
+[data-look="trace"] .jh-display {
+  font-family: var(--jh-font-display);
+  font-size: var(--jh-text-xl);
+  line-height: var(--jh-leading-display);
+  font-weight: 500;
+}
+
+[data-look="board"] .jh-board-label {
+  font-size: var(--jh-text-sm);
+  line-height: var(--jh-leading-body);
+  color: var(--jh-muted);
+  letter-spacing: 0.08em;
+}
+
+[data-look="trace"] .jh-note,
+[data-look="board"] .jh-note {
+  margin-top: var(--jh-space-8);
+  font-size: var(--jh-text-sm);
+  line-height: var(--jh-leading-body);
+}
+
+[data-look="trace"] .jh-note { color: var(--jh-ink-muted); }
+[data-look="board"] .jh-note { color: var(--jh-muted); }
+
+.jh-controls {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jh-space-12);
+  align-items: stretch;
+  margin-top: var(--jh-space-16);
+}
+
+.jh-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jh-space-4);
+  width: 100%;
+  min-width: 0;
+}
+
+[data-look="trace"] .jh-btn,
+[data-look="board"] .jh-btn,
+[data-look="trace"] .jh-input,
+[data-look="board"] .jh-input {
+  min-height: var(--jh-tap);
+  min-width: var(--jh-tap);
+  border-radius: var(--jh-radius-sm);
+  font-size: var(--jh-text-base);
+  line-height: var(--jh-leading-body);
+  font-family: inherit;
+}
+
+[data-look="trace"] .jh-btn,
+[data-look="board"] .jh-btn {
+  padding: var(--jh-space-8) var(--jh-space-16);
+  width: 100%;
+}
+
+[data-look="trace"] .jh-btn--primary {
+  background: var(--jh-ink);
+  color: var(--jh-paper);
+  border: 1px solid var(--jh-ink);
+}
+
+[data-look="trace"] .jh-btn--quiet {
+  background: var(--jh-paper);
+  color: var(--jh-ink);
+  border: 1px solid var(--jh-ink-muted);
+}
+
+[data-look="board"] .jh-btn--primary {
+  background: var(--jh-amber);
+  color: var(--jh-bg);
+  border: 1px solid var(--jh-amber);
+}
+
+[data-look="board"] .jh-btn--quiet {
+  background: var(--jh-tile);
+  color: var(--jh-text);
+  border: 1px solid var(--jh-amber-dim);
+}
+
+[data-look="trace"] .jh-input,
+[data-look="board"] .jh-input {
+  width: 100%;
+  padding: var(--jh-space-8) var(--jh-space-12);
+}
+
+[data-look="trace"] .jh-input {
+  background: var(--jh-paper);
+  color: var(--jh-ink);
+  border: 1px solid var(--jh-ink-muted);
+}
+
+[data-look="board"] .jh-input {
+  background: var(--jh-tile);
+  color: var(--jh-text);
+  border: 1px solid var(--jh-amber-dim);
+}
+
+[data-look="trace"] .jh-input::placeholder { color: var(--jh-ink-muted); }
+[data-look="board"] .jh-input::placeholder { color: var(--jh-muted); }
+
+/* The global focus ring is :where (specificity 0) and amber. These looks
+   use their own ring, and it stays visible for the keyboard. */
+[data-look="trace"] .jh-btn:focus-visible,
+[data-look="trace"] .jh-input:focus-visible,
+[data-look="trace"] a:focus-visible,
+[data-look="board"] .jh-btn:focus-visible,
+[data-look="board"] .jh-input:focus-visible {
+  outline: 2px solid var(--jh-focus);
+  outline-offset: 2px;
+  border-radius: var(--jh-radius-sm);
+}
+
+[data-look="trace"] .jh-card,
+[data-look="board"] .jh-card {
+  margin-top: var(--jh-space-16);
+  padding: var(--jh-space-16);
+  border-radius: var(--jh-radius-lg);
+  animation: jh-rise var(--jh-motion-rise) var(--jh-motion-ease) both;
+}
+
+[data-look="trace"] .jh-card {
+  background: var(--jh-paper-2);
+  color: var(--jh-ink);
+  border: 1px solid var(--jh-ink-muted);
+}
+
+[data-look="board"] .jh-card {
+  background: var(--jh-tile);
+  color: var(--jh-text);
+  border: 1px solid var(--jh-amber-dim);
+}
+
+@keyframes jh-rise {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+
+.jh-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--jh-space-8);
+}
+
+[data-look="trace"] .jh-chip,
+[data-look="board"] .jh-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--jh-space-4) var(--jh-space-12);
+  border-radius: var(--jh-radius-sm);
+  font-size: var(--jh-text-sm);
+  line-height: var(--jh-leading-body);
+}
+
+[data-look="trace"] .jh-chip--ok,
+[data-look="board"] .jh-chip--ok {
+  background: var(--jh-ok);
+  color: var(--jh-chip-label);
+  border: 1px solid var(--jh-ok);
+}
+
+/* The miss is a brown dashed underline. It is not a red alarm. */
+[data-look="trace"] .jh-chip--miss,
+[data-look="board"] .jh-chip--miss {
+  background: var(--jh-chip-label);
+  color: var(--jh-miss);
+  border: 1px solid var(--jh-miss);
+  text-decoration: underline;
+  text-decoration-style: dashed;
+}
+
+[data-look="trace"] .jh-chip--stretch {
+  background: var(--jh-paper);
+  color: var(--jh-ink-muted);
+  border: 1px solid var(--jh-ink-muted);
+}
+
+[data-look="board"] .jh-chip--stretch {
+  background: var(--jh-tile);
+  color: var(--jh-muted);
+  border: 1px solid var(--jh-amber-dim);
+}
+
+.jh-rule {
+  height: 1px;
+  margin-top: var(--jh-space-12);
+  background: var(--jh-line);
+}
+
+.jh-trace {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jh-space-8);
+  margin-top: var(--jh-space-12);
+  align-items: stretch;
+}
+
+.jh-link-line {
+  display: block;
+  height: 2px;
+  width: 100%;
+  flex: none;
+}
+
+.jh-link-line::before {
+  content: "";
+  display: block;
+  height: 2px;
+  width: 100%;
+  background: var(--jh-match);
+  transform: scaleX(0);
+  transform-origin: left center;
+  animation: jh-link-draw var(--jh-motion-link-draw) var(--jh-motion-ease) forwards;
+}
+
+@keyframes jh-link-draw {
+  to { transform: scaleX(1); }
+}
+
+[data-look="trace"] .jh-trace-req {
+  display: flex;
+  align-items: center;
+  min-height: var(--jh-tap);
+  color: var(--jh-ink);
+  text-decoration: underline;
+  text-decoration-color: var(--jh-match);
+}
+
+[data-look="trace"] .jh-trace-cv { color: var(--jh-ink); }
+
+.jh-flap-word {
+  display: flex;
+  gap: var(--jh-space-4);
+  margin-top: var(--jh-space-12);
+  perspective: 160px;
+  flex-wrap: nowrap;
+}
+
+.jh-flap:nth-child(1) { --jh-i: 0; }
+.jh-flap:nth-child(2) { --jh-i: 1; }
+.jh-flap:nth-child(3) { --jh-i: 2; }
+.jh-flap:nth-child(4) { --jh-i: 3; }
+.jh-flap:nth-child(5) { --jh-i: 4; }
+.jh-flap:nth-child(6) { --jh-i: 5; }
+
+[data-look="board"] .jh-flap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--jh-tap);
+  min-width: var(--jh-tap);
+  height: var(--jh-tap);
+  font-family: var(--jh-font-flap);
+  font-size: var(--jh-text-lg);
+  font-weight: 700;
+  line-height: var(--jh-leading-display);
+  color: var(--jh-text);
+  background: var(--jh-tile);
+  border: 1px solid var(--jh-amber-dim);
+  border-radius: var(--jh-radius-sm);
+  position: relative;
+  overflow: hidden;
+}
+
+/* The cover flips away. The letter stays, so a delayed flap is readable. */
+[data-look="board"] .jh-flap::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--jh-tile);
+  border-bottom: 1px solid var(--jh-amber-dim);
+  transform-origin: center;
+  animation: jh-flap var(--jh-motion-flip) linear forwards;
+  animation-delay: calc(var(--jh-i) * var(--jh-motion-flip));
+}
+
+[data-look="board"] .jh-flap::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 1px;
+  background: var(--jh-amber-dim);
+}
+
+@keyframes jh-flap {
+  from { transform: rotateX(0deg); }
+  to { transform: rotateX(90deg); }
+}
+
+.jh-preview {
+  width: 100%;
+  max-width: 100%;
+  padding: var(--space-4);
+  overflow-x: clip;
+}
+
+.jh-preview h1 {
+  font-size: var(--text-lg);
+  line-height: var(--leading-tight);
+}
+
+.jh-preview-note {
+  margin-top: var(--space-2);
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-snug);
+}
+
+.jh-looks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin-top: var(--space-4);
+}
+
+@media (min-width: 480px) {
+  .jh-controls {
+    flex-direction: row;
+    align-items: flex-end;
+  }
+  .jh-field { flex: 1; }
+  [data-look="trace"] .jh-btn,
+  [data-look="board"] .jh-btn { width: auto; }
+}
+
+@media (min-width: 1280px) {
+  .jh-preview {
+    padding: var(--space-8);
+  }
+  .jh-looks {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: var(--space-6);
+  }
+  [data-look="trace"] .jh-display {
+    font-size: var(--jh-text-2xl);
+  }
+}
+
+/* After the component animations, so a zero duration is a still cell. */
+@media (prefers-reduced-motion: reduce) {
+  [data-look="trace"] .jh-card,
+  [data-look="board"] .jh-card,
+  [data-look="trace"] .jh-link-line::before,
+  [data-look="board"] .jh-flap::before {
+    animation: none;
+  }
+  [data-look="trace"] .jh-link-line::before {
+    transform: scaleX(1);
+  }
+  [data-look="board"] .jh-flap::before {
+    opacity: 0;
+  }
+}
