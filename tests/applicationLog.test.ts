@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  CV_AB_TAG_HINT, LOG_DUPLICATE_DAYS, checkCvAbTag, duplicateMessage, findRecentDuplicate, logFormFingerprint, readForce, readLogForm, readLogSource, windowStart, type FormEntry, type LoggedRow,
+  CV_AB_TAG_HINT, CV_AB_TAG_INVALID_MESSAGE, LOG_DUPLICATE_DAYS, checkCvAbTag, duplicateMessage, findRecentDuplicate, logFormFingerprint, readForce, readLogForm, readLogSource, windowStart, type FormEntry, type LoggedRow,
 } from "../src/lib/applicationLog.ts";
 import { displayFileName, ownsPath, readSentDoc, sentCvPath } from "../src/lib/sentCv.ts";
 
@@ -47,9 +47,53 @@ test("cv_reference: a valid A/B tag is stored", () => {
   assert.deepEqual(checkCvAbTag({ ...manual, cvReference: `  ${TAG}  ` }), { ok: true, cvReference: TAG });
   assert.equal(checkCvAbTag({ ...manual, cvReference: "notes.docx | AB:B" }).ok, true);
   assert.equal(checkCvAbTag({ ...manual, cvReference: "AB:Z" }).ok, true);
-  // A second letter is not a word boundary, and a lower-case letter is not a variant.
-  assert.equal(checkCvAbTag({ ...manual, cvReference: "file.pdf | AB:AB" }).ok, false);
-  assert.equal(checkCvAbTag({ ...manual, cvReference: "file.pdf | ab:a" }).ok, false);
+  assert.equal(checkCvAbTag({ ...manual, cvReference: "x.pdf|AB:A" }).ok, true);
+  // A second letter without a hyphen is not a variant code. A lower-case "ab:" is still not a tag.
+  assert.deepEqual(checkCvAbTag({ ...manual, cvReference: "file.pdf | AB:AB" }), {
+    ok: false,
+    error: "cv_ab_tag_invalid",
+    hint: CV_AB_TAG_INVALID_MESSAGE,
+    message: CV_AB_TAG_INVALID_MESSAGE,
+  });
+  assert.deepEqual(checkCvAbTag({ ...manual, cvReference: "file.pdf | ab:a" }), {
+    ok: false,
+    error: "cv_ab_tag_required",
+    hint: CV_AB_TAG_HINT,
+  });
+});
+
+test("cv_reference: a variant code at the end is stored", () => {
+  for (const cvReference of ["x.pdf | AB:A", "x.pdf | AB:E", "x.pdf | AB:B-2", "x.pdf|AB:E", "AB:B-123456", "notes.docx | AB:B-ABC123"]) {
+    assert.deepEqual(checkCvAbTag({ ...manual, cvReference: `  ${cvReference}  ` }), { ok: true, cvReference }, cvReference);
+  }
+});
+
+test("cv_reference: a filename or a non-variant after AB: is refused", () => {
+  assert.match(CV_AB_TAG_INVALID_MESSAGE, /<file>\.pdf \| AB:A/);
+  assert.match(CV_AB_TAG_INVALID_MESSAGE, /AB:E/);
+  assert.match(CV_AB_TAG_INVALID_MESSAGE, /AB:B-2/);
+  for (const cvReference of [
+    "AB:soma_shekar_Hash_CV.pdf",
+    "x.pdf | AB:a",
+    "x.pdf | AB:",
+    "x.pdf | AB:CV.pdf",
+    "x.pdf | AB:B-1234567",
+    "x.pdf | AB:B_2",
+  ]) {
+    assert.deepEqual(
+      checkCvAbTag({ ...manual, cvReference }),
+      { ok: false, error: "cv_ab_tag_invalid", hint: CV_AB_TAG_INVALID_MESSAGE, message: CV_AB_TAG_INVALID_MESSAGE },
+      cvReference
+    );
+  }
+  // allow_untagged saves a missing tag. A filename after AB: is still refused.
+  const forced = checkCvAbTag({ ...manual, cvReference: "AB:soma_shekar_Hash_CV.pdf", allowUntagged: "1" });
+  assert.deepEqual(forced, {
+    ok: false,
+    error: "cv_ab_tag_invalid",
+    hint: CV_AB_TAG_INVALID_MESSAGE,
+    message: CV_AB_TAG_INVALID_MESSAGE,
+  });
 });
 
 test("cv_reference: missing or with no A/B letter is refused", () => {
@@ -71,6 +115,15 @@ test("cv_reference: a cold email is exempt", () => {
   const kept = checkCvAbTag({ source: "manual", role: "cold-email to Acme", cvReference: "plain.pdf" });
   assert.equal(kept.ok && kept.cvReference, "plain.pdf");
   assert.equal("warning" in checkCvAbTag({ source: "cold-email", role: "Engineer", allowUntagged: "1" }), false);
+  // A filename where a variant would go is stored as sent. Cold email is not part of the check.
+  const filename = "AB:soma_shekar_Hash_CV.pdf";
+  assert.deepEqual(checkCvAbTag({ source: "cold-email", role: "Engineer", cvReference: filename }), { ok: true, cvReference: filename });
+  assert.deepEqual(checkCvAbTag({ source: "cold_email", role: "Engineer", cvReference: "x.pdf | AB:a" }), { ok: true, cvReference: "x.pdf | AB:a" });
+  assert.deepEqual(checkCvAbTag({ source: "manual", role: "Cold email — Hash", cvReference: "x.pdf | AB:" }), { ok: true, cvReference: "x.pdf | AB:" });
+  assert.deepEqual(checkCvAbTag({ source: "manual", role: "Cold email — Hash", cvReference: "x.pdf | AB:CV.pdf" }), {
+    ok: true,
+    cvReference: "x.pdf | AB:CV.pdf",
+  });
 });
 
 test("cv_reference: allow_untagged=1 saves and warns", () => {
