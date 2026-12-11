@@ -41,9 +41,12 @@ import {
 // CV (`cv`) and the cover letter (`cover_letter`), stored like /api/applications/cv stores
 // them. Answers { ok, id, sentCv, sentCoverLetter }.
 //
-// A row that is not a cold email must send cv_reference with an A/B letter
-// ("<file>.pdf | AB:A", lib/applicationLog checkCvAbTag). Missing it is a 422
-// cv_ab_tag_required. allow_untagged=1 saves the row and answers warning "untagged_cv".
+// A row that is not a cold email must send cv_reference ending in an A/B variant
+// ("<file>.pdf | AB:A", "AB:E", "AB:B-2", lib/applicationLog checkCvAbTag). Missing
+// it is a 422 cv_ab_tag_required. A value after AB: that is not that code (a
+// filename, a lower-case letter, a dot, an underscore, or a longer code) is a 422
+// cv_ab_tag_invalid and nothing is saved. allow_untagged=1 saves a missing tag and
+// answers warning "untagged_cv"; it does not accept an invalid code.
 // Cold email (source "cold-email", or a role that starts "Cold email") is not checked.
 // The in-app "+ Add application" form posts to /api/applications and is not part of this.
 //
@@ -193,7 +196,14 @@ async function logApplication(req: NextRequest) {
       cvReference: body.cv_reference,
       allowUntagged: body.allow_untagged,
     });
-    if (!cvTag.ok) return NextResponse.json({ error: cvTag.error, hint: cvTag.hint }, { status: 422 });
+    if (!cvTag.ok) {
+      return NextResponse.json(
+        cvTag.error === "cv_ab_tag_invalid"
+          ? { error: cvTag.error, message: cvTag.message, hint: cvTag.hint }
+          : { error: cvTag.error, hint: cvTag.hint },
+        { status: 422 }
+      );
+    }
 
     // The same company and role in the last 90 days, and the company-wide live
     // cap. force=1 still overrides the same-role duplicate; the cap also needs

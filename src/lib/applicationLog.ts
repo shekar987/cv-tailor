@@ -10,7 +10,7 @@
 // rules' (lib/companyRules sameCompany / sameRole): the whole name and the whole title,
 // so "Wise" is not "Wise Owl Consulting" and "Software Engineer" is not "Software
 // Engineer in Test"; a place after the title ("- London") is not part of it.
-// A row that is not a cold email must name the CV file and its A/B letter
+// A row that is not a cold email must name the CV file and its A/B variant
 // (checkCvAbTag); a cold email is left alone.
 import { sameCompany, sameRole } from "./companyRules.ts";
 import { STATUS_LABELS, apiStatus, isLiveCompanyApplication, normalizeStatus } from "./tracker.ts";
@@ -38,8 +38,8 @@ export const LOG_TEXT_FIELDS = [
   "deadline_note",
   "force",
   "force_reason",
-  // The file that was sent and its A/B letter ("<file>.pdf | AB:A"). allow_untagged=1
-  // saves a non-cold row without one and warns, instead of refusing.
+  // The file that was sent and its A/B variant ("<file>.pdf | AB:A"). allow_untagged=1
+  // saves a non-cold row with no tag and warns. A tag that is not a variant code is refused.
   "cv_reference",
   "allow_untagged",
 ] as const;
@@ -353,31 +353,50 @@ function isColdEmailRow(row: { source?: string | null; role?: string | null }): 
 }
 
 // The CV A/B experiment: a logged application that is not a cold email must name
-// the file and the letter ("<file>.pdf | AB:A"). On 28 Nov, 2 Dec and 3 Dec the
-// rows were saved with cv_reference empty, and the caller was not told.
+// the file and the variant ("<file>.pdf | AB:A"). On 28 Nov, 2 Dec and 3 Dec the
+// rows were saved with cv_reference empty, and the caller was not told. On 6 Dec
+// six rows were saved with a filename where the variant goes
+// ("AB:soma_shekar_Hash_CV.pdf"), so the letter behind a rejection cannot be read.
 // Same cap as a tailored row (POST /api/applications). The tag is judged on the
 // text that will be stored, so a longer value cannot pass and then be cut short of it.
+//
+// The variant is the end of that text. The separator already accepted in front of
+// it (" | ", "|", spaces, or none) is unchanged. The code is one capital A-Z,
+// optionally a hyphen and up to 6 capitals or digits ("AB:A", "AB:E", "AB:B-2").
+// A lower-case "ab:" is still not a tag.
 export const CV_REFERENCE_MAX = 200;
-export const CV_AB_TAG_RE = /AB:[A-Z]\b/;
+// End-anchored, so "AB:B" does not pass inside "AB:B-not-a-code" or "AB:CV.pdf".
+export const CV_AB_TAG_RE = /AB:[A-Z](?:-[A-Z0-9]{1,6})?$/;
 export const CV_AB_TAG_HINT = "cv_reference must look like '<file>.pdf | AB:A'";
+export const CV_AB_TAG_INVALID_MESSAGE =
+  "cv_reference must end with an A/B variant code: one capital letter, optionally a hyphen and up to 6 capitals or digits (for example '<file>.pdf | AB:A', 'AB:E', 'AB:B-2').";
 
 export type CvAbTagResult =
   | { ok: true; cvReference: string | null; warning?: "untagged_cv" }
-  | { ok: false; error: "cv_ab_tag_required"; hint: string };
+  | { ok: false; error: "cv_ab_tag_required"; hint: string }
+  | { ok: false; error: "cv_ab_tag_invalid"; hint: string; message: string };
 
-function cvReferenceValue(value: unknown): { stored: string | null; tagged: boolean } {
-  if (typeof value !== "string") return { stored: null, tagged: false };
+function cvReferenceValue(value: unknown): { stored: string | null; kind: "valid" | "invalid" | "missing" } {
+  if (typeof value !== "string") return { stored: null, kind: "missing" };
   const full = value.trim();
-  if (!full) return { stored: null, tagged: false };
+  if (!full) return { stored: null, kind: "missing" };
   const stored = full.slice(0, CV_REFERENCE_MAX);
-  return { stored, tagged: CV_AB_TAG_RE.test(stored) };
+  if (CV_AB_TAG_RE.test(stored)) return { stored, kind: "valid" };
+  // "AB:" was written, but the value is not a variant: a filename (a dot,
+  // lower case, an underscore) or a code longer than the pattern.
+  if (stored.includes("AB:")) return { stored, kind: "invalid" };
+  return { stored, kind: "missing" };
 }
 
 /**
  * Whether this log may be saved, and the cv_reference to store.
  * Cold email (source "cold-email", or a role that starts "Cold email") is not
- * part of the experiment. Anything else needs a non-empty reference matching
- * /AB:[A-Z]\b/, unless allow_untagged is 1 (then it saves with warning "untagged_cv").
+ * part of the experiment. Anything else needs the stored text to end in a
+ * variant code (CV_AB_TAG_RE). A reference that contains "AB:" without that
+ * code is cv_ab_tag_invalid: nothing is saved, and allow_untagged does not
+ * apply. A missing tag is cv_ab_tag_required, unless allow_untagged is 1
+ * (then it saves with warning "untagged_cv"). A lower-case "ab:" counts as
+ * missing, the same rejection as before.
  */
 export function checkCvAbTag(input: {
   source?: string | null;
@@ -385,9 +404,12 @@ export function checkCvAbTag(input: {
   cvReference?: unknown;
   allowUntagged?: unknown;
 }): CvAbTagResult {
-  const { stored, tagged } = cvReferenceValue(input.cvReference);
+  const { stored, kind } = cvReferenceValue(input.cvReference);
   if (isColdEmailRow({ source: input.source, role: input.role })) return { ok: true, cvReference: stored };
-  if (tagged) return { ok: true, cvReference: stored };
+  if (kind === "valid") return { ok: true, cvReference: stored };
+  if (kind === "invalid") {
+    return { ok: false, error: "cv_ab_tag_invalid", hint: CV_AB_TAG_INVALID_MESSAGE, message: CV_AB_TAG_INVALID_MESSAGE };
+  }
   if (readForce(input.allowUntagged)) return { ok: true, cvReference: stored, warning: "untagged_cv" };
   return { ok: false, error: "cv_ab_tag_required", hint: CV_AB_TAG_HINT };
 }
