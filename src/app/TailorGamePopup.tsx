@@ -1,9 +1,9 @@
 "use client";
 
-// The popup that opens the moment a full tailor starts: a progress bar for
-// the real run, and a mini game to play while it goes (lib/games — the street
-// walk on a user's 1st, 3rd… tailor, the jetpack flight on the 2nd, 4th…;
-// both at real-world scale and physics).
+// The opt-in mini game (lib/games — the street walk on a user's 1st, 3rd…
+// tailor, the jetpack flight on the 2nd, 4th…; both at real-world scale).
+// The tailor page shows an inline progress card; this popup opens only when
+// the user clicks "Play a mini-game while you wait".
 // The bar is paced to a typical run and only fills when the real result
 // arrives; then the game stops and the popup says so. Closing it never
 // cancels the tailor.
