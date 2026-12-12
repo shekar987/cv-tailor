@@ -22,7 +22,11 @@ from .artifacts import ArtifactUploader, ArtifactUploadError, NullUploader
 from .browser.observer import PageObservation, observe_page
 from .browser.session import BrowserSession, open_and_settle
 from .config import Settings
+from .fields.profile_bank import ProfileBank
+from .handoff import emit_pending_questions, notify_needs_human
 from .models import Job
+from .safety import check_observation
+from .submit import PostSubmitState, SubmitNetworkError, attempt_submit
 
 # A button/link whose visible text starts like this is treated as "Apply".
 APPLY_TEXT_RE = re.compile(r"^\s*(apply|apply now|apply for|apply to|start application)\b", re.IGNORECASE)
@@ -40,6 +44,7 @@ class RunContext:
     log: Any
     settings: Settings
     effective_mode: str
+    bank: Optional[ProfileBank] = None
 
 
 @dataclass
@@ -59,6 +64,8 @@ OpenUrl = Callable[[Any, str, int], None]
 ClickApply = Callable[[Any, str], bool]
 Observe = Callable[[Any], PageObservation]
 Screenshot = Callable[[Any], bytes]
+ClickSubmit = Callable[[Any], None]
+ReadPostSubmit = Callable[[Any], PostSubmitState]
 
 
 def _default_session(settings: Settings) -> BrowserSession:
@@ -115,6 +122,38 @@ def _default_screenshot(page: Any) -> bytes:
     return page.screenshot(full_page=True)
 
 
+def _default_click_submit(page: Any) -> None:
+    """Click the first visible submit button and wait for navigation."""
+    try:
+        btn = page.query_selector("button[type=submit], input[type=submit]")
+        if btn is None:
+            raise SubmitNetworkError("No submit button found on the page.")
+        btn.click(timeout=10000)
+        try:
+            page.wait_for_load_state("networkidle", timeout=15000)
+        except Exception:
+            pass
+    except SubmitNetworkError:
+        raise
+    except Exception as exc:
+        raise SubmitNetworkError(str(exc)) from exc
+
+
+def _default_read_post_submit(page: Any) -> PostSubmitState:
+    """Read the current page URL and HTML after submit."""
+    try:
+        url = page.url or ""
+        html = page.content() or ""
+        iframes = page.query_selector_all("iframe[src*='recaptcha']") or []
+        recaptcha_divs = page.query_selector_all(".g-recaptcha") or []
+        has_captcha = bool(iframes) or bool(recaptcha_divs)
+    except Exception:
+        url = ""
+        html = ""
+        has_captcha = False
+    return PostSubmitState(url=url, html=html, has_captcha=has_captcha)
+
+
 @dataclass
 class ObserverRunner:
     """Opens a job URL and observes it. The default `JobRunner` for the worker."""
@@ -125,6 +164,8 @@ class ObserverRunner:
     click_apply: ClickApply = _default_click_apply
     observe: Observe = observe_page
     screenshot: Screenshot = _default_screenshot
+    click_submit: ClickSubmit = _default_click_submit
+    read_post_submit: ReadPostSubmit = _default_read_post_submit
 
     def run(self, job: Job, ctx: RunContext) -> RunResult:
         session = self.session_factory(ctx.settings)
@@ -144,6 +185,7 @@ class ObserverRunner:
                     session.pause()
 
             observation = self.observe(page)
+            safety_result = check_observation(observation, ctx.bank)
             ctx.client.log_event(
                 job.id,
                 "info",
@@ -157,6 +199,7 @@ class ObserverRunner:
             if observation.has_wall:
                 step = "login_wall" if observation.login_wall else "captcha"
                 reason = observation.wall_reason or "A human needs to take over this page."
+                notify_needs_human(ctx.log, job.id, reason)
                 ctx.client.log_event(job.id, "warn", step, reason)
                 ctx.log.warning(step, job_id=job.id)
                 return RunResult(
@@ -165,12 +208,52 @@ class ObserverRunner:
                     message=reason,
                 )
 
+            # Try the Greenhouse adapter; more adapters can be added here.
+            fill_result = _try_fill(page, job.job_url, observation, ctx)
+            if fill_result is not None:
+                summary = fill_result.summary()
+                fill_data = {
+                    "filled": fill_result.filled,
+                    "needs_you": fill_result.needs_you,
+                    "unknown": fill_result.unknown,
+                    "cv_field_found": fill_result.cv_field_found,
+                    "summary": summary,
+                }
+                ctx.client.log_event(job.id, "info", "fill_done", summary, data=fill_data)
+                if safety_result.needs_review:
+                    emit_pending_questions(ctx.client, job.id, safety_result)
+                    return RunResult(
+                        status="needs_review",
+                        data={**(_status_data(screenshot_path) or {}), **fill_data},
+                        message=summary,
+                    )
+                return RunResult(
+                    status="dry_run_done",
+                    data={**(_status_data(screenshot_path) or {}), **fill_data},
+                    message=summary,
+                )
+
             if ctx.effective_mode == "submit":
-                ctx.client.log_event(
-                    job.id,
-                    "info",
-                    "submit_noop",
-                    "Submit mode: this version only reads the form — it does not fill in or submit anything yet.",
+                submit_result = attempt_submit(
+                    page=page,
+                    job_id=job.id,
+                    original_url=job.job_url,
+                    client=ctx.client,
+                    click_submit=self.click_submit,
+                    read_post_submit=self.read_post_submit,
+                    screenshot_fn=lambda p: self._save_screenshot(job, ctx, p),
+                    uploader=self.uploader,
+                    user_id=job.user_id or "unknown",
+                    has_unresolved=safety_result.needs_review,
+                    has_prior_attempt=(job.attempts or 0) > 1,
+                    log=ctx.log,
+                )
+                if submit_result.status == "needs_human":
+                    notify_needs_human(ctx.log, job.id, submit_result.message)
+                return RunResult(
+                    status=submit_result.status,
+                    data=submit_result.data or _status_data(screenshot_path),
+                    message=submit_result.message,
                 )
 
             return RunResult(
@@ -223,3 +306,19 @@ def _observed_message(obs: PageObservation) -> str:
 
 def _status_data(screenshot_path: Optional[str]) -> Optional[dict]:
     return {"screenshot_path": screenshot_path} if screenshot_path else None
+
+
+def _try_fill(
+    page: Any,
+    url: str,
+    observation: PageObservation,
+    ctx: RunContext,
+) -> "Optional[Any]":
+    """Try the Greenhouse adapter; return a FillResult or None if not applicable."""
+    from .adapters import greenhouse as _gh
+    from .fields.profile_bank import ProfileBank
+
+    if not _gh.detect(url, observation):
+        return None
+    bank = ctx.bank or ProfileBank()
+    return _gh.fill(page, observation, bank, cv_path=None, letter_path=None, pause=0.0)

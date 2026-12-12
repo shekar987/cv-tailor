@@ -7,7 +7,7 @@ import pytest
 from jobhuntz_agent import cli
 from jobhuntz_agent.supabase import InvalidDeviceToken
 
-from conftest import FakeClient, make_job, make_settings
+from conftest import FakeClient, FakeRunner, make_job, make_settings
 
 
 def test_parser_requires_a_command():
@@ -87,6 +87,7 @@ def test_once_processes_one_job(monkeypatch, capsys):
     client = FakeClient([make_job()])
     monkeypatch.setattr(cli, "_client", lambda _s: client)
     monkeypatch.setattr(cli, "configure_logging", lambda **_k: _Null())
+    monkeypatch.setattr(cli, "_runner", lambda _s: FakeRunner())
     rc = cli.main(["once"])
     out = capsys.readouterr().out
     assert rc == 0

@@ -86,6 +86,32 @@ def greenhouse_raw():
     }
 
 
+def plain_raw():
+    """A simple form without Greenhouse field names — for basic runner tests.
+
+    ``detect()`` fires on ``job_application[…]`` names regardless of URL.
+    Use this for runner tests that want the adapter to stay silent so the
+    basic runner behaviours (dry_run_done, submit_noop) can be exercised.
+    The first element keeps the label "First name *" that test_runner asserts on.
+    """
+    elements = [
+        raw_el(id="first_name", name="first_name", label_for="First name *", required=True),
+        raw_el(id="last_name", name="last_name", label_for="Last name *", required=True),
+        raw_el(id="email", type="email", name="email", label_for="Email address *", required=True),
+        raw_el(id="phone", type="tel", name="phone", label_for="Phone"),
+    ]
+    return {
+        "url": "https://acme.example.com/apply",
+        "title": "Apply",
+        "elements": elements,
+        "headings": ["Application form"],
+        "password_fields": 0,
+        "iframes": [],
+        "scripts": [],
+        "captcha": False,
+    }
+
+
 def test_finds_every_labelled_field():
     obs = build_observation(greenhouse_raw())
     labels = [el.label for el in obs.elements]

@@ -7,6 +7,7 @@ import { signedIn, unauthorized, readJsonBody, invalidBody } from "@/lib/routeAu
 import { checkBurstLimit } from "@/lib/apiRateLimit";
 import { detectAts, normaliseJobUrl, isLinkedIn } from "@/lib/agent/ats";
 import { LINKEDIN_BLOCKED, LINKEDIN_BLOCKED_MESSAGE } from "@/lib/agent/guardrails";
+import { runFitGate } from "@/lib/fitGate";
 
 const MAX_URLS_PER_REQUEST = 50;
 
@@ -100,14 +101,28 @@ export async function POST(req: NextRequest) {
       });
 
       if (toInsert.length > 0) {
-        const rows = toInsert.map((c) => ({
-          user_id: userId,
-          job_url: c.job_url,
-          job_url_norm: c.job_url_norm,
-          ats: c.ats,
-          mode,
-          status: "queued",
-        }));
+        // Run the fit gate for each candidate. At queue time we have no job text
+        // yet (the PC worker fetches it later), so only the CAPTCHA-ATS check runs.
+        type GateResult = { verdict: string; reasons: string[]; matched: number; total: number };
+        const gateResults = new Map<string, GateResult>();
+        const rows = toInsert.map((c) => {
+          const gate = runFitGate({ jobText: "", ats: c.ats, existingApps: [] });
+          gateResults.set(c.job_url_norm, gate);
+          const status =
+            gate.verdict === "skip"
+              ? "cancelled"
+              : gate.verdict === "stretch"
+              ? "needs_review"
+              : "queued";
+          return {
+            user_id: userId,
+            job_url: c.job_url,
+            job_url_norm: c.job_url_norm,
+            ats: c.ats,
+            mode,
+            status,
+          };
+        });
         const { data, error: insErr } = await supabase.from("apply_jobs").insert(rows).select();
         if (insErr) {
           // A concurrent paste can still race the unique index.
@@ -121,6 +136,23 @@ export async function POST(req: NextRequest) {
           return NextResponse.json({ error: "Failed to queue jobs" }, { status: 500 });
         }
         inserted = data ?? [];
+        // Write a fit_gate event for every inserted job so the UI can show why a
+        // job was skipped or held for review. Non-fatal if the events insert fails.
+        if (Array.isArray(data) && data.length > 0) {
+          const eventRows = (data as Array<{ id: string; job_url_norm: string }>).map((row) => {
+            const gate = gateResults.get(row.job_url_norm) ?? { verdict: "strong", reasons: [], matched: 0, total: 0 };
+            return {
+              user_id: userId,
+              job_id: row.id,
+              level: "info",
+              step: "fit_gate",
+              message: gate.verdict + (gate.reasons.length > 0 ? `: ${gate.reasons[0]}` : ""),
+              data: gate,
+            };
+          });
+          const { error: evtErr } = await supabase.from("apply_events").insert(eventRows);
+          if (evtErr) console.error("agent fit_gate events insert error:", evtErr.message);
+        }
       }
     }
 
@@ -168,6 +200,7 @@ export async function GET() {
       .limit(1000);
     const lastEvent = new Map<string, unknown>();
     const observer = new Map<string, unknown>();
+    const fitGate = new Map<string, unknown>();
     for (const e of events ?? []) {
       const jid = e.job_id as string;
       if (!lastEvent.has(jid)) {
@@ -175,6 +208,7 @@ export async function GET() {
         lastEvent.set(jid, { ts: e.ts, level: e.level, step: e.step, message: e.message });
       }
       if (e.step === "observed" && !observer.has(jid) && e.data) observer.set(jid, e.data);
+      if (e.step === "fit_gate" && !fitGate.has(jid) && e.data) fitGate.set(jid, e.data);
     }
 
     // A short-lived signed URL for each job's screenshot (read as the owner
@@ -196,6 +230,7 @@ export async function GET() {
       ...j,
       last_event: lastEvent.get(j.id as string) ?? null,
       observer: observer.get(j.id as string) ?? null,
+      fit_gate: fitGate.get(j.id as string) ?? null,
       screenshot_url:
         typeof j.screenshot_path === "string" && j.screenshot_path
           ? screenshotUrl.get(j.screenshot_path) ?? null

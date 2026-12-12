@@ -14,7 +14,7 @@ from jobhuntz_agent.browser.observer import build_observation
 from jobhuntz_agent.runner import ObserverRunner, RunContext
 
 from conftest import make_job, make_settings
-from test_observer import greenhouse_raw, raw_el
+from test_observer import greenhouse_raw, plain_raw, raw_el
 
 
 # ── fakes ──────────────────────────────────────────────────────────────────--
@@ -82,12 +82,17 @@ def _runner(observation, *, uploader=None, clicked=False, session=None):
         click_apply=lambda _p, _u: clicked,
         observe=lambda _p: observation,
         screenshot=lambda _p: b"\x89PNG-bytes",
+        click_submit=lambda _p: None,
+        read_post_submit=lambda _p: __import__("jobhuntz_agent.submit", fromlist=["PostSubmitState"]).PostSubmitState(
+            url="https://acme.example.com/apply",
+            html="<html></html>",
+        ),
     )
 
 
 # ── tests ─────────────────────────────────────────────────────────────────--
 def test_dry_run_writes_observed_and_screenshot_and_returns_dry_run_done():
-    obs = build_observation(greenhouse_raw())
+    obs = build_observation(plain_raw())
     client = FakeReportClient()
     uploader = FakeUploader()
     runner = _runner(obs, uploader=uploader)
@@ -155,7 +160,7 @@ def test_captcha_returns_needs_human():
 
 
 def test_null_uploader_skips_the_screenshot_but_still_completes():
-    obs = build_observation(greenhouse_raw())
+    obs = build_observation(plain_raw())
     client = FakeReportClient()
     result = _runner(obs, uploader=NullUploader()).run(make_job(), _ctx(client))
 
@@ -165,7 +170,7 @@ def test_null_uploader_skips_the_screenshot_but_still_completes():
 
 
 def test_upload_failure_is_not_fatal():
-    obs = build_observation(greenhouse_raw())
+    obs = build_observation(plain_raw())
     client = FakeReportClient()
     uploader = FakeUploader(raises=ArtifactUploadError("signer down"))
     result = _runner(obs, uploader=uploader).run(make_job(), _ctx(client))
@@ -176,11 +181,11 @@ def test_upload_failure_is_not_fatal():
     assert "signer down" in (skipped["message"] or "")
 
 
-def test_submit_mode_logs_a_no_op_note():
-    obs = build_observation(greenhouse_raw())
+def test_dry_run_never_clicks_submit():
+    obs = build_observation(plain_raw())
     client = FakeReportClient()
-    _runner(obs).run(make_job(mode="submit"), _ctx(client, effective_mode="submit"))
-    assert "submit_noop" in client.steps()
+    _runner(obs).run(make_job(mode="dry_run"), _ctx(client, effective_mode="dry_run"))
+    assert "submit_attempt" not in client.steps()
 
 
 def test_session_is_always_closed():

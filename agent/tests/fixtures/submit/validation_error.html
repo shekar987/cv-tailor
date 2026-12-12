@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Apply – Acme Robotics</title>
+</head>
+<body>
+  <main>
+    <h1>Apply for Software Engineer</h1>
+    <div role="alert" class="form-errors">
+      <span class="error-message">Please attach your resume before submitting.</span>
+    </div>
+    <form method="post" action="/apply">
+      <div class="field">
+        <label for="full_name">Full name *</label>
+        <input id="full_name" name="full_name" type="text" value="Alex Tester" />
+      </div>
+      <div class="field">
+        <label for="email">Email *</label>
+        <input id="email" name="email" type="email" value="alex@example.com" />
+      </div>
+      <div class="field resume-field">
+        <label for="resume">Resume / CV *</label>
+        <input id="resume" name="resume" type="file" accept=".pdf,.doc,.docx" />
+      </div>
+      <button type="submit">Submit Application</button>
+    </form>
+  </main>
+</body>
+</html>

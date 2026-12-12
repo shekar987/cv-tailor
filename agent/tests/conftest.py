@@ -101,8 +101,8 @@ def make_job(**over: Any) -> Job:
     base: dict[str, Any] = {
         "id": "job-1",
         "user_id": "user-1",
-        "job_url": "https://boards.greenhouse.io/acme/jobs/123",
-        "ats": "greenhouse",
+        "job_url": "https://acme.example.com/apply",
+        "ats": "unknown",
         "status": "claimed",
         "mode": "dry_run",
         "attempts": 1,

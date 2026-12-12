@@ -15,7 +15,7 @@ import TailorProgressCard, {
   tailorSteps,
 } from "../src/app/app/CalmTailor.tsx";
 
-const page = readFileSync(new URL("../src/app/app/page.tsx", import.meta.url), "utf8");
+const page = readFileSync(new URL("../src/app/app/page.tsx", import.meta.url), "utf8").replace(/\r\n/g, "\n");
 // `<CvPreviewHandle` is the ref type; the element is `<CvPreview` then a newline.
 const cvAt = (src: string) => src.indexOf("<CvPreview\n");
 
