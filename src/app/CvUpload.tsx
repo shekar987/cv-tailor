@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import StatusText from "@/components/ui/StatusText";
 import { MAX_UPLOAD_BYTES, UPLOAD_TOO_LARGE } from "@/lib/limits";
 
@@ -16,9 +16,15 @@ const MAX_BYTES = MAX_UPLOAD_BYTES;
 export default function CvUpload({
   onExtracted,
   disabled = false,
+  busyTitle = "Reading your CV…",
+  onBusyChange,
 }: {
   onExtracted: (text: string, meta: { filename: string; characters: number }) => void;
   disabled?: boolean;
+  /** Shown in the drop zone while the file is being read. My CV keeps the default. */
+  busyTitle?: string;
+  /** Fired when a read starts and when it finishes, including a rejected file. */
+  onBusyChange?: (busy: boolean) => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   // dragenter/dragleave fire for every child element crossed, so a plain
@@ -26,6 +32,11 @@ export default function CvUpload({
   const dragDepth = useRef(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const onBusyChangeRef = useRef(onBusyChange);
+  onBusyChangeRef.current = onBusyChange;
+  useEffect(() => {
+    onBusyChangeRef.current?.(busy);
+  }, [busy]);
   const [dragging, setDragging] = useState(false);
 
   async function handleFile(file: File) {
@@ -129,7 +140,7 @@ export default function CvUpload({
           {busy ? (
             <>
               <span className="dropSpinner" aria-hidden="true" />
-              <span className="dropTitle">Reading your CV…</span>
+              <span className="dropTitle">{busyTitle}</span>
               <span className="dropHint">Reading the text. This usually takes a few seconds.</span>
             </>
           ) : (
