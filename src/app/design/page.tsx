@@ -1,7 +1,9 @@
+import type { CSSProperties } from "react";
 import type { Metadata } from "next";
-import { boardFontClass, traceFontClass } from "./fonts";
+import { boardFontClass, traceFontClass, verdictFontClass } from "./fonts";
 
 const FLAP = "DEPART";
+const sampleCount = { "--jh-count-to": "12" } as CSSProperties;
 
 export const metadata: Metadata = {
   title: "Design preview",
@@ -15,6 +17,35 @@ export default function DesignPreview() {
       <h1>Design preview</h1>
       <p className="jh-preview-note">Sample screens. Nothing here is a CV.</p>
       <div className="jh-looks">
+        <section data-look="verdict" className={verdictFontClass}>
+          <p className="jh-meta">Sample receipt</p>
+          <h2 className="jh-display">Applies only where you can win.</h2>
+          <p className="jh-note">Paper, ink, and one stamp colour.</p>
+          <p className="jh-figure">
+            <span className="jh-count" style={sampleCount} aria-hidden="true" />
+            <span className="srOnly">12</span>
+            <span className="jh-meta">of 15 · sample</span>
+          </p>
+          <div className="jh-stamps">
+            <span className="jh-stamp jh-stamp--apply">Apply</span>
+            <span className="jh-stamp jh-stamp--skip">Skip</span>
+            <span className="jh-stamp jh-stamp--ready">Ready</span>
+            <span className="jh-stamp jh-stamp--needs-you">Needs you</span>
+            <span className="jh-stamp jh-stamp--sent-postmark">Sent</span>
+          </div>
+          <div className="jh-controls">
+            <button className="jh-btn jh-btn--primary" type="button">Primary</button>
+            <button className="jh-btn jh-btn--secondary" type="button">Secondary</button>
+            <button className="jh-btn jh-btn--quiet" type="button">Quiet</button>
+            <label className="jh-field">
+              <span>Role</span>
+              <input className="jh-input" type="text" placeholder="Sample role" autoComplete="off" />
+            </label>
+          </div>
+          <div className="jh-card">
+            <p className="jh-meta">12 of 15 · sample terms · not a score</p>
+          </div>
+        </section>
         <section data-look="trace" className={traceFontClass}>
           <h2 className="jh-display">Traced to your CV</h2>
           <p className="jh-note">Sample requirement, linked to a sample line.</p>

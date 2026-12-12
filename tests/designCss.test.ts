@@ -4,6 +4,8 @@ import { readFileSync } from "node:fs";
 import {
   cssVariables,
   reducedMotionVariables,
+  verdictReducedMotionVariables,
+  VIEW_TRANSITION_MS,
 } from "../src/lib/design/tokens.ts";
 
 const css = readFileSync(new URL("../src/app/design.css", import.meta.url), "utf8");
@@ -69,7 +71,7 @@ function blocksFor(source: string, selector: string): string[] {
   return found;
 }
 
-function lookProperties(look: "trace" | "board"): Record<string, string> {
+function lookProperties(look: "verdict" | "trace" | "board"): Record<string, string> {
   const plain = stripMedia(stripComments(css));
   const blocks = blocksFor(plain, `[data-look="${look}"]`);
   assert.ok(blocks.length > 0, `${look} has a variable block`);
@@ -77,7 +79,7 @@ function lookProperties(look: "trace" | "board"): Record<string, string> {
 }
 
 test("design.css contains every token variable, unchanged", () => {
-  for (const look of ["trace", "board"] as const) {
+  for (const look of ["verdict", "trace", "board"] as const) {
     const found = lookProperties(look);
     const expected = cssVariables(look);
     for (const key of Object.keys(expected)) {
@@ -101,6 +103,17 @@ test("reduced motion in design.css zeroes every duration", () => {
     assert.equal(found[key], "0ms", key);
     assert.equal(found[key], expected[key], key);
   }
+  const verdictBlock = stripComments(css).match(
+    /@media \(prefers-reduced-motion: reduce\)\s*\{[\s\S]*?\[data-look="verdict"\]\s*\{([^}]*)\}/,
+  );
+  assert.ok(verdictBlock, "verdict reduced-motion block");
+  const verdictFound = declarations(verdictBlock[1]!);
+  const verdictExpected = verdictReducedMotionVariables();
+  assert.deepEqual(Object.keys(verdictFound).sort(), Object.keys(verdictExpected).sort());
+  for (const key of Object.keys(verdictExpected)) {
+    assert.equal(verdictFound[key], "0ms", key);
+    assert.equal(verdictFound[key], verdictExpected[key], key);
+  }
 });
 
 test("the stylesheet is imported once, and the preview is not in the nav", () => {
@@ -108,8 +121,34 @@ test("the stylesheet is imported once, and the preview is not in the nav", () =>
   assert.equal([...layout.matchAll(/import "\.\/design\.css"/g)].length, 1);
   const page = readFileSync(new URL("../src/app/design/page.tsx", import.meta.url), "utf8");
   assert.ok(page.includes("index: false"));
-  assert.ok(page.includes('data-look="trace"'));
+  const verdictAt = page.indexOf('data-look="verdict"');
+  const traceAt = page.indexOf('data-look="trace"');
+  assert.ok(verdictAt !== -1 && verdictAt < traceAt);
   assert.ok(page.includes('data-look="board"'));
+  assert.ok(page.includes("verdictFontClass"));
+  const fonts = readFileSync(new URL("../src/app/design/fonts.ts", import.meta.url), "utf8");
+  assert.match(fonts, /Big_Shoulders_Stencil/);
+  assert.match(fonts, /weight:\s*\["800", "900"\]/);
+  assert.match(fonts, /Familjen_Grotesk/);
+  assert.match(fonts, /weight:\s*\["400", "500", "600", "700"\]/);
+  assert.match(fonts, /JetBrains_Mono/);
+  assert.match(fonts, /weight:\s*"500"/);
+  assert.match(css, /@property\s+--n\s*\{[^}]*syntax:\s*"<integer>"/);
+  assert.match(css, /@property\s+--n\s*\{[^}]*initial-value:\s*0/);
+  assert.match(
+    css,
+    new RegExp(
+      `::view-transition-old\\(root\\),\\s*::view-transition-new\\(root\\)\\s*\\{[^}]*animation-duration:\\s*${VIEW_TRANSITION_MS}ms`,
+    ),
+  );
+  for (const name of ["apply", "skip", "ready", "needs-you", "sent-postmark"]) {
+    assert.match(css, new RegExp(`\\.jh-stamp--${name}\\b`));
+  }
+  assert.match(css, /\[data-look="verdict"\] \.jh-btn--primary\s*\{[^}]*background:\s*var\(--jh-stamp\)/);
+  assert.match(css, /\[data-look="verdict"\] \.jh-btn--primary\s*\{[^}]*color:\s*var\(--jh-ink\)/);
+  assert.match(css, /\[data-look="verdict"\] \.jh-btn--secondary\s*\{[^}]*background:\s*var\(--jh-ink\)/);
+  assert.match(css, /\[data-look="verdict"\] \.jh-btn--quiet\s*\{[^}]*border:\s*1px solid var\(--jh-ink\)/);
+  assert.match(css, /\[data-look="verdict"\] \.jh-btn:hover\s*\{[^}]*box-shadow:\s*var\(--jh-shadow-hover\)/);
   const header = readFileSync(
     new URL("../src/components/ui/AppHeader.tsx", import.meta.url),
     "utf8",
