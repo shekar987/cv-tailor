@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Geist } from "next/font/google";
 import "./globals.css";
+import "./design.css";
 import FeedbackWidget from "./FeedbackWidget";
 
 // Exposed as --font-geist-sans and consumed by --font-sans in globals.css.
