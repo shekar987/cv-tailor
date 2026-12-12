@@ -8,7 +8,7 @@ export default function robots(): MetadataRoute.Robots {
     rules: {
       userAgent: "*",
       allow: ["/", "/privacy", "/terms", "/auth/login"],
-      disallow: ["/app", "/applications", "/interviews", "/customize", "/settings", "/api/", "/auth/callback", "/auth/update-password", "/auth/error", "/design"],
+      disallow: ["/app", "/applications", "/interviews", "/customize", "/start", "/settings", "/api/", "/auth/callback", "/auth/update-password", "/auth/error", "/design"],
     },
     sitemap: "https://www.jobhuntz.app/sitemap.xml",
   };
