@@ -35,6 +35,7 @@ type Job = {
   attempts: number;
   last_error: string | null;
   confirmation_url: string | null;
+  application_id?: string | null;
   screenshot_path?: string | null;
   screenshot_url?: string | null;
   observer?: ObserverData | null;
@@ -444,6 +445,24 @@ export default function AgentPage() {
                           </a>
                         </div>
                         {j.last_error && <span className="agentErr" title={j.last_error}>{j.last_error}</span>}
+                        {j.status === "submitted" && j.confirmation_url && (
+                          <a
+                            href={j.confirmation_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inlineLink agentConfirmLink"
+                            data-confirm-link
+                          >
+                            View confirmation ↗
+                          </a>
+                        )}
+                        {j.status === "needs_human" &&
+                          (j.last_event?.step === "submit_unconfirmed" ||
+                            j.last_event?.step === "captcha_after_submit") && (
+                          <span className="agentUnconfirmed" data-unconfirmed>
+                            Submission unconfirmed — check your email
+                          </span>
+                        )}
                       </td>
                       <td>
                         <span className="agentAts">{ATS_LABELS[j.ats] ?? j.ats}</span>
@@ -477,6 +496,15 @@ export default function AgentPage() {
                           >
                             {fieldsOpen ? "Hide fields" : fieldCount != null ? `Fields (${fieldCount})` : "Fields"}
                           </button>
+                        )}
+                        {j.status === "submitted" && j.application_id && (
+                          <a
+                            href={`/applications?saved=${j.application_id}`}
+                            className="inlineLink"
+                            data-mark-applied
+                          >
+                            Mark applied in tracker
+                          </a>
                         )}
                         {j.status !== "cancelled" && j.status !== "submitted" && (
                           <button type="button" className="inlineLink" onClick={() => patchJob(j.id, "cancel")}>
