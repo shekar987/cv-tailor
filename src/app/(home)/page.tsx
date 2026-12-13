@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useRef } from "react";
+import LogoMark from "@/components/ui/LogoMark";
 import { verdictFontClass } from "../design/fonts.ts";
 import VerdictBoard from "./VerdictBoard.tsx";
 import "../design.css";
@@ -41,7 +42,7 @@ export default function HomePage() {
     >
       {/* ── Header ───────────────────────────────────────── */}
       <header className="hp-header">
-        <span className="hp-mark" aria-hidden="true">J</span>
+        <LogoMark size={32} className="hp-mark" decorative />
         <span className="hp-wordmark">jobhuntz</span>
         <nav className="hp-nav" aria-label="Site">
           <Link href={SIGNUP_URL} className="hp-nav-signin">
@@ -183,7 +184,10 @@ export default function HomePage() {
 
       {/* ── Footer ────────────────────────────────────────── */}
       <footer className="hp-footer jh-note">
-        <span>jobhuntz · made in London</span>
+        <span className="hp-footer-brand">
+          <LogoMark size={32} className="hp-mark" decorative />
+          jobhuntz · made in London
+        </span>
         <Link href="/privacy">Privacy</Link>
         <Link href="/terms">Terms</Link>
       </footer>

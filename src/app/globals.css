@@ -356,8 +356,8 @@ body {
   justify-content: space-between;
   gap: var(--space-4);
 }
-/* The wordmark (components/ui/Wordmark): the J from the favicon, flat amber,
-   beside the name. */
+/* The wordmark (components/ui/Wordmark): the smiling mark beside the name.
+   32px is the smallest size that keeps the eyes. */
 .wordmark {
   display: inline-flex;
   align-items: center;
@@ -371,7 +371,7 @@ body {
   transition: color var(--duration-fast) var(--ease);
 }
 .wordmark:hover { color: var(--amber-bright); }
-.wordmarkMark { height: 20px; width: auto; flex: none; color: var(--amber); }
+.wordmarkMark { height: 32px; width: 32px; flex: none; display: block; }
 .appBarActions {
   display: flex;
   align-items: center;
@@ -1818,7 +1818,7 @@ button.claimChip:focus-visible { outline: none; box-shadow: var(--focus-ring); }
   margin-bottom: var(--space-6);
   color: var(--text);
 }
-.authWordmark .wordmarkMark { height: 22px; }
+.authWordmark .wordmarkMark { height: 32px; width: 32px; }
 .authWordmarkLink { text-decoration: none; transition: color var(--duration-fast) var(--ease); }
 .authWordmarkLink:hover { color: var(--amber-bright); }
 /* The eyebrow is a folio line, not an accent: amber on this screen belongs
@@ -1986,7 +1986,7 @@ button.claimChip:focus-visible { outline: none; box-shadow: var(--focus-ring); }
   gap: var(--space-3);
 }
 .lpNav .wordmark { font-size: var(--text-lg); }
-.lpNav .wordmarkMark { height: 22px; }
+.lpNav .wordmarkMark { height: 32px; width: 32px; }
 .lpNavActions { display: flex; align-items: center; gap: var(--space-3); }
 .lpNav .customizeLink { border-color: var(--border-strong); }
 /* Sign in is text: the nav's one box is the tool, the page's one filled
@@ -5245,19 +5245,16 @@ button.inlineLink { margin-block: -8px; }
 }
 
 .hp-mark {
-  font-family: var(--font-big-shoulders-stencil), sans-serif;
-  font-weight: 900;
-  font-size: 1.5rem;
-  line-height: 1;
-  color: var(--jh-stamp);
-  border: 2px solid var(--jh-stamp);
-  border-radius: 50%;
-  width: 2rem;
-  height: 2rem;
+  width: 32px;
+  height: 32px;
+  display: block;
+  flex-shrink: 0;
+}
+
+.hp-footer-brand {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
+  gap: var(--space-2);
 }
 
 .hp-wordmark {

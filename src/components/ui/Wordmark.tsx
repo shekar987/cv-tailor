@@ -1,9 +1,10 @@
 import Link from "next/link";
+import LogoMark from "./LogoMark";
 
-// The one wordmark: the app icon (src/app/icon.png, the teal J with the copper
-// arrow) beside the name. Used by the app header, the auth cards, the 404 and
-// error pages, the legal pages and the landing nav, so the mark is drawn in
-// exactly one place.
+// The one wordmark: the smiling mark beside the name. Used by the app header,
+// the auth cards, the 404 and error pages and the legal pages, so the mark is
+// drawn in exactly one place. Those screens sit on the dark chrome, so the
+// outline is the paper variant.
 export default function Wordmark({
   href = "/",
   className = "wordmark",
@@ -13,8 +14,7 @@ export default function Wordmark({
 }) {
   return (
     <Link href={href} className={className} aria-label="Jobhuntz home">
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img className="wordmarkMark" src="/icon.png" alt="" aria-hidden="true" width={22} height={22} />
+      <LogoMark variant="dark" size={32} className="wordmarkMark" decorative />
       <span>Jobhuntz</span>
     </Link>
   );

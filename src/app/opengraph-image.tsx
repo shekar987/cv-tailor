@@ -19,6 +19,11 @@ export default function OpenGraphImage() {
     fonts = undefined; // system fallback still renders a correct card
   }
 
+  // The dark-chrome mark: paper outline, so it reads on this card's ground.
+  // Traced with the font files (next.config outputFileTracingIncludes).
+  const mark = readFileSync(join(process.cwd(), "src", "lib", "brand", "mark-dark.png"));
+  const markSrc = `data:image/png;base64,${mark.toString("base64")}`;
+
   return new ImageResponse(
     (
       <div
@@ -34,8 +39,13 @@ export default function OpenGraphImage() {
           fontFamily: fonts ? "NotoSans" : "sans-serif",
         }}
       >
-        <div style={{ display: "flex", fontSize: 38, fontWeight: 700, color: "#E0A04D", marginBottom: 32 }}>
-          Jobhuntz
+        <div style={{ display: "flex", alignItems: "center", gap: 22, marginBottom: 32 }}>
+          {/* The social card is a picture; the graphic's name is the word beside it. */}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={markSrc} width={84} height={84} />
+          <div style={{ display: "flex", fontSize: 38, fontWeight: 700, color: "#E0A04D" }}>
+            Jobhuntz
+          </div>
         </div>
         <div style={{ display: "flex", fontSize: 74, fontWeight: 700, lineHeight: 1.1, maxWidth: 1020 }}>
           Honest CVs. Real interview practice.
