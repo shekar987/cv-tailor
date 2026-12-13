@@ -5215,3 +5215,490 @@ button.inlineLink { margin-block: -8px; }
   justify-content: center;
   padding: 0 var(--space-3);
 }
+
+/* ── Home page (JH-23 verdict look) ─────────────────────────────────────── */
+.hp-root {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  color: var(--jh-ink);
+}
+
+.hp-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-6);
+  border-bottom: 1px solid var(--jh-line);
+}
+
+.hp-mark {
+  font-family: var(--font-big-shoulders-stencil), sans-serif;
+  font-weight: 900;
+  font-size: 1.5rem;
+  line-height: 1;
+  color: var(--jh-stamp);
+  border: 2px solid var(--jh-stamp);
+  border-radius: 50%;
+  width: 2rem;
+  height: 2rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.hp-wordmark {
+  font-family: var(--font-familjen-grotesk), sans-serif;
+  font-weight: 700;
+  font-size: 1.1rem;
+  color: var(--jh-ink);
+  letter-spacing: -0.01em;
+  flex: 1;
+}
+
+.hp-nav {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.hp-nav-signin {
+  font-family: var(--font-familjen-grotesk), sans-serif;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--jh-ink-muted);
+  text-decoration: none;
+}
+.hp-nav-signin:hover { color: var(--jh-ink); text-decoration: underline; }
+
+.hp-btn-start {
+  white-space: nowrap;
+}
+
+.hp-main {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: var(--space-8);
+  padding: var(--space-10) var(--space-6);
+  max-width: 1180px;
+  margin: 0 auto;
+  width: 100%;
+}
+
+@media (min-width: 900px) {
+  .hp-main {
+    grid-template-columns: 1fr 1fr;
+    align-items: start;
+    gap: var(--space-12);
+  }
+}
+
+.hp-pitch {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.hp-eyebrow {
+  margin: 0;
+  font-size: 0.75rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--jh-ink-muted);
+}
+
+.hp-h1 {
+  margin: 0;
+  font-family: var(--font-familjen-grotesk), sans-serif;
+  font-weight: 700;
+  font-size: clamp(2rem, 5vw, 3rem);
+  line-height: 1.15;
+  color: var(--jh-ink);
+}
+
+.hp-win-stamp {
+  display: inline-block;
+  font-size: 0.85em;
+  vertical-align: baseline;
+  transform: rotate(-7deg);
+  transform-origin: center;
+  animation: jh-thump var(--jh-motion-thump) var(--jh-motion-thump-ease) both;
+  animation-play-state: paused;
+}
+
+/* Play the stamp animation after the delay fires (CSS-only via animation-delay +
+   animation-play-state: running once the element exists in the DOM). */
+.hp-win-stamp {
+  animation-play-state: running;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hp-win-stamp { animation: none; }
+}
+
+.hp-sub {
+  margin: 0;
+  font-family: var(--font-familjen-grotesk), sans-serif;
+  font-size: 1rem;
+  line-height: 1.6;
+  color: var(--jh-ink);
+  max-width: 46ch;
+}
+
+.hp-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.hp-form-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.hp-label {
+  font-size: 0.75rem;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--jh-ink-muted);
+}
+
+.hp-job-input {
+  width: 100%;
+}
+
+.hp-free-note {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--jh-ink-muted);
+}
+
+.hp-board-col {
+  /* sits below pitch on mobile, beside it on desktop */
+}
+
+/* Stats strip */
+.hp-strip {
+  border-top: 1px solid var(--jh-line);
+  padding: var(--space-6) var(--space-6);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.hp-strip-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-6) var(--space-10);
+}
+
+.hp-strip-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.hp-strip-label {
+  font-family: var(--font-familjen-grotesk), sans-serif;
+  font-size: 0.8125rem;
+  color: var(--jh-ink-muted);
+  text-align: center;
+}
+
+.hp-strip-note {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--jh-skip-line);
+  text-align: center;
+}
+
+/* Three steps */
+.hp-steps {
+  border-top: 1px solid var(--jh-line);
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 0;
+  max-width: 1180px;
+  margin: 0 auto;
+  width: 100%;
+  padding: 0 var(--space-6) var(--space-10);
+}
+
+@media (min-width: 640px) {
+  .hp-steps {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+
+.hp-step {
+  padding: var(--space-6);
+  border-right: 1px solid var(--jh-line);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.hp-step:last-child { border-right: none; }
+
+@media (max-width: 639px) {
+  .hp-step {
+    border-right: none;
+    border-bottom: 1px solid var(--jh-line);
+  }
+  .hp-step:last-child { border-bottom: none; }
+}
+
+.hp-step-num {
+  font-size: 0.6875rem;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--jh-skip-line);
+}
+
+.hp-step-title {
+  margin: 0;
+  font-family: var(--font-familjen-grotesk), sans-serif;
+  font-weight: 600;
+  font-size: 1rem;
+  line-height: 1.3;
+  color: var(--jh-ink);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+}
+
+.hp-step-body {
+  margin: 0;
+  font-family: var(--font-familjen-grotesk), sans-serif;
+  font-size: 0.875rem;
+  line-height: 1.6;
+  color: var(--jh-ink-muted);
+}
+
+/* Footer */
+.hp-footer {
+  border-top: 1px solid var(--jh-line);
+  padding: var(--space-5) var(--space-6);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-4);
+  font-size: 0.8125rem;
+  color: var(--jh-ink-muted);
+}
+
+.hp-footer a {
+  color: var(--jh-ink-muted);
+  text-decoration: underline;
+}
+.hp-footer a:hover { color: var(--jh-ink); }
+
+/* ── VerdictBoard (vb-*) ─────────────────────────────────────────────────── */
+.vb {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.vb-heading {
+  margin: 0;
+  font-size: 0.6875rem;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--jh-ink-muted);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.vb-example-tag {
+  font-size: 0.6rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--jh-skip-line);
+  border: 1px solid var(--jh-skip-line);
+  border-radius: 2px;
+  padding: 0 3px;
+}
+
+.vb-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  border: 1px solid var(--jh-line);
+  border-radius: 6px;
+  overflow: hidden;
+}
+
+.vb-card {
+  padding: var(--space-3) var(--space-4);
+  border-bottom: 1px solid var(--jh-line);
+  background: var(--jh-paper-2);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  animation: jh-rise var(--jh-motion-rise) var(--jh-motion-thump-ease) both;
+}
+
+.vb-card:last-child { border-bottom: none; }
+
+@media (prefers-reduced-motion: reduce) {
+  .vb-card { animation: none; }
+}
+
+.vb-card--skip { opacity: 0.7; }
+
+.vb-card--scanning {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+}
+
+.vb-scan-line {
+  display: block;
+  height: 2px;
+  background: linear-gradient(90deg, var(--jh-line) 0%, var(--jh-stamp) 50%, var(--jh-line) 100%);
+  background-size: 200% 100%;
+  animation: vb-scan 1.6s linear infinite;
+  position: absolute;
+  left: 0;
+  right: 0;
+  opacity: 0.6;
+}
+
+@keyframes vb-scan {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+
+.vb-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.vb-card-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.vb-title {
+  font-family: var(--font-familjen-grotesk), sans-serif;
+  font-weight: 600;
+  font-size: 0.875rem;
+  line-height: 1.3;
+  color: var(--jh-ink);
+  display: block;
+}
+
+.vb-company {
+  font-family: var(--font-familjen-grotesk), sans-serif;
+  font-size: 0.8125rem;
+  color: var(--jh-ink-muted);
+  display: block;
+}
+
+.vb-location {
+  color: var(--jh-skip-line);
+}
+
+.vb-tags {
+  font-family: var(--font-jetbrains-mono, monospace);
+  font-size: 0.6875rem;
+  color: var(--jh-skip-line);
+  display: block;
+  margin-top: 2px;
+}
+
+.vb-scanning-label {
+  font-family: var(--font-jetbrains-mono, monospace);
+  font-size: 0.6875rem;
+  color: var(--jh-skip-line);
+  font-style: italic;
+}
+
+/* The verdict stamp button */
+.vb-card .jh-stamp {
+  flex-shrink: 0;
+  cursor: pointer;
+  transition: transform 80ms ease;
+}
+.vb-card .jh-stamp:hover { transform: scale(1.05) rotate(-7deg); }
+.vb-card .jh-stamp:active { transform: scale(0.97) rotate(-7deg); }
+.vb-card .jh-stamp:focus-visible {
+  outline: 2px solid var(--jh-stamp);
+  outline-offset: 3px;
+}
+
+/* Evidence panel */
+.vb-because {
+  padding: var(--space-2) var(--space-3);
+  border-top: 1px solid var(--jh-line);
+  background: var(--jh-paper);
+  border-radius: 0 0 4px 4px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  animation: jh-rise 200ms ease both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vb-because { animation: none; }
+}
+
+.vb-reason {
+  margin: 0;
+  font-family: var(--font-familjen-grotesk), sans-serif;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  color: var(--jh-ink);
+}
+
+.vb-evidence {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.vb-evidence-label {
+  font-family: var(--font-familjen-grotesk), sans-serif;
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--jh-ink-muted);
+}
+
+.vb-evidence-line {
+  font-family: var(--font-jetbrains-mono, monospace);
+  font-size: 0.6875rem;
+  line-height: 1.5;
+  color: var(--jh-ink-muted);
+  display: block;
+  padding: var(--space-1) var(--space-2);
+  background: var(--jh-paper-2);
+  border-left: 2px solid var(--jh-line);
+  border-radius: 0 2px 2px 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
