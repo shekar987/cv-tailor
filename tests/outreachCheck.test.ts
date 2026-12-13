@@ -322,7 +322,81 @@ describe("degree month", () => {
   });
 });
 
-// ── 9. Determinism ────────────────────────────────────────────────────────────
+// ── 9. A web address in the greeting, or a Google redirect, blocks ───────────
+
+describe("greeting web address and Google redirect", () => {
+  const kinds = ["cold_email", "follow_up", "dm", "letter"] as const;
+
+  // The 13 Dec 2026 cold email: the company name arrived as a Gmail redirect.
+  const seesBody =
+    "\nHi https://www.google.com/url?q=http://sees.ai&sa=D&source=editors team,\n\nReading how https://www.google.com/url?q=http://sees.ai&sa=D builds inspection drones.\n";
+
+  it("blocks a sees.ai greeting copied from a Google redirect, for every kind", () => {
+    for (const kind of kinds) {
+      const result = checkOutreach({ text: seesBody, kind, masterText: MASTER_CV });
+      assert.equal(result.ok, false, kind);
+      const greeting = result.blocks.find((b) => b.code === "greeting_url");
+      const redirect = result.blocks.find((b) => b.code === "google_redirect");
+      assert.ok(greeting, kind);
+      assert.ok(redirect, kind);
+      assert.match(greeting.phrase, /sees\.ai/);
+      assert.match(greeting.fix, /greeting/i);
+      assert.match(redirect.phrase, /google\.com\/url/i);
+      assert.match(redirect.fix, /google\.com\/url/i);
+      assert.equal(
+        result.warns.some((w) => w.code === "greeting_url" || w.code === "google_redirect"),
+        false,
+        kind,
+      );
+    }
+  });
+
+  it("blocks a greeting that is only a host, or only a www address", () => {
+    for (const text of ["Hi sees.ai team,\n\nHello.", "Hi www.sees.ai team,\n\nHello."]) {
+      const result = checkOutreach({ text, kind: "cold_email", masterText: MASTER_CV });
+      assert.equal(result.ok, false, text);
+      assert.ok(result.blocks.some((b) => b.code === "greeting_url"), text);
+      assert.equal(result.blocks.some((b) => b.code === "google_redirect"), false, text);
+    }
+  });
+
+  it("passes a normal Hi Sam greeting when a real company address is later in the body", () => {
+    const text =
+      "Hi Sam,\n\nThe engineering page at https://www.acme.example/careers describes the platform. I would like to send a CV.";
+    for (const kind of kinds) {
+      const result = checkOutreach({ text, kind, masterText: MASTER_CV });
+      assert.equal(result.ok, true, kind);
+      assert.equal(result.blocks.length, 0, kind);
+      assert.equal(result.blocks.some((b) => b.code === "greeting_url" || b.code === "google_redirect"), false, kind);
+    }
+  });
+
+  it("blocks a google.com/url link anywhere in the body", () => {
+    const text =
+      "Hi Sam,\n\nA saved note still has https://www.Google.com/url?q=http://example.com/about&sa=D in it.";
+    for (const kind of kinds) {
+      const result = checkOutreach({ text, kind, masterText: MASTER_CV });
+      assert.equal(result.ok, false, kind);
+      assert.equal(result.blocks.some((b) => b.code === "greeting_url"), false, kind);
+      const redirect = result.blocks.find((b) => b.code === "google_redirect");
+      assert.ok(redirect, kind);
+      assert.match(redirect.phrase, /google\.com\/url/i);
+    }
+  });
+
+  it("does not treat initials in the greeting as a web address", () => {
+    for (const text of [
+      "Hi J.P. Morgan team,\n\nI wanted to introduce myself.",
+      "Dear Dr. Patel,\n\nI wanted to introduce myself.",
+    ]) {
+      const result = checkOutreach({ text, kind: "letter", masterText: MASTER_CV });
+      assert.equal(result.blocks.some((b) => b.code === "greeting_url"), false, text);
+      assert.equal(result.ok, true, text);
+    }
+  });
+});
+
+// ── 10. Determinism ───────────────────────────────────────────────────────────
 
 describe("determinism", () => {
   it("gives the same result for the same input", () => {
