@@ -1447,6 +1447,47 @@ async function runPipeline(opts: {
   };
 }
 
+function agentText(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (Array.isArray(value)) return value.filter((item): item is string => typeof item === "string").join("\n");
+  if (value && typeof value === "object") {
+    return Object.entries(value as Record<string, unknown>)
+      .map(([key, item]) => {
+        if (typeof item === "string") return `${key}: ${item}`;
+        if (Array.isArray(item)) return `${key}: ${item.filter((part): part is string => typeof part === "string").join(", ")}`;
+        return "";
+      })
+      .filter(Boolean)
+      .join("\n");
+  }
+  return "";
+}
+
+function agentProjects(value: unknown): Record<string, string[]> {
+  if (!value || typeof value !== "object") return {};
+  const projects: Record<string, string[]> = {};
+  for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+    if (Array.isArray(item)) {
+      projects[key] = item.filter((part): part is string => typeof part === "string");
+    } else if (item && typeof item === "object" && Array.isArray((item as { bullets?: unknown }).bullets)) {
+      projects[key] = (item as { bullets: unknown[] }).bullets.filter((part): part is string => typeof part === "string");
+    }
+  }
+  return projects;
+}
+
+/** The tailor pipeline's sections, for one auto-apply job. Same checks as /app. */
+export async function tailorSectionsForAgent(opts: Parameters<typeof runPipeline>[0]) {
+  const result = await runPipeline(opts);
+  return {
+    summary: agentText(result.summary),
+    skills: agentText(result.skills),
+    experience: agentText(result.experience),
+    projects: agentProjects(result.projects),
+    coverLetter: agentText(result.coverLetter),
+  };
+}
+
 // A run on OpenRouter's free models takes ~30 s per call across two waves and
 // the retries; the platform default would cut it off. Vercel caps this at the
 // plan's maximum.
