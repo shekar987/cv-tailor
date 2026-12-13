@@ -61,7 +61,7 @@ import { postingAgeDays } from "@/lib/postingAge";
 import { loadWorkspace, saveWorkspace } from "@/lib/workspace";
 import { writeJustSaved } from "@/lib/justSaved";
 import { scoreChange, scoreChangeLine, scoreCardCopy, splitMisses } from "@/lib/scoreChange";
-import { researchButtonLabel } from "@/lib/routingText";
+import { describeRouting, researchButtonLabel } from "@/lib/routingText";
 import { salaryFromJd, buildAppliedNotes, localIsoDate, addDays } from "@/lib/applicationSnapshot";
 import { bandFor, parseCoverage, combineWithFit, reconcileAtsScore, type VisibilityBand, type CombinedVerdict } from "@/lib/visibilityVerdict";
 import { MAX_JD_CHARS, JD_TOO_LONG, MAX_APPLIED_NOTES_CHARS, JD_PARTIAL_NOTICE } from "@/lib/limits";
@@ -631,6 +631,10 @@ export default function Home() {
   // Free-tier position for the usage chip. Null (load failed, signed out,
   // column blocked) hides the chip — quota display must never break the page.
   const [usage, setUsage] = useState<Usage | null>(null);
+  // Whether an OpenRouter key is saved (the hint row only — never the key).
+  // Unknown until the read lands, so a keyed account is not sent to Smart Match on a guess.
+  const [hasOpenRouter, setHasOpenRouter] = useState(false);
+  const [openRouterKnown, setOpenRouterKnown] = useState(false);
   // The JD the current result was generated from, so editing the textarea can
   // flag the results below as stale. Null for results saved before this field.
   const [resultJd, setResultJd] = useState<string | null>(null);
@@ -729,6 +733,16 @@ export default function Home() {
 
       // The usage chip. Fire-and-forget: null just hides it.
       getUsage().then(setUsage);
+      // Key presence only. A failed read leaves Smart Match off, and /api/tailor
+      // still answers the no-key case itself.
+      supabase
+        .from("user_api_keys")
+        .select("provider")
+        .then(({ data, error }) => {
+          if (error || !Array.isArray(data)) return;
+          setHasOpenRouter(data.some((row) => row?.provider === "openrouter"));
+          setOpenRouterKnown(true);
+        });
 
       // Section order for rendering, resolved BEFORE the results are allowed
       // to render: a restored CV must not paint in the default order and then
@@ -1270,6 +1284,13 @@ export default function Home() {
         }),
       });
       const data = await res.json().catch(() => ({}));
+      // The server refuses to wall a used-up account: it points at Smart Match
+      // instead of a 402. Render that result here, with no error and no key prompt.
+      if (res.ok && data && typeof data === "object" && (data as { mode?: unknown }).mode === "smart") {
+        endGame("done");
+        await applySmartMatch(jdText);
+        return null;
+      }
       if (!res.ok) {
         const message = data.error || "Something went wrong. Try again.";
         setError(message);
@@ -1346,9 +1367,17 @@ export default function Home() {
     }
   }
 
+  // Free AI CVs used, no saved key: Smart Match, not the paid pipeline.
+  const smartMode = openRouterKnown && describeRouting(usage, hasOpenRouter).next === "smart";
+
   // Every path that spends a credit on a JD comes through here: a posting the
   // triage reads as Skip asks first, with the phrases it was read from.
+  // In Smart Match mode the same button builds the CV from the user's own lines.
   async function runFullTailor() {
+    if (smartMode) {
+      await runSmartMatch();
+      return null;
+    }
     if (
       shownTriage?.verdict === "skip" &&
       !(await confirm({
@@ -1365,28 +1394,14 @@ export default function Home() {
 
   // Smart Match: deterministic reorder with no AI and no credit.
   // Calls /api/tailor/smart and renders the result through the same preview.
-  async function runSmartMatch() {
-    if (loading) return;
-    if (!masterCvText?.trim()) {
-      setError("Upload your main CV first.");
-      setErrorType(null);
-      return;
-    }
-    if (!jobDescription.trim()) {
-      setError("Paste a job description first.");
-      setErrorType(null);
-      return;
-    }
-    setError("");
-    setErrorType(null);
-    setLoading(true);
+  async function applySmartMatch(jdText: string) {
     try {
       const res = await fetch("/api/tailor/smart", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           cvText: masterCvText,
-          jobDescription,
+          jobDescription: jdText,
           projects: (profile?.projects ?? []).map((p) => ({
             name: p.name,
             tech: typeof p.tech === "string" ? p.tech.split(/,\s*/) : [],
@@ -1398,8 +1413,8 @@ export default function Home() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setError(data.error || "Smart Match failed. Try again.");
-        setErrorType(data.errorType || null);
+        setError(typeof data.error === "string" ? data.error : "Smart Match failed. Try again.");
+        setErrorType(typeof data.errorType === "string" ? data.errorType : null);
         return;
       }
       const sessionId =
@@ -1408,7 +1423,7 @@ export default function Home() {
           : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
       const fresh: Result = { ...(data as Result) };
       setResult(fresh);
-      setResultJd(jobDescription);
+      setResultJd(jdText);
       setResultSource("jd");
       setTailorSessionId(sessionId);
       setAppliedState("idle");
@@ -1429,6 +1444,26 @@ export default function Home() {
     } catch {
       setError("Couldn't reach the server. Check your connection and try again.");
       setErrorType(null);
+    }
+  }
+
+  async function runSmartMatch() {
+    if (loading) return;
+    if (!masterCvText?.trim()) {
+      setError("Upload your main CV first.");
+      setErrorType(null);
+      return;
+    }
+    if (!jobDescription.trim()) {
+      setError("Paste a job description first.");
+      setErrorType(null);
+      return;
+    }
+    setError("");
+    setErrorType(null);
+    setLoading(true);
+    try {
+      await applySmartMatch(jobDescription);
     } finally {
       setLoading(false);
     }
@@ -2615,18 +2650,18 @@ export default function Home() {
                 {companyHits.length > 0 && (
                   <div className={companyBlocks ? "limitNotice" : "gateNote"} role="status" style={{ marginBottom: 'var(--space-4)' }} data-gate-company-rules={companyBlocks ? "skip" : "review"}>
                     {companyBlocks ? "Skip" : "Review"}: {companyHits.map((h) => h.phrase).join("; ")}.
-                    {companyBlocks ? " The company said it will not accept this application. Tailoring anyway still uses 1 tailored CV." : ""}
+                    {companyBlocks ? (smartMode ? " The company said it will not accept this application." : " The company said it will not accept this application. Tailoring anyway still uses 1 tailored CV.") : ""}
                   </div>
                 )}
                 {coreGaps && (
                   <div className={coreGaps.blocks ? "limitNotice" : "gateNote"} role="status" style={{ marginBottom: 'var(--space-4)' }} data-gate-core-gaps={coreGaps.terms.length}>
                     {coreGaps.text}
-                    {coreGaps.blocks ? " Tailoring anyway uses 1 tailored CV." : ""}
+                    {coreGaps.blocks && !smartMode ? " Tailoring anyway uses 1 tailored CV." : ""}
                   </div>
                 )}
                 <div className="gateActions">
                   <Button variant={gateRead === "skip" || seniorityBlocks || gapBlocks || companyBlocks ? "secondary" : "primary"} onClick={runFullTailor} disabled={loading}>
-                    {loading ? "Tailoring…" : gateRead === "skip" || seniorityBlocks || gapBlocks || companyBlocks ? "Tailor anyway (uses 1 tailored CV) →" : "Tailor my CV →"}
+                    {loading ? (smartMode ? "Matching…" : "Tailoring…") : smartMode || !(gateRead === "skip" || seniorityBlocks || gapBlocks || companyBlocks) ? "Tailor my CV →" : "Tailor anyway (uses 1 tailored CV) →"}
                   </Button>
                   {variants && variants.variants.length > 0 && (
                     <span className="providerPick" data-variant-pick={variantPick.variant?.id ?? "none"}>
@@ -2787,6 +2822,9 @@ export default function Home() {
           <section className="results riseIn" ref={resultsRef}>
             <div className="resultsMain">
             <p className="folio folio--text" aria-hidden="true">Tailored result</p>
+            {result.isFreeMatch && (
+              <p className="fitEvidence" data-free-match>Free match: built from your own CV lines.</p>
+            )}
             {resultInfo && (
               <div className="resultsContext">
                 <span>
