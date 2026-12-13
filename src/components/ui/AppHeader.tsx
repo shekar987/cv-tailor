@@ -15,12 +15,13 @@ import FirstRunBanner from "@/components/FirstRunBanner";
 // its own bar and they drifted: Sign out existed only on /app, Applications
 // was linked only from /app, and three pages had no <h1>.
 //
-// JH-14: four primary links (Tailor, Applications, Interviews, My CV) with a
+// JH-14: primary links (Today, Tailor, Applications, Interviews, My CV) with a
 // "More" dropdown holding the power tools (To do, Schedule, Auto-apply) and a
 // visible Settings link with the sliders icon on desktop. At phone width the
 // whole list sits behind one Menu button as before.
 
 const NAV_PRIMARY = [
+  { href: "/today", label: "Today" },
   { href: "/app", label: "Tailor" },
   { href: "/applications", label: "Applications" },
   { href: "/interviews", label: "Interviews" },
@@ -163,7 +164,7 @@ export default function AppHeader({
           </button>
           {open && <div className="appBarScrim" onClick={() => closeMenu()} aria-hidden="true" />}
           <nav id="appBarNav" className={"appBarActions" + (open ? " open" : "")} aria-label="Main">
-            {/* Four primary links — always visible */}
+            {/* Primary links — always visible */}
             {NAV_PRIMARY.map((item) => (
               <Link
                 key={item.href}

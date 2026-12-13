@@ -12,11 +12,11 @@ const src = readFileSync(
 );
 
 describe("AppHeader nav (JH-14)", () => {
-  it("NAV_PRIMARY has exactly Tailor, Applications, Interviews, My CV in that order", () => {
+  it("NAV_PRIMARY has exactly Today, Tailor, Applications, Interviews, My CV in that order", () => {
     const m = /const NAV_PRIMARY\s*=\s*\[([\s\S]*?)\];/.exec(src);
     assert.ok(m, "NAV_PRIMARY not found in source");
     const labels = [...m[1].matchAll(/label:\s*["']([^"']+)["']/g)].map((x) => x[1]);
-    assert.deepEqual(labels, ["Tailor", "Applications", "Interviews", "My CV"]);
+    assert.deepEqual(labels, ["Today", "Tailor", "Applications", "Interviews", "My CV"]);
   });
 
   it("NAV_MORE has To do, Schedule, Auto-apply", () => {
