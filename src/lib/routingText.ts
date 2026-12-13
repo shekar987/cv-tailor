@@ -4,12 +4,14 @@
 // which applies on every path — the user's own key included. Pure and
 // import-free (tests/); the numbers come from lib/usage and the route order
 // from lib/llmRouting resolveLlmRoute: the daily cap first, then the free
-// Claude credits, then the user's OpenRouter key, else a stop.
+// Claude credits, then the user's OpenRouter key, else Smart Match (free,
+// built from the CV itself — no key and no wall).
 
 export type UsageLike = { dailyUsed: number; dailyLimit: number; claudeUsed: number; claudeLimit: number; unlimited: boolean };
 export type RoutingSummary = {
-  // "claude" | "openrouter" | "gemini" | "none": what the next run would use.
-  next: "claude" | "openrouter" | "gemini" | "none" | "blocked";
+  // "claude" | "openrouter" | "gemini" | "smart" | "none": what the next run would use.
+  // "smart" is free and non-blocking: the free AI CVs are used and no key is saved.
+  next: "claude" | "openrouter" | "gemini" | "smart" | "none" | "blocked";
   headline: string;
   detail: string;
 };
@@ -62,9 +64,9 @@ export function describeRouting(
     };
   }
   return {
-    next: "none",
-    headline: `${dailyLeft} of ${usage.dailyLimit} left today, but your free tailored CVs are used and you have no API key.`,
-    detail: "Add your own API key below to keep tailoring.",
+    next: "smart",
+    headline: "Your free AI CVs are used. Every CV from now on is free with Smart Match.",
+    detail: "Smart Match builds your CV from your own CV lines. No AI, no key, no cost.",
   };
 }
 
