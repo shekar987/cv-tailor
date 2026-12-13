@@ -19,7 +19,7 @@ const nextConfig: NextConfig = {
   // so without this the font files build and work locally but go missing
   // from the actual Vercel deployment.
   outputFileTracingIncludes: {
-    "/*": ["./src/lib/fonts/**/*"],
+    "/*": ["./src/lib/fonts/**/*", "./src/lib/brand/**/*"],
   },
   // Security headers on every page (lib/securityHeaders, tested): nosniff,
   // frame denial, referrer policy, HSTS, a report-only CSP, and a
