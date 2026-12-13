@@ -256,8 +256,7 @@ try {
     check("the free check lists the key words it did not find", /^Not in your main CV by name: /.test(preMissingText), preMissingText.slice(0, 160));
     await cont.click();
     await page.locator('[role="dialog"] button', { hasText: /Tailor anyway/ }).first().click({ timeout: 4000 }).catch(() => {});
-    await page.locator("[data-game-done]").click({ timeout: 180000 });
-    await page.locator(".cvDoc").first().waitFor({ timeout: 30000 });
+    await page.locator(".cvDoc").first().waitFor({ timeout: 180000 });
     await page.waitForFunction(() => /2 of 3/.test(document.querySelector(".usageRow")?.textContent ?? ""), null, { timeout: 15000, polling: 250 }).catch(() => {});
     const usageAfter = await page.locator(".usageRow").innerText();
     check("the usage chip moves after a real tailor (3 of 3 → 2 of 3)", /Free tailored CVs:\s*3 of 3 left\s*·\s*Today:\s*3 of 3 left/.test(usageBefore) && /Free tailored CVs:\s*2 of 3 left\s*·\s*Today:\s*2 of 3 left/.test(usageAfter), `${usageBefore} → ${usageAfter}`);
@@ -265,7 +264,7 @@ try {
     check("the score card shows the master CV's figure before tailoring", (await before.count()) === 1 && /^Before tailoring: \d+\/6 in your main CV\./.test(await before.innerText()), await before.innerText().catch(() => ""));
     check("…and names what moved", /Computer Science/.test(await before.innerText().catch(() => "")), await before.innerText().catch(() => ""));
 
-    // Chunk 28: Download CV is the filled button, "I applied" is outlined, in that order.
+    // Download PDF is the filled button, "I applied" is outlined, in that order.
     const bar = await page.locator(".cvDocWrap > .cvActions").first().evaluate((el) => {
       const dl = el.querySelector(".dlBtn"), ap = el.querySelector("button[data-applied]");
       const filled = (b) => { const c = getComputedStyle(b).backgroundColor; return !/rgba?\(0, 0, 0, 0\)|transparent/.test(c); };
@@ -276,7 +275,7 @@ try {
         filledCount: [...el.querySelectorAll("button, a")].filter(filled).length,
       };
     });
-    check("Download CV is the filled button on the result", /^Download CV/.test(bar.dlText) && bar.dlFilled && bar.filledCount === 1, JSON.stringify(bar));
+    check("Download PDF is the filled button on the result", /^Download PDF/.test(bar.dlText) && bar.dlFilled && bar.filledCount === 1, JSON.stringify(bar));
     check('"I applied. Save to Applications" is outlined and comes after it', bar.apText === "I applied. Save to Applications" && !bar.apFilled && bar.dlFirst, JSON.stringify(bar));
     const letterDl = await page.locator(".clWrap .dlBtn").first().evaluate((b) => getComputedStyle(b).backgroundColor).catch(() => "");
     check("the letter's download stays outlined", /rgba?\(0, 0, 0, 0\)|transparent/.test(letterDl), letterDl);
@@ -314,9 +313,8 @@ try {
     await page.screenshot({ path: path.join(SHOTS, "app-saved-1280.png"), fullPage: true });
 
     // The CV still downloads, and its text is real.
-    await page.locator(".dlBtn").first().click();
     const dl = page.waitForEvent("download", { timeout: 30000 });
-    await page.locator(".dlItem", { hasText: /PDF/ }).first().click();
+    await page.locator(".cvDocWrap [data-download='pdf']").first().click();
     const download = await dl;
     const pdfPath = path.join(SHOTS, "saved-cv.pdf");
     await download.saveAs(pdfPath);

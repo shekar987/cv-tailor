@@ -22,6 +22,7 @@ import TriageBadge from "../TriageBadge";
 import { triageJd, buildTriageProfile } from "@/lib/triage/jdTriage";
 import CoverLetterPreview, { type CoverLetterPreviewHandle } from "../CoverLetterPreview";
 import TailorGamePopup, { type TailorGameStatus } from "../TailorGamePopup";
+import TailorProgressCard, { ChecksPassed, ResearchDisclosure } from "./CalmTailor";
 import { gameForTailorCount, nextTailorCount } from "@/lib/games/pick";
 import type { GameKind } from "@/lib/games/core";
 import { matchAtsKeywords, tailoredSectionsText, type AtsMatchResult } from "@/lib/atsMatch";
@@ -467,9 +468,9 @@ export default function Home() {
   // The in-page confirm (components/ConfirmDialog) — never window.confirm.
   const [confirm, confirmDialog] = useConfirm();
   const [loading, setLoading] = useState(false);
-  // The waiting-room popup for the current tailor (TailorGamePopup): the
-  // game this run gets, when the run started and how it ended. Closing it
-  // never cancels the run, and a closed popup stays closed.
+  // The opt-in waiting-room game (TailorGamePopup). A run starts with the
+  // inline progress card; `open` becomes true only when the user clicks
+  // "Play a mini-game while you wait". Closing the popup never cancels the run.
   const [gameRun, setGameRun] = useState<{ id: number; game: GameKind; startedAt: number; status: TailorGameStatus; error: string; open: boolean } | null>(null);
   const [result, setResult] = useState<Result | null>(null);
   // Fact-guard items the user has OK'd, as "<run>|<kind>:<item>".
@@ -1221,10 +1222,11 @@ export default function Home() {
           : null;
     setRunResearchCompany(researchToSend?.company_name || null);
     setLoading(true);
-    // The popup opens with the run and ends with it: "done" only when the
-    // real result arrives, the error when it doesn't (never on a timer).
+    // The progress card opens with the run. The game stays shut until the
+    // user asks for it. "done" only when the real result arrives, the error
+    // when it doesn't (never on a timer).
     const runId = Date.now();
-    setGameRun({ id: runId, game: gameForTailorCount(nextTailorCount(userId)), startedAt: runId, status: "running", error: "", open: true });
+    setGameRun({ id: runId, game: gameForTailorCount(nextTailorCount(userId)), startedAt: runId, status: "running", error: "", open: false });
     const endGame = (status: TailorGameStatus, message = "") =>
       setGameRun((g) => (g && g.id === runId ? { ...g, status, error: message } : g));
     // The previous result stays on screen (and in the persisted workspace)
@@ -1430,6 +1432,12 @@ export default function Home() {
     } finally {
       setLoading(false);
     }
+  }
+
+  // The mini-game is opt-in. Only this click opens it, and only while the
+  // run that owns the progress card is still going.
+  function playGame() {
+    setGameRun((g) => (g && g.status === "running" ? { ...g, open: true } : g));
   }
 
   // Close the waiting-room popup; "Back to my CV" also brings the result into view.
@@ -2766,274 +2774,13 @@ export default function Home() {
           </Card>
         )}
 
-        {/* Stage 3 — company research + Fit Score (optional, under the JD) */}
-        {masterCvText && (
-          <Card>
-            <FormField
-              label="Company research (optional)"
-              htmlFor="companyUrl"
-              help="Paste the company's website. We read the site and its job adverts, then score how well your CV fits the company. This counts as 1 tailored CV: it uses one of your free ones, and one of today's 3. Looking up the same company again is free for 7 days."
-            >
-              <div className="researchRow">
-                <Input
-                  id="companyUrl"
-                  value={companyUrl}
-                  onChange={(e) => setCompanyUrl(e.target.value)}
-                  placeholder="e.g. deliveroo.co.uk"
-                  autoComplete="off"
-                  spellCheck={false}
-                />
-                <Button variant="secondary" onClick={() => handleResearch()} disabled={researchLoading || loading}>
-                  {researchLoading ? "Researching…" : researchButtonLabel(usage)}
-                </Button>
-              </div>
-            </FormField>
-            {researchError && (
-              <StatusText style={{ marginTop: "var(--space-3)" }} role="alert">{researchError}</StatusText>
-            )}
-
-            {research && !researchLoading && (
-              <Card variant="dashed">
-                <div className="researchHead">
-                  <div>
-                    <div className="gateLabel">Company profile</div>
-                    <div className="researchName">{research.profile?.company_name || companyUrl}</div>
-                    {research.domain && <div className="fitEvidence">{research.domain}</div>}
-                  </div>
-                  <button type="button" className="inlineLink researchRefresh" onClick={() => handleResearch(true)}>
-                    {research.cached ? "Saved result — research again" : "Research again"}
-                  </button>
-                </div>
-                {research.profile?.what_they_build && (
-                  <p className="gateNote">
-                    {research.profile.what_they_build}
-                    {research.profile.target_audience && <> Audience: {research.profile.target_audience}.</>}
-                    {research.profile.ai_footprint && <> {research.profile.ai_footprint}</>}
-                  </p>
-                )}
-
-                {research.fitScore && typeof research.fitScore.total === "number" && (
-                  <div className="fitBlock">
-                    <div className="fitHeader">
-                      <span className={`fitTierBadge ${research.fitScore.tier ?? "low"}`}>
-                        {FIT_TIER_META[research.fitScore.tier ?? "low"].emoji}{" "}
-                        {FIT_TIER_META[research.fitScore.tier ?? "low"].label}
-                      </span>
-                      <span className="fitTotal">
-                        {research.fitScore.total}
-                        <span className="fitOutOf">/100</span>
-                      </span>
-                    </div>
-                    {research.fitScore.headline && <p className="gateNote">{research.fitScore.headline}</p>}
-                    <div className="fitBars">
-                      {FIT_COMPONENT_META.map(({ key, label, weight }) => {
-                        const c = research.fitScore?.components?.[key];
-                        if (!c || typeof c.score !== "number") return null;
-                        return (
-                          <div className="fitBar" key={key}>
-                            <div className="fitBarTop">
-                              <span>{label} · weighs {weight}%</span>
-                              <span>{c.score}</span>
-                            </div>
-                            <div className="fitBarTrack" role="img" aria-label={`${label}: ${c.score} out of 100`}>
-                              <div className="fitBarFill" style={{ width: `${c.score}%` }} />
-                            </div>
-                            {c.evidence && <p className="fitEvidence">{c.evidence}</p>}
-                          </div>
-                        );
-                      })}
-                    </div>
-                    {research.fitScore.honest_gaps && (
-                      <p className="fitGaps">
-                        <strong>Honest gaps:</strong> {research.fitScore.honest_gaps}
-                      </p>
-                    )}
-                  </div>
-                )}
-
-                {Array.isArray(research.stackKeywords) && research.stackKeywords.length > 0 && (
-                  <div className="atsGroup">
-                    <div className="atsGroupLabel recs">
-                      Engineering stack — from {research.jobBoard?.count ?? research.openings?.length ?? 0} live job ads
-                    </div>
-                    <div className="stackChips">
-                      {research.stackKeywords.map((k) => {
-                        const matched = research.fitScore?.matched_stack?.some(
-                          (m) => m.toLowerCase() === k.keyword.toLowerCase()
-                        );
-                        return (
-                          <span key={k.keyword} className={"stackChip" + (matched ? " matched" : "")}>
-                            {matched ? "✓ " : ""}{k.keyword}
-                          </span>
-                        );
-                      })}
-                    </div>
-                    <p className="fitEvidence">✓ = already evidenced in your main CV.</p>
-                  </div>
-                )}
-
-                {Array.isArray(research.websiteStack) && research.websiteStack.length > 0 && (
-                  <div className="atsGroup">
-                    <div className="atsGroupLabel recs">Their website runs on</div>
-                    <div className="stackChips">
-                      {research.websiteStack.map((s) => (
-                        <span key={s} className="stackChip muted">{s}</span>
-                      ))}
-                    </div>
-                    <p className="fitEvidence">
-                      Website tech ≠ engineering stack — the job ads above are the real hiring signal.
-                    </p>
-                  </div>
-                )}
-
-                {Array.isArray(research.openings) && research.openings.length > 0 && (
-                  <div className="atsGroup">
-                    <div className="atsGroupLabel recs">
-                      Open roles ({research.openings.length})
-                      {research.jobBoard?.provider && <> — via {research.jobBoard.provider}</>}
-                    </div>
-                    <ul className="openingsList">
-                      {(showAllOpenings ? research.openings : research.openings.slice(0, 6)).map((o, i) => (
-                        <li key={i}>
-                          <button
-                            type="button"
-                            className="openingBtn"
-                            onClick={() => applyOpening(o)}
-                            disabled={loading}
-                            title="Use this job ad as the job description below"
-                          >
-                            <span className="openingTitle">{o.title}</span>
-                            {o.location && <span className="openingLoc">{o.location}</span>}
-                            <span className="openingUse">Use this job ↓</span>
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                    {research.openings.length > 6 && (
-                      <button
-                        type="button"
-                        className="inlineLink"
-                        onClick={() => setShowAllOpenings((v) => !v)}
-                      >
-                        {showAllOpenings ? "Show fewer" : `Show all ${research.openings.length} roles`}
-                      </button>
-                    )}
-                  </div>
-                )}
-
-                {/* Cold outreach — a SEPARATE flow from the JD box: tailor
-                    CV + cover letter straight from the research (no posted
-                    job, no keyword gate), then draft the email to send with
-                    the CV attached (email is owner-only; server enforces). */}
-                {research.profile && (research.profile.company_name || research.profile.what_they_build) ? (
-                  <div className="atsGroup">
-                    <div className="atsGroupLabel recs">Contact the company directly (no job advert needed)</div>
-                    <p className="gateNote" style={{ marginBottom: "var(--space-3)" }}>
-                      Tailors your CV and cover letter to {research.profile.company_name || "this company"}&apos;s
-                      real stack from the research — completely separate from the job-description box below.
-                    </p>
-                    <div className="gateActions">
-                      <Button variant="secondary" onClick={runColdOutreachTailor} disabled={loading || researchLoading}>
-                        {loading
-                          ? "Tailoring…"
-                          : isUnlimited
-                            ? "Tailor CV + cover letter + cold email"
-                            : "Tailor CV + cover letter for this company"}
-                      </Button>
-                    </div>
-
-                    {isUnlimited && (
-                      <>
-                        <div className="outreachInputs">
-                          <Input
-                            value={recipientName}
-                            onChange={(e) => setRecipientName(e.target.value)}
-                            placeholder="Recipient's name (optional)"
-                            maxLength={80}
-                            autoComplete="off"
-                          />
-                          <Input
-                            value={personalNote}
-                            onChange={(e) => setPersonalNote(e.target.value)}
-                            placeholder="One TRUE line about how you know them (optional)"
-                            maxLength={300}
-                            autoComplete="off"
-                          />
-                        </div>
-                        <p className="fitEvidence">
-                          Left empty, the email skips the personal line — it never invents a connection.
-                        </p>
-                        <div className="gateActions" style={{ marginTop: "var(--space-3)" }}>
-                          <Button
-                            variant="secondary"
-                            onClick={() => handleExtra("cold_email")}
-                            disabled={extrasLoading !== ""}
-                          >
-                            {extrasLoading === "cold_email" ? "Writing…" : coldEmail ? "Rewrite cold email" : "Cold email draft"}
-                          </Button>
-                          <span className="fitEvidence">
-                            {!result?.analysis
-                              ? "No role selected — it pitches speculatively."
-                              : companyNamesMatch(realValue(result.analysis.company_name), research.profile?.company_name)
-                                ? "References the tailored role."
-                                : "The tailored role is for a different company — it pitches speculatively."}
-                          </span>
-                          {coldEmailError && (
-                            <StatusText as="span" role="alert">{coldEmailError}</StatusText>
-                          )}
-                        </div>
-                        {coldEmail && (
-                          <div className="extraBlock">
-                            <div className="gateLabel">Ready to send — attach your downloaded CV</div>
-                            <p className="extraText">{coldEmail}</p>
-                            {coldEmailCheck && coldEmailCheck.skillViolations.length + coldEmailCheck.numberViolations.length > 0 && (
-                              <p className="fitEvidence" role="status" data-email-claim-check>
-                                Claims check:{" "}
-                                {[
-                                  ...coldEmailCheck.skillViolations.map((s) => `${s.skill} is marked learning`),
-                                  ...coldEmailCheck.numberViolations.map((n) =>
-                                    n.kind === "absent" ? `${n.figure} isn't on your CV` : `${n.figure} is used in a different context`
-                                  ),
-                                ].join("; ")}
-                                . Rewrite the email or edit before sending.
-                              </p>
-                            )}
-                            <button type="button" className="inlineLink" onClick={copyColdEmail}>
-                              {emailCopied ? "Copied ✓" : "Copy email"}
-                            </button>
-                          </div>
-                        )}
-                      </>
-                    )}
-                  </div>
-                ) : (
-                  <div className="atsGroup">
-                    <p className="gateNote" style={{ marginBottom: 0 }}>
-                      This research came back without company details, so tailoring and outreach are
-                      unavailable for it — use &quot;research again&quot; above to refresh.
-                    </p>
-                  </div>
-                )}
-              </Card>
-            )}
-          </Card>
-        )}
-
-
         {loading && (
-          <section className="loading">
-            <div className="pulse" />
-            <div className="loadingBody">
-              <ul>
-                <li>Analysing the job description</li>
-                <li>{runResearchCompany ? `Using your research for ${runResearchCompany}` : "Researching the company"}</li>
-                <li>Tailoring summary, skills, experience, projects</li>
-                <li>Writing your cover letter</li>
-                <li>Scoring recruiter search visibility</li>
-              </ul>
-              <p className="loadingMeta">{elapsed}s. This usually takes under a minute.</p>
-            </div>
-          </section>
+          <TailorProgressCard
+            researchCompany={runResearchCompany}
+            startedAt={gameRun?.status === "running" ? gameRun.startedAt : Date.now()}
+            elapsed={elapsed}
+            onPlayGame={gameRun?.status === "running" ? playGame : undefined}
+          />
         )}
 
         {!cvLoading && result && (
@@ -3065,7 +2812,6 @@ export default function Home() {
                 </button>
               </div>
             )}
-            <LocalTailorPanel jobDescription={jobDescription} paidSummary={result.summary ?? ""} />
             {staleRun && (
               <div className="limitNotice" role="alert" data-stale-jd>
                 <div className="limitNotice__title">The job description changed since this CV was tailored</div>
@@ -3211,415 +2957,28 @@ export default function Home() {
                 )}
               </div>
             )}
-            {result.supportCheck && (result.supportCheck.changed.length > 0 || result.supportCheck.skipped || result.supportCheck.unverified.length > 0) && (
-              <div className="limitNotice" role="status" data-support-check data-support-skipped={result.supportCheck.skipped || undefined}>
-                <div className="limitNotice__title">{result.supportCheck.skipped ? "The fact check did not run" : "Checked against your main CV"}</div>
+            {result.supportCheck?.skipped && (
+              <div className="limitNotice" role="status" data-support-check data-support-skipped={result.supportCheck.skipped}>
+                <div className="limitNotice__title">The fact check did not run</div>
                 <div className="limitNotice__body">
-                  {result.supportCheck.skipped ? (
-                    <p className="fitEvidence">
-                      {supportSkippedText(result.supportCheck)} The automatic checks still ran
-                      {result.supportCheck.changed.length > 0 ? " and changed the sentences below" : ""}. The cover letter&apos;s download is held until you confirm you have read it; the
-                      unchecked sentences are listed beside the letter.
-                    </p>
-                  ) : (
-                    <p className="fitEvidence">
-                      Every sentence about your past in the summary and the letter was checked against your main CV.{" "}
-                      {result.supportCheck.changed.length === 0 ? "" : result.supportCheck.changed.length === 1 ? "One said" : `${result.supportCheck.changed.length} said`}
-                      {result.supportCheck.changed.length > 0 ? " something it doesn't show:" : ""}
-                    </p>
-                  )}
-                  {!result.supportCheck.skipped && result.supportCheck.unverified.length > 0 && (
-                    <p className="fitEvidence" data-support-unverified>
-                      {result.supportCheck.unverified.length === 1 ? "One sentence" : `${result.supportCheck.unverified.length} sentences`}
-                      {" "}the check could not trace to a line of your CV — read {result.supportCheck.unverified.length === 1 ? "it" : "them"} yourself before sending:{" "}
-                      {result.supportCheck.unverified.map((s, i) => (
-                        <span key={i} className="changesView__diff">
-                          &ldquo;{clip(s)}&rdquo;{i < result.supportCheck!.unverified.length - 1 ? " · " : ""}
-                        </span>
-                      ))}
-                    </p>
-                  )}
+                  <p className="fitEvidence">
+                    {supportSkippedText(result.supportCheck)} The automatic checks still ran
+                    {result.supportCheck.changed.length > 0 ? " and changed the sentences below" : ""}. The cover letter&apos;s download is held until you confirm you have read it; the
+                    unchecked sentences are listed beside the letter.
+                  </p>
                   {result.supportCheck.changed.length > 0 && (
-                  <ul className="atsList">
-                    {result.supportCheck.changed.map((c, i) => (
-                      <li key={i} data-support-change={c.action}>
-                        <Badge variant="dot" tone={c.action === "removed" ? "miss" : "rec"}>{c.action === "removed" ? "−" : "→"}</Badge>
-                        <span>
-                          <strong>{c.section === "summary" ? "Summary" : "Cover letter"}</strong> — {c.action}: &ldquo;{clip(c.sentence)}&rdquo;
-                          {c.replacement && <span className="changesView__diff"> (now &ldquo;{clip(c.replacement)}&rdquo;)</span>}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                  )}
-                </div>
-              </div>
-            )}
-            {(result.formatFixes?.appliedFor?.length || result.formatFixes?.tools || result.formatFixes?.summary || result.formatFixes?.unsupportedTools || result.formatFixes?.competencies || result.formatFixes?.restoredTools || result.formatFixes?.leadTools || result.formatFixes?.skillLines || result.formatFixes?.duplicateLines || result.formatFixes?.strayLines || result.formatFixes?.spelling || result.formatFixes?.pageOverflow || (isUnlimited && result.formatFixes?.style && (result.formatFixes.style.debolded + result.formatFixes.style.highlightsStripped + result.formatFixes.style.fullStopsStripped + result.formatFixes.style.swapped.length > 0))) && (
-              <div className="limitNotice" role="status" data-format-fixes>
-                <div className="limitNotice__title">Formatting rules applied</div>
-                <div className="limitNotice__body">
-                  <ul className="atsList">
-                    {result.formatFixes.tools && (
-                      <li data-format-fix="tools">
-                        <Badge variant="dot" tone="rec">→</Badge>
-                        <span>
-                          Technical Tools ran to {result.formatFixes.tools.kept.length + result.formatFixes.tools.dropped.length}; kept the{" "}
-                          {result.formatFixes.tools.kept.length} most relevant to this role and dropped:{" "}
-                          {result.formatFixes.tools.dropped.join(", ")}. Add one back in the preview if it matters more than a term shown.
-                        </span>
-                      </li>
-                    )}
-                    {result.formatFixes.summary && (
-                      <li data-format-fix="summary">
-                        <Badge variant="dot" tone="rec">→</Badge>
-                        <span>
-                          {result.formatFixes.summary.words
-                            ? `The summary came back at ${result.formatFixes.summary.words} words; kept the first ${result.formatFixes.summary.kept} sentences so it reads in seconds.`
-                            : `The summary came back as ${result.formatFixes.summary.sentences} sentences; kept the first ${result.formatFixes.summary.kept}, one per line.`}{" "}
-                          Check they still carry the role title and your strongest figure.
-                        </span>
-                      </li>
-                    )}
-                    {result.formatFixes.unsupportedTools && result.formatFixes.unsupportedTools.length > 0 && (
-                      <li data-format-fix="unsupported-tools">
-                        <Badge variant="dot" tone="miss">−</Badge>
-                        <span>
-                          Dropped from Technical Tools because your main CV never names them: {result.formatFixes.unsupportedTools.join(", ")}.
-                        </span>
-                      </li>
-                    )}
-                    {result.formatFixes.competencies && result.formatFixes.competencies.length > 0 && (
-                      <li data-format-fix="competencies">
-                        <Badge variant="dot" tone="miss">−</Badge>
-                        <span>
-                          Dropped from Functional Competencies because your main CV shows no such work: {result.formatFixes.competencies.join("; ")}.
-                        </span>
-                      </li>
-                    )}
-                    {result.formatFixes.restoredTools && result.formatFixes.restoredTools.length > 0 && (
-                      <li data-format-fix="restored-tools">
-                        <Badge variant="dot" tone="hit">+</Badge>
-                        <span>
-                          Put back on Technical Tools because the job description asks for them and your main CV lists them: {result.formatFixes.restoredTools.join(", ")}.
-                        </span>
-                      </li>
-                    )}
-                    {result.formatFixes.leadTools && result.formatFixes.leadTools.moved.length + result.formatFixes.leadTools.dropped.length > 0 && (
-                      <li data-format-fix="lead-tools">
-                        <Badge variant="dot" tone="rec">→</Badge>
-                        <span>
-                          {result.formatFixes.leadTools.moved.length > 0 && <>Moved out of the first 8 Technical Tools: {result.formatFixes.leadTools.moved.join(", ")}. </>}
-                          {result.formatFixes.leadTools.dropped.length > 0 && <>Left off Technical Tools, which is too short to hold it after the first 8: {result.formatFixes.leadTools.dropped.join(", ")}.</>}
-                        </span>
-                      </li>
-                    )}
-                    {result.formatFixes.skillLines && (
-                      <li data-format-fix="skill-lines">
-                        <Badge variant="dot" tone="rec">→</Badge>
-                        <span>{skillLinesNotice(result.formatFixes.skillLines)}</span>
-                      </li>
-                    )}
-                    {result.formatFixes.pageOverflow && (
-                      <li data-format-fix="page-overflow" data-page-fits={result.formatFixes.pageOverflow.fits ? "yes" : "no"}>
-                        <Badge variant="dot" tone={result.formatFixes.pageOverflow.fits ? "rec" : "miss"}>{result.formatFixes.pageOverflow.fits ? "→" : "✕"}</Badge>
-                        <span>
-                          The PDF ran to {result.formatFixes.pageOverflow.pagesBefore} pages against the {result.formatFixes.pageOverflow.target}-page limit
-                          {result.formatFixes.pageOverflow.dropped.length > 0
-                            ? `, so the ${result.formatFixes.pageOverflow.dropped.length === 1 ? "least relevant bullet was" : `${result.formatFixes.pageOverflow.dropped.length} least relevant bullets were`} left out: ${result.formatFixes.pageOverflow.dropped
-                                .slice(0, 3)
-                                .map((d) => `“${clip(d.bullet, 70)}” (${d.owner})`)
-                                .join("; ")}${result.formatFixes.pageOverflow.dropped.length > 3 ? " and more" : ""}`
-                            : ""}
-                          {result.formatFixes.pageOverflow.fits ? `. It now fits on ${result.formatFixes.pageOverflow.pagesAfter}.` : `. It still runs to ${result.formatFixes.pageOverflow.pagesAfter} — cut more in the preview.`}
-                        </span>
-                      </li>
-                    )}
-                    {(result.formatFixes.appliedFor?.length ?? 0) > 0 && (
-                      <li data-format-fix="applied-for">
-                        <Badge variant="dot" tone="rec">→</Badge>
-                        <span>The summary no longer names the job you are applying for (&ldquo;…, applying for the … role&rdquo;): the clause came out of {result.formatFixes.appliedFor!.length === 1 ? "one sentence" : `${result.formatFixes.appliedFor!.length} sentences`}.</span>
-                      </li>
-                    )}
-                    {result.formatFixes.spelling && result.formatFixes.spelling.count > 0 && (
-                      <li data-format-fix="spelling">
-                        <Badge variant="dot" tone="rec">→</Badge>
-                        <span>
-                          British spelling throughout: {result.formatFixes.spelling.count === 1 ? "one word" : `${result.formatFixes.spelling.count} words`} changed
-                          {result.formatFixes.spelling.examples.length > 0 ? ` (${result.formatFixes.spelling.examples.join(", ")})` : ""}. Recruiter searches match either spelling.
-                        </span>
-                      </li>
-                    )}
-                    {/* The style pass (lib/stylePass): what the style's bullet rules changed. */}
-                    {isUnlimited && result.formatFixes.style && (result.formatFixes.style.debolded + result.formatFixes.style.highlightsStripped + result.formatFixes.style.fullStopsStripped + result.formatFixes.style.swapped.length > 0) && (
-                      <li data-format-fix="style">
-                        <Badge variant="dot" tone="rec">→</Badge>
-                        <span>
-                          {styleLabel} style:{" "}
-                          {[
-                            result.formatFixes.style.debolded > 0 ? `bold removed from ${result.formatFixes.style.debolded} bullet${result.formatFixes.style.debolded === 1 ? "" : "s"}` : "",
-                            result.formatFixes.style.highlightsStripped > 0 ? `${result.formatFixes.style.highlightsStripped} “Highlight:” prefix${result.formatFixes.style.highlightsStripped === 1 ? "" : "es"} dropped` : "",
-                            result.formatFixes.style.fullStopsStripped > 0 ? `the full stop taken off ${result.formatFixes.style.fullStopsStripped} bullet${result.formatFixes.style.fullStopsStripped === 1 ? "" : "s"}` : "",
-                            result.formatFixes.style.swapped.length > 0 ? `${result.formatFixes.style.swapped.map((s) => `“${s.from}” → “${s.to || "(dropped)"}”`).join(", ")}` : "",
-                          ]
-                            .filter(Boolean)
-                            .join("; ")}
-                          .{result.formatFixes.style.swapped.length > 0 ? " Every swap stays within the two words that a main CV bullet may change." : ""}
-                        </span>
-                      </li>
-                    )}
-                    {result.formatFixes.strayLines && result.formatFixes.strayLines.length > 0 && (
-                      <li data-format-fix="stray-lines">
-                        <Badge variant="dot" tone="miss">−</Badge>
-                        <span>
-                          {result.formatFixes.strayLines.length === 1 ? "A line" : `${result.formatFixes.strayLines.length} lines`} under the skills labels{" "}
-                          {result.formatFixes.strayLines.length === 1 ? "was" : "were"} not skills and {result.formatFixes.strayLines.length === 1 ? "was" : "were"} dropped:{" "}
-                          {result.formatFixes.strayLines.slice(0, 3).map((l) => `“${clip(l, 80)}”`).join(" · ")}
-                          {result.formatFixes.strayLines.length > 3 ? ` and ${result.formatFixes.strayLines.length - 3} more` : ""}
-                        </span>
-                      </li>
-                    )}
-                    {result.formatFixes.duplicateLines && result.formatFixes.duplicateLines.length > 0 && (
-                      <li data-format-fix="duplicate-lines">
-                        <Badge variant="dot" tone="miss">−</Badge>
-                        <span>
-                          A skills line was written twice; the later copy was dropped:{" "}
-                          {result.formatFixes.duplicateLines.map((l) => `“${clip(l, 80)}”`).join(" · ")}
-                        </span>
-                      </li>
-                    )}
-                  </ul>
-                </div>
-              </div>
-            )}
-            {result.variantLeadSkills && result.variantLeadSkills.dropped.length > 0 && (
-              <div className="limitNotice" role="status" data-lead-skills-skipped>
-                <div className="limitNotice__title">Skills not shown first</div>
-                <div className="limitNotice__body">
-                  {leadSkillsNotice(result.variantLeadSkills.dropped)} Change the level on My CV if it is production work, or remove it from the headline&apos;s skills.
-                </div>
-              </div>
-            )}
-            {result.fallback && (
-              <div className="limitNotice" role="status" data-fallback-notice>
-                <div className="limitNotice__title">Ran on OpenRouter</div>
-                <div className="limitNotice__body">{fallbackNotice(result.fallback)}</div>
-              </div>
-            )}
-            {result.fastMode && (
-              <div className="limitNotice" role="status" data-fast-mode-notice>
-                <div className="limitNotice__title">What ran on the free model</div>
-                <div className="limitNotice__body">
-                  Free models are slow, so four second attempts were skipped: the job title in the summary, weak bullets, the claims rewrite, and names in the letter (a sentence naming a place or product that your sources do not name was removed instead). Every automatic check still ran.{" "}
-                  {fastCheckText(result.supportCheck)}
-                </div>
-              </div>
-            )}
-            {graduateLayout?.changed && (
-              <div className="limitNotice" role="status" data-graduate-layout>
-                <div className="limitNotice__title">Graduate-scheme layout</div>
-                <div className="limitNotice__body">
-                  This job is screened on the degree first, so Education sits under the summary for this CV. Your saved section order is unchanged.
-                </div>
-                <div className="limitNotice__cta">
-                  <Button type="button" variant="secondary" onClick={() => setStandardOrderFor(tailorSessionId ?? "run")}>
-                    Use my standard order for this CV
-                  </Button>
-                </div>
-              </div>
-            )}
-            {result.pageFit &&
-              (() => {
-                const fit = result.pageFit;
-                const leftOutTotal = fit.leftOut.experience.length + fit.leftOut.projects.length + fit.leftOut.summary.length + fit.leftOut.tools.length;
-                // Two pages with nothing to report: the CV fitted as written.
-                if (fit.target === 2 && fit.fits && leftOutTotal === 0 && fit.restored.length === 0) return null;
-                const title =
-                  fit.target === 1
-                    ? fit.fits ? "Fitted to one page" : "Could not fit one page"
-                    : !fit.fits ? "Could not fit two pages" : fit.restored.length > 0 ? "Filled to two pages from your main CV" : "Fitted to two pages";
-                return (
-                  <div className="limitNotice" role="status" data-page-fit={`${fit.target}-${fit.fits ? "fits" : "over"}`}>
-                    <div className="limitNotice__title">{title}</div>
-                    <div className="limitNotice__body">
-                      {fit.target === 1
-                        ? "You chose a one-page CV on My CV, so the download is laid out to one."
-                        : "The download is laid out to two pages."}
-                      {fit.restored.length > 0 && " These bullets from your main CV were put back to fill the second page:"}
-                      {leftOutTotal > 0 && " Left out for length — paste one back into the preview if it matters more than what stayed:"}
-                      {fit.target === 1 && leftOutTotal === 0 && " Nothing had to be left out."}
-                      {!fit.fits && " Even at the tightest spacing it still runs over: shorten the remaining bullets in the preview."}
-                      <ul className="atsList">
-                        {fit.restored.map((r, i) => (
-                          <li key={`r${i}`}>{r.section ? `${r.section}: ` : ""}{r.bullet}</li>
-                        ))}
-                        {fit.leftOut.summary.map((s, i) => (
-                          <li key={`s${i}`}>Summary: {s}</li>
-                        ))}
-                        {fit.leftOut.tools.length > 0 && <li>Technical Tools: {fit.leftOut.tools.join(", ")}</li>}
-                        {fit.leftOut.experience.map((e, i) => (
-                          <li key={`e${i}`}>{e.role ? `${e.role}: ` : ""}{e.bullet}</li>
-                        ))}
-                        {fit.leftOut.projects.map((p, i) => (
-                          <li key={`p${i}`}>{p.project}: {p.bullet}</li>
-                        ))}
-                      </ul>
-                    </div>
-                  </div>
-                );
-              })()}
-            {result.rtwStripped && (result.rtwStripped.cv.length > 0 || result.rtwStripped.letter.length > 0) && (
-              <div className="limitNotice" role="status" data-rtw-stripped>
-                <div className="limitNotice__title">Right to Work kept off the document</div>
-                <div className="limitNotice__body">
-                  Your setting keeps immigration status off the CV, so these sentences were removed
-                  {result.rtwStripped.cv.length > 0 && result.rtwStripped.letter.length > 0
-                    ? " from the CV and the cover letter"
-                    : result.rtwStripped.cv.length > 0
-                      ? " from the CV"
-                      : " from the cover letter"}
-                  . The wording is still in the copy block below for application forms.
-                  <ul className="atsList">
-                    {[...result.rtwStripped.cv, ...result.rtwStripped.letter].map((s, i) => (
-                      <li key={i}>{s}</li>
-                    ))}
-                  </ul>
-                </div>
-              </div>
-            )}
-            {result.letterCheck &&
-              ((result.letterCheck.lint?.secondPerson.length ?? 0) > 0 ||
-                (result.letterCheck.lint?.restatedJd.length ?? 0) > 0 ||
-                (result.letterCheck.pageFit?.removed.length ?? 0) > 0 ||
-                result.letterCheck.pageFit?.fits === false ||
-                (result.letterCheck.honestGap?.expected && !result.letterCheck.honestGap.stated)) && (
-                <div className="limitNotice" role="status" data-letter-lint>
-                  <div className="limitNotice__title">Cover letter shape</div>
-                  <div className="limitNotice__body">
                     <ul className="atsList">
-                      {(result.letterCheck.lint?.restatedJd ?? []).map((s, i) => (
-                        <li key={`r${i}`} data-letter-restated>
-                          <Badge variant="dot" tone="miss">−</Badge>
-                          <span>Removed. It told the reader their own job description back: &ldquo;{clip(s)}&rdquo;</span>
-                        </li>
-                      ))}
-                      {(result.letterCheck.lint?.secondPerson ?? []).map((s, i) => (
-                        <li key={`s${i}`} data-letter-second-person>
-                          <Badge variant="dot" tone="miss">−</Badge>
-                          <span>Removed — it narrated what the reader gets instead of stating a fact: &ldquo;{clip(s)}&rdquo;</span>
-                        </li>
-                      ))}
-                      {result.letterCheck.pageFit && result.letterCheck.pageFit.removed.length > 0 && (
-                        <li data-letter-page-fit>
-                          <Badge variant="dot" tone="miss">−</Badge>
+                      {result.supportCheck.changed.map((c, i) => (
+                        <li key={i} data-support-change={c.action}>
+                          <Badge variant="dot" tone={c.action === "removed" ? "miss" : "rec"}>{c.action === "removed" ? "−" : "→"}</Badge>
                           <span>
-                            Fitted to one page: {result.letterCheck.pageFit.removed.length} sentence{result.letterCheck.pageFit.removed.length === 1 ? "" : "s"} removed from the
-                            longest paragraph{result.letterCheck.pageFit.fits ? "" : " — it still runs over; shorten it in the preview"} (&ldquo;{clip(result.letterCheck.pageFit.removed[0])}&rdquo;
-                            {result.letterCheck.pageFit.removed.length > 1 ? " and more" : ""}).
+                            <strong>{c.section === "summary" ? "Summary" : "Cover letter"}</strong> — {c.action}: &ldquo;{clip(c.sentence)}&rdquo;
+                            {c.replacement && <span className="changesView__diff"> (now &ldquo;{clip(c.replacement)}&rdquo;)</span>}
                           </span>
                         </li>
-                      )}
-                      {result.letterCheck.honestGap?.expected && !result.letterCheck.honestGap.stated && (
-                        <li data-letter-gap>
-                          <Badge variant="dot" tone="rec">?</Badge>
-                          <span>
-                            The job description asks for {result.letterCheck.honestGap.gaps.slice(0, 3).join(", ")}
-                            {result.letterCheck.honestGap.gaps.length > 3 ? " and more" : ""}, which your main CV never shows, and the letter does not say so. One plain sentence that names the gap and your nearest real experience reads better than silence. Add it in the preview if you agree.
-                          </span>
-                        </li>
-                      )}
+                      ))}
                     </ul>
-                  </div>
-                </div>
-              )}
-            {result.rightToWork &&
-              (result.rightToWork.asked.length > 0 || result.rightToWork.inserted || result.rightToWork.availability.replaced.length > 0 || result.rightToWork.availability.removed.length > 0 || !!result.rightToWork.appended) && (
-                <div className="limitNotice" role="status" data-rtw-reconciled>
-                  <div className="limitNotice__title">Right to work and availability come from your Eligibility answers</div>
-                  <div className="limitNotice__body">
-                    {result.rightToWork.appended && (
-                      <p className="fitEvidence" data-rtw-appended>
-                        The summary ends with your availability, written from your Eligibility answers: &ldquo;{result.rightToWork.appended}&rdquo;
-                      </p>
-                    )}
-                    {result.rightToWork.inserted && (
-                      <p className="fitEvidence" data-rtw-inserted>
-                        The letter closes with your right-to-work statement: &ldquo;{result.rightToWork.statement}&rdquo;
-                      </p>
-                    )}
-                    {result.rightToWork.availability.replaced.map((r, i) => (
-                      <p key={i} className="fitEvidence" data-rtw-availability-replaced>
-                        &ldquo;{clip(r.from)}&rdquo; became your own answer: &ldquo;{r.to}&rdquo;
-                      </p>
-                    ))}
-                    {result.rightToWork.availability.removed.length > 0 && (
-                      <p className="fitEvidence" data-rtw-availability-removed>
-                        Removed, because it is not an answer you gave on My CV:{" "}
-                        {result.rightToWork.availability.removed.map((s) => `“${clip(s)}”`).join(" · ")}
-                      </p>
-                    )}
-                    {result.rightToWork.asked.length > 0 && (
-                      <p className="fitEvidence" data-rtw-asked>
-                        Answer{" "}
-                        {result.rightToWork.asked.includes("status") && result.rightToWork.asked.includes("availability")
-                          ? "your right to work and your availability"
-                          : result.rightToWork.asked.includes("status")
-                            ? "your right to work"
-                            : "your availability"}{" "}
-                        under Eligibility on <Link href="/customize">My CV</Link>, so the letter can state it in your words.
-                      </p>
-                    )}
-                  </div>
-                </div>
-              )}
-            {/* The style's own format check (lib/styleCheck) — our read of the
-                rules, never a score, never a lock; the owner's account only. */}
-            {isUnlimited && result && styleCheck && STYLE_RULES[normalizeFormatStyle(result.formatStyle)].check && (
-              <div className="limitNotice" role="status" data-style-check={summarizeStyleCheck(styleCheck).fail}>
-                <div className="limitNotice__title">{styleLabel} format check</div>
-                <div className="limitNotice__body">
-                  <p className="fitEvidence">
-                    Our own check of the {styleLabel}{" "}style&apos;s rules on the document as it stands — not a score from anywhere, and it never
-                    holds a download.
-                  </p>
-                  <ul className="atsList">
-                    {styleCheck.map((item) => (
-                      <li key={item.key} data-style-item={item.key} data-style-status={item.status}>
-                        <Badge variant="dot" tone={item.status === "fail" ? "miss" : item.status === "pass" ? "hit" : "rec"}>
-                          {item.status === "fail" ? "✕" : item.status === "pass" ? "✓" : "–"}
-                        </Badge>
-                        <span>
-                          <strong>{item.label}</strong> — {item.detail}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                  <p className="fitEvidence">Edit the preview below; this read updates when you click away or re-check.</p>
-                </div>
-                <div className="limitNotice__cta">
-                  <Button variant="secondary" onClick={recheckClaims} data-style-recheck>Check again</Button>
-                </div>
-              </div>
-            )}
-            {/* What only the master CV can fix for this style (lib/stylePass): the
-                tailoring never rewrites a master bullet beyond two words. */}
-            {isUnlimited && result?.masterCvNotes && result.masterCvNotes.length > 0 && (
-              <div className="limitNotice" role="status" data-master-cv-notes={result.masterCvNotes.length}>
-                <div className="limitNotice__title">Your main CV</div>
-                <div className="limitNotice__body">
-                  <p className="fitEvidence">
-                    These bullets break a rule of the {styleLabel} style that the tailoring may not fix for you. It never changes a main CV bullet by more than two words. Edit them on <Link href="/customize">My CV</Link>.
-                  </p>
-                  <ul className="atsList">
-                    {result.masterCvNotes.map((n, i) => (
-                      <li key={i} data-master-note={n.where}>
-                        <Badge variant="dot" tone="rec">?</Badge>
-                        <span>
-                          <strong>{clip(n.bullet, 90)}</strong> ({n.owner}) — {n.problem}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
+                  )}
                 </div>
               </div>
             )}
@@ -4080,6 +3439,409 @@ export default function Home() {
                 </>
               )}
             </div>
+            <LocalTailorPanel jobDescription={jobDescription} paidSummary={result.summary ?? ""} />
+            <ChecksPassed>
+            {result.supportCheck && !result.supportCheck.skipped && (result.supportCheck.changed.length > 0 || result.supportCheck.unverified.length > 0) && (
+              <div className="limitNotice" role="status" data-support-check>
+                <div className="limitNotice__title">Checked against your main CV</div>
+                <div className="limitNotice__body">
+                  <p className="fitEvidence">
+                    Every sentence about your past in the summary and the letter was checked against your main CV.{" "}
+                    {result.supportCheck.changed.length === 0 ? "" : result.supportCheck.changed.length === 1 ? "One said" : `${result.supportCheck.changed.length} said`}
+                    {result.supportCheck.changed.length > 0 ? " something it doesn't show:" : ""}
+                  </p>
+                  {result.supportCheck.unverified.length > 0 && (
+                    <p className="fitEvidence" data-support-unverified>
+                      {result.supportCheck.unverified.length === 1 ? "One sentence" : `${result.supportCheck.unverified.length} sentences`}
+                      {" "}the check could not trace to a line of your CV — read {result.supportCheck.unverified.length === 1 ? "it" : "them"} yourself before sending:{" "}
+                      {result.supportCheck.unverified.map((s, i) => (
+                        <span key={i} className="changesView__diff">
+                          &ldquo;{clip(s)}&rdquo;{i < result.supportCheck!.unverified.length - 1 ? " · " : ""}
+                        </span>
+                      ))}
+                    </p>
+                  )}
+                  {result.supportCheck.changed.length > 0 && (
+                  <ul className="atsList">
+                    {result.supportCheck.changed.map((c, i) => (
+                      <li key={i} data-support-change={c.action}>
+                        <Badge variant="dot" tone={c.action === "removed" ? "miss" : "rec"}>{c.action === "removed" ? "−" : "→"}</Badge>
+                        <span>
+                          <strong>{c.section === "summary" ? "Summary" : "Cover letter"}</strong> — {c.action}: &ldquo;{clip(c.sentence)}&rdquo;
+                          {c.replacement && <span className="changesView__diff"> (now &ldquo;{clip(c.replacement)}&rdquo;)</span>}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                  )}
+                </div>
+              </div>
+            )}
+            {(result.formatFixes?.appliedFor?.length || result.formatFixes?.tools || result.formatFixes?.summary || result.formatFixes?.unsupportedTools || result.formatFixes?.competencies || result.formatFixes?.restoredTools || result.formatFixes?.leadTools || result.formatFixes?.skillLines || result.formatFixes?.duplicateLines || result.formatFixes?.strayLines || result.formatFixes?.spelling || result.formatFixes?.pageOverflow || (isUnlimited && result.formatFixes?.style && (result.formatFixes.style.debolded + result.formatFixes.style.highlightsStripped + result.formatFixes.style.fullStopsStripped + result.formatFixes.style.swapped.length > 0))) && (
+              <div className="limitNotice" role="status" data-format-fixes>
+                <div className="limitNotice__title">Formatting rules applied</div>
+                <div className="limitNotice__body">
+                  <ul className="atsList">
+                    {result.formatFixes.tools && (
+                      <li data-format-fix="tools">
+                        <Badge variant="dot" tone="rec">→</Badge>
+                        <span>
+                          Technical Tools ran to {result.formatFixes.tools.kept.length + result.formatFixes.tools.dropped.length}; kept the{" "}
+                          {result.formatFixes.tools.kept.length} most relevant to this role and dropped:{" "}
+                          {result.formatFixes.tools.dropped.join(", ")}. Add one back in the preview if it matters more than a term shown.
+                        </span>
+                      </li>
+                    )}
+                    {result.formatFixes.summary && (
+                      <li data-format-fix="summary">
+                        <Badge variant="dot" tone="rec">→</Badge>
+                        <span>
+                          {result.formatFixes.summary.words
+                            ? `The summary came back at ${result.formatFixes.summary.words} words; kept the first ${result.formatFixes.summary.kept} sentences so it reads in seconds.`
+                            : `The summary came back as ${result.formatFixes.summary.sentences} sentences; kept the first ${result.formatFixes.summary.kept}, one per line.`}{" "}
+                          Check they still carry the role title and your strongest figure.
+                        </span>
+                      </li>
+                    )}
+                    {result.formatFixes.unsupportedTools && result.formatFixes.unsupportedTools.length > 0 && (
+                      <li data-format-fix="unsupported-tools">
+                        <Badge variant="dot" tone="miss">−</Badge>
+                        <span>
+                          Dropped from Technical Tools because your main CV never names them: {result.formatFixes.unsupportedTools.join(", ")}.
+                        </span>
+                      </li>
+                    )}
+                    {result.formatFixes.competencies && result.formatFixes.competencies.length > 0 && (
+                      <li data-format-fix="competencies">
+                        <Badge variant="dot" tone="miss">−</Badge>
+                        <span>
+                          Dropped from Functional Competencies because your main CV shows no such work: {result.formatFixes.competencies.join("; ")}.
+                        </span>
+                      </li>
+                    )}
+                    {result.formatFixes.restoredTools && result.formatFixes.restoredTools.length > 0 && (
+                      <li data-format-fix="restored-tools">
+                        <Badge variant="dot" tone="hit">+</Badge>
+                        <span>
+                          Put back on Technical Tools because the job description asks for them and your main CV lists them: {result.formatFixes.restoredTools.join(", ")}.
+                        </span>
+                      </li>
+                    )}
+                    {result.formatFixes.leadTools && result.formatFixes.leadTools.moved.length + result.formatFixes.leadTools.dropped.length > 0 && (
+                      <li data-format-fix="lead-tools">
+                        <Badge variant="dot" tone="rec">→</Badge>
+                        <span>
+                          {result.formatFixes.leadTools.moved.length > 0 && <>Moved out of the first 8 Technical Tools: {result.formatFixes.leadTools.moved.join(", ")}. </>}
+                          {result.formatFixes.leadTools.dropped.length > 0 && <>Left off Technical Tools, which is too short to hold it after the first 8: {result.formatFixes.leadTools.dropped.join(", ")}.</>}
+                        </span>
+                      </li>
+                    )}
+                    {result.formatFixes.skillLines && (
+                      <li data-format-fix="skill-lines">
+                        <Badge variant="dot" tone="rec">→</Badge>
+                        <span>{skillLinesNotice(result.formatFixes.skillLines)}</span>
+                      </li>
+                    )}
+                    {result.formatFixes.pageOverflow && (
+                      <li data-format-fix="page-overflow" data-page-fits={result.formatFixes.pageOverflow.fits ? "yes" : "no"}>
+                        <Badge variant="dot" tone={result.formatFixes.pageOverflow.fits ? "rec" : "miss"}>{result.formatFixes.pageOverflow.fits ? "→" : "✕"}</Badge>
+                        <span>
+                          The PDF ran to {result.formatFixes.pageOverflow.pagesBefore} pages against the {result.formatFixes.pageOverflow.target}-page limit
+                          {result.formatFixes.pageOverflow.dropped.length > 0
+                            ? `, so the ${result.formatFixes.pageOverflow.dropped.length === 1 ? "least relevant bullet was" : `${result.formatFixes.pageOverflow.dropped.length} least relevant bullets were`} left out: ${result.formatFixes.pageOverflow.dropped
+                                .slice(0, 3)
+                                .map((d) => `“${clip(d.bullet, 70)}” (${d.owner})`)
+                                .join("; ")}${result.formatFixes.pageOverflow.dropped.length > 3 ? " and more" : ""}`
+                            : ""}
+                          {result.formatFixes.pageOverflow.fits ? `. It now fits on ${result.formatFixes.pageOverflow.pagesAfter}.` : `. It still runs to ${result.formatFixes.pageOverflow.pagesAfter} — cut more in the preview.`}
+                        </span>
+                      </li>
+                    )}
+                    {(result.formatFixes.appliedFor?.length ?? 0) > 0 && (
+                      <li data-format-fix="applied-for">
+                        <Badge variant="dot" tone="rec">→</Badge>
+                        <span>The summary no longer names the job you are applying for (&ldquo;…, applying for the … role&rdquo;): the clause came out of {result.formatFixes.appliedFor!.length === 1 ? "one sentence" : `${result.formatFixes.appliedFor!.length} sentences`}.</span>
+                      </li>
+                    )}
+                    {result.formatFixes.spelling && result.formatFixes.spelling.count > 0 && (
+                      <li data-format-fix="spelling">
+                        <Badge variant="dot" tone="rec">→</Badge>
+                        <span>
+                          British spelling throughout: {result.formatFixes.spelling.count === 1 ? "one word" : `${result.formatFixes.spelling.count} words`} changed
+                          {result.formatFixes.spelling.examples.length > 0 ? ` (${result.formatFixes.spelling.examples.join(", ")})` : ""}. Recruiter searches match either spelling.
+                        </span>
+                      </li>
+                    )}
+                    {/* The style pass (lib/stylePass): what the style's bullet rules changed. */}
+                    {isUnlimited && result.formatFixes.style && (result.formatFixes.style.debolded + result.formatFixes.style.highlightsStripped + result.formatFixes.style.fullStopsStripped + result.formatFixes.style.swapped.length > 0) && (
+                      <li data-format-fix="style">
+                        <Badge variant="dot" tone="rec">→</Badge>
+                        <span>
+                          {styleLabel} style:{" "}
+                          {[
+                            result.formatFixes.style.debolded > 0 ? `bold removed from ${result.formatFixes.style.debolded} bullet${result.formatFixes.style.debolded === 1 ? "" : "s"}` : "",
+                            result.formatFixes.style.highlightsStripped > 0 ? `${result.formatFixes.style.highlightsStripped} “Highlight:” prefix${result.formatFixes.style.highlightsStripped === 1 ? "" : "es"} dropped` : "",
+                            result.formatFixes.style.fullStopsStripped > 0 ? `the full stop taken off ${result.formatFixes.style.fullStopsStripped} bullet${result.formatFixes.style.fullStopsStripped === 1 ? "" : "s"}` : "",
+                            result.formatFixes.style.swapped.length > 0 ? `${result.formatFixes.style.swapped.map((s) => `“${s.from}” → “${s.to || "(dropped)"}”`).join(", ")}` : "",
+                          ]
+                            .filter(Boolean)
+                            .join("; ")}
+                          .{result.formatFixes.style.swapped.length > 0 ? " Every swap stays within the two words that a main CV bullet may change." : ""}
+                        </span>
+                      </li>
+                    )}
+                    {result.formatFixes.strayLines && result.formatFixes.strayLines.length > 0 && (
+                      <li data-format-fix="stray-lines">
+                        <Badge variant="dot" tone="miss">−</Badge>
+                        <span>
+                          {result.formatFixes.strayLines.length === 1 ? "A line" : `${result.formatFixes.strayLines.length} lines`} under the skills labels{" "}
+                          {result.formatFixes.strayLines.length === 1 ? "was" : "were"} not skills and {result.formatFixes.strayLines.length === 1 ? "was" : "were"} dropped:{" "}
+                          {result.formatFixes.strayLines.slice(0, 3).map((l) => `“${clip(l, 80)}”`).join(" · ")}
+                          {result.formatFixes.strayLines.length > 3 ? ` and ${result.formatFixes.strayLines.length - 3} more` : ""}
+                        </span>
+                      </li>
+                    )}
+                    {result.formatFixes.duplicateLines && result.formatFixes.duplicateLines.length > 0 && (
+                      <li data-format-fix="duplicate-lines">
+                        <Badge variant="dot" tone="miss">−</Badge>
+                        <span>
+                          A skills line was written twice; the later copy was dropped:{" "}
+                          {result.formatFixes.duplicateLines.map((l) => `“${clip(l, 80)}”`).join(" · ")}
+                        </span>
+                      </li>
+                    )}
+                  </ul>
+                </div>
+              </div>
+            )}
+            {result.variantLeadSkills && result.variantLeadSkills.dropped.length > 0 && (
+              <div className="limitNotice" role="status" data-lead-skills-skipped>
+                <div className="limitNotice__title">Skills not shown first</div>
+                <div className="limitNotice__body">
+                  {leadSkillsNotice(result.variantLeadSkills.dropped)} Change the level on My CV if it is production work, or remove it from the headline&apos;s skills.
+                </div>
+              </div>
+            )}
+            {result.fallback && (
+              <div className="limitNotice" role="status" data-fallback-notice>
+                <div className="limitNotice__title">Ran on OpenRouter</div>
+                <div className="limitNotice__body">{fallbackNotice(result.fallback)}</div>
+              </div>
+            )}
+            {result.fastMode && (
+              <div className="limitNotice" role="status" data-fast-mode-notice>
+                <div className="limitNotice__title">What ran on the free model</div>
+                <div className="limitNotice__body">
+                  Free models are slow, so four second attempts were skipped: the job title in the summary, weak bullets, the claims rewrite, and names in the letter (a sentence naming a place or product that your sources do not name was removed instead). Every automatic check still ran.{" "}
+                  {fastCheckText(result.supportCheck)}
+                </div>
+              </div>
+            )}
+            {graduateLayout?.changed && (
+              <div className="limitNotice" role="status" data-graduate-layout>
+                <div className="limitNotice__title">Graduate-scheme layout</div>
+                <div className="limitNotice__body">
+                  This job is screened on the degree first, so Education sits under the summary for this CV. Your saved section order is unchanged.
+                </div>
+                <div className="limitNotice__cta">
+                  <Button type="button" variant="secondary" onClick={() => setStandardOrderFor(tailorSessionId ?? "run")}>
+                    Use my standard order for this CV
+                  </Button>
+                </div>
+              </div>
+            )}
+            {result.pageFit &&
+              (() => {
+                const fit = result.pageFit;
+                const leftOutTotal = fit.leftOut.experience.length + fit.leftOut.projects.length + fit.leftOut.summary.length + fit.leftOut.tools.length;
+                // Two pages with nothing to report: the CV fitted as written.
+                if (fit.target === 2 && fit.fits && leftOutTotal === 0 && fit.restored.length === 0) return null;
+                const title =
+                  fit.target === 1
+                    ? fit.fits ? "Fitted to one page" : "Could not fit one page"
+                    : !fit.fits ? "Could not fit two pages" : fit.restored.length > 0 ? "Filled to two pages from your main CV" : "Fitted to two pages";
+                return (
+                  <div className="limitNotice" role="status" data-page-fit={`${fit.target}-${fit.fits ? "fits" : "over"}`}>
+                    <div className="limitNotice__title">{title}</div>
+                    <div className="limitNotice__body">
+                      {fit.target === 1
+                        ? "You chose a one-page CV on My CV, so the download is laid out to one."
+                        : "The download is laid out to two pages."}
+                      {fit.restored.length > 0 && " These bullets from your main CV were put back to fill the second page:"}
+                      {leftOutTotal > 0 && " Left out for length — paste one back into the preview if it matters more than what stayed:"}
+                      {fit.target === 1 && leftOutTotal === 0 && " Nothing had to be left out."}
+                      {!fit.fits && " Even at the tightest spacing it still runs over: shorten the remaining bullets in the preview."}
+                      <ul className="atsList">
+                        {fit.restored.map((r, i) => (
+                          <li key={`r${i}`}>{r.section ? `${r.section}: ` : ""}{r.bullet}</li>
+                        ))}
+                        {fit.leftOut.summary.map((s, i) => (
+                          <li key={`s${i}`}>Summary: {s}</li>
+                        ))}
+                        {fit.leftOut.tools.length > 0 && <li>Technical Tools: {fit.leftOut.tools.join(", ")}</li>}
+                        {fit.leftOut.experience.map((e, i) => (
+                          <li key={`e${i}`}>{e.role ? `${e.role}: ` : ""}{e.bullet}</li>
+                        ))}
+                        {fit.leftOut.projects.map((p, i) => (
+                          <li key={`p${i}`}>{p.project}: {p.bullet}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  </div>
+                );
+              })()}
+            {result.rtwStripped && (result.rtwStripped.cv.length > 0 || result.rtwStripped.letter.length > 0) && (
+              <div className="limitNotice" role="status" data-rtw-stripped>
+                <div className="limitNotice__title">Right to Work kept off the document</div>
+                <div className="limitNotice__body">
+                  Your setting keeps immigration status off the CV, so these sentences were removed
+                  {result.rtwStripped.cv.length > 0 && result.rtwStripped.letter.length > 0
+                    ? " from the CV and the cover letter"
+                    : result.rtwStripped.cv.length > 0
+                      ? " from the CV"
+                      : " from the cover letter"}
+                  . The wording is still in the copy block below for application forms.
+                  <ul className="atsList">
+                    {[...result.rtwStripped.cv, ...result.rtwStripped.letter].map((s, i) => (
+                      <li key={i}>{s}</li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            )}
+            {result.letterCheck &&
+              ((result.letterCheck.lint?.secondPerson.length ?? 0) > 0 ||
+                (result.letterCheck.lint?.restatedJd.length ?? 0) > 0 ||
+                (result.letterCheck.pageFit?.removed.length ?? 0) > 0 ||
+                result.letterCheck.pageFit?.fits === false ||
+                (result.letterCheck.honestGap?.expected && !result.letterCheck.honestGap.stated)) && (
+                <div className="limitNotice" role="status" data-letter-lint>
+                  <div className="limitNotice__title">Cover letter shape</div>
+                  <div className="limitNotice__body">
+                    <ul className="atsList">
+                      {(result.letterCheck.lint?.restatedJd ?? []).map((s, i) => (
+                        <li key={`r${i}`} data-letter-restated>
+                          <Badge variant="dot" tone="miss">−</Badge>
+                          <span>Removed. It told the reader their own job description back: &ldquo;{clip(s)}&rdquo;</span>
+                        </li>
+                      ))}
+                      {(result.letterCheck.lint?.secondPerson ?? []).map((s, i) => (
+                        <li key={`s${i}`} data-letter-second-person>
+                          <Badge variant="dot" tone="miss">−</Badge>
+                          <span>Removed — it narrated what the reader gets instead of stating a fact: &ldquo;{clip(s)}&rdquo;</span>
+                        </li>
+                      ))}
+                      {result.letterCheck.pageFit && result.letterCheck.pageFit.removed.length > 0 && (
+                        <li data-letter-page-fit>
+                          <Badge variant="dot" tone="miss">−</Badge>
+                          <span>
+                            Fitted to one page: {result.letterCheck.pageFit.removed.length} sentence{result.letterCheck.pageFit.removed.length === 1 ? "" : "s"} removed from the
+                            longest paragraph{result.letterCheck.pageFit.fits ? "" : " — it still runs over; shorten it in the preview"} (&ldquo;{clip(result.letterCheck.pageFit.removed[0])}&rdquo;
+                            {result.letterCheck.pageFit.removed.length > 1 ? " and more" : ""}).
+                          </span>
+                        </li>
+                      )}
+                      {result.letterCheck.honestGap?.expected && !result.letterCheck.honestGap.stated && (
+                        <li data-letter-gap>
+                          <Badge variant="dot" tone="rec">?</Badge>
+                          <span>
+                            The job description asks for {result.letterCheck.honestGap.gaps.slice(0, 3).join(", ")}
+                            {result.letterCheck.honestGap.gaps.length > 3 ? " and more" : ""}, which your main CV never shows, and the letter does not say so. One plain sentence that names the gap and your nearest real experience reads better than silence. Add it in the preview if you agree.
+                          </span>
+                        </li>
+                      )}
+                    </ul>
+                  </div>
+                </div>
+              )}
+            {result.rightToWork &&
+              (result.rightToWork.asked.length > 0 || result.rightToWork.inserted || result.rightToWork.availability.replaced.length > 0 || result.rightToWork.availability.removed.length > 0 || !!result.rightToWork.appended) && (
+                <div className="limitNotice" role="status" data-rtw-reconciled>
+                  <div className="limitNotice__title">Right to work and availability come from your Eligibility answers</div>
+                  <div className="limitNotice__body">
+                    {result.rightToWork.appended && (
+                      <p className="fitEvidence" data-rtw-appended>
+                        The summary ends with your availability, written from your Eligibility answers: &ldquo;{result.rightToWork.appended}&rdquo;
+                      </p>
+                    )}
+                    {result.rightToWork.inserted && (
+                      <p className="fitEvidence" data-rtw-inserted>
+                        The letter closes with your right-to-work statement: &ldquo;{result.rightToWork.statement}&rdquo;
+                      </p>
+                    )}
+                    {result.rightToWork.availability.replaced.map((r, i) => (
+                      <p key={i} className="fitEvidence" data-rtw-availability-replaced>
+                        &ldquo;{clip(r.from)}&rdquo; became your own answer: &ldquo;{r.to}&rdquo;
+                      </p>
+                    ))}
+                    {result.rightToWork.availability.removed.length > 0 && (
+                      <p className="fitEvidence" data-rtw-availability-removed>
+                        Removed, because it is not an answer you gave on My CV:{" "}
+                        {result.rightToWork.availability.removed.map((s) => `“${clip(s)}”`).join(" · ")}
+                      </p>
+                    )}
+                    {result.rightToWork.asked.length > 0 && (
+                      <p className="fitEvidence" data-rtw-asked>
+                        Answer{" "}
+                        {result.rightToWork.asked.includes("status") && result.rightToWork.asked.includes("availability")
+                          ? "your right to work and your availability"
+                          : result.rightToWork.asked.includes("status")
+                            ? "your right to work"
+                            : "your availability"}{" "}
+                        under Eligibility on <Link href="/customize">My CV</Link>, so the letter can state it in your words.
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )}
+            {isUnlimited && result && styleCheck && STYLE_RULES[normalizeFormatStyle(result.formatStyle)].check && (
+              <div className="limitNotice" role="status" data-style-check={summarizeStyleCheck(styleCheck).fail}>
+                <div className="limitNotice__title">{styleLabel} format check</div>
+                <div className="limitNotice__body">
+                  <p className="fitEvidence">
+                    Our own check of the {styleLabel}{" "}style&apos;s rules on the document as it stands — not a score from anywhere, and it never
+                    holds a download.
+                  </p>
+                  <ul className="atsList">
+                    {styleCheck.map((item) => (
+                      <li key={item.key} data-style-item={item.key} data-style-status={item.status}>
+                        <Badge variant="dot" tone={item.status === "fail" ? "miss" : item.status === "pass" ? "hit" : "rec"}>
+                          {item.status === "fail" ? "✕" : item.status === "pass" ? "✓" : "–"}
+                        </Badge>
+                        <span>
+                          <strong>{item.label}</strong> — {item.detail}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="fitEvidence">Edit the preview below; this read updates when you click away or re-check.</p>
+                </div>
+                <div className="limitNotice__cta">
+                  <Button variant="secondary" onClick={recheckClaims} data-style-recheck>Check again</Button>
+                </div>
+              </div>
+            )}
+            {isUnlimited && result?.masterCvNotes && result.masterCvNotes.length > 0 && (
+              <div className="limitNotice" role="status" data-master-cv-notes={result.masterCvNotes.length}>
+                <div className="limitNotice__title">Your main CV</div>
+                <div className="limitNotice__body">
+                  <p className="fitEvidence">
+                    These bullets break a rule of the {styleLabel} style that the tailoring may not fix for you. It never changes a main CV bullet by more than two words. Edit them on <Link href="/customize">My CV</Link>.
+                  </p>
+                  <ul className="atsList">
+                    {result.masterCvNotes.map((n, i) => (
+                      <li key={i} data-master-note={n.where}>
+                        <Badge variant="dot" tone="rec">?</Badge>
+                        <span>
+                          <strong>{clip(n.bullet, 90)}</strong> ({n.owner}) — {n.problem}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </div>
+            )}
+            </ChecksPassed>
             </div>
             <aside className="resultsRail" aria-label="Your recruiter search visibility">
               {result.atsScore?.keyword_coverage && (
@@ -4192,6 +3954,259 @@ export default function Home() {
               )}
             </aside>
           </section>
+        )}
+        {masterCvText && (
+          <Card>
+            <ResearchDisclosure>
+            <FormField
+              label="Company website"
+              htmlFor="companyUrl"
+              help="Paste the company's website. We read the site and its job adverts, then score how well your CV fits the company. This counts as 1 tailored CV: it uses one of your free ones, and one of today's 3. Looking up the same company again is free for 7 days."
+            >
+              <div className="researchRow">
+                <Input
+                  id="companyUrl"
+                  value={companyUrl}
+                  onChange={(e) => setCompanyUrl(e.target.value)}
+                  placeholder="e.g. deliveroo.co.uk"
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+                <Button variant="secondary" onClick={() => handleResearch()} disabled={researchLoading || loading}>
+                  {researchLoading ? "Researching…" : researchButtonLabel(usage)}
+                </Button>
+              </div>
+            </FormField>
+            {researchError && (
+              <StatusText style={{ marginTop: "var(--space-3)" }} role="alert">{researchError}</StatusText>
+            )}
+
+            {research && !researchLoading && (
+              <Card variant="dashed">
+                <div className="researchHead">
+                  <div>
+                    <div className="gateLabel">Company profile</div>
+                    <div className="researchName">{research.profile?.company_name || companyUrl}</div>
+                    {research.domain && <div className="fitEvidence">{research.domain}</div>}
+                  </div>
+                  <button type="button" className="inlineLink researchRefresh" onClick={() => handleResearch(true)}>
+                    {research.cached ? "Saved result — research again" : "Research again"}
+                  </button>
+                </div>
+                {research.profile?.what_they_build && (
+                  <p className="gateNote">
+                    {research.profile.what_they_build}
+                    {research.profile.target_audience && <> Audience: {research.profile.target_audience}.</>}
+                    {research.profile.ai_footprint && <> {research.profile.ai_footprint}</>}
+                  </p>
+                )}
+
+                {research.fitScore && typeof research.fitScore.total === "number" && (
+                  <div className="fitBlock">
+                    <div className="fitHeader">
+                      <span className={`fitTierBadge ${research.fitScore.tier ?? "low"}`}>
+                        {FIT_TIER_META[research.fitScore.tier ?? "low"].emoji}{" "}
+                        {FIT_TIER_META[research.fitScore.tier ?? "low"].label}
+                      </span>
+                      <span className="fitTotal">
+                        {research.fitScore.total}
+                        <span className="fitOutOf">/100</span>
+                      </span>
+                    </div>
+                    {research.fitScore.headline && <p className="gateNote">{research.fitScore.headline}</p>}
+                    <div className="fitBars">
+                      {FIT_COMPONENT_META.map(({ key, label, weight }) => {
+                        const c = research.fitScore?.components?.[key];
+                        if (!c || typeof c.score !== "number") return null;
+                        return (
+                          <div className="fitBar" key={key}>
+                            <div className="fitBarTop">
+                              <span>{label} · weighs {weight}%</span>
+                              <span>{c.score}</span>
+                            </div>
+                            <div className="fitBarTrack" role="img" aria-label={`${label}: ${c.score} out of 100`}>
+                              <div className="fitBarFill" style={{ width: `${c.score}%` }} />
+                            </div>
+                            {c.evidence && <p className="fitEvidence">{c.evidence}</p>}
+                          </div>
+                        );
+                      })}
+                    </div>
+                    {research.fitScore.honest_gaps && (
+                      <p className="fitGaps">
+                        <strong>Honest gaps:</strong> {research.fitScore.honest_gaps}
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {Array.isArray(research.stackKeywords) && research.stackKeywords.length > 0 && (
+                  <div className="atsGroup">
+                    <div className="atsGroupLabel recs">
+                      Engineering stack — from {research.jobBoard?.count ?? research.openings?.length ?? 0} live job ads
+                    </div>
+                    <div className="stackChips">
+                      {research.stackKeywords.map((k) => {
+                        const matched = research.fitScore?.matched_stack?.some(
+                          (m) => m.toLowerCase() === k.keyword.toLowerCase()
+                        );
+                        return (
+                          <span key={k.keyword} className={"stackChip" + (matched ? " matched" : "")}>
+                            {matched ? "✓ " : ""}{k.keyword}
+                          </span>
+                        );
+                      })}
+                    </div>
+                    <p className="fitEvidence">✓ = already evidenced in your main CV.</p>
+                  </div>
+                )}
+
+                {Array.isArray(research.websiteStack) && research.websiteStack.length > 0 && (
+                  <div className="atsGroup">
+                    <div className="atsGroupLabel recs">Their website runs on</div>
+                    <div className="stackChips">
+                      {research.websiteStack.map((s) => (
+                        <span key={s} className="stackChip muted">{s}</span>
+                      ))}
+                    </div>
+                    <p className="fitEvidence">
+                      Website tech ≠ engineering stack — the job ads above are the real hiring signal.
+                    </p>
+                  </div>
+                )}
+
+                {Array.isArray(research.openings) && research.openings.length > 0 && (
+                  <div className="atsGroup">
+                    <div className="atsGroupLabel recs">
+                      Open roles ({research.openings.length})
+                      {research.jobBoard?.provider && <> — via {research.jobBoard.provider}</>}
+                    </div>
+                    <ul className="openingsList">
+                      {(showAllOpenings ? research.openings : research.openings.slice(0, 6)).map((o, i) => (
+                        <li key={i}>
+                          <button
+                            type="button"
+                            className="openingBtn"
+                            onClick={() => applyOpening(o)}
+                            disabled={loading}
+                            title="Use this job ad as the job description below"
+                          >
+                            <span className="openingTitle">{o.title}</span>
+                            {o.location && <span className="openingLoc">{o.location}</span>}
+                            <span className="openingUse">Use this job ↓</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                    {research.openings.length > 6 && (
+                      <button
+                        type="button"
+                        className="inlineLink"
+                        onClick={() => setShowAllOpenings((v) => !v)}
+                      >
+                        {showAllOpenings ? "Show fewer" : `Show all ${research.openings.length} roles`}
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {/* Cold outreach — a SEPARATE flow from the JD box: tailor
+                    CV + cover letter straight from the research (no posted
+                    job, no keyword gate), then draft the email to send with
+                    the CV attached (email is owner-only; server enforces). */}
+                {research.profile && (research.profile.company_name || research.profile.what_they_build) ? (
+                  <div className="atsGroup">
+                    <div className="atsGroupLabel recs">Contact the company directly (no job advert needed)</div>
+                    <p className="gateNote" style={{ marginBottom: "var(--space-3)" }}>
+                      Tailors your CV and cover letter to {research.profile.company_name || "this company"}&apos;s
+                      real stack from the research — completely separate from the job-description box below.
+                    </p>
+                    <div className="gateActions">
+                      <Button variant="secondary" onClick={runColdOutreachTailor} disabled={loading || researchLoading}>
+                        {loading
+                          ? "Tailoring…"
+                          : isUnlimited
+                            ? "Tailor CV + cover letter + cold email"
+                            : "Tailor CV + cover letter for this company"}
+                      </Button>
+                    </div>
+
+                    {isUnlimited && (
+                      <>
+                        <div className="outreachInputs">
+                          <Input
+                            value={recipientName}
+                            onChange={(e) => setRecipientName(e.target.value)}
+                            placeholder="Recipient's name (optional)"
+                            maxLength={80}
+                            autoComplete="off"
+                          />
+                          <Input
+                            value={personalNote}
+                            onChange={(e) => setPersonalNote(e.target.value)}
+                            placeholder="One TRUE line about how you know them (optional)"
+                            maxLength={300}
+                            autoComplete="off"
+                          />
+                        </div>
+                        <p className="fitEvidence">
+                          Left empty, the email skips the personal line — it never invents a connection.
+                        </p>
+                        <div className="gateActions" style={{ marginTop: "var(--space-3)" }}>
+                          <Button
+                            variant="secondary"
+                            onClick={() => handleExtra("cold_email")}
+                            disabled={extrasLoading !== ""}
+                          >
+                            {extrasLoading === "cold_email" ? "Writing…" : coldEmail ? "Rewrite cold email" : "Cold email draft"}
+                          </Button>
+                          <span className="fitEvidence">
+                            {!result?.analysis
+                              ? "No role selected — it pitches speculatively."
+                              : companyNamesMatch(realValue(result.analysis.company_name), research.profile?.company_name)
+                                ? "References the tailored role."
+                                : "The tailored role is for a different company — it pitches speculatively."}
+                          </span>
+                          {coldEmailError && (
+                            <StatusText as="span" role="alert">{coldEmailError}</StatusText>
+                          )}
+                        </div>
+                        {coldEmail && (
+                          <div className="extraBlock">
+                            <div className="gateLabel">Ready to send — attach your downloaded CV</div>
+                            <p className="extraText">{coldEmail}</p>
+                            {coldEmailCheck && coldEmailCheck.skillViolations.length + coldEmailCheck.numberViolations.length > 0 && (
+                              <p className="fitEvidence" role="status" data-email-claim-check>
+                                Claims check:{" "}
+                                {[
+                                  ...coldEmailCheck.skillViolations.map((s) => `${s.skill} is marked learning`),
+                                  ...coldEmailCheck.numberViolations.map((n) =>
+                                    n.kind === "absent" ? `${n.figure} isn't on your CV` : `${n.figure} is used in a different context`
+                                  ),
+                                ].join("; ")}
+                                . Rewrite the email or edit before sending.
+                              </p>
+                            )}
+                            <button type="button" className="inlineLink" onClick={copyColdEmail}>
+                              {emailCopied ? "Copied ✓" : "Copy email"}
+                            </button>
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+                ) : (
+                  <div className="atsGroup">
+                    <p className="gateNote" style={{ marginBottom: 0 }}>
+                      This research came back without company details, so tailoring and outreach are
+                      unavailable for it — use &quot;research again&quot; above to refresh.
+                    </p>
+                  </div>
+                )}
+              </Card>
+            )}
+            </ResearchDisclosure>
+          </Card>
         )}
       </div>
       {gameRun?.open && (
