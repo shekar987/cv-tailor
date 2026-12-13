@@ -10,11 +10,7 @@ const SIGNUP_URL = "/auth/login?mode=signup&next=%2Fapp%2Fnext";
 
 function WinStamp() {
   return (
-    <span
-      className="jh-stamp jh-stamp--apply hp-win-stamp"
-      aria-hidden="true"
-      style={{ animationDelay: "1.1s" }}
-    >
+    <span className="jh-stamp jh-stamp--apply hp-win-stamp" aria-hidden="true">
       WIN.
     </span>
   );
@@ -64,7 +60,7 @@ export default function HomePage() {
           <p className="hp-eyebrow jh-meta">For job seekers in the UK</p>
 
           <h1 className="hp-h1">
-            Applies only where you can{" "}
+            <span className="hp-h1-text">Applies only where you can</span>
             <WinStamp />
           </h1>
 
@@ -169,6 +165,20 @@ export default function HomePage() {
             A CV per job, built only from your own lines. You press send.
           </p>
         </div>
+      </section>
+
+      <section className="hp-soon" aria-label="Coming soon">
+        <h2 className="hp-soon-title">Coming soon</h2>
+        <ul className="hp-soon-list">
+          <li>
+            Daily job feed
+            <span className="hp-soon-tag">Coming soon</span>
+          </li>
+          <li>
+            Chrome form filling
+            <span className="hp-soon-tag">Coming soon</span>
+          </li>
+        </ul>
       </section>
 
       {/* ── Footer ────────────────────────────────────────── */}

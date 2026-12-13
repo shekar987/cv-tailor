@@ -126,9 +126,16 @@ test("the stylesheet is imported once, and the preview is not in the nav", () =>
   assert.ok(verdictAt !== -1 && verdictAt < traceAt);
   assert.ok(page.includes('data-look="board"'));
   assert.ok(page.includes("verdictFontClass"));
+  assert.ok(page.includes("bigShouldersStencilClass"));
   const fonts = readFileSync(new URL("../src/app/design/fonts.ts", import.meta.url), "utf8");
-  assert.match(fonts, /Big_Shoulders_Stencil/);
-  assert.match(fonts, /weight:\s*\["800", "900"\]/);
+  const stencil = readFileSync(
+    new URL("../src/app/fonts/bigShouldersStencil.ts", import.meta.url),
+    "utf8",
+  );
+  assert.match(stencil, /next\/font\/local/);
+  assert.match(stencil, /weight:\s*"800"/);
+  assert.match(stencil, /weight:\s*"900"/);
+  assert.doesNotMatch(fonts, /Big_Shoulders_Stencil/);
   assert.match(fonts, /Familjen_Grotesk/);
   assert.match(fonts, /weight:\s*\["400", "500", "600", "700"\]/);
   assert.match(fonts, /JetBrains_Mono/);

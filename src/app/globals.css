@@ -5221,15 +5221,27 @@ button.inlineLink { margin-block: -8px; }
   min-height: 100dvh;
   display: flex;
   flex-direction: column;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   color: var(--jh-ink);
+}
+
+/* The verdict look pads preview sections. The page supplies its own inset. */
+.hp-root[data-look="verdict"] {
+  padding: 0;
+  border-radius: 0;
 }
 
 .hp-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
   padding: var(--space-4) var(--space-6);
   border-bottom: 1px solid var(--jh-line);
+  min-width: 0;
+  max-width: 100%;
 }
 
 .hp-mark {
@@ -5259,8 +5271,11 @@ button.inlineLink { margin-block: -8px; }
 
 .hp-nav {
   display: flex;
+  flex: 0 0 auto;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
+  max-width: 100%;
 }
 
 .hp-nav-signin {
@@ -5276,20 +5291,28 @@ button.inlineLink { margin-block: -8px; }
   white-space: nowrap;
 }
 
+/* The verdict button is width 100% below 480px. In the header that pushes
+   "Start free" past the edge of a 375px screen. Size it to its label. */
+[data-look="verdict"] .hp-header .hp-btn-start {
+  width: auto;
+  max-width: 100%;
+}
+
 .hp-main {
   flex: 1;
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-8);
   padding: var(--space-10) var(--space-6);
   max-width: 1180px;
   margin: 0 auto;
   width: 100%;
+  min-width: 0;
 }
 
-@media (min-width: 900px) {
+@media (min-width: 961px) {
   .hp-main {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     align-items: start;
     gap: var(--space-12);
   }
@@ -5299,6 +5322,8 @@ button.inlineLink { margin-block: -8px; }
   display: flex;
   flex-direction: column;
   gap: var(--space-5);
+  min-width: 0;
+  max-width: 100%;
 }
 
 .hp-eyebrow {
@@ -5311,31 +5336,48 @@ button.inlineLink { margin-block: -8px; }
 
 .hp-h1 {
   margin: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 28px;
+  max-width: 100%;
   font-family: var(--font-familjen-grotesk), sans-serif;
   font-weight: 700;
   font-size: clamp(2rem, 5vw, 3rem);
-  line-height: 1.15;
+  line-height: 1.05;
   color: var(--jh-ink);
+  overflow-wrap: break-word;
 }
 
-.hp-win-stamp {
-  display: inline-block;
-  font-size: 0.85em;
-  vertical-align: baseline;
-  transform: rotate(-7deg);
-  transform-origin: center;
-  animation: jh-thump var(--jh-motion-thump) var(--jh-motion-thump-ease) both;
-  animation-play-state: paused;
+.hp-h1-text {
+  display: block;
+  max-width: 100%;
 }
 
-/* Play the stamp animation after the delay fires (CSS-only via animation-delay +
-   animation-play-state: running once the element exists in the DOM). */
-.hp-win-stamp {
-  animation-play-state: running;
+/* Own line, under the headline. The thump stays near scale 1 so the stamp
+   never sits over the words. Reduced motion keeps that end state. */
+@keyframes hp-win-thump {
+  0% { transform: scale(1) rotate(-7deg); }
+  40% { transform: scale(1.04) rotate(-7deg); }
+  70% { transform: scale(0.98) rotate(-7deg); }
+  100% { transform: scale(1) rotate(-7deg); }
+}
+
+[data-look="verdict"] .hp-h1 .hp-win-stamp {
+  display: block;
+  width: max-content;
+  max-width: 100%;
+  margin: 0;
+  transform: scale(1) rotate(-7deg);
+  transform-origin: left top;
+  animation: hp-win-thump var(--jh-motion-thump) var(--jh-motion-thump-ease) forwards;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .hp-win-stamp { animation: none; }
+  [data-look="verdict"] .hp-h1 .hp-win-stamp {
+    animation: none;
+    transform: scale(1) rotate(-7deg);
+  }
 }
 
 .hp-sub {
@@ -5351,6 +5393,9 @@ button.inlineLink { margin-block: -8px; }
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .hp-form-row {
@@ -5369,6 +5414,8 @@ button.inlineLink { margin-block: -8px; }
 
 .hp-job-input {
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .hp-free-note {
@@ -5379,6 +5426,8 @@ button.inlineLink { margin-block: -8px; }
 
 .hp-board-col {
   /* sits below pitch on mobile, beside it on desktop */
+  min-width: 0;
+  max-width: 100%;
 }
 
 /* Stats strip */
@@ -5389,6 +5438,8 @@ button.inlineLink { margin-block: -8px; }
   flex-direction: column;
   align-items: center;
   gap: var(--space-3);
+  min-width: 0;
+  max-width: 100%;
 }
 
 .hp-strip-list {
@@ -5426,11 +5477,12 @@ button.inlineLink { margin-block: -8px; }
 .hp-steps {
   border-top: 1px solid var(--jh-line);
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0;
   max-width: 1180px;
   margin: 0 auto;
   width: 100%;
+  min-width: 0;
   padding: 0 var(--space-6) var(--space-10);
 }
 
@@ -5488,6 +5540,52 @@ button.inlineLink { margin-block: -8px; }
 }
 
 /* Footer */
+.hp-soon {
+  border-top: 1px solid var(--jh-line);
+  padding: var(--space-6) var(--space-6);
+  max-width: 1180px;
+  margin: 0 auto;
+  width: 100%;
+  min-width: 0;
+}
+
+.hp-soon-title {
+  margin: 0 0 var(--space-3);
+  font-family: var(--font-familjen-grotesk), sans-serif;
+  font-weight: 600;
+  font-size: 1rem;
+  color: var(--jh-ink);
+}
+
+.hp-soon-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  font-family: var(--font-familjen-grotesk), sans-serif;
+  font-size: 0.9375rem;
+  color: var(--jh-ink);
+}
+
+.hp-soon-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+  max-width: 100%;
+}
+
+.hp-soon-tag {
+  font-family: var(--font-jetbrains-mono, monospace);
+  font-size: 0.75rem;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--jh-ink-muted);
+}
+
 .hp-footer {
   border-top: 1px solid var(--jh-line);
   padding: var(--space-5) var(--space-6);
@@ -5497,6 +5595,8 @@ button.inlineLink { margin-block: -8px; }
   gap: var(--space-4);
   font-size: 0.8125rem;
   color: var(--jh-ink-muted);
+  min-width: 0;
+  max-width: 100%;
 }
 
 .hp-footer a {
@@ -5542,6 +5642,9 @@ button.inlineLink { margin-block: -8px; }
   display: flex;
   flex-direction: column;
   gap: 0;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   border: 1px solid var(--jh-line);
   border-radius: 6px;
   overflow: hidden;
@@ -5554,6 +5657,9 @@ button.inlineLink { margin-block: -8px; }
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   animation: jh-rise var(--jh-motion-rise) var(--jh-motion-thump-ease) both;
 }
 
@@ -5566,8 +5672,9 @@ button.inlineLink { margin-block: -8px; }
 .vb-card--skip { opacity: 0.7; }
 
 .vb-card--scanning {
+  position: relative;
   display: grid;
-  grid-template-columns: 1fr auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
 }
 
@@ -5590,9 +5697,12 @@ button.inlineLink { margin-block: -8px; }
 
 .vb-card-top {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-3);
+  min-width: 0;
+  max-width: 100%;
 }
 
 .vb-card-body {
@@ -5637,11 +5747,13 @@ button.inlineLink { margin-block: -8px; }
   font-style: italic;
 }
 
-/* The verdict stamp button */
-.vb-card .jh-stamp {
+/* The verdict stamp button. Kept inside the card: a 375px row used to clip it. */
+[data-look="verdict"] .vb-card .jh-stamp {
   flex-shrink: 0;
+  max-width: 100%;
   cursor: pointer;
   transition: transform 80ms ease;
+  animation-fill-mode: forwards;
 }
 .vb-card .jh-stamp:hover { transform: scale(1.05) rotate(-7deg); }
 .vb-card .jh-stamp:active { transform: scale(0.97) rotate(-7deg); }
@@ -5701,4 +5813,58 @@ button.inlineLink { margin-block: -8px; }
   border-radius: 0 2px 2px 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+/* 375px is 343px of content once each side has 16px of padding.
+   One column, the headline and the WIN stamp on their own sizes, the form
+   stacked, the number strip stacked. Nothing here uses a fixed width. */
+@media (max-width: 960px) {
+  .hp-header,
+  .hp-main,
+  .hp-strip,
+  .hp-steps,
+  .hp-soon,
+  .hp-footer {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
+  .hp-main {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .hp-h1 {
+    font-size: 64px;
+    gap: 40px;
+  }
+
+  [data-look="verdict"] .hp-h1 .hp-win-stamp {
+    font-size: 88px;
+  }
+
+  [data-look="verdict"] .hp-form {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .hp-job-input {
+    width: 100%;
+  }
+
+  [data-look="verdict"] .hp-form .jh-btn {
+    width: 100%;
+  }
+
+  .hp-strip-list {
+    flex-direction: column;
+    align-items: flex-start;
+    width: 100%;
+  }
+
+  .vb,
+  .vb-list,
+  .vb-card {
+    width: 100%;
+    max-width: 100%;
+  }
 }

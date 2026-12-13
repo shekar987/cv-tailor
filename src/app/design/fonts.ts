@@ -1,6 +1,5 @@
 import {
   Archivo,
-  Big_Shoulders_Stencil,
   Doto,
   Familjen_Grotesk,
   Inter,
@@ -35,15 +34,8 @@ const doto = Doto({
   variable: "--font-doto",
 });
 
-// Stamps and big numbers only.
-const bigShouldersStencil = Big_Shoulders_Stencil({
-  subsets: ["latin"],
-  weight: ["800", "900"],
-  display: "swap",
-  variable: "--font-big-shoulders-stencil",
-  // Next has no size-adjust metrics for this face, so it cannot build a fallback.
-  adjustFontFallback: false,
-});
+// Stamps and big numbers use self-hosted Big Shoulders Stencil
+// (src/app/fonts/bigShouldersStencil.ts), loaded by server components.
 
 // Headings and body.
 const familjenGrotesk = Familjen_Grotesk({
@@ -61,6 +53,6 @@ const jetbrainsMono = JetBrains_Mono({
   variable: "--font-jetbrains-mono",
 });
 
-export const verdictFontClass = `${bigShouldersStencil.variable} ${familjenGrotesk.variable} ${jetbrainsMono.variable}`;
+export const verdictFontClass = `${familjenGrotesk.variable} ${jetbrainsMono.variable}`;
 export const traceFontClass = `${newsreader.variable} ${inter.variable}`;
 export const boardFontClass = `${archivo.variable} ${doto.variable}`;
