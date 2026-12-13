@@ -1,5 +1,6 @@
 import type { CSSProperties } from "react";
 import type { Metadata } from "next";
+import { bigShouldersStencilClass } from "../fonts/bigShouldersStencil.ts";
 import { boardFontClass, traceFontClass, verdictFontClass } from "./fonts";
 
 const FLAP = "DEPART";
@@ -17,7 +18,7 @@ export default function DesignPreview() {
       <h1>Design preview</h1>
       <p className="jh-preview-note">Sample screens. Nothing here is a CV.</p>
       <div className="jh-looks">
-        <section data-look="verdict" className={verdictFontClass}>
+        <section data-look="verdict" className={`${verdictFontClass} ${bigShouldersStencilClass}`}>
           <p className="jh-meta">Sample receipt</p>
           <h2 className="jh-display">Applies only where you can win.</h2>
           <p className="jh-note">Paper, ink, and one stamp colour.</p>
