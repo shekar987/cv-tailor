@@ -120,10 +120,21 @@ function dayNumber(date: string): number | null {
   return Number.isFinite(ms) ? ms / DAY_MS : null;
 }
 
-/** The first day of the window, for the database read: rows dated on or after it (and undated rows). */
+/** The first day of the window, for the database read: rows dated on or after it (and undated rows created on or after it). */
 export function windowStart(reference: string, days: number = LOG_DUPLICATE_DAYS): string {
   const n = dayNumber(reference);
   return n === null ? reference : new Date((n - days) * DAY_MS).toISOString().slice(0, 10);
+}
+
+/**
+ * PostgREST `or` filter for that window. Dated rows on or after `from`, and
+ * undated rows created on or after `from` (the duplicate and company-cap
+ * checks judge an undated row on created_at). Every undated row, with no date
+ * bound, sorts before any dated row and can fill the 2,000-row page, so a
+ * recent application would not be read once an account holds more than that.
+ */
+export function windowRowsFilter(from: string): string {
+  return `date_applied.gte.${from},and(date_applied.is.null,created_at.gte.${from})`;
 }
 
 /**

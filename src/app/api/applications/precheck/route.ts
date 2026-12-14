@@ -16,7 +16,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { signedIn, unauthorized } from "@/lib/routeAuth";
 import { checkBurstLimit } from "@/lib/apiRateLimit";
 import { MAX_COMPANY, MAX_ROLE } from "@/lib/applicationFields";
-import { precheckApplication, windowStart, type LoggedRow } from "@/lib/applicationLog";
+import { precheckApplication, windowRowsFilter, windowStart, type LoggedRow } from "@/lib/applicationLog";
 import { readApplicationPages, type OrderableQuery } from "@/lib/applicationRows";
 import { DEFAULT_TIMEZONE, dayKey } from "@/lib/planTime";
 
@@ -66,7 +66,7 @@ export async function GET(req: NextRequest) {
     }
 
     // The same window the log route reads: dated rows on or after the first day,
-    // plus undated rows (counted from the day they were created).
+    // plus undated rows created on or after it (counted from the day they were created).
     const today = dayKey(Date.now(), DEFAULT_TIMEZONE);
     const from = windowStart(today);
     const read = (columns: string) =>
@@ -76,7 +76,7 @@ export async function GET(req: NextRequest) {
             .from("applications")
             .select(columns)
             .eq("user_id", userId)
-            .or(`date_applied.gte.${from},date_applied.is.null`) as unknown as OrderableQuery
+            .or(windowRowsFilter(from)) as unknown as OrderableQuery
       );
     let recent = await read(WITH_SOURCE);
     if (recent.error && isMissingColumn(recent.error)) recent = await read(WITHOUT_SOURCE);
