@@ -1,15 +1,18 @@
 "use client";
 import { useState, useEffect, useMemo, useRef } from "react";
+import { useRouter } from "next/navigation";
 import { getMasterCV, getProfile, getUserSettings, importFromLocalStorageIfNeeded, saveClaims, type Profile } from "@/lib/cvStore";
 import {
   jdQuality,
   summarizeGates,
+  normalizeEligibility,
   CATEGORY_LABEL,
   type Eligibility,
   type GateVerdict,
   type GateRead,
   type GatesSummary,
 } from "@/lib/knockouts";
+import { needsSetup } from "@/lib/startRouting";
 import { normalizeProfile } from "@/lib/profile";
 import { companyNamesMatch } from "@/lib/companyMatch";
 import { findDuplicateApplication, sendConfirmReasons, statusLabel } from "@/lib/tracker";
@@ -467,6 +470,13 @@ export default function Home() {
   const [importedJob, setImportedJob] = useState<ImportedJob | null>(null);
   // The in-page confirm (components/ConfirmDialog) — never window.confirm.
   const [confirm, confirmDialog] = useConfirm();
+  const router = useRouter();
+  // Read directly from window.location rather than useSearchParams() so this
+  // page can stay statically prerendered (same pattern as auth/login/page.tsx).
+  const [showWelcome] = useState(() =>
+    typeof window !== "undefined" &&
+    new URLSearchParams(window.location.search).get("welcome") === "1"
+  );
   const [loading, setLoading] = useState(false);
   // The opt-in waiting-room game (TailorGamePopup). A run starts with the
   // inline progress card; `open` becomes true only when the user clicks
@@ -774,6 +784,22 @@ export default function Home() {
         if (savedPreferences.projectCards.length > 0) setProjectsPool(cardsToPoolText(savedPreferences.projectCards));
         const p = await getProfile();
         setProfile(p);
+        // Redirect users who haven't finished guided setup back to /start.
+        const elig = normalizeEligibility(settings.eligibility ?? {});
+        const state = {
+          hasCv: true,
+          detailsConfirmed: (p?.detailsConfirmedAt ?? null) != null,
+          rightToWork: elig.rightToWork?.status ?? "unknown",
+          yearsExperience: elig.yearsExperience ?? null,
+        };
+        if (needsSetup(state)) {
+          router.replace("/start");
+          return;
+        }
+      } else {
+        // No CV at all — redirect immediately.
+        router.replace("/start");
+        return;
       }
       await orderLoaded;
       // Only now may a restored result render — with the real profile and
@@ -2264,31 +2290,25 @@ export default function Home() {
         />
 
         {/* Master CV status — uploading/editing/replacing it lives on /customize now */}
-        {cvLoading ? (
+        {cvLoading && (
           <Card>
             <div className="label">Main CV</div>
             <Skeleton lines={2} label="Loading your CV" />
           </Card>
-        ) : !masterCvText ? (
-          <Card>
-            <EmptyState
-              icon={
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z" />
-                  <path d="M14 3v6h6" />
-                  <path d="M9 13h6M9 17h6" />
-                </svg>
-              }
-              title="First, add your main CV"
-              actions={<Button href="/customize">Add my CV →</Button>}
-            >
-              Add it once. Jobhuntz uses it for every job. Paste it, or upload a PDF or Word file.
-            </EmptyState>
-          </Card>
-        ) : null}
+        )}
+
+        {/* Welcome banner — shown on ?welcome=1 until the user tailors their first CV */}
+        {showWelcome && !result && !cvLoading && (
+          <div className="limitNotice" role="status" data-welcome-banner>
+            <div className="limitNotice__title">Step 3 of 3: Tailor for a real job</div>
+            <div className="limitNotice__body">
+              Paste a job description below and tailor your CV for it. This is what Jobhuntz does — your CV, matched to a real role, with nothing invented.
+            </div>
+          </div>
+        )}
 
         {/* JD card — the job comes first; research is the optional step after it */}
-        {masterCvText && (
+        {!cvLoading && (
           <Card>
             <div className="importJob">
               <FormField

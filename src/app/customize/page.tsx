@@ -21,7 +21,6 @@ import {
   countApplications,
   type Profile,
 } from "@/lib/cvStore";
-import FirstRunGuide from "@/components/FirstRunGuide";
 // The right-to-work select inside Eligibility: what /customize#eligibility-rtw opens.
 const RTW_QUESTION_ID = "eligibility-rtw";
 import { forgetSavedCv } from "@/components/FirstRunBanner";
@@ -1367,16 +1366,6 @@ export default function CustomizePage() {
               <Link href="/profile" className="inlineLink" data-profile-facts-link>Your profile facts →</Link>{" "}
               the numbers and skills behind every tailored CV, each traced to a line of this CV.
             </p>
-            {firstRunFacts && firstRunMode(firstRunFacts) === "guide" && (
-              <FirstRunGuide
-                facts={firstRunFacts}
-                cvHref={null}
-                onCheckDetails={checkDetails}
-                onChooseRtw={chooseRightToWork}
-                onOpenRtw={openRtwQuestion}
-                busy={eligSaving}
-              />
-            )}
             </>
           )}
         </Card>

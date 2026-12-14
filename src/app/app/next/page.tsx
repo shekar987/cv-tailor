@@ -6,6 +6,7 @@
 // lib/plan's; this file draws them and owns the actions. /api/plan is free.
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
 import AppHeader from "@/components/ui/AppHeader";
 import Button from "@/components/ui/Button";
@@ -31,7 +32,8 @@ import FirstRunGuide from "@/components/FirstRunGuide";
 import { FirstRunBannerView } from "@/components/FirstRunBanner";
 import { firstRunMode, firstRunTitle, planRailIsEmpty, showsStagesCaveat, withRightToWork, type FirstRunFacts, type RtwStatus } from "@/lib/firstRun";
 import { getUserSettings, saveEligibility } from "@/lib/cvStore";
-import { EMPTY_ELIGIBILITY } from "@/lib/knockouts";
+import { EMPTY_ELIGIBILITY, normalizeEligibility } from "@/lib/knockouts";
+import { needsSetup } from "@/lib/startRouting";
 import { createClient } from "@/lib/supabase/client";
 
 const PipelineChart = dynamic(() => import("./PipelineChart"), {
@@ -115,11 +117,14 @@ export default function NextPage() {
   // true of an account that has rows from before then (lib/firstRun showsStagesCaveat).
   // undefined until the session is read, so a new account never sees the caveat flash first.
   const [accountCreatedAt, setAccountCreatedAt] = useState<string | null | undefined>(undefined);
+  const router = useRouter();
   const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Only the newest read may land: a read begun before a write must not bring back
   // what the write removed. A failed read keeps the plan on screen and says so.
   const readSeq = useRef(0);
   const hasData = useRef(false);
+  // Redirect to /start on first successful load if setup is incomplete (JH-15B).
+  const redirectChecked = useRef(false);
 
   const refresh = useCallback(async () => {
     const seq = ++readSeq.current;
@@ -144,6 +149,27 @@ export default function NextPage() {
       if (seq === readSeq.current) failed("Couldn't reach the server. Check your connection and try again.");
     }
   }, []);
+
+  // Redirect users who haven't finished setup back to /start (JH-15B).
+  // Runs once on first successful plan load; uses getUserSettings() to get
+  // yearsExperience, which the plan response's firstRun does not carry.
+  useEffect(() => {
+    if (load !== "ready" || redirectChecked.current || !data?.firstRun) return;
+    redirectChecked.current = true;
+    void (async () => {
+      const settings = await getUserSettings();
+      const elig = normalizeEligibility(settings.eligibility ?? {});
+      const state = {
+        hasCv: data.firstRun!.hasCv,
+        detailsConfirmed: data.firstRun!.detailsConfirmed ?? false,
+        rightToWork: elig.rightToWork?.status ?? "unknown",
+        yearsExperience: elig.yearsExperience ?? null,
+      };
+      if (needsSetup(state)) {
+        router.replace("/start");
+      }
+    })();
+  }, [load, data, router]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the first read; refresh sets state after its fetch

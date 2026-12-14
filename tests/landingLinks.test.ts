@@ -10,11 +10,11 @@ const src = readFileSync(
   'utf8'
 );
 
-const SIGNUP_URL = '/auth/login?mode=signup&next=%2Fapp%2Fnext';
+const SIGNUP_URL = '/auth/login?mode=signup&next=%2Fstart';
 
 describe('landingLinks (JH-12)', () => {
   it('every "Tailor my CV" link points to the signup URL', () => {
-    const signupCount = [...src.matchAll(/\/auth\/login\?mode=signup&next=%2Fapp%2Fnext/g)].length;
+    const signupCount = [...src.matchAll(/\/auth\/login\?mode=signup&next=%2Fstart/g)].length;
     assert.ok(signupCount >= 3, `Expected at least 3 signup URLs, found ${signupCount}`);
   });
 
