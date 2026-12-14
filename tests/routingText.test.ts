@@ -15,8 +15,9 @@ test("describeRouting: the cap, the credits and the next provider, in the route'
   assert.match(withKey.headline, /free tailored CVs are used/);
   assert.match(withKey.detail, /uses your own API key/);
   const stuck = describeRouting({ ...base, claudeUsed: 3 }, false);
-  assert.equal(stuck.next, "none");
-  assert.match(stuck.detail, /Add your own API key/);
+  assert.equal(stuck.next, "smart");
+  assert.equal(stuck.headline, "Your free AI CVs are used. Every CV from now on is free with Smart Match.");
+  assert.equal(stuck.detail, "Smart Match builds your CV from your own CV lines. No AI, no key, no cost.");
   const capped = describeRouting({ ...base, dailyUsed: 3 }, true);
   assert.equal(capped.next, "blocked");
   assert.match(capped.headline, /today's limit: 3 tailored CVs a day\. The limit also applies on your own API key/);
@@ -42,4 +43,23 @@ test("researchButtonLabel: the cost and the count that runs out first", () => {
   assert.equal(researchButtonLabel({ ...fresh, unlimited: true, dailyUsed: 9 }), "Research company");
   assert.equal(researchButtonLabel(null), "Research company (uses 1 tailored CV)");
   for (const u of [fresh, { ...fresh, dailyUsed: 3 }, null]) assert.ok(!/credit/i.test(researchButtonLabel(u)));
+});
+
+// FT-6A: a non-admin with no free AI CVs and no key is not blocked.
+test("describeRouting: no free AI CVs and no key is Smart Match, not a wall", () => {
+  const exhausted = { dailyUsed: 1, dailyLimit: 3, claudeUsed: 3, claudeLimit: 3, unlimited: false };
+  const smart = describeRouting(exhausted, false);
+  assert.equal(smart.next, "smart");
+  assert.notEqual(smart.next, "blocked");
+  assert.notEqual(smart.next, "none");
+  assert.equal(smart.headline, "Your free AI CVs are used. Every CV from now on is free with Smart Match.");
+  assert.equal(smart.detail, "Smart Match builds your CV from your own CV lines. No AI, no key, no cost.");
+  for (const value of Object.values(smart)) {
+    assert.equal(String(value).includes("API key"), false, String(value));
+  }
+  // A saved key still uses that key. Today's cap still blocks. Unlimited still runs AI.
+  assert.equal(describeRouting(exhausted, true).next, "openrouter");
+  assert.equal(describeRouting({ ...exhausted, dailyUsed: 3 }, false).next, "blocked");
+  assert.equal(describeRouting({ ...exhausted, unlimited: true }, false).next, "claude");
+  assert.equal(describeRouting({ ...exhausted, claudeUsed: 0 }, false).next, "claude");
 });
