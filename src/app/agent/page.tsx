@@ -152,6 +152,11 @@ export default function AgentPage() {
   const [newToken, setNewToken] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
+  // Chrome extension detection (content-site.ts posts JH_EXT_HELLO on load).
+  const [extId, setExtId] = useState<string | null>(null);
+  const [extConnecting, setExtConnecting] = useState(false);
+  const [extConnected, setExtConnected] = useState(false);
+
   const loadJobs = useCallback(async () => {
     try {
       const res = await fetch("/api/agent/jobs");
@@ -223,6 +228,49 @@ export default function AgentPage() {
     }, 15_000);
     return () => clearInterval(t);
   }, []);
+
+  // Listen for the extension handshake and status relays from content-site.ts.
+  // loadJobsRef is already defined + kept current above, so this is safe.
+  useEffect(() => {
+    function handleExtMessage(e: MessageEvent) {
+      if (e.source !== window) return;
+      if (e.data?.type === "JH_EXT_HELLO" && typeof e.data.extId === "string") {
+        setExtId(e.data.extId as string);
+      }
+      if (e.data?.type === "JH_STATUS") {
+        void loadJobsRef.current();
+      }
+    }
+    window.addEventListener("message", handleExtMessage);
+    return () => window.removeEventListener("message", handleExtMessage);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  async function connectExtension() {
+    if (!extId) return;
+    setExtConnecting(true);
+    try {
+      const res = await fetch("/api/agent/devices", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ extensionPairing: true }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.token) {
+        setError(data.error || "Could not create a pairing token.");
+        return;
+      }
+      // Send the token to the extension via externally_connectable messaging.
+      // eslint-disable-next-line @typescript-eslint/no-unsafe-call
+      chrome.runtime.sendMessage(extId, { type: "JH_CONNECT", token: data.token as string }, () => {
+        setExtConnected(true);
+      });
+    } catch {
+      setError("Could not reach the extension. Make sure it is installed and enabled.");
+    } finally {
+      setExtConnecting(false);
+    }
+  }
 
   async function handleQueue(e: React.FormEvent) {
     e.preventDefault();
@@ -663,6 +711,30 @@ export default function AgentPage() {
           )}
           {devices && activeDevices.length === 0 && !newToken && (
             <p className="cvHelp">No device connected yet.</p>
+          )}
+        </Card>
+
+        {/* Chrome extension one-click apply */}
+        <Card variant="ruled" data-ext-card>
+          <SectionHeading folio={4}>One-click apply (Chrome extension)</SectionHeading>
+          <p className="cvHelp">
+            Install the Jobhuntz extension, then connect it here. It fills Greenhouse application forms in one click — no copy-pasting.
+          </p>
+          {extConnected ? (
+            <p className="agentStatus" data-tone="success" data-ext-connected>
+              Extension connected ✓
+            </p>
+          ) : extId ? (
+            <div className="agentDeviceRow">
+              <Button type="button" onClick={() => void connectExtension()} disabled={extConnecting}>
+                {extConnecting ? "Connecting…" : "Connect extension"}
+              </Button>
+              <span className="cvHelp">Extension detected. Click to pair it with this account.</span>
+            </div>
+          ) : (
+            <p className="cvHelp" data-ext-not-found>
+              Extension not detected. Install it in Chrome, then reload this page.
+            </p>
           )}
         </Card>
       </div>

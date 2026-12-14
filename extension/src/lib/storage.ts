@@ -1,0 +1,42 @@
+// chrome.storage.local wrapper — typed, promise-based.
+// Keeps the credential and per-job state.
+
+import type { ExtCredential, ApplyStatus } from "./types.ts";
+
+const CRED_KEY = "jh_credential";
+const STATUS_PREFIX = "jh_status_";
+
+export async function saveCredential(cred: ExtCredential): Promise<void> {
+  await chrome.storage.local.set({ [CRED_KEY]: cred });
+}
+
+export async function loadCredential(): Promise<ExtCredential | null> {
+  const result = await chrome.storage.local.get(CRED_KEY);
+  const cred = result[CRED_KEY] as ExtCredential | undefined;
+  if (!cred) return null;
+  // Treat expired credentials as absent
+  if (cred.expiresAt < Date.now()) {
+    await chrome.storage.local.remove(CRED_KEY);
+    return null;
+  }
+  return cred;
+}
+
+export async function clearCredential(): Promise<void> {
+  await chrome.storage.local.remove(CRED_KEY);
+}
+
+export async function saveJobStatus(status: ApplyStatus): Promise<void> {
+  await chrome.storage.local.set({ [`${STATUS_PREFIX}${status.jobId}`]: status });
+}
+
+export async function loadJobStatus(jobId: string): Promise<ApplyStatus | null> {
+  const key = `${STATUS_PREFIX}${jobId}`;
+  const result = await chrome.storage.local.get(key);
+  return (result[key] as ApplyStatus | undefined) ?? null;
+}
+
+export async function isConnected(): Promise<boolean> {
+  const cred = await loadCredential();
+  return cred !== null;
+}

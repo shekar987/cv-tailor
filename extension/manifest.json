@@ -1,0 +1,61 @@
+{
+  "manifest_version": 3,
+  "name": "Jobhuntz – One-click Apply",
+  "short_name": "Jobhuntz",
+  "version": "0.1.0",
+  "description": "Auto-fill Greenhouse job applications with your Jobhuntz tailored CV.",
+  "icons": {
+    "16":  "icons/icon-16.png",
+    "48":  "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_icon": {
+      "16":  "icons/icon-16.png",
+      "48":  "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    },
+    "default_title": "Jobhuntz – One-click Apply"
+  },
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://jobhuntz.app/agent*",
+        "http://localhost:3000/agent*"
+      ],
+      "js": ["content-site.js"],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://job-boards.greenhouse.io/*",
+        "https://boards.greenhouse.io/*",
+        "https://*.greenhouse.io/applications/*"
+      ],
+      "js": ["content-greenhouse.js"],
+      "run_at": "document_idle",
+      "all_frames": true
+    }
+  ],
+  "externally_connectable": {
+    "matches": [
+      "https://jobhuntz.app/*",
+      "http://localhost:3000/*"
+    ]
+  },
+  "permissions": [
+    "storage",
+    "tabs"
+  ],
+  "host_permissions": [
+    "https://job-boards.greenhouse.io/*",
+    "https://boards.greenhouse.io/*",
+    "https://*.greenhouse.io/applications/*",
+    "https://jobhuntz.app/*"
+  ]
+}
