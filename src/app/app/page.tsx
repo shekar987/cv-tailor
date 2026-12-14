@@ -1,5 +1,5 @@
 "use client";
-import { useState, useEffect, useMemo, useRef } from "react";
+import { Suspense, useState, useEffect, useMemo, useRef } from "react";
 import { getMasterCV, getProfile, getUserSettings, importFromLocalStorageIfNeeded, saveClaims, type Profile } from "@/lib/cvStore";
 import {
   jdQuality,
@@ -15,6 +15,7 @@ import { companyNamesMatch } from "@/lib/companyMatch";
 import { findDuplicateApplication, sendConfirmReasons, statusLabel } from "@/lib/tracker";
 import { createClient } from "@/lib/supabase/client";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import CvPreview, { type CvPreviewHandle } from "../CvPreview";
 import FormAnswers from "../FormAnswers";
 import LocalTailorPanel from "../LocalTailorPanel";
@@ -458,6 +459,23 @@ function buildFileBaseName(profile: Profile | null, analysis: Result["analysis"]
 // named none — only while the box still holds the imported text.
 type ImportedJob = { company: string; title: string; location: string; description: string; applyUrl: string; source: string };
 const IMPORT_FAILED = "We couldn't read that link — paste the description instead.";
+
+// /today links here as /app?job=<url>. Fill the job-link field once, after the
+// saved workspace is back, and run the existing import. Suspense stays on this
+// child so the rest of the page does not wait on the search params.
+function JobQueryPrefill({ ready, onJob }: { ready: boolean; onJob: (url: string) => void }) {
+  const params = useSearchParams();
+  const onJobRef = useRef(onJob);
+  onJobRef.current = onJob;
+  const done = useRef(false);
+  useEffect(() => {
+    if (!ready || done.current) return;
+    done.current = true;
+    const job = params.get("job")?.trim() ?? "";
+    if (job) onJobRef.current(job);
+  }, [ready, params]);
+  return null;
+}
 
 export default function Home() {
   const [jobDescription, setJobDescription] = useState("");
@@ -1818,9 +1836,10 @@ export default function Home() {
 
   // "Import": the link → /api/jd/fetch (read server side, never the clipboard) → the posting into the JD box. A
   // failure says so and leaves the box exactly as it was.
-  async function handleImport() {
-    const url = importUrl.trim();
+  async function handleImport(urlOverride?: string) {
+    const url = (typeof urlOverride === "string" ? urlOverride : importUrl).trim();
     if (!url || importing) return;
+    if (typeof urlOverride === "string") setImportUrl(url);
     setImporting(true);
     setImportError(null);
     try {
@@ -2293,6 +2312,9 @@ export default function Home() {
   return (
     <main className="page">
       <div className="container container--ruled">
+        <Suspense fallback={null}>
+          <JobQueryPrefill ready={workspaceReady} onJob={(url) => { void handleImport(url); }} />
+        </Suspense>
         <AppHeader
           title="Tailor your CV"
           tagline="Paste a job description and get a CV written for that job. Everything in it comes from your main CV. Nothing is invented."
