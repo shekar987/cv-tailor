@@ -9,8 +9,10 @@ import { signedIn, unauthorized, readJsonBody, invalidBody } from "@/lib/routeAu
 import { callLLM, Provider, ProviderRateLimitError, ProviderCreditError, MODELS } from "@/lib/claude";
 import { checkBurstLimit } from "@/lib/apiRateLimit";
 import { resolveLlmRoute, formatDuration, loadOwnOpenRouterKey } from "@/lib/llmRouting";
+import { isAdminEmail } from "@/lib/admin";
+import { tailorPostWhenNoAiCredit } from "@/lib/smartMatchFallback";
 import { chooseFallback, openRouterLimitMessage, fallbackExhaustedMessage, type FallbackReason } from "@/lib/fallbackRoute";
-import { MAX_CV_CHARS, MAX_JD_CHARS, MAX_POOL_CHARS, MAX_CLAIMS_JSON, MAX_ELIGIBILITY_JSON, CV_TOO_LONG, JD_TOO_LONG, POOL_TOO_LONG } from "@/lib/limits";
+import { MAX_CV_CHARS, MAX_JD_CHARS, MAX_POOL_CHARS, MAX_CLAIMS_JSON, MAX_ELIGIBILITY_JSON, CV_TOO_LONG, JD_TOO_LONG, POOL_TOO_LONG, CLAUDE_LIFETIME_LIMIT } from "@/lib/limits";
 import { normalizeClaims, renderClaimsBlock, checkClaims, isLearningTech, looksLikeRefusal, demoteProjectTools, skillsFromCv, type ClaimsRegistry } from "@/lib/claims";
 import { normalizeVariants, renderVariantBlock, productionLeadSkills, type Variant } from "@/lib/variants";
 import { normalizePreferences, pageTargetFor, type CvLength } from "@/lib/preferences";
@@ -1498,7 +1500,7 @@ export async function POST(req: NextRequest) {
     // ── Auth ──────────────────────────────────────────────────────────────────
     const caller = await signedIn();
     if (!caller) return unauthorized();
-    const { supabase, userId } = caller;
+    const { supabase, userId, email } = caller;
 
     // ── Burst rate limit (cheap first gate, before DB + LLM work) ──────────────
     const burst = await checkBurstLimit(userId, "tailor");
@@ -1574,6 +1576,34 @@ export async function POST(req: NextRequest) {
     }
     // One variant, bounded like a stored one; anything malformed = none.
     const bodyVariant = body.variant ? (normalizeVariants({ variants: [body.variant] })?.variants[0] ?? null) : null;
+
+    // FT-6A: a non-admin with no free AI CVs and no own key never reaches a
+    // model and never gets a 402 "add a key" wall. Read before the quota
+    // RPCs so a free Smart Match does not spend a tailored CV. A lookup we
+    // cannot trust falls through to the existing path.
+    if (!isAdminEmail(email)) {
+      const { data: prof, error: profErr } = await supabase
+        .from("profiles")
+        .select("is_unlimited, claude_tailors_used")
+        .eq("id", userId)
+        .maybeSingle();
+      if (!profErr && prof && prof.is_unlimited !== true) {
+        const used = typeof prof.claude_tailors_used === "number" ? prof.claude_tailors_used : 0;
+        if (used >= CLAUDE_LIFETIME_LIMIT) {
+          const own = await loadOwnOpenRouterKey(supabase, userId);
+          if (!own.error && !own.key) {
+            const smart = tailorPostWhenNoAiCredit({
+              isAdmin: false,
+              unlimited: false,
+              claudeUsed: used,
+              claudeLimit: CLAUDE_LIFETIME_LIMIT,
+              hasOwnKey: false,
+            });
+            if (smart) return NextResponse.json(smart.body, { status: smart.status });
+          }
+        }
+      }
+    }
 
     // ── Quota + provider routing (shared brain — lib/llmRouting.ts) ───────────
     const route = await resolveLlmRoute(supabase, userId, { bodyProvider });
