@@ -31,6 +31,20 @@ type FitGateData = {
   total: number;
 } | null;
 
+type CvHold = {
+  kind: "needs_check" | "waiting";
+  message: string | null;
+  flaggedLines: string[];
+  waitUntil: string | null;
+} | null;
+
+type TailoredCv = {
+  cvFileName: string | null;
+  letterFileName: string | null;
+  source: "pipeline" | "smart" | null;
+  stored: boolean;
+} | null;
+
 type Job = {
   id: string;
   job_url: string;
@@ -47,6 +61,8 @@ type Job = {
   screenshot_url?: string | null;
   observer?: ObserverData | null;
   fit_gate?: FitGateData;
+  cv_hold?: CvHold;
+  tailored_cv?: TailoredCv;
   created_at: string;
   last_event: JobEvent;
 };
@@ -83,6 +99,12 @@ const STATUS_TONE: Record<string, "neutral" | "amber" | "success" | "danger"> = 
   failed: "danger",
   cancelled: "neutral",
 };
+
+function statusLabel(j: Job): string {
+  if (j.cv_hold?.kind === "needs_check") return "Needs your check";
+  if (j.cv_hold?.kind === "waiting") return "Waiting for tomorrow's free CVs";
+  return STATUS_LABELS[j.status] ?? j.status;
+}
 
 function jobTitle(j: Job): string {
   if (j.company && j.role) return `${j.company} — ${j.role}`;
@@ -462,6 +484,19 @@ export default function AgentPage() {
                             )}
                           </div>
                         )}
+                        {j.cv_hold?.kind === "needs_check" && j.cv_hold.flaggedLines.length > 0 && (
+                          <ul className="cvHelp" data-flagged-lines>
+                            {j.cv_hold.flaggedLines.map((line) => (
+                              <li key={line}>{line}</li>
+                            ))}
+                          </ul>
+                        )}
+                        {j.tailored_cv?.cvFileName && (
+                          <span className="cvHelp" data-tailored-cv>
+                            {j.tailored_cv.cvFileName}
+                            {j.tailored_cv.letterFileName ? ` · ${j.tailored_cv.letterFileName}` : ""}
+                          </span>
+                        )}
                         {j.last_error && <span className="agentErr" title={j.last_error}>{j.last_error}</span>}
                         {j.status === "submitted" && j.confirmation_url && (
                           <a
@@ -486,8 +521,8 @@ export default function AgentPage() {
                         <span className="agentAts">{ATS_LABELS[j.ats] ?? j.ats}</span>
                       </td>
                       <td>
-                        <span className="agentStatus" data-tone={STATUS_TONE[j.status] ?? "neutral"}>
-                          {STATUS_LABELS[j.status] ?? j.status}
+                        <span className="agentStatus" data-tone={STATUS_TONE[j.status] ?? "neutral"} data-cv-hold={j.cv_hold?.kind ?? ""}>
+                          {statusLabel(j)}
                         </span>
                       </td>
                       <td>
@@ -524,12 +559,17 @@ export default function AgentPage() {
                             Mark applied in tracker
                           </a>
                         )}
+                        {j.status === "needs_review" && (j.fit_gate?.verdict === "stretch" || j.cv_hold?.kind === "needs_check") && (
+                          <button type="button" className="inlineLink" data-queue-job onClick={() => patchJob(j.id, "confirm")}>
+                            Queue it
+                          </button>
+                        )}
                         {j.status !== "cancelled" && j.status !== "submitted" && (
                           <button type="button" className="inlineLink" onClick={() => patchJob(j.id, "cancel")}>
                             Cancel
                           </button>
                         )}
-                        {(j.status === "failed" || j.status === "cancelled" || j.status === "dry_run_done" || j.status === "needs_review" || j.status === "needs_human") && (
+                        {j.cv_hold?.kind !== "waiting" && (j.status === "failed" || j.status === "cancelled" || j.status === "dry_run_done" || j.status === "needs_review" || j.status === "needs_human") && (
                           <button type="button" className="inlineLink" onClick={() => patchJob(j.id, "retry")}>
                             Retry
                           </button>

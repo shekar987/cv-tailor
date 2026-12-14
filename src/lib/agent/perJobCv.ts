@@ -1,0 +1,376 @@
+// A tailored CV and a short cover letter for one auto-apply job (AA-4).
+//
+// The paid tailor pipeline and the free Smart Match path both land here.
+// Nothing in the output is allowed to stand untraced: the honesty gate
+// (JH-6), the never-say list (retired claims, JH-4R), the fact guard, the
+// JD-copy guard and the claims check all run, and a line they flag holds
+// the job for the user. This module does not meter and does not store —
+// the queue route does that, against the same daily tailor counter as /app.
+
+import { buildCoverLetterPdf } from "../buildCoverLetterPdf.ts";
+import { buildCvPdf } from "../buildCvPdf.ts";
+import { parseMasterExperience } from "../bulletIds.ts";
+import { checkClaims, sentencesOf, type ClaimsRegistry } from "../claims.ts";
+import { buildEvidenceMap, graftRules } from "../evidenceMap.ts";
+import { guardFacts } from "../factGuard.ts";
+import { honestyGate, type HonestyDoc } from "../honestyGate.ts";
+import { traceSentence } from "../honestyTrace.ts";
+import { jdCopyHits, jdCopyTerms } from "../jdCopyGuard.ts";
+import { buildLetterFromEvidence, type EvidenceSource } from "../letterFromEvidence.ts";
+import { DAILY_TAILOR_LIMIT } from "../limits.ts";
+import { normalizeStructuredProfile } from "../profile/schema.ts";
+import { applyRetired, type RetiredClaim } from "../retiredClaims.ts";
+import { parseJdKeywords, smartMatch, type Project } from "../smartMatch.ts";
+
+export const NEEDS_YOUR_CHECK = "Needs your check";
+export const WAITING_FOR_FREE_CVS = "Waiting for tomorrow's free CVs";
+
+const MAX_FLAGS = 12;
+const MAX_FLAG_CHARS = 240;
+
+export type JobSections = HonestyDoc;
+
+export type TailorBudget = {
+  /** Tailors already counted in the open 24-hour window. A closed window is 0. */
+  dailyUsed: number;
+  dailyLimit: number;
+  /** Free Claude credits remain. An unlimited account is not this — see `unlimited`. */
+  aiCredit: boolean;
+  /** A usable OpenRouter key is saved. Gemini-only does not count. */
+  hasOwnKey: boolean;
+  /** profiles.is_unlimited — the daily cap does not apply, same as /app. */
+  unlimited: boolean;
+};
+
+export type TailorPath = "pipeline" | "smart" | "wait";
+
+/** Which writer to use. The daily cap wins, except for an unlimited account. */
+export function chooseTailorPath(budget: TailorBudget): TailorPath {
+  if (!budget.unlimited && budget.dailyUsed >= budget.dailyLimit) return "wait";
+  if (budget.unlimited || budget.aiCredit || budget.hasOwnKey) return "pipeline";
+  return "smart";
+}
+
+/** Filesystem-safe piece of a CV file name. Spaces and punctuation become underscores. */
+export function sanitiseFilePart(value: string): string {
+  const cleaned = (value || "")
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^A-Za-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "")
+    .slice(0, 40);
+  return cleaned;
+}
+
+export function splitCandidateName(name: string): { first: string; last: string } {
+  const parts = (name || "").trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return { first: "Candidate", last: "CV" };
+  if (parts.length === 1) return { first: sanitiseFilePart(parts[0]) || "Candidate", last: "CV" };
+  const first = sanitiseFilePart(parts[0]) || "Candidate";
+  const last = sanitiseFilePart(parts.slice(1).join(" ")) || "CV";
+  return { first, last };
+}
+
+/** `<first>_<last>_<Company>_CV.pdf` and the matching cover-letter name. */
+export function jobCvFilenames(name: string, company: string): { cv: string; letter: string } {
+  const { first, last } = splitCandidateName(name);
+  const co = sanitiseFilePart(company) || "Company";
+  const stem = `${first}_${last}_${co}`;
+  return { cv: `${stem}_CV.pdf`, letter: `${stem}_CoverLetter.pdf` };
+}
+
+export type HoldKind = "stretch" | "needs_check" | "waiting" | "none";
+
+/** Newest timeline event wins. Used when the user taps a held job. */
+export function holdKind(events: ReadonlyArray<{ step?: string | null; data?: unknown }>): HoldKind {
+  for (const event of events) {
+    if (event.step === "honesty_hold") return "needs_check";
+    if (event.step === "cv_wait") return "waiting";
+    if (event.step === "cv_accepted" || event.step === "tailored_cv") return "none";
+    if (event.step === "fit_gate") {
+      const verdict = event.data && typeof event.data === "object" ? (event.data as { verdict?: unknown }).verdict : null;
+      if (verdict === "stretch") return "stretch";
+    }
+  }
+  return "none";
+}
+
+export type JobCvFiles = {
+  cvName: string;
+  letterName: string;
+  cvPdf: Uint8Array;
+  letterPdf: Uint8Array;
+};
+
+export type PerJobCvResult =
+  | {
+      outcome: "wait";
+      message: typeof WAITING_FOR_FREE_CVS;
+      source: null;
+      flaggedLines: [];
+      sections: null;
+      files: null;
+    }
+  | {
+      outcome: "ready" | "needs_check";
+      message: string;
+      source: "pipeline" | "smart";
+      flaggedLines: string[];
+      sections: JobSections;
+      files: JobCvFiles;
+    };
+
+export type PerJobCvInput = {
+  masterCv: string;
+  jdText: string;
+  company: string;
+  role: string;
+  candidateName: string;
+  budget: TailorBudget;
+  projects?: Project[];
+  retiredClaims?: readonly RetiredClaim[];
+  claims?: ClaimsRegistry | null;
+  /**
+   * The existing tailor pipeline. Called only when `chooseTailorPath` says
+   * "pipeline". When it is absent, or it throws, Smart Match writes the CV
+   * from the master text instead — still metered by the caller.
+   */
+  runPipeline?: (ctx: { masterCv: string; jdText: string; company: string; role: string }) => Promise<JobSections> | JobSections;
+};
+
+function pushFlag(flags: string[], line: string) {
+  const text = line.replace(/\s+/g, " ").trim();
+  if (!text || flags.includes(text) || flags.length >= MAX_FLAGS) return;
+  flags.push(text.slice(0, MAX_FLAG_CHARS));
+}
+
+function asSections(raw: JobSections): JobSections {
+  const projects: Record<string, string[]> = {};
+  for (const [key, bullets] of Object.entries(raw.projects ?? {})) {
+    projects[key] = (bullets ?? []).filter((b): b is string => typeof b === "string" && b.trim() !== "");
+  }
+  return {
+    summary: typeof raw.summary === "string" ? raw.summary : "",
+    skills: typeof raw.skills === "string" ? raw.skills : "",
+    experience: typeof raw.experience === "string" ? raw.experience : "",
+    projects,
+    coverLetter: typeof raw.coverLetter === "string" ? raw.coverLetter : "",
+  };
+}
+
+function letterFromMaster(input: {
+  masterCv: string;
+  role: string;
+  company: string;
+  candidateName: string;
+  evidenceIds: string[];
+}): string {
+  const roles = parseMasterExperience(input.masterCv);
+  const bullets = new Map<string, { text: string; roleTitle: string; employer: string }>();
+  for (const role of roles) {
+    const parts = role.header.split(/\s*\|\s*/);
+    const roleTitle = (parts[0] ?? "").trim();
+    const employer = (parts[1] ?? "").trim();
+    for (const bullet of role.bullets) bullets.set(bullet.id, { text: bullet.text, roleTitle, employer });
+  }
+  const evidence: EvidenceSource[] = [];
+  for (const id of input.evidenceIds) {
+    const found = bullets.get(id);
+    if (!found || evidence.length >= 3) continue;
+    evidence.push({ id, bulletText: found.text, roleTitle: found.roleTitle, employer: found.employer });
+  }
+  return buildLetterFromEvidence({
+    profileName: input.candidateName.trim() || "Candidate",
+    roleTitle: input.role.trim() || "the role",
+    companyName: input.company.trim() || "the company",
+    evidence,
+    cvText: input.masterCv,
+    template: "corporate",
+  }).letter;
+}
+
+function smartSections(input: PerJobCvInput): JobSections {
+  const matched = smartMatch(input.masterCv, input.jdText, input.projects ?? []);
+  const coverLetter = letterFromMaster({
+    masterCv: input.masterCv,
+    role: input.role,
+    company: input.company,
+    candidateName: input.candidateName,
+    evidenceIds: matched.evidenceIds,
+  });
+  return { ...matched.sections, coverLetter };
+}
+
+/**
+ * Run the honesty gate, the never-say list, the fact guard, the JD-copy
+ * guard and the claims check. Flagged lines are returned for the user;
+ * the sections are the gate's cleaned text (availability and never-say
+ * phrases already removed). A flagged line is not rewritten into something
+ * the master CV does not say.
+ */
+export function reviewJobCv(input: {
+  sections: JobSections;
+  masterCv: string;
+  jdText: string;
+  role: string;
+  retiredClaims?: readonly RetiredClaim[];
+  claims?: ClaimsRegistry | null;
+}): { sections: JobSections; flaggedLines: string[] } {
+  const flags: string[] = [];
+  const retired = input.retiredClaims ?? [];
+  const gate = honestyGate({
+    sections: asSections(input.sections),
+    masterCv: input.masterCv,
+    retiredClaims: retired,
+  });
+  for (const line of gate.blocked) pushFlag(flags, line);
+
+  const guarded = guardFacts(
+    { summary: gate.sections.summary, skills: gate.sections.skills },
+    input.masterCv,
+    input.jdText,
+  );
+  const sections: JobSections = {
+    ...gate.sections,
+    summary: typeof guarded.summary === "string" ? guarded.summary : gate.sections.summary,
+    skills: typeof guarded.skills === "string" ? guarded.skills : gate.sections.skills,
+  };
+  for (const tool of guarded.report.droppedTools) pushFlag(flags, tool);
+  for (const phrase of guarded.report.liftedPhrases) pushFlag(flags, phrase);
+
+  const keywords = parseJdKeywords(input.jdText);
+  const analysis = {
+    role_title: input.role,
+    required_skills: keywords.required,
+    nice_to_have_skills: keywords.preferred,
+    top_15_ats_keywords: [...keywords.required, ...keywords.preferred, ...keywords.general].slice(0, 15),
+    key_responsibilities: [] as string[],
+  };
+  const evidence = buildEvidenceMap(analysis, input.masterCv, null, input.claims ?? null);
+  const projectText = Object.values(sections.projects).flat().join("\n");
+  const cvText = [sections.summary, sections.skills, sections.experience, projectText].filter(Boolean).join("\n");
+  const claims = checkClaims(
+    [{ where: "cv", text: cvText, experience: sections.experience, skills: sections.skills }],
+    input.claims ?? null,
+    [input.masterCv],
+    graftRules(evidence),
+  );
+  for (const violation of claims.skillViolations) pushFlag(flags, violation.claim || violation.skill);
+
+  const terms = jdCopyTerms(analysis, evidence, [input.masterCv]);
+  for (const sentence of sentencesOf(sections.summary)) {
+    if (jdCopyHits(sentence, "summary", terms).length > 0) pushFlag(flags, sentence);
+  }
+  for (const sentence of sentencesOf(sections.coverLetter)) {
+    if (jdCopyHits(sentence, "coverLetter", terms).length > 0) pushFlag(flags, sentence);
+  }
+
+  const profile = normalizeStructuredProfile(null);
+  const lines = [
+    ...sentencesOf(sections.summary),
+    ...sentencesOf(sections.experience),
+    ...Object.values(sections.projects).flat(),
+    ...sentencesOf(sections.coverLetter),
+  ];
+  for (const line of lines) {
+    const sentence = line.replace(/^[•\-*]\s+/, "").trim();
+    if (sentence.length < 8) continue;
+    const traced = traceSentence(sentence, profile, input.masterCv);
+    if (!traced.traced && (traced.reason.startsWith("unknown proper noun") || traced.reason.startsWith("unknown number"))) {
+      pushFlag(flags, sentence);
+    }
+  }
+
+  // The never-say list also runs inside the honesty gate. A phrase it could
+  // not remove (no safe replacement, still present) is a flag, not a silent pass.
+  if (retired.length > 0) {
+    const left = applyRetired(
+      [sections.summary, sections.skills, sections.experience, projectText, sections.coverLetter].join("\n"),
+      retired,
+    );
+    for (const phrase of left.report.removed) pushFlag(flags, phrase);
+  }
+
+  return { sections, flaggedLines: flags };
+}
+
+function asPdfBytes(value: Uint8Array | ArrayBuffer): Uint8Array {
+  return value instanceof Uint8Array ? value : new Uint8Array(value);
+}
+
+function attachPdfs(sections: JobSections, name: string, company: string): JobCvFiles {
+  const names = jobCvFilenames(name, company);
+  const cvPdf = asPdfBytes(buildCvPdf({
+    summary: sections.summary,
+    skills: sections.skills,
+    experience: sections.experience,
+    projects: sections.projects,
+    profile: { name },
+  }));
+  const letterPdf = asPdfBytes(buildCoverLetterPdf(sections.coverLetter));
+  return { cvName: names.cv, letterName: names.letter, cvPdf, letterPdf };
+}
+
+export async function preparePerJobCv(input: PerJobCvInput): Promise<PerJobCvResult> {
+  const path = chooseTailorPath(input.budget);
+  if (path === "wait") {
+    return {
+      outcome: "wait",
+      message: WAITING_FOR_FREE_CVS,
+      source: null,
+      flaggedLines: [],
+      sections: null,
+      files: null,
+    };
+  }
+
+  let source: "pipeline" | "smart" = path === "pipeline" && input.runPipeline ? "pipeline" : "smart";
+  let draft: JobSections;
+  if (source === "pipeline" && input.runPipeline) {
+    try {
+      draft = asSections(await input.runPipeline({
+        masterCv: input.masterCv,
+        jdText: input.jdText,
+        company: input.company,
+        role: input.role,
+      }));
+    } catch {
+      source = "smart";
+      draft = smartSections(input);
+    }
+  } else {
+    source = "smart";
+    draft = smartSections(input);
+  }
+
+  const reviewed = reviewJobCv({
+    sections: draft,
+    masterCv: input.masterCv,
+    jdText: input.jdText,
+    role: input.role,
+    retiredClaims: input.retiredClaims,
+    claims: input.claims ?? null,
+  });
+  const files = attachPdfs(reviewed.sections, input.candidateName, input.company);
+  if (reviewed.flaggedLines.length > 0) {
+    return {
+      outcome: "needs_check",
+      message: NEEDS_YOUR_CHECK,
+      source,
+      flaggedLines: reviewed.flaggedLines,
+      sections: reviewed.sections,
+      files,
+    };
+  }
+  return {
+    outcome: "ready",
+    message: "Tailored CV attached",
+    source,
+    flaggedLines: [],
+    sections: reviewed.sections,
+    files,
+  };
+}
+
+/** The daily cap /app enforces. Re-exported so the queue and the tests share one number. */
+export const AGENT_DAILY_TAILOR_LIMIT = DAILY_TAILOR_LIMIT;

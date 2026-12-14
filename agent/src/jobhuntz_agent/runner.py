@@ -19,6 +19,7 @@ from typing import Any, Callable, Optional, Protocol
 import structlog
 
 from .artifacts import ArtifactUploader, ArtifactUploadError, NullUploader
+from .cv_files import CvChoice, resolve_job_cv
 from .browser.observer import PageObservation, observe_page
 from .browser.session import BrowserSession, open_and_settle
 from .config import Settings
@@ -166,6 +167,8 @@ class ObserverRunner:
     screenshot: Screenshot = _default_screenshot
     click_submit: ClickSubmit = _default_click_submit
     read_post_submit: ReadPostSubmit = _default_read_post_submit
+    # Tests pass a locator. The default downloads the job's CV, or the master.
+    cv_locator: Optional[Callable[[Job, RunContext], CvChoice]] = None
 
     def run(self, job: Job, ctx: RunContext) -> RunResult:
         session = self.session_factory(ctx.settings)
@@ -208,8 +211,22 @@ class ObserverRunner:
                     message=reason,
                 )
 
+            # The job's own CV, or the master CV when that file was never made.
+            choice = self._cv_choice(job, ctx)
+            if choice.fallback:
+                ctx.client.log_event(job.id, "warn", "cv_fallback", choice.fallback)
+            elif choice.cv_path is not None:
+                ctx.client.log_event(
+                    job.id,
+                    "info",
+                    "cv_upload",
+                    f"Uploading {choice.cv_path.name}.",
+                )
+
             # Try the Greenhouse adapter; more adapters can be added here.
-            fill_result = _try_fill(page, job.job_url, observation, ctx)
+            fill_result = _try_fill(
+                page, job.job_url, observation, ctx, cv_path=choice.cv_path, letter_path=choice.letter_path
+            )
             if fill_result is not None:
                 summary = fill_result.summary()
                 fill_data = {
@@ -296,6 +313,20 @@ class ObserverRunner:
             )
         return path
 
+    def _cv_choice(self, job: Job, ctx: RunContext) -> CvChoice:
+        if self.cv_locator is not None:
+            return self.cv_locator(job, ctx)
+        http = None
+        if ctx.settings.artifact_sign_url:
+            import httpx
+
+            http = httpx.Client(timeout=30.0)
+        try:
+            return resolve_job_cv(job_id=job.id, settings=ctx.settings, http=http)
+        finally:
+            if http is not None:
+                http.close()
+
 
 def _observed_message(obs: PageObservation) -> str:
     n = len(obs.elements)
@@ -313,12 +344,19 @@ def _try_fill(
     url: str,
     observation: PageObservation,
     ctx: RunContext,
+    *,
+    cv_path: Optional[Any] = None,
+    letter_path: Optional[Any] = None,
 ) -> "Optional[Any]":
     """Try the Greenhouse adapter; return a FillResult or None if not applicable."""
+    from pathlib import Path
+
     from .adapters import greenhouse as _gh
     from .fields.profile_bank import ProfileBank
 
     if not _gh.detect(url, observation):
         return None
     bank = ctx.bank or ProfileBank()
-    return _gh.fill(page, observation, bank, cv_path=None, letter_path=None, pause=0.0)
+    cv = cv_path if isinstance(cv_path, Path) else None
+    letter = letter_path if isinstance(letter_path, Path) else None
+    return _gh.fill(page, observation, bank, cv_path=cv, letter_path=letter, pause=0.0)
