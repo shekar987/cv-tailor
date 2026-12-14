@@ -1,0 +1,777 @@
+/* Opt-in looks. These custom properties exist only under [data-look].
+   Verdict is the default for new pages. Trace and Board are deprecated.
+   The charcoal + amber tokens on :root in globals.css are unchanged.
+   Variable values match src/lib/design/tokens.ts (tests/designCss.test.ts). */
+
+[data-look="verdict"] {
+  --jh-leading-body: 1.5;
+  --jh-leading-display: 1.1;
+  --jh-radius-sm: 4px;
+  --jh-radius-lg: 6px;
+  --jh-tap: 44px;
+  --jh-motion-thump: 340ms;
+  --jh-motion-thump-ease: cubic-bezier(.2,.9,.3,1.3);
+  --jh-motion-rise: 300ms;
+  --jh-motion-ease: cubic-bezier(.2,.7,.2,1);
+  --jh-motion-fill: 1100ms;
+  --jh-thump-from: 2.4;
+  --jh-thump-mid: 0.94;
+  --jh-thump-to: 1;
+  --jh-thump-rotate: -7deg;
+  --jh-shadow-hover: 3px 3px 0 #15130F;
+  --jh-paper: #F2EFE8;
+  --jh-paper-2: #FBFAF6;
+  --jh-ink: #15130F;
+  --jh-ink-muted: #5E584E;
+  --jh-line: #CFC8BA;
+  --jh-stamp: #E8552B;
+  --jh-stamp-text: #B5320F;
+  --jh-skip: #6B655B;
+  --jh-skip-line: #A39C90;
+  --jh-font-stamp: var(--font-big-shoulders-stencil), "Big Shoulders Stencil", sans-serif;
+  --jh-font-body: var(--font-familjen-grotesk), "Familjen Grotesk", sans-serif;
+  --jh-font-mono: var(--font-jetbrains-mono), "JetBrains Mono", monospace;
+  --jh-text-sm: 0.875rem;
+  --jh-text-base: 1rem;
+  --jh-text-md: 1.125rem;
+  --jh-text-lg: 1.375rem;
+  --jh-text-xl: 1.75rem;
+  --jh-text-2xl: 2.5rem;
+  --jh-text-3xl: 3.5rem;
+  --jh-space-4: 4px;
+  --jh-space-8: 8px;
+  --jh-space-12: 12px;
+  --jh-space-16: 16px;
+  --jh-space-24: 24px;
+  --jh-space-32: 32px;
+  --jh-space-48: 48px;
+  --jh-space-64: 64px;
+}
+
+[data-look="trace"] {
+  --jh-leading-body: 1.5;
+  --jh-leading-display: 1.1;
+  --jh-radius-sm: 6px;
+  --jh-radius-lg: 12px;
+  --jh-tap: 44px;
+  --jh-motion-rise: 240ms;
+  --jh-motion-ease: cubic-bezier(.2,.7,.2,1);
+  --jh-motion-link-draw: 420ms;
+  --jh-motion-flip: 90ms;
+  --jh-ok: #1F7A4D;
+  --jh-miss: #B4532A;
+  --jh-chip-label: #F6F5F1;
+  --jh-text-sm: 0.875rem;
+  --jh-text-base: 1rem;
+  --jh-text-md: 1.125rem;
+  --jh-text-lg: 1.375rem;
+  --jh-text-xl: 1.75rem;
+  --jh-text-2xl: 2.5rem;
+  --jh-text-3xl: 3.5rem;
+  --jh-space-4: 4px;
+  --jh-space-8: 8px;
+  --jh-space-12: 12px;
+  --jh-space-16: 16px;
+  --jh-space-24: 24px;
+  --jh-space-32: 32px;
+  --jh-space-48: 48px;
+  --jh-space-64: 64px;
+  --jh-paper: #F6F5F1;
+  --jh-paper-2: #EDEBE4;
+  --jh-ink: #121417;
+  --jh-ink-muted: #565A61;
+  --jh-line: #D9D6CD;
+  --jh-match: #2F5BFF;
+  --jh-focus: #2F5BFF;
+  --jh-font-display: var(--font-newsreader), "Newsreader", serif;
+  --jh-font-body: var(--font-inter), "Inter", sans-serif;
+}
+
+[data-look="board"] {
+  --jh-leading-body: 1.5;
+  --jh-leading-display: 1.1;
+  --jh-radius-sm: 6px;
+  --jh-radius-lg: 12px;
+  --jh-tap: 44px;
+  --jh-motion-rise: 240ms;
+  --jh-motion-ease: cubic-bezier(.2,.7,.2,1);
+  --jh-motion-link-draw: 420ms;
+  --jh-motion-flip: 90ms;
+  --jh-ok: #1F7A4D;
+  --jh-miss: #B4532A;
+  --jh-chip-label: #F6F5F1;
+  --jh-text-sm: 0.875rem;
+  --jh-text-base: 1rem;
+  --jh-text-md: 1.125rem;
+  --jh-text-lg: 1.375rem;
+  --jh-text-xl: 1.75rem;
+  --jh-text-2xl: 2.5rem;
+  --jh-text-3xl: 3.5rem;
+  --jh-space-4: 4px;
+  --jh-space-8: 8px;
+  --jh-space-12: 12px;
+  --jh-space-16: 16px;
+  --jh-space-24: 24px;
+  --jh-space-32: 32px;
+  --jh-space-48: 48px;
+  --jh-space-64: 64px;
+  --jh-bg: #0B0B0C;
+  --jh-tile: #17171A;
+  --jh-amber: #F2B33D;
+  --jh-amber-dim: #8A6A2A;
+  --jh-text: #F4EFE4;
+  --jh-muted: #9A968C;
+  --jh-focus: #F2B33D;
+  --jh-font-label: var(--font-archivo), "Archivo", sans-serif;
+  --jh-font-flap: var(--font-doto), "Doto", sans-serif;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-look="trace"],
+  [data-look="board"] {
+    --jh-motion-rise: 0ms;
+    --jh-motion-link-draw: 0ms;
+    --jh-motion-flip: 0ms;
+  }
+  [data-look="verdict"] {
+    --jh-motion-thump: 0ms;
+    --jh-motion-rise: 0ms;
+    --jh-motion-fill: 0ms;
+  }
+}
+
+[data-look="trace"] {
+  background: var(--jh-paper);
+  color: var(--jh-ink);
+  font-family: var(--jh-font-body);
+  font-size: var(--jh-text-base);
+  line-height: var(--jh-leading-body);
+  color-scheme: light;
+}
+
+[data-look="board"] {
+  background: var(--jh-bg);
+  color: var(--jh-text);
+  font-family: var(--jh-font-label);
+  font-size: var(--jh-text-base);
+  line-height: var(--jh-leading-body);
+  color-scheme: dark;
+}
+
+[data-look="trace"],
+[data-look="board"] {
+  padding: var(--jh-space-16);
+  border-radius: var(--jh-radius-lg);
+  min-width: 0;
+}
+
+[data-look="board"] {
+  border: 1px solid var(--jh-amber-dim);
+}
+
+[data-look="trace"] .jh-display {
+  font-family: var(--jh-font-display);
+  font-size: var(--jh-text-xl);
+  line-height: var(--jh-leading-display);
+  font-weight: 500;
+}
+
+[data-look="board"] .jh-board-label {
+  font-size: var(--jh-text-sm);
+  line-height: var(--jh-leading-body);
+  color: var(--jh-muted);
+  letter-spacing: 0.08em;
+}
+
+[data-look="trace"] .jh-note,
+[data-look="board"] .jh-note {
+  margin-top: var(--jh-space-8);
+  font-size: var(--jh-text-sm);
+  line-height: var(--jh-leading-body);
+}
+
+[data-look="trace"] .jh-note { color: var(--jh-ink-muted); }
+[data-look="board"] .jh-note { color: var(--jh-muted); }
+
+.jh-controls {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jh-space-12);
+  align-items: stretch;
+  margin-top: var(--jh-space-16);
+}
+
+.jh-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jh-space-4);
+  width: 100%;
+  min-width: 0;
+}
+
+[data-look="trace"] .jh-btn,
+[data-look="board"] .jh-btn,
+[data-look="trace"] .jh-input,
+[data-look="board"] .jh-input {
+  min-height: var(--jh-tap);
+  min-width: var(--jh-tap);
+  border-radius: var(--jh-radius-sm);
+  font-size: var(--jh-text-base);
+  line-height: var(--jh-leading-body);
+  font-family: inherit;
+}
+
+[data-look="trace"] .jh-btn,
+[data-look="board"] .jh-btn {
+  padding: var(--jh-space-8) var(--jh-space-16);
+  width: 100%;
+}
+
+[data-look="trace"] .jh-btn--primary {
+  background: var(--jh-ink);
+  color: var(--jh-paper);
+  border: 1px solid var(--jh-ink);
+}
+
+[data-look="trace"] .jh-btn--quiet {
+  background: var(--jh-paper);
+  color: var(--jh-ink);
+  border: 1px solid var(--jh-ink-muted);
+}
+
+[data-look="board"] .jh-btn--primary {
+  background: var(--jh-amber);
+  color: var(--jh-bg);
+  border: 1px solid var(--jh-amber);
+}
+
+[data-look="board"] .jh-btn--quiet {
+  background: var(--jh-tile);
+  color: var(--jh-text);
+  border: 1px solid var(--jh-amber-dim);
+}
+
+[data-look="trace"] .jh-input,
+[data-look="board"] .jh-input {
+  width: 100%;
+  padding: var(--jh-space-8) var(--jh-space-12);
+}
+
+[data-look="trace"] .jh-input {
+  background: var(--jh-paper);
+  color: var(--jh-ink);
+  border: 1px solid var(--jh-ink-muted);
+}
+
+[data-look="board"] .jh-input {
+  background: var(--jh-tile);
+  color: var(--jh-text);
+  border: 1px solid var(--jh-amber-dim);
+}
+
+[data-look="trace"] .jh-input::placeholder { color: var(--jh-ink-muted); }
+[data-look="board"] .jh-input::placeholder { color: var(--jh-muted); }
+
+/* The global focus ring is :where (specificity 0) and amber. These looks
+   use their own ring, and it stays visible for the keyboard. */
+[data-look="trace"] .jh-btn:focus-visible,
+[data-look="trace"] .jh-input:focus-visible,
+[data-look="trace"] a:focus-visible,
+[data-look="board"] .jh-btn:focus-visible,
+[data-look="board"] .jh-input:focus-visible {
+  outline: 2px solid var(--jh-focus);
+  outline-offset: 2px;
+  border-radius: var(--jh-radius-sm);
+}
+
+[data-look="trace"] .jh-card,
+[data-look="board"] .jh-card {
+  margin-top: var(--jh-space-16);
+  padding: var(--jh-space-16);
+  border-radius: var(--jh-radius-lg);
+  animation: jh-rise var(--jh-motion-rise) var(--jh-motion-ease) both;
+}
+
+[data-look="trace"] .jh-card {
+  background: var(--jh-paper-2);
+  color: var(--jh-ink);
+  border: 1px solid var(--jh-ink-muted);
+}
+
+[data-look="board"] .jh-card {
+  background: var(--jh-tile);
+  color: var(--jh-text);
+  border: 1px solid var(--jh-amber-dim);
+}
+
+@keyframes jh-rise {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+
+.jh-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--jh-space-8);
+}
+
+[data-look="trace"] .jh-chip,
+[data-look="board"] .jh-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--jh-space-4) var(--jh-space-12);
+  border-radius: var(--jh-radius-sm);
+  font-size: var(--jh-text-sm);
+  line-height: var(--jh-leading-body);
+}
+
+[data-look="trace"] .jh-chip--ok,
+[data-look="board"] .jh-chip--ok {
+  background: var(--jh-ok);
+  color: var(--jh-chip-label);
+  border: 1px solid var(--jh-ok);
+}
+
+/* The miss is a brown dashed underline. It is not a red alarm. */
+[data-look="trace"] .jh-chip--miss,
+[data-look="board"] .jh-chip--miss {
+  background: var(--jh-chip-label);
+  color: var(--jh-miss);
+  border: 1px solid var(--jh-miss);
+  text-decoration: underline;
+  text-decoration-style: dashed;
+}
+
+[data-look="trace"] .jh-chip--stretch {
+  background: var(--jh-paper);
+  color: var(--jh-ink-muted);
+  border: 1px solid var(--jh-ink-muted);
+}
+
+[data-look="board"] .jh-chip--stretch {
+  background: var(--jh-tile);
+  color: var(--jh-muted);
+  border: 1px solid var(--jh-amber-dim);
+}
+
+.jh-rule {
+  height: 1px;
+  margin-top: var(--jh-space-12);
+  background: var(--jh-line);
+}
+
+.jh-trace {
+  display: flex;
+  flex-direction: column;
+  gap: var(--jh-space-8);
+  margin-top: var(--jh-space-12);
+  align-items: stretch;
+}
+
+.jh-link-line {
+  display: block;
+  height: 2px;
+  width: 100%;
+  flex: none;
+}
+
+.jh-link-line::before {
+  content: "";
+  display: block;
+  height: 2px;
+  width: 100%;
+  background: var(--jh-match);
+  transform: scaleX(0);
+  transform-origin: left center;
+  animation: jh-link-draw var(--jh-motion-link-draw) var(--jh-motion-ease) forwards;
+}
+
+@keyframes jh-link-draw {
+  to { transform: scaleX(1); }
+}
+
+[data-look="trace"] .jh-trace-req {
+  display: flex;
+  align-items: center;
+  min-height: var(--jh-tap);
+  color: var(--jh-ink);
+  text-decoration: underline;
+  text-decoration-color: var(--jh-match);
+}
+
+[data-look="trace"] .jh-trace-cv { color: var(--jh-ink); }
+
+.jh-flap-word {
+  display: flex;
+  gap: var(--jh-space-4);
+  margin-top: var(--jh-space-12);
+  perspective: 160px;
+  flex-wrap: nowrap;
+}
+
+.jh-flap:nth-child(1) { --jh-i: 0; }
+.jh-flap:nth-child(2) { --jh-i: 1; }
+.jh-flap:nth-child(3) { --jh-i: 2; }
+.jh-flap:nth-child(4) { --jh-i: 3; }
+.jh-flap:nth-child(5) { --jh-i: 4; }
+.jh-flap:nth-child(6) { --jh-i: 5; }
+
+[data-look="board"] .jh-flap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--jh-tap);
+  min-width: var(--jh-tap);
+  height: var(--jh-tap);
+  font-family: var(--jh-font-flap);
+  font-size: var(--jh-text-lg);
+  font-weight: 700;
+  line-height: var(--jh-leading-display);
+  color: var(--jh-text);
+  background: var(--jh-tile);
+  border: 1px solid var(--jh-amber-dim);
+  border-radius: var(--jh-radius-sm);
+  position: relative;
+  overflow: hidden;
+}
+
+/* The cover flips away. The letter stays, so a delayed flap is readable. */
+[data-look="board"] .jh-flap::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--jh-tile);
+  border-bottom: 1px solid var(--jh-amber-dim);
+  transform-origin: center;
+  animation: jh-flap var(--jh-motion-flip) linear forwards;
+  animation-delay: calc(var(--jh-i) * var(--jh-motion-flip));
+}
+
+[data-look="board"] .jh-flap::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: 1px;
+  background: var(--jh-amber-dim);
+}
+
+@keyframes jh-flap {
+  from { transform: rotateX(0deg); }
+  to { transform: rotateX(90deg); }
+}
+
+.jh-preview {
+  width: 100%;
+  max-width: 100%;
+  padding: var(--space-4);
+  overflow-x: clip;
+}
+
+.jh-preview h1 {
+  font-size: var(--text-lg);
+  line-height: var(--leading-tight);
+}
+
+.jh-preview-note {
+  margin-top: var(--space-2);
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-snug);
+}
+
+.jh-looks {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin-top: var(--space-4);
+}
+
+@media (min-width: 480px) {
+  .jh-controls {
+    flex-direction: row;
+    align-items: flex-end;
+  }
+  .jh-field { flex: 1; }
+  [data-look="trace"] .jh-btn,
+  [data-look="board"] .jh-btn { width: auto; }
+}
+
+@media (min-width: 1280px) {
+  .jh-preview {
+    padding: var(--space-8);
+  }
+  .jh-looks {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: var(--space-6);
+  }
+  [data-look="trace"] .jh-display {
+    font-size: var(--jh-text-2xl);
+  }
+  [data-look="verdict"] {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Verdict. Paper, ink, and one stamp colour. Trace and Board rules above
+   are unchanged. */
+
+@property --n {
+  syntax: "<integer>";
+  inherits: false;
+  initial-value: 0;
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 350ms;
+}
+
+[data-look="verdict"] {
+  background: var(--jh-paper);
+  color: var(--jh-ink);
+  font-family: var(--jh-font-body);
+  font-size: var(--jh-text-base);
+  line-height: var(--jh-leading-body);
+  color-scheme: light;
+  padding: var(--jh-space-16);
+  border-radius: var(--jh-radius-lg);
+  min-width: 0;
+}
+
+[data-look="verdict"] .jh-display {
+  font-family: var(--jh-font-body);
+  font-weight: 700;
+  font-size: var(--jh-text-xl);
+  line-height: var(--jh-leading-display);
+  text-wrap: balance;
+}
+
+[data-look="verdict"] .jh-note {
+  margin-top: var(--jh-space-8);
+  font-size: var(--jh-text-sm);
+  line-height: var(--jh-leading-body);
+  color: var(--jh-ink-muted);
+}
+
+[data-look="verdict"] .jh-meta {
+  font-family: var(--jh-font-mono);
+  font-weight: 500;
+  font-size: var(--jh-text-sm);
+  line-height: var(--jh-leading-body);
+  color: var(--jh-ink-muted);
+}
+
+[data-look="verdict"] .jh-figure {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--jh-space-8);
+  margin-top: var(--jh-space-16);
+}
+
+[data-look="verdict"] .jh-count {
+  --n: 0;
+  display: inline-block;
+  min-width: 2ch;
+  font-family: var(--jh-font-stamp);
+  font-weight: 800;
+  font-size: var(--jh-text-3xl);
+  line-height: var(--jh-leading-display);
+  color: var(--jh-ink);
+  font-variant-numeric: tabular-nums;
+  counter-reset: n var(--n);
+  animation: jh-count-up var(--jh-motion-fill) var(--jh-motion-ease) forwards;
+}
+
+[data-look="verdict"] .jh-count::after {
+  content: counter(n);
+}
+
+@keyframes jh-count-up {
+  from { --n: 0; }
+  to { --n: var(--jh-count-to, 0); }
+}
+
+[data-look="verdict"] .jh-stamps {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--jh-space-16);
+  margin-top: var(--jh-space-16);
+}
+
+[data-look="verdict"] .jh-stamp {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--jh-tap);
+  padding: var(--jh-space-8) var(--jh-space-12);
+  border: 2px solid var(--jh-ink);
+  border-radius: var(--jh-radius-sm);
+  font-family: var(--jh-font-stamp);
+  font-weight: 800;
+  font-size: var(--jh-text-lg);
+  line-height: 1;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  transform: rotate(var(--jh-thump-rotate));
+  animation: jh-thump var(--jh-motion-thump) var(--jh-motion-thump-ease) both;
+}
+
+[data-look="verdict"] .jh-stamp--apply {
+  background: var(--jh-stamp);
+  color: var(--jh-ink);
+  border-color: var(--jh-stamp);
+  font-size: var(--jh-text-xl);
+  font-weight: 900;
+}
+
+[data-look="verdict"] .jh-stamp--skip {
+  background: var(--jh-paper);
+  color: var(--jh-skip);
+  border-color: var(--jh-skip);
+  box-shadow: inset 0 0 0 1px var(--jh-skip-line);
+  font-weight: 800;
+}
+
+[data-look="verdict"] .jh-stamp--ready {
+  background: var(--jh-paper);
+  color: var(--jh-stamp);
+  border-color: var(--jh-stamp);
+  font-size: var(--jh-text-xl);
+  font-weight: 900;
+}
+
+[data-look="verdict"] .jh-stamp--needs-you {
+  background: var(--jh-paper-2);
+  color: var(--jh-stamp-text);
+  border-color: var(--jh-stamp);
+  border-style: dashed;
+  font-size: var(--jh-text-sm);
+  font-weight: 800;
+}
+
+[data-look="verdict"] .jh-stamp--sent-postmark {
+  background: transparent;
+  color: var(--jh-stamp-text);
+  border-color: var(--jh-stamp);
+  border-radius: 999px;
+  font-size: var(--jh-text-sm);
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  box-shadow: inset 0 0 0 3px var(--jh-paper), inset 0 0 0 5px var(--jh-stamp);
+}
+
+@keyframes jh-thump {
+  0% { transform: scale(var(--jh-thump-from)) rotate(var(--jh-thump-rotate)); }
+  62% { transform: scale(var(--jh-thump-mid)) rotate(var(--jh-thump-rotate)); }
+  100% { transform: scale(var(--jh-thump-to)) rotate(var(--jh-thump-rotate)); }
+}
+
+[data-look="verdict"] .jh-btn,
+[data-look="verdict"] .jh-input {
+  min-height: var(--jh-tap);
+  min-width: var(--jh-tap);
+  border-radius: var(--jh-radius-sm);
+  font-size: var(--jh-text-base);
+  line-height: var(--jh-leading-body);
+  font-family: inherit;
+}
+
+[data-look="verdict"] .jh-btn {
+  padding: var(--jh-space-8) var(--jh-space-16);
+  width: 100%;
+  font-weight: 600;
+}
+
+[data-look="verdict"] .jh-btn--primary {
+  background: var(--jh-stamp);
+  color: var(--jh-ink);
+  border: 1px solid var(--jh-stamp);
+}
+
+[data-look="verdict"] .jh-btn--secondary {
+  background: var(--jh-ink);
+  color: var(--jh-paper);
+  border: 1px solid var(--jh-ink);
+}
+
+[data-look="verdict"] .jh-btn--quiet {
+  background: transparent;
+  color: var(--jh-ink);
+  border: 1px solid var(--jh-ink);
+}
+
+[data-look="verdict"] .jh-btn:hover {
+  box-shadow: var(--jh-shadow-hover);
+}
+
+[data-look="verdict"] .jh-input {
+  width: 100%;
+  padding: var(--jh-space-8) var(--jh-space-12);
+  background: var(--jh-paper);
+  color: var(--jh-ink);
+  border: 1px solid var(--jh-ink);
+}
+
+[data-look="verdict"] .jh-input::placeholder { color: var(--jh-ink-muted); }
+
+[data-look="verdict"] .jh-btn:focus-visible,
+[data-look="verdict"] .jh-input:focus-visible,
+[data-look="verdict"] a:focus-visible {
+  outline: 2px solid var(--jh-ink);
+  outline-offset: 2px;
+  border-radius: var(--jh-radius-sm);
+}
+
+[data-look="verdict"] .jh-card {
+  margin-top: var(--jh-space-16);
+  padding: var(--jh-space-16);
+  border-radius: var(--jh-radius-lg);
+  background: var(--jh-paper-2);
+  color: var(--jh-ink);
+  border: 1px solid var(--jh-line);
+  animation: jh-rise var(--jh-motion-rise) var(--jh-motion-ease) both;
+}
+
+/* After the component animations, so a zero duration is a still cell. */
+@media (prefers-reduced-motion: reduce) {
+  [data-look="trace"] .jh-card,
+  [data-look="board"] .jh-card,
+  [data-look="trace"] .jh-link-line::before,
+  [data-look="board"] .jh-flap::before,
+  [data-look="verdict"] .jh-card,
+  [data-look="verdict"] .jh-stamp,
+  [data-look="verdict"] .jh-count {
+    animation: none;
+  }
+  [data-look="verdict"] .jh-count {
+    --n: var(--jh-count-to, 0);
+  }
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation-duration: 0ms;
+  }
+  [data-look="trace"] .jh-link-line::before {
+    transform: scaleX(1);
+  }
+  [data-look="board"] .jh-flap::before {
+    opacity: 0;
+  }
+}
+
+/* After the verdict component rules, so these win on the same specificity. */
+@media (min-width: 480px) {
+  [data-look="verdict"] .jh-controls { flex-wrap: wrap; }
+  [data-look="verdict"] .jh-btn { width: auto; }
+}
+
+@media (min-width: 1280px) {
+  [data-look="verdict"] .jh-display {
+    font-size: var(--jh-text-2xl);
+  }
+}
