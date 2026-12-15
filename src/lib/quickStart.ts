@@ -16,6 +16,7 @@ export type UncertainItem = Omit<Value, "kind"> & {
 
 // A kept or corrected value, an explicit drop (null), or no answer (absent).
 export type Decisions = Record<string, string | null>;
+export type ProfileSource = "saved" | "extracted";
 
 const words = (text: string) => text.toLowerCase().match(/[\p{L}\p{N}]+[+#]*/gu) ?? [];
 const years = (text: string) => text.match(/\b(?:19|20)\d{2}\b/g) ?? [];
@@ -89,12 +90,14 @@ function mapValues(profile: Profile, visit: (item: Value, context: string) => st
   const education = profile.education.map((e, i) => {
     const field = (key: string, label: string, value: string) =>
       value ? visit({ id: "education." + i + "." + key, kind: "education", label, value }, e.degree + " " + e.institution) : "";
+    const lines = e.note.split("\n");
     return {
       ...e,
       degree: field("degree", "Qualification", e.degree),
       institution: field("institution", "School or university", e.institution),
       dates: field("dates", "Education dates · " + (e.degree || e.institution), e.dates),
-      note: e.note.split("\n").map((v, j) => field("note." + j, "Education detail", v)).filter(Boolean).join("\n"),
+      // Remove dropped lines, preserving blank lines the user entered.
+      note: lines.map((v, j) => field("note." + j, "Education detail", v)).filter((v, j) => v || !lines[j]).join("\n"),
     };
   }).filter((e) => e.degree || e.institution);
 
@@ -142,13 +145,19 @@ export function keptCount(profile: Profile, uncertain: readonly UncertainItem[])
   return count - uncertain.filter((item) => item.kind !== "section").length;
 }
 
-export function reviewedProfile(cvText: string, profile: Profile, decisions: Decisions = {}) {
-  const cv = evidence(cvText);
+export function reviewedProfile(cvText: string, profile: Profile, source: ProfileSource, decisions: Decisions = {}) {
+  // Saved profiles can contain manual edits even without a confirmation date.
+  // Only an extraction from this visit needs evidence for unanswered cards.
+  if (source === "saved" && !Object.keys(decisions).length) return { profile, omitted: 0 };
+  const cv = source === "extracted" ? evidence(cvText) : null;
   let omitted = 0;
   // The five-card limit is for display only. Recheck every field on save.
   const saved = mapValues(profile, ({ id, value }) => {
-    if (Object.hasOwn(decisions, id)) return decisions[id]?.trim() ?? "";
-    if (!cv.missingYear(value) && cv.printed(value)) return value;
+    if (Object.hasOwn(decisions, id)) {
+      const choice = decisions[id];
+      return choice === value ? value : choice?.trim() ?? "";
+    }
+    if (!cv || (!cv.missingYear(value) && cv.printed(value))) return value;
     omitted++;
     return "";
   });
