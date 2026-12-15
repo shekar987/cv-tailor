@@ -69,6 +69,7 @@ import { MAX_JD_CHARS, JD_TOO_LONG, MAX_APPLIED_NOTES_CHARS, JD_PARTIAL_NOTICE }
 import { SOURCE_LABELS, type JobSource } from "@/lib/importJob/parse";
 import { getUsage, type Usage } from "@/lib/usage";
 import AppHeader from "@/components/ui/AppHeader";
+import { takeOmissions } from "@/lib/startNotice";
 import { useConfirm } from "@/components/ConfirmDialog";
 import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
@@ -612,6 +613,7 @@ export default function Home() {
   // Identity for the persisted workspace, and a flag so we never write back
   // before the restore has run (which would blank out saved work on mount).
   const [userId, setUserId] = useState<string | null>(null);
+  const [omittedCount, setOmittedCount] = useState(0);
   const [workspaceReady, setWorkspaceReady] = useState(false);
 
   // Identity of the current tailoring run — minted when a run completes and
@@ -714,6 +716,10 @@ export default function Home() {
       const uid = session?.user?.id ?? null;
       setUserId(uid);
       if (uid) {
+        if (new URLSearchParams(window.location.search).get("welcome") === "1") {
+          const count = takeOmissions(uid);
+          if (count) setOmittedCount(count);
+        }
         const saved = loadWorkspace(uid);
         if (saved) {
           if (saved.jobDescription) setJobDescription(saved.jobDescription);
@@ -2319,6 +2325,12 @@ export default function Home() {
           title="Tailor your CV"
           tagline="Paste a job description and get a CV written for that job. Everything in it comes from your main CV. Nothing is invented."
         />
+
+        {omittedCount > 0 && (
+          <p className="limitNotice" role="status">
+            We left out {omittedCount} {omittedCount === 1 ? "thing" : "things"} you didn&apos;t check. Add {omittedCount === 1 ? "it" : "them"} any time on <a href="/customize">My CV</a>.
+          </p>
+        )}
 
         {/* Master CV status — uploading/editing/replacing it lives on /customize now */}
         {cvLoading ? (

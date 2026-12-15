@@ -4,7 +4,9 @@
 // the same master-CV, extract and eligibility functions My CV already uses.
 // Relative imports so tests/startStep can render this under node:test.
 
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import type { Decisions, UncertainItem } from "../../lib/quickStart.ts";
+import QuickReview from "./QuickReview.tsx";
 import Button from "../../components/ui/Button.tsx";
 import Card from "../../components/ui/Card.tsx";
 import Input from "../../components/ui/Input.tsx";
@@ -78,7 +80,9 @@ export type StartViewProps = {
   onField?: (field: keyof StartFields, value: string) => void;
   onRightToWork?: (status: Exclude<StartRightToWork, "unknown">) => void;
   onYearChip?: (id: YearChipId) => void;
-  onContinue?: () => void;
+  items?: UncertainItem[];
+  readCount?: number;
+  onContinue?: (decisions: Decisions) => void;
 };
 
 function fieldMessage(problems: { field: ContactField; message: string }[], field: ContactField): string | null {
@@ -104,9 +108,15 @@ export default function StartView({
   onField,
   onRightToWork,
   onYearChip,
+  items = [],
+  readCount = 0,
   onContinue,
 }: StartViewProps) {
+  const [decisions, setDecisions] = useState<Decisions>({});
+  const [editContact, setEditContact] = useState(false);
   const problems = checkContact(fields);
+  const remaining = items.filter((item) => decisions[item.id] === undefined).length;
+  const summary = remaining === 0 ? "Nothing needs checking." : remaining === 1 ? "1 needs a quick look." : remaining + " need a quick look.";
   const years = yearChip === null ? null : yearsForChip(yearChip);
   const reason = step === 2 ? startContinueBlock(problems, rightToWork, years) : "";
   const over = cvDraft.length > MAX_CV_CHARS;
@@ -124,7 +134,9 @@ export default function StartView({
         <p className="tagline">Add your CV once. We save it as soon as you choose a file, then read your contact details.</p>
       )}
       {step === 2 && (
-        <p className="tagline">Check your name, email, phone and location. Then choose your right to work and your years of experience.</p>
+        <p className="startSummary" aria-live="polite">
+          We read {readCount} {readCount === 1 ? "thing" : "things"} from your CV. {summary}
+        </p>
       )}
       {step === 3 && <p className="tagline">Your CV, your details, your right to work and your years are saved.</p>}
 
@@ -202,62 +214,76 @@ export default function StartView({
       )}
 
       {step === 2 && (
-        <form
+        <form className="startQuick"
           onSubmit={(e) => {
             e.preventDefault();
-            if (!saving && !reason) onContinue?.();
+            if (!saving && !reason) onContinue?.(decisions);
           }}
         >
-          <Card>
-            <div className="label">Your details</div>
-            <p className="cvHelp">We read these from your CV. Fix anything that is wrong. They appear at the top of every tailored CV.</p>
-            <div className="startFields">
-              <Field label="Name" id="start-name" value={fields.name} autoComplete="name" onChange={(v) => onField?.("name", v)} />
-              <Field
-                label="Email"
-                id="start-email"
-                value={fields.email}
-                type="email"
-                autoComplete="email"
-                inputMode="email"
-                message={fieldMessage(problems, "email")}
-                field="email"
-                onChange={(v) => onField?.("email", v)}
-              />
-              <Field
-                label="Phone"
-                id="start-phone"
-                value={fields.phone}
-                type="tel"
-                autoComplete="tel"
-                inputMode="tel"
-                message={fieldMessage(problems, "phone")}
-                field="phone"
-                onChange={(v) => onField?.("phone", v)}
-              />
-              <Field
-                label="Location"
-                id="start-location"
-                value={fields.location}
-                autoComplete="address-level2"
-                onChange={(v) => onField?.("location", v)}
-              />
-              {LINK_FIELDS.map(({ field, label }) => {
-                const message = fieldMessage(problems, field);
-                if (!message) return null;
-                return (
+          <QuickReview items={items} decisions={decisions} onChange={setDecisions} saving={saving} />
+
+          <Card className="startContact">
+            {editContact || problems.length > 0 ? (
+              <>
+                <div className="startContactLine">
+                  <strong>Your details</strong>
+                  {problems.length === 0 && (
+                    <Button variant="ghost" type="button" onClick={() => setEditContact(false)}>Done</Button>
+                  )}
+                </div>
+                <div className="startFields" onChange={() => setEditContact(true)}>
+                  <Field label="Name" id="start-name" value={fields.name} autoComplete="name" onChange={(v) => onField?.("name", v)} />
                   <Field
-                    key={field}
-                    label={label}
-                    id={`start-${field}`}
-                    value={fields[field]}
-                    message={message}
-                    field={field}
-                    onChange={(v) => onField?.(field, v)}
+                    label="Email"
+                    id="start-email"
+                    value={fields.email}
+                    type="email"
+                    autoComplete="email"
+                    inputMode="email"
+                    message={fieldMessage(problems, "email")}
+                    field="email"
+                    onChange={(v) => onField?.("email", v)}
                   />
-                );
-              })}
-            </div>
+                  <Field
+                    label="Phone"
+                    id="start-phone"
+                    value={fields.phone}
+                    type="tel"
+                    autoComplete="tel"
+                    inputMode="tel"
+                    message={fieldMessage(problems, "phone")}
+                    field="phone"
+                    onChange={(v) => onField?.("phone", v)}
+                  />
+                  <Field
+                    label="Location"
+                    id="start-location"
+                    value={fields.location}
+                    autoComplete="address-level2"
+                    onChange={(v) => onField?.("location", v)}
+                  />
+                  {LINK_FIELDS.map(({ field, label }) => {
+                    const message = fieldMessage(problems, field);
+                    return (
+                      <Field
+                        key={field}
+                        label={label}
+                        id={`start-${field}`}
+                        value={fields[field]}
+                        message={message}
+                        field={field}
+                        onChange={(v) => onField?.(field, v)}
+                      />
+                    );
+                  })}
+                </div>
+              </>
+            ) : (
+              <div className="startContactLine">
+                <span>{[fields.name, fields.email].filter(Boolean).join(" · ")}</span>
+                <Button variant="ghost" type="button" onClick={() => setEditContact(true)}>Edit</Button>
+              </div>
+            )}
           </Card>
 
           <Card>
@@ -307,7 +333,7 @@ export default function StartView({
 
           <div className="startActions">
             <Button type="submit" disabled={saving || !!reason} aria-describedby={reason ? "start-reason" : undefined} data-start-continue>
-              {saving ? "Saving…" : "Save and continue to your first job"}
+              {saving ? "Saving…" : "Tailor my first CV"}
             </Button>
             {reason && (
               <p id="start-reason" className="fitEvidence" data-warn role="alert">
