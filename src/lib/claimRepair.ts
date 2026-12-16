@@ -311,7 +311,9 @@ export function isBrokenSentence(text: string): boolean {
   if (!body) return true;
   if (/^[a-z]/.test(body)) return true;
   if (/[,:;–—]\s*$/.test(body)) return true;
-  if (/\b(?:and|or|but|with|for|including|of|to|by|from|via|using|into|across)\s*[.?!]?\s*$/i.test(body)) return true;
+  // A preposition or "and" with nothing after it, at the end or before a stop.
+  if (/\b(?:and|or|but|with|for|including|of|to|by|from|via|using|into|onto|across|on|in|under|over|through|without|within)\s*[.?!]?\s*$/i.test(body)) return true;
+  if (/\b(?:and|or|on|in|with|for|of|to|by|from|via|using|into|onto|across|under|over|through|without|within)\s*[,.;]/i.test(body)) return true;
   return false;
 }
 
@@ -480,10 +482,12 @@ export function removeSkillMentions(sentence: string, skills: string[], listLine
     // "|" lists inside a sentence: the flagged item goes, a label stays.
     if (/\s\|\s/.test(out)) out = trimListLine(out, skill, mentions);
     // A plain list item that is exactly the skill: "Python, RAG, Redis",
-    // "Python, RAG and Redis", "Python and RAG."
+    // "Python, RAG and Redis", "Python and RAG." The last item of "A, B and C"
+    // rejoins as "A and B".
     for (const f of forms) {
       const t = esc(f);
       out = out.replace(new RegExp(`\\s*,\\s*${t}(?![\\w])(?=\\s*(?:,|and\\b|[.;)]|$))`, "gi"), "");
+      out = out.replace(new RegExp(`,\\s*([^,]+?)\\s+and\\s+${t}(?![\\w])(?=\\s*(?:[.;,)]|$))`, "gi"), " and $1");
       out = out.replace(new RegExp(`\\s+and\\s+${t}(?![\\w])(?=\\s*(?:[.;,)]|$))`, "gi"), "");
     }
   }
@@ -665,7 +669,7 @@ export function dropUntilClean(
       }
     }
     if (scope === "invented") {
-      const excised = exciseInventedSkills(cur, items);
+      const excised = exciseInventedSkills(cur, items, cvText);
       if (excised !== cur) {
         cur = excised;
         items = listRepairs(cur, checkSections(cur, registry, sources, jd, grafts, shape), registry, shape, scope);
@@ -751,33 +755,143 @@ function salvageFigureSentences(s: RepairSections, items: RepairItem[], cv: stri
   return cur;
 }
 
-// A prose sentence that names a skill we are keeping and a learning skill:
-// take out only the learning skill's words. Null when that does not leave a
-// clean sentence that no longer names it.
-function exciseSkills(sentence: string, skills: string[]): string | null {
-  let out = sentence;
-  const forms = [...new Set(skills.flatMap((sk) => [sk, ...distinctiveTokens(sk)]))].filter((f) => f.length >= 2).sort((a, b) => b.length - a.length);
-  for (const f of forms) out = out.replace(new RegExp(`\\b${esc(f)}\\b`, "gi"), "");
-  out = out
-    .replace(/\s{2,}/g, " ")
-    .replace(/\s+([,.;:])/g, "$1")
-    .replace(/\(\s*\)/g, "")
-    .replace(/,\s*,/g, ",")
-    .replace(/\s+\band\s+(?=[,.]|$)/gi, "")
-    .replace(/\band\s+and\b/gi, "and")
-    .replace(/^\s*(?:and|or|but)\s+/i, "")
-    .replace(/[,:;]\s*$/g, "")
-    .trim();
-  if (!/[.!?]$/.test(out) && /[.!?]$/.test(sentence.trim())) out += sentence.trim().slice(-1);
-  if (!out || isBrokenSentence(out) || skills.some((sk) => skillMentioned(out, sk))) return null;
+// A prose sentence that names a learning skill. A list loses that item and is
+// rejoined with "and". A skill after a preposition or a verb takes that
+// phrase with it ("on Kubernetes", "and deployed Kubernetes"). Null when the
+// remainder is not a clean sentence.
+const PREPOSITIONS = new Set(["on", "in", "with", "for", "of", "to", "by", "from", "via", "using", "into", "onto", "across", "under", "over", "through", "around", "about", "without", "within", "after", "before", "during", "per", "at"]);
+
+type ProseTok = { text: string; start: number; end: number };
+
+function proseTokens(sentence: string): ProseTok[] {
+  const out: ProseTok[] = [];
+  // A dot stays inside Node.js and .NET. The sentence's own full stop does not.
+  const re = /(?:[A-Za-z0-9]|[.](?=[A-Za-z0-9]))(?:[A-Za-z0-9+#]|[.](?=[A-Za-z0-9]))*|[,.;]/g;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(sentence))) out.push({ text: m[0], start: m.index, end: m.index + m[0].length });
   return out;
 }
 
-function exciseInventedSkills(s: RepairSections, items: RepairItem[]): RepairSections {
+function isListName(t: ProseTok): boolean {
+  return /^[A-Z0-9]/.test(t.text) || /[.+#]/.test(t.text);
+}
+
+function isListSep(t: ProseTok | undefined): boolean {
+  return !!t && (t.text === "," || /^(?:and|or)$/i.test(t.text));
+}
+
+function skillAt(tokens: ProseTok[], skill: string): { i: number; n: number } | null {
+  const parts = skill.toLowerCase().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return null;
+  for (let i = 0; i <= tokens.length - parts.length; i++) {
+    const slice = tokens.slice(i, i + parts.length);
+    if (slice.some((t) => t.text === "," || t.text === "." || t.text === ";")) continue;
+    if (slice.map((t) => t.text.toLowerCase()).join(" ") === parts.join(" ")) return { i, n: parts.length };
+  }
+  return null;
+}
+
+function rejoinList(items: string[]): string {
+  if (items.length <= 1) return items[0] ?? "";
+  if (items.length === 2) return `${items[0]} and ${items[1]}`;
+  return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+}
+
+function tidyProse(sentence: string, hadStop: boolean): string {
+  let out = sentence.replace(/\s{2,}/g, " ").replace(/\s+([,.;])/g, "$1").replace(/\(\s*\)/g, "").replace(/,\s*,/g, ",").trim();
+  out = out.replace(/[,:;]\s*$/g, "").replace(/^\s*(?:and|or|but)\s+/i, "").trim();
+  if (hadStop && out && !/[.!?]$/.test(out)) out += ".";
+  return out;
+}
+
+function acceptCut(out: string, sentence: string, skills: string[]): string | null {
+  const hadStop = /[.!?]\s*$/.test(sentence.trim());
+  const tidy = tidyProse(out, hadStop);
+  if (!tidy || isBrokenSentence(tidy) || skills.some((sk) => skillMentioned(tidy, sk))) return null;
+  return tidy;
+}
+
+function exciseOne(sentence: string, skill: string): string | null {
+  const tokens = proseTokens(sentence);
+  const at = skillAt(tokens, skill);
+  if (!at) return null;
+  const { i, n } = at;
+  const before = tokens[i - 1];
+  const after = tokens[i + n];
+  const wholeItem = (!before || isListSep(before) || before.text === ";") && (!after || isListSep(after) || after.text === "." || after.text === ";");
+  const inList = wholeItem && (isListSep(before) || isListSep(after));
+  if (inList) {
+    const items: { a: number; b: number }[] = [{ a: i, b: i + n }];
+    let p = i;
+    while (p > 0 && isListSep(tokens[p - 1])) {
+      let q = p - 1;
+      while (q >= 0 && isListSep(tokens[q])) q--;
+      if (q < 0) break;
+      let a = q;
+      const prev = tokens[q - 1];
+      const openPrefix = !!prev && !isListSep(prev) && prev.text !== "." && prev.text !== ";";
+      if (openPrefix) {
+        while (a > 0 && isListName(tokens[a - 1]) && !isListSep(tokens[a - 1])) a--;
+      } else {
+        while (a > 0 && !isListSep(tokens[a - 1]) && tokens[a - 1].text !== "." && tokens[a - 1].text !== ";") a--;
+      }
+      items.unshift({ a, b: q + 1 });
+      p = a;
+      if (openPrefix) break;
+    }
+    p = i + n;
+    while (p < tokens.length && isListSep(tokens[p])) {
+      let q = p;
+      while (q < tokens.length && isListSep(tokens[q])) q++;
+      if (q >= tokens.length || tokens[q].text === "." || tokens[q].text === ";") break;
+      let b = q + 1;
+      while (b < tokens.length && !isListSep(tokens[b]) && tokens[b].text !== "." && tokens[b].text !== ";") b++;
+      items.push({ a: q, b });
+      p = b;
+    }
+    const kept = items.filter((it) => !(it.a === i && it.b === i + n)).map((it) => tokens.slice(it.a, it.b).map((t) => t.text).join(" "));
+    if (kept.length === 0) return null;
+    const from = tokens[items[0].a].start;
+    const to = tokens[items[items.length - 1].b - 1].end;
+    return acceptCut(sentence.slice(0, from) + rejoinList(kept) + sentence.slice(to), sentence, [skill]);
+  }
+  if (!before) return null;
+  let from = before.start;
+  let to = tokens[i + n - 1].end;
+  if (PREPOSITIONS.has(before.text.toLowerCase())) {
+    // "on Kubernetes" — the preposition goes with the skill.
+  } else if (/^(?:and|or|but)$/i.test(before.text)) {
+    const next = tokens[i + n];
+    const afterNext = tokens[i + n + 1];
+    if (next && !isListSep(next) && next.text !== "." && next.text !== ";" && (!afterNext || afterNext.text === "." || afterNext.text === ";" || isListSep(afterNext))) {
+      to = next.end;
+    }
+  } else {
+    const earlier = tokens[i - 2];
+    if (earlier && /^(?:and|or|but)$/i.test(earlier.text)) from = earlier.start;
+  }
+  return acceptCut(sentence.slice(0, from) + sentence.slice(to), sentence, [skill]);
+}
+
+function exciseSkills(sentence: string, skills: string[]): string | null {
+  let out = sentence;
+  for (const skill of skills) {
+    const next = exciseOne(out, skill);
+    if (!next) return null;
+    out = next;
+  }
+  return out === sentence ? null : out;
+}
+
+function exciseInventedSkills(s: RepairSections, items: RepairItem[], cv: string): RepairSections {
   let cur = s;
   for (const it of items) {
     if (it.figures.length > 0 || it.skills.length === 0) continue;
-    const next = exciseSkills(it.sentence, it.skills);
+    let next = exciseSkills(it.sentence, it.skills);
+    if (!next && cv) {
+      const line = closestCvLine(cv, it.sentence);
+      if (line && !isBrokenSentence(line) && !it.skills.some((sk) => skillMentioned(line, sk))) next = line;
+    }
     if (!next) continue;
     const applied = applyToSection(cur, it.section, it.sentence, next);
     if (applied) cur = applied;

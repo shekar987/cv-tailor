@@ -289,6 +289,54 @@ test("a learning skill on a tools line does not take the project tools with it",
   assert.match(summary.sections.summary, /Ships Python services/);
 });
 
+test("cutting a learning skill out of prose leaves a clean sentence", () => {
+  assert.equal(isBrokenSentence("Built Python APIs on, cutting response time by 25%."), true);
+  assert.equal(isBrokenSentence("I built Python APIs and."), true);
+  assert.equal(isBrokenSentence("Built Python APIs, cutting response time by 25%."), false);
+  const cv = "SKILLS\nPython, SQL, Docker\nCurrently studying: Kubernetes\nEXPERIENCE\nEngineer | Acme | 2022 – 2024\n• Built Python APIs, cutting response time by 25%.";
+  const levels: ClaimsRegistry = {
+    version: 1,
+    confirmedAt: "2026-12-16T00:00:00Z",
+    seededFrom: null,
+    skills: [
+      { name: "Python", level: "production", confirmed: true },
+      { name: "SQL", level: "project", confirmed: true },
+      { name: "Docker", level: "project", confirmed: true },
+      { name: "Kubernetes", level: "learning", confirmed: true },
+    ],
+  };
+  const out = repairInvented(
+    doc({
+      summary: [
+        "Built Python APIs on Kubernetes, cutting response time by 25%.",
+        "I built Python APIs and deployed Kubernetes.",
+        "Shipped services with SQL, Docker and Kubernetes.",
+        "Deployed Kubernetes clusters in production.",
+        "Ships Python services.",
+      ].join("\n"),
+      skills: "**Technical Tools:** Python | SQL | Docker",
+      experience: "Engineer | Acme | 2022 – 2024\n• Built Python services.",
+      projects: {},
+      coverLetter: "Dear team,\nI build Python services.\nKind regards",
+    }),
+    levels,
+    [cv],
+    "Python services.",
+    [],
+    undefined,
+    cv
+  );
+  assert.match(out.sections.summary, /Built Python APIs, cutting response time by 25%/);
+  assert.doesNotMatch(out.sections.summary, /on,/);
+  assert.match(out.sections.summary, /I built Python APIs\./);
+  assert.doesNotMatch(out.sections.summary, /and deployed/);
+  assert.match(out.sections.summary, /with SQL and Docker\./);
+  assert.doesNotMatch(out.sections.summary, /Docker and Kubernetes/);
+  assert.doesNotMatch(out.sections.summary, /Kubernetes/);
+  assert.doesNotMatch(out.sections.summary, /Deployed Kubernetes/);
+  assert.match(out.sections.summary, /Ships Python services/);
+});
+
 test("an invented figure loses only its clause, and an emptied job keeps a master bullet", () => {
   const cv = "EXPERIENCE\nEngineer | Acme | 2022 – 2024\n• Built Python APIs, cutting response time by 25%.";
   const mixed = doc({
