@@ -106,7 +106,7 @@ test("the extraction route never stores a confirmation, whatever the model write
 test("sign-up copy: the agreed line, and no API key before sign-in", () => {
   assert.equal(
     SIGN_UP_INTRO,
-    "Free to start: 3 tailored CVs included. Need more? Connect a free AI account in about 2 minutes and keep going at no cost. We show you how."
+    "Free to start: 3 AI CVs included. After that, every CV is free with Smart Match."
   );
   assert.equal(SIGN_IN_INTRO, "Sign in to open your CV and your applications.");
   const login = readFileSync(new URL("../src/app/auth/login/page.tsx", import.meta.url), "utf8");
