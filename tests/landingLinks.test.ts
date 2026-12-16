@@ -10,7 +10,7 @@ const src = readFileSync(
   'utf8'
 );
 
-const SIGNUP_URL = '/auth/login?mode=signup&next=%2Fapp%2Fnext';
+const SIGNUP_URL = '/auth/login?mode=signup&next=%2Fstart';
 
 describe('landingLinks (JH-12 / JH-23)', () => {
   it('the signup URL constant is defined with the correct value', () => {
