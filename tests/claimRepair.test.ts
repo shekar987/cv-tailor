@@ -194,14 +194,48 @@ test("a repaired summary never starts with a lowercase fragment", () => {
   assert.doesNotMatch(out.sections.summary, /^\s*[a-z]/);
 });
 
+test("a learning skill is taken out of the CV and the letter and does not block", () => {
+  const cv = "SKILLS\nPython\nCurrently studying: Kubernetes\nEXPERIENCE\nEngineer | Acme | 2023 – 2024\n• Built Python services.";
+  const learning: ClaimsRegistry = {
+    version: 1,
+    confirmedAt: "2026-12-16T00:00:00Z",
+    seededFrom: null,
+    skills: [
+      { name: "Python", level: "production", confirmed: true },
+      { name: "Kubernetes", level: "learning", confirmed: true },
+      { name: "RAG and knowledge retrieval", level: "project", confirmed: true },
+    ],
+  };
+  const s = doc({
+    summary: "Deployed Kubernetes clusters in production.\nShips Python services.",
+    coverLetter: "Dear team,\nI deployed Kubernetes clusters in production.\nI build Python services.\nKind regards",
+    experience: "Engineer | Acme | 2023 – 2024\n• Built Python services and later LLM/RAG knowledge solutions.",
+  });
+  const before = checkSections(s, learning, [cv], JD);
+  assert.equal(before.blocking, false, "a learning skill never blocks the download");
+  assert.ok(before.skillViolations.some((v) => v.skill === "Kubernetes" && v.rule === "learning_anywhere"));
+  const out = repairInvented(s, learning, [cv], JD, [], undefined, cv);
+  assert.doesNotMatch(out.sections.summary, /Kubernetes/);
+  assert.doesNotMatch(out.sections.coverLetter, /Kubernetes/);
+  assert.match(out.sections.summary, /Ships Python services/);
+  assert.match(out.sections.coverLetter, /I build Python services/);
+  assert.match(out.sections.experience, /LLM\/RAG/, "a project skill is not removed");
+  const row = out.leftOut.find((x) => x.item === "Kubernetes");
+  assert.ok(row, "the learning skill is listed as left out");
+  assert.equal(row?.reason, "Your CV says you are still learning this");
+  const end = checkSections(out.sections, learning, [cv], JD);
+  assert.equal(end.skillViolations.filter((v) => v.rule === "learning_anywhere").length, 0);
+  assert.equal(end.blocking, false);
+});
+
 test("an invented 40% is removed without a button", () => {
   const s = doc({ summary: "Backend engineer who cut review time by 40%.\nShips production services in Python." });
   const out = repairInvented(s, registry, [MASTER], JD, [], undefined, MASTER);
   assert.ok(!/40%/.test(out.sections.summary));
   assert.match(out.sections.summary, /Ships production services in Python/);
-  assert.equal(out.leftOut.length, 1);
-  assert.equal(out.leftOut[0].item, "40%");
-  assert.equal(out.leftOut[0].reason, "This figure is not in your CV");
+  const row = out.leftOut.find((x) => x.item === "40%");
+  assert.ok(row);
+  assert.equal(row.reason, "This figure is not in your CV");
   // A project skill in Experience is a placement rule, not an invented fact, so it stays.
   assert.match(out.sections.experience, /LLM\/RAG/);
 });

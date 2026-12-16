@@ -214,9 +214,13 @@ export function listRepairs(
     }
   }
   const listed = [...items.values()];
-  // Placement rules (learning / project level) stay for the writer. The
-  // automatic repair only removes invented figures and tools the CV never shows.
-  const kept = scope === "invented" ? listed.filter((it) => it.figures.length > 0 || it.absent.length > 0) : listed;
+  // Invented figures, tools the CV never shows, and skills the user is still
+  // learning are removed. Other placement rules stay for the writer.
+  const learningProblem = SKILL_RULE_TEXT.learning_anywhere;
+  const kept =
+    scope === "invented"
+      ? listed.filter((it) => it.figures.length > 0 || it.absent.length > 0 || it.problems.some((p) => p.includes(learningProblem)))
+      : listed;
   return kept.map((it, i) => ({ ...it, id: `r${i + 1}` }));
 }
 
@@ -686,9 +690,11 @@ export function repairInvented(
 ): { sections: RepairSections; leftOut: LeftOutClaim[] } {
   const before = listRepairs(s, checkSections(s, registry, sources, jd, grafts, shape), registry, shape, "invented");
   const cleaned = dropUntilClean(s, registry, sources, jd, grafts, shape, "invented");
+  const learningProblem = SKILL_RULE_TEXT.learning_anywhere;
   const leftOut: LeftOutClaim[] = before.map((it) => {
-    const item = it.figures[0] || it.absent[0] || it.skills[0] || it.sentence.slice(0, 80);
-    const reason = it.figures.length > 0 ? "This figure is not in your CV" : "Your CV does not show this";
+    const learning = it.figures.length === 0 && it.absent.length === 0 && it.problems.some((p) => p.includes(learningProblem));
+    const item = (learning ? it.skills[0] : it.figures[0] || it.absent[0] || it.skills[0]) || it.sentence.slice(0, 80);
+    const reason = learning ? "Your CV says you are still learning this" : it.figures.length > 0 ? "This figure is not in your CV" : "Your CV does not show this";
     return { item, reason, cvLine: closestCvLine(cvText, `${item} ${it.sentence}`) };
   });
   return { sections: cleaned.sections, leftOut };
