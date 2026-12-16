@@ -210,7 +210,7 @@ const PROJECTS_HEADING_RE = /^(?:(?:personal|selected|key|side)\s+)?projects?\b|
 const TECH_LINE_PREFIX_RE = /^(?:tech(?:nologies)?|stack|tech\s+stack|built\s+with|tools)\s*:\s*/i;
 const LINK_LINE_RE = /^(?:live|github|demo|url|link|repo)\b|https?:\/\//i;
 const SPLIT_RE = /\s*(?:[|·•;,]|\s\/\s)\s*/;
-const NOT_A_SKILL_RE = /^(?:and|or|etc\.?|others?|more|various|including|e\.g\.?|i\.e\.?|with|using|via)$/i;
+const NOT_A_SKILL_RE = /^(?:and|or|etc\.?|others?|more|various|including|e\.g\.?|i\.e\.?|with|using|via|basic|basics)$/i;
 // A link written as an item — "Live: jobhuntz.app", "GitHub: github.com/x/y",
 // a bare address — is not a skill (30 Sep audit; the line-level link filter
 // never saw an item inside a tech line).
@@ -386,18 +386,16 @@ export function seedClaims(cvText: string, guesses: { name: string; level: Claim
   return { version: 1, skills, confirmedAt: null, seededFrom: cvFingerprint(cvText) };
 }
 
-// Re-seeding after a CV change: confirmed levels survive for skills still on
-// the CV; new skills arrive unconfirmed; skills no longer on the CV drop out;
-// the registry stays confirmed (enforce mode) if it was.
+// Re-seeding after "Read my CV again": a level already stored is kept, whether
+// the user confirmed it or set it by hand. New skills arrive unconfirmed.
+// Skills no longer on the CV drop out. The registry stays confirmed if it was.
 export function mergeClaims(existing: ClaimsRegistry | null, seed: ClaimsRegistry): ClaimsRegistry {
   if (!existing) return seed;
   const byKey = new Map(existing.skills.map((s) => [skillKey(s.name), s]));
   const skills: ClaimSkill[] = seed.skills.map((s) => {
     const prev = byKey.get(skillKey(s.name));
     if (!prev) return s;
-    if (prev.confirmed) return { name: prev.name, level: prev.level, confirmed: true };
-    // Unconfirmed: the CV's own "learning" framing still wins.
-    return { name: prev.name, level: s.level === "learning" ? "learning" : prev.level, confirmed: false };
+    return { name: prev.name, level: prev.level, confirmed: prev.confirmed };
   });
   return { version: 1, skills, confirmedAt: existing.confirmedAt, seededFrom: seed.seededFrom };
 }

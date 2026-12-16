@@ -531,6 +531,46 @@ test("a figure the posting spells out supports the same figure in digits (Softwi
 
 // ── Seeding noise (30 Sep audit, Phase 3) ────────────────────────────────────
 
+test("re-read keeps a level the user set or confirmed", () => {
+  const cv = `SKILLS
+SQL, Data Modelling, Python
+Currently studying: SQL, Data Modelling, Python, Kubernetes`;
+  const existing: ClaimsRegistry = {
+    version: 1,
+    confirmedAt: null,
+    seededFrom: null,
+    skills: [
+      { name: "SQL", level: "production", confirmed: true },
+      { name: "Data Modelling", level: "production", confirmed: false },
+      { name: "Python", level: "project", confirmed: false },
+    ],
+  };
+  const seed = seedClaims(cv, [
+    { name: "SQL", level: "learning" },
+    { name: "Data Modelling", level: "learning" },
+    { name: "Python", level: "learning" },
+    { name: "Kubernetes", level: "project" },
+  ]);
+  assert.equal(seed.skills.find((s) => s.name === "Kubernetes")?.level, "learning");
+  const merged = mergeClaims(existing, seed);
+  assert.deepEqual(
+    merged.skills.map((s) => [s.name, s.level, s.confirmed]),
+    [
+      ["SQL", "production", true],
+      ["Data Modelling", "production", false],
+      ["Python", "project", false],
+      ["Kubernetes", "learning", false],
+    ]
+  );
+});
+
+test("basic and basics are not read as skills", () => {
+  const cv = "SKILLS\nPython, basic, basics, SQL\nEXPERIENCE\nEngineer | Acme | 2022 – 2024\n- Used Python and SQL.";
+  const names = seedClaimsFromCv(cv).skills.map((s) => s.name);
+  assert.ok(names.includes("Python") && names.includes("SQL"), names.join(", "));
+  assert.ok(!names.some((n) => /^basics?$/i.test(n)), names.join(", "));
+});
+
 test("own-CV skills never default to learning", () => {
   const cv = `SKILLS
 CI/CD, Problem Solving, Technical Documentation, Feature Development, Production Support, System Design
