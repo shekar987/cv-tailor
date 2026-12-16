@@ -33,6 +33,7 @@ import { factGuardNotices, factGuardItemKey, normalizeFactGuard, type FactGuardR
 import { normalizeClaims, checkClaims, seedClaimsFromCv, type ClaimsRegistry, type ClaimCheck } from "@/lib/claims";
 import { qualityReport, type QualityReport } from "@/lib/quality";
 import { type RepairChange, type LeftOutClaim } from "@/lib/claimRepair";
+import { CLAIMS_CHECK_FAILED, claimsDownloadHeld } from "@/lib/claimsHold";
 import { buildEvidenceMap, graftRules, type EvidenceMap, type EvidenceItem } from "@/lib/evidenceMap";
 import { coreGapBanner, gapFor, normalizeGapCheck, type GapCheck } from "@/lib/gapCheck";
 import { checkCompanyRules, mergeCompanyHits, normalizeRule, type CompanyRule } from "@/lib/companyRules";
@@ -159,6 +160,8 @@ type Result = {
   claimCheck?: ClaimCheck;
   // Invented figures and tools the tailor removed before the preview. Empty when nothing was removed.
   claimsLeftOut?: LeftOutClaim[];
+  // The final repair threw, or it finished with a check that still blocks.
+  claimsCheckFailed?: boolean;
   // Attached client-side: the positioning variant this run was made with.
   variantName?: string;
   variantReason?: string;
@@ -1196,11 +1199,12 @@ export default function Home() {
   // is held until the user confirms they have read every sentence, once per
   // run. The CV's downloads are not held for this — the CV's own text is
   // selected from the master bullets and checked by the claims check.
+  const claimsHeld = claimsDownloadHeld(activeCheck, !!result?.claimsCheckFailed);
   const letterUnchecked = !!result?.coverLetter && !!result.supportCheck?.skipped;
   const letterAttested = attestedFor === (tailorSessionId ?? "run");
-  const letterBlocked = staleRun || !!retiredLetterReason || (letterUnchecked && !letterAttested);
+  const letterBlocked = claimsHeld || staleRun || !!retiredLetterReason || (letterUnchecked && !letterAttested);
   const letterReason: string | undefined =
-    (staleRun ? STALE_REASON : undefined) ?? retiredLetterReason ?? (letterUnchecked && !letterAttested ? "The fact check did not run on this letter — read every sentence and tick the box to confirm it is true." : undefined);
+    (claimsHeld ? CLAIMS_CHECK_FAILED : undefined) ?? (staleRun ? STALE_REASON : undefined) ?? retiredLetterReason ?? (letterUnchecked && !letterAttested ? "The fact check did not run on this letter — read every sentence and tick the box to confirm it is true." : undefined);
 
   // What the fact guard changed or found (lib/factGuard), said above
   // "Download CV" until each item is OK'd. A flag, never a lock.
@@ -3170,6 +3174,19 @@ export default function Home() {
               </div>
             )}
             <div onBlur={onPreviewBlur} onClick={onPreviewClick} onInput={onPreviewInput}>
+              {claimsHeld && (
+                <p className="cvReadyNote" data-claims-held>
+                  {CLAIMS_CHECK_FAILED}{" "}
+                  <button
+                    type="button"
+                    className="inlineLink"
+                    data-claims-retry
+                    onClick={() => (resultSource === "outreach" ? void runColdOutreachTailor() : void runFullTailor())}
+                  >
+                    Try again
+                  </button>
+                </p>
+              )}
               <CvPreview
                 appliedLabel={
                   appliedChecking
@@ -3205,11 +3222,11 @@ export default function Home() {
                 rightToWorkForForms={rtwForForms}
                 rightToWorkUnset={!!eligibility && !rtwForForms}
                 targetPages={onePageTarget}
-                downloadsDisabledReason={contactBlock || retiredCvReason || (staleRun ? STALE_REASON : undefined)}
+                downloadsDisabledReason={claimsHeld ? CLAIMS_CHECK_FAILED : contactBlock || retiredCvReason || (staleRun ? STALE_REASON : undefined)}
                 sectionOrder={runSectionOrder}
                 fileBaseName={buildFileBaseName(displayProfile, result.analysis, "CV")}
-                downloadsDisabled={staleRun || !!contactBlock || !!retiredCvReason}
-                claimsLeftOut={result.claimsLeftOut}
+                downloadsDisabled={claimsHeld || staleRun || !!contactBlock || !!retiredCvReason}
+                claimsLeftOut={claimsHeld ? undefined : result.claimsLeftOut}
               />
               {/* The answer bank for the application form (lib/answerBank), from the Eligibility answers. */}
               <FormAnswers facts={eligibility} />

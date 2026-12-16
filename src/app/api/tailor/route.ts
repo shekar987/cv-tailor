@@ -1372,6 +1372,7 @@ async function runPipeline(opts: {
   // never shows. Placement rules are not stripped here. Nothing is left that
   // still states an invented fact.
   let claimsLeftOut: LeftOutClaim[] = [];
+  let claimsCheckFailed = false;
   try {
     const finished: RepairSections = {
       summary: typeof summary === "string" ? summary : "",
@@ -1403,7 +1404,9 @@ async function runPipeline(opts: {
       [cv, projectsPool],
       grafts
     );
+    if (claimCheck.blocking) claimsCheckFailed = true;
   } catch (e) {
+    claimsCheckFailed = true;
     console.error("Final claims repair failed:", e instanceof Error ? e.message : String(e));
   }
 
@@ -1422,6 +1425,7 @@ async function runPipeline(opts: {
     atsScore,
     claimCheck,
     claimsLeftOut,
+    claimsCheckFailed,
     claimFix,
     // Requirement → evidence for this posting (lib/evidenceMap), and what the
     // sentence-by-sentence fact check changed (lib/supportCheck).
