@@ -31,20 +31,6 @@ type FitGateData = {
   total: number;
 } | null;
 
-type CvHold = {
-  kind: "needs_check" | "waiting";
-  message: string | null;
-  flaggedLines: string[];
-  waitUntil: string | null;
-} | null;
-
-type TailoredCv = {
-  cvFileName: string | null;
-  letterFileName: string | null;
-  source: "pipeline" | "smart" | null;
-  stored: boolean;
-} | null;
-
 type Job = {
   id: string;
   job_url: string;
@@ -61,8 +47,6 @@ type Job = {
   screenshot_url?: string | null;
   observer?: ObserverData | null;
   fit_gate?: FitGateData;
-  cv_hold?: CvHold;
-  tailored_cv?: TailoredCv;
   created_at: string;
   last_event: JobEvent;
 };
@@ -99,12 +83,6 @@ const STATUS_TONE: Record<string, "neutral" | "amber" | "success" | "danger"> = 
   failed: "danger",
   cancelled: "neutral",
 };
-
-function statusLabel(j: Job): string {
-  if (j.cv_hold?.kind === "needs_check") return "Needs your check";
-  if (j.cv_hold?.kind === "waiting") return "Waiting for tomorrow's free CVs";
-  return STATUS_LABELS[j.status] ?? j.status;
-}
 
 function jobTitle(j: Job): string {
   if (j.company && j.role) return `${j.company} — ${j.role}`;
@@ -151,6 +129,11 @@ export default function AgentPage() {
   const [creatingDevice, setCreatingDevice] = useState(false);
   const [newToken, setNewToken] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+
+  // Chrome extension detection (content-site.ts posts JH_EXT_HELLO on load).
+  const [extId, setExtId] = useState<string | null>(null);
+  const [extConnecting, setExtConnecting] = useState(false);
+  const [extConnected, setExtConnected] = useState(false);
 
   const loadJobs = useCallback(async () => {
     try {
@@ -223,6 +206,49 @@ export default function AgentPage() {
     }, 15_000);
     return () => clearInterval(t);
   }, []);
+
+  // Listen for the extension handshake and status relays from content-site.ts.
+  // loadJobsRef is already defined + kept current above, so this is safe.
+  useEffect(() => {
+    function handleExtMessage(e: MessageEvent) {
+      if (e.source !== window) return;
+      if (e.data?.type === "JH_EXT_HELLO" && typeof e.data.extId === "string") {
+        setExtId(e.data.extId as string);
+      }
+      if (e.data?.type === "JH_STATUS") {
+        void loadJobsRef.current();
+      }
+    }
+    window.addEventListener("message", handleExtMessage);
+    return () => window.removeEventListener("message", handleExtMessage);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  async function connectExtension() {
+    if (!extId) return;
+    setExtConnecting(true);
+    try {
+      const res = await fetch("/api/agent/devices", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ extensionPairing: true }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.token) {
+        setError(data.error || "Could not create a pairing token.");
+        return;
+      }
+      // Send the token to the extension via externally_connectable messaging.
+      // eslint-disable-next-line @typescript-eslint/no-unsafe-call
+      chrome.runtime.sendMessage(extId, { type: "JH_CONNECT", token: data.token as string }, () => {
+        setExtConnected(true);
+      });
+    } catch {
+      setError("Could not reach the extension. Make sure it is installed and enabled.");
+    } finally {
+      setExtConnecting(false);
+    }
+  }
 
   async function handleQueue(e: React.FormEvent) {
     e.preventDefault();
@@ -484,19 +510,6 @@ export default function AgentPage() {
                             )}
                           </div>
                         )}
-                        {j.cv_hold?.kind === "needs_check" && j.cv_hold.flaggedLines.length > 0 && (
-                          <ul className="cvHelp" data-flagged-lines>
-                            {j.cv_hold.flaggedLines.map((line) => (
-                              <li key={line}>{line}</li>
-                            ))}
-                          </ul>
-                        )}
-                        {j.tailored_cv?.cvFileName && (
-                          <span className="cvHelp" data-tailored-cv>
-                            {j.tailored_cv.cvFileName}
-                            {j.tailored_cv.letterFileName ? ` · ${j.tailored_cv.letterFileName}` : ""}
-                          </span>
-                        )}
                         {j.last_error && <span className="agentErr" title={j.last_error}>{j.last_error}</span>}
                         {j.status === "submitted" && j.confirmation_url && (
                           <a
@@ -521,8 +534,8 @@ export default function AgentPage() {
                         <span className="agentAts">{ATS_LABELS[j.ats] ?? j.ats}</span>
                       </td>
                       <td>
-                        <span className="agentStatus" data-tone={STATUS_TONE[j.status] ?? "neutral"} data-cv-hold={j.cv_hold?.kind ?? ""}>
-                          {statusLabel(j)}
+                        <span className="agentStatus" data-tone={STATUS_TONE[j.status] ?? "neutral"}>
+                          {STATUS_LABELS[j.status] ?? j.status}
                         </span>
                       </td>
                       <td>
@@ -559,17 +572,12 @@ export default function AgentPage() {
                             Mark applied in tracker
                           </a>
                         )}
-                        {j.status === "needs_review" && (j.fit_gate?.verdict === "stretch" || j.cv_hold?.kind === "needs_check") && (
-                          <button type="button" className="inlineLink" data-queue-job onClick={() => patchJob(j.id, "confirm")}>
-                            Queue it
-                          </button>
-                        )}
                         {j.status !== "cancelled" && j.status !== "submitted" && (
                           <button type="button" className="inlineLink" onClick={() => patchJob(j.id, "cancel")}>
                             Cancel
                           </button>
                         )}
-                        {j.cv_hold?.kind !== "waiting" && (j.status === "failed" || j.status === "cancelled" || j.status === "dry_run_done" || j.status === "needs_review" || j.status === "needs_human") && (
+                        {(j.status === "failed" || j.status === "cancelled" || j.status === "dry_run_done" || j.status === "needs_review" || j.status === "needs_human") && (
                           <button type="button" className="inlineLink" onClick={() => patchJob(j.id, "retry")}>
                             Retry
                           </button>
@@ -663,6 +671,30 @@ export default function AgentPage() {
           )}
           {devices && activeDevices.length === 0 && !newToken && (
             <p className="cvHelp">No device connected yet.</p>
+          )}
+        </Card>
+
+        {/* Chrome extension one-click apply */}
+        <Card variant="ruled" data-ext-card>
+          <SectionHeading folio={4}>One-click apply (Chrome extension)</SectionHeading>
+          <p className="cvHelp">
+            Install the Jobhuntz extension, then connect it here. It fills Greenhouse application forms in one click — no copy-pasting.
+          </p>
+          {extConnected ? (
+            <p className="agentStatus" data-tone="success" data-ext-connected>
+              Extension connected ✓
+            </p>
+          ) : extId ? (
+            <div className="agentDeviceRow">
+              <Button type="button" onClick={() => void connectExtension()} disabled={extConnecting}>
+                {extConnecting ? "Connecting…" : "Connect extension"}
+              </Button>
+              <span className="cvHelp">Extension detected. Click to pair it with this account.</span>
+            </div>
+          ) : (
+            <p className="cvHelp" data-ext-not-found>
+              Extension not detected. Install it in Chrome, then reload this page.
+            </p>
           )}
         </Card>
       </div>
