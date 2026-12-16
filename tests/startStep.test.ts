@@ -148,10 +148,10 @@ test("step 2 is one screen: details, three right-to-work cards, four year chips,
     yearChip: "1-2",
   });
   assert.match(html, /Step 2 of 3/);
-  assert.match(html, /id="start-name"/);
-  assert.match(html, /id="start-email"/);
-  assert.match(html, /id="start-phone"/);
-  assert.match(html, /id="start-location"/);
+  assert.match(html, /Nothing needs checking\./);
+  assert.match(html, /Alex Tester.*alex@example.com/);
+  assert.match(html, />Edit</);
+  assert.doesNotMatch(html, /id="start-(name|email|phone|location|linkedin|github|website)"/);
   assert.equal((html.match(/name="start-rtw"/g) ?? []).length, 3);
   assert.match(html, /Permanent right to work/);
   assert.match(html, /Time-limited visa/);
@@ -160,7 +160,7 @@ test("step 2 is one screen: details, three right-to-work cards, four year chips,
   for (const label of ["0 (graduate)", "1-2", "3-5", "6+"]) {
     assert.match(html, new RegExp(label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
   }
-  assert.match(html, /Save and continue to your first job/);
+  assert.match(html, /Tailor my first CV/);
   assert.doesNotMatch(html, /disabled/);
 });
 
@@ -172,6 +172,9 @@ test("a failed contact check disables continue and shows the reason", () => {
     yearChip: "3-5",
   });
   assert.match(html, /disabled/);
+  for (const field of ["name", "email", "phone", "location", "linkedin", "github", "website"]) {
+    assert.ok(html.includes('id="start-' + field + '"'));
+  }
   assert.match(html, /email looks wrong/);
   assert.match(html, /Gmail/);
   assert.match(html, /data-contact-error="email"/);
@@ -204,7 +207,7 @@ test("step 3 points at the Tailor page", () => {
 
 test("the paste path is five clicks and the file path does not add a save click", () => {
   // Paste: 1 Paste CV text instead, 2 Save and continue, 3 one right-to-work
-  // card, 4 one years chip, 5 Save and continue to your first job.
+  // card, 4 one years chip, 5 Tailor my first CV.
   // File: choosing the file saves at once, then the same three clicks on step 2.
   const idle = view({ step: 1 });
   assert.match(idle, /data-paste-cv/);

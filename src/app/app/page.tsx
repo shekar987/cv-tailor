@@ -1,6 +1,6 @@
 "use client";
 import { Suspense, useState, useEffect, useMemo, useRef } from "react";
-import { getMasterCV, getProfile, getUserSettings, importFromLocalStorageIfNeeded, saveClaims, type Profile } from "@/lib/cvStore";
+import { readMasterCV, readProfile, getUserSettings, importFromLocalStorageIfNeeded, saveClaims, type Profile } from "@/lib/cvStore";
 import {
   jdQuality,
   summarizeGates,
@@ -10,12 +10,13 @@ import {
   type GateRead,
   type GatesSummary,
 } from "@/lib/knockouts";
+import { jobForPrefill, rememberPendingJob, setupRoute } from "@/lib/startRouting";
 import { normalizeProfile } from "@/lib/profile";
 import { companyNamesMatch } from "@/lib/companyMatch";
 import { findDuplicateApplication, sendConfirmReasons, statusLabel } from "@/lib/tracker";
 import { createClient } from "@/lib/supabase/client";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import CvPreview, { type CvPreviewHandle } from "../CvPreview";
 import FormAnswers from "../FormAnswers";
 import LocalTailorPanel from "../LocalTailorPanel";
@@ -69,10 +70,10 @@ import { MAX_JD_CHARS, JD_TOO_LONG, MAX_APPLIED_NOTES_CHARS, JD_PARTIAL_NOTICE }
 import { SOURCE_LABELS, type JobSource } from "@/lib/importJob/parse";
 import { getUsage, type Usage } from "@/lib/usage";
 import AppHeader from "@/components/ui/AppHeader";
+import { takeOmissions } from "@/lib/startNotice";
 import { useConfirm } from "@/components/ConfirmDialog";
 import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
-import EmptyState from "@/components/ui/EmptyState";
 import Skeleton from "@/components/ui/Skeleton";
 import Textarea from "@/components/ui/Textarea";
 import Input from "@/components/ui/Input";
@@ -460,9 +461,8 @@ function buildFileBaseName(profile: Profile | null, analysis: Result["analysis"]
 type ImportedJob = { company: string; title: string; location: string; description: string; applyUrl: string; source: string };
 const IMPORT_FAILED = "We couldn't read that link — paste the description instead.";
 
-// /today links here as /app?job=<url>. Fill the job-link field once, after the
-// saved workspace is back, and run the existing import. Suspense stays on this
-// child so the rest of the page does not wait on the search params.
+// Only consume a link once the workspace is restored and setup has finished.
+// Both /today's ?job= and a link saved before signup use the normal import.
 function JobQueryPrefill({ ready, onJob }: { ready: boolean; onJob: (url: string) => void }) {
   const params = useSearchParams();
   const onJobRef = useRef(onJob);
@@ -471,7 +471,7 @@ function JobQueryPrefill({ ready, onJob }: { ready: boolean; onJob: (url: string
   useEffect(() => {
     if (!ready || done.current) return;
     done.current = true;
-    const job = params.get("job")?.trim() ?? "";
+    const job = jobForPrefill(params.get("job"));
     if (job) onJobRef.current(job);
   }, [ready, params]);
   return null;
@@ -485,6 +485,13 @@ export default function Home() {
   const [importedJob, setImportedJob] = useState<ImportedJob | null>(null);
   // The in-page confirm (components/ConfirmDialog) — never window.confirm.
   const [confirm, confirmDialog] = useConfirm();
+  const router = useRouter();
+  // Read directly from window.location rather than useSearchParams() so this
+  // page can stay statically prerendered (same pattern as auth/login/page.tsx).
+  const [showWelcome, setShowWelcome] = useState(() =>
+    typeof window !== "undefined" &&
+    new URLSearchParams(window.location.search).get("welcome") === "1"
+  );
   const [loading, setLoading] = useState(false);
   // The opt-in waiting-room game (TailorGamePopup). A run starts with the
   // inline progress card; `open` becomes true only when the user clicks
@@ -513,6 +520,7 @@ export default function Home() {
   // a problem stops the pre-check, the tailor and the CV downloads.
   const contactBlock = useMemo(() => (profile ? contactBlockMessage(checkContact(profile)) : ""), [profile]);
   const [cvLoading, setCvLoading] = useState(true);  // true while initial DB fetch is in-flight
+  const [setupReadFailed, setSetupReadFailed] = useState(false);
   // Advanced customization (saved on /customize): the user's full project
   // pool. Non-empty = every tailor run sends it, and the pipeline selects the
   // 2 most relevant pool projects instead of tailoring the master CV's own.
@@ -612,6 +620,7 @@ export default function Home() {
   // Identity for the persisted workspace, and a flag so we never write back
   // before the restore has run (which would blank out saved work on mount).
   const [userId, setUserId] = useState<string | null>(null);
+  const [omittedCount, setOmittedCount] = useState(0);
   const [workspaceReady, setWorkspaceReady] = useState(false);
 
   // Identity of the current tailoring run — minted when a run completes and
@@ -701,11 +710,13 @@ export default function Home() {
   // On load: fetch CV + profile from Supabase.
   // If the DB has nothing but localStorage does, import it once then clear localStorage.
   useEffect(() => {
+    let active = true;
     async function loadCv() {
       // Local session read (no network call) — only the user id is needed here;
       // the header shows the email itself.
       const supabase = createClient();
       const { data: { session } } = await supabase.auth.getSession();
+      if (!active) return;
 
       // Restore the pasted JD and tailored result from the last visit, so a
       // refresh — or following a link out of the CV preview — doesn't discard
@@ -714,6 +725,10 @@ export default function Home() {
       const uid = session?.user?.id ?? null;
       setUserId(uid);
       if (uid) {
+        if (new URLSearchParams(window.location.search).get("welcome") === "1") {
+          const count = takeOmissions(uid);
+          if (count) setOmittedCount(count);
+        }
         const saved = loadWorkspace(uid);
         if (saved) {
           if (saved.jobDescription) setJobDescription(saved.jobDescription);
@@ -770,9 +785,11 @@ export default function Home() {
         .then((data) => { if (data?.order) setSectionOrder(data.order); })
         .catch(() => { /* default order */ });
 
-      let stored = await getMasterCV();
+      const cv = await readMasterCV();
+      if (!active) return;
+      let stored = cv.data;
 
-      if (!stored) {
+      if (!stored && !cv.readFailed) {
         // First login, or user hasn't saved a CV yet.
         // Check localStorage for a one-time migration of any pre-auth CV.
         const imported = await importFromLocalStorageIfNeeded();
@@ -782,16 +799,29 @@ export default function Home() {
         }
       }
 
+      // The local import can also save a profile, so read it afterwards.
+      const [profileRead, settings] = await Promise.all([readProfile(), getUserSettings()]);
+      if (!active) return;
+      const route = setupRoute({
+        hasCv: cv.readFailed ? null : !!stored?.text.trim(),
+        detailsConfirmed: profileRead.readFailed ? null : !!profileRead.data?.detailsConfirmedAt,
+      }, settings);
+      if (route === "start") {
+        rememberPendingJob(new URLSearchParams(window.location.search).get("job"));
+        router.replace("/start");
+        return;
+      }
+      setSetupReadFailed(route === "unknown");
       if (stored) {
         setMasterCvText(stored.text);
         setProjectsPool(stored.projectsPool ?? "");
-        const settings = await getUserSettings();
+        setProfile(profileRead.data);
         setEligibility(settings.eligibility);
         // An empty registry is never the resting state: seed it from the
         // CV's own skills section, with levels read from where the CV shows
         // each skill used, and keep it (best effort).
         let registry = normalizeClaims(settings.claims);
-        if ((!registry || registry.skills.length === 0) && stored.text.trim()) {
+        if (route === "ready" && (!registry || registry.skills.length === 0) && stored.text.trim()) {
           const seeded = seedClaimsFromCv(stored.text);
           if (seeded.skills.length > 0) {
             registry = seeded;
@@ -804,16 +834,16 @@ export default function Home() {
         setPreferences(savedPreferences);
         // Confirmed cards are the pool, whatever text is stored beside them.
         if (savedPreferences.projectCards.length > 0) setProjectsPool(cardsToPoolText(savedPreferences.projectCards));
-        const p = await getProfile();
-        setProfile(p);
       }
       await orderLoaded;
+      if (!active) return;
       // Only now may a restored result render — with the real profile and
       // order, not a "YOUR NAME" placeholder that re-flows a moment later.
       setCvLoading(false);
     }
     loadCv();
-  }, []);
+    return () => { active = false; };
+  }, [router]);
 
   // Persist the JD and the tailored result whenever either changes. Guarded on
   // workspaceReady so the initial empty state never overwrites saved work.
@@ -2313,39 +2343,50 @@ export default function Home() {
     <main className="page">
       <div className="container container--ruled">
         <Suspense fallback={null}>
-          <JobQueryPrefill ready={workspaceReady} onJob={(url) => { void handleImport(url); }} />
+          <JobQueryPrefill ready={workspaceReady && !cvLoading && !setupReadFailed} onJob={(url) => { void handleImport(url); }} />
         </Suspense>
         <AppHeader
           title="Tailor your CV"
           tagline="Paste a job description and get a CV written for that job. Everything in it comes from your main CV. Nothing is invented."
         />
 
+        {omittedCount > 0 && (
+          <p className="limitNotice" role="status">
+            We left out {omittedCount} {omittedCount === 1 ? "thing" : "things"} you didn&apos;t check. Add {omittedCount === 1 ? "it" : "them"} any time on <a href="/customize">My CV</a>.
+          </p>
+        )}
+
         {/* Master CV status — uploading/editing/replacing it lives on /customize now */}
-        {cvLoading ? (
+        {cvLoading && (
           <Card>
             <div className="label">Main CV</div>
             <Skeleton lines={2} label="Loading your CV" />
           </Card>
-        ) : !masterCvText ? (
-          <Card>
-            <EmptyState
-              icon={
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z" />
-                  <path d="M14 3v6h6" />
-                  <path d="M9 13h6M9 17h6" />
-                </svg>
-              }
-              title="First, add your main CV"
-              actions={<Button href="/customize">Add my CV →</Button>}
-            >
-              Add it once. Jobhuntz uses it for every job. Paste it, or upload a PDF or Word file.
-            </EmptyState>
-          </Card>
-        ) : null}
+        )}
+
+        {setupReadFailed && (
+          <p className="limitNotice" role="status">
+            We couldn&apos;t check your saved details. <button type="button" className="inlineLink" onClick={() => window.location.reload()}>Reload to try again</button>
+          </p>
+        )}
+
+        {/* Welcome banner — shown on ?welcome=1 until dismissed or the user tailors their first CV */}
+        {showWelcome && !result && !cvLoading && !setupReadFailed && (
+          <div className="limitNotice" role="status" data-welcome-banner>
+            <div className="limitNotice__title">Step 3 of 3: Tailor for a real job</div>
+            <div className="limitNotice__body">
+              Paste a job description below and tailor your CV for it. This is what Jobhuntz does — your CV, matched to a real role, with nothing invented.
+            </div>
+            <div className="actions">
+              <button type="button" className="inlineLink" onClick={() => setShowWelcome(false)}>
+                Dismiss
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* JD card — the job comes first; research is the optional step after it */}
-        {masterCvText && (
+        {!cvLoading && (
           <Card>
             <div className="importJob">
               <FormField

@@ -14,9 +14,6 @@ import { isMissingPlanSchema, PLAN_MIGRATION_HINT } from "@/lib/planSchema";
 const APPLICATION_COLUMNS =
   "id, company_name, role, status, date_applied, followup_date, last_contact_from, last_contact_at, stages_reached, outcome_reason, prep_generated_at:prep_pack->>generatedAt";
 
-// user_settings is missing until migration 20260917120000: no row, so no answer.
-const isMissingTable = (code: string | undefined) => code === "PGRST205" || code === "42P01";
-
 const needsMigration = () =>NextResponse.json({ error: PLAN_MIGRATION_HINT, errorType: "needs_migration" }, { status: 503 });
 
 export async function GET(req: NextRequest) {
@@ -55,14 +52,13 @@ export async function GET(req: NextRequest) {
     }
 
     const applications = rows.rows.map((a) => ({ ...a, status: normalizeStatus(a.status) ?? a.status }));
-    // A failed read of either says nothing, so the page shows no first-run step at all
-    // rather than ask for a CV the user has saved.
+    // A missing table or count cannot establish whether setup is complete.
     const rtw = (rtwRead.data as { rtw?: unknown } | null)?.rtw;
     const firstRun =
-      cvRead.error || detailsRead.error || (rtwRead.error && !isMissingTable(rtwRead.error.code))
+      cvRead.error || cvRead.count == null || detailsRead.error || rtwRead.error
         ? null
         : {
-            hasCv: (cvRead.count ?? 0) > 0,
+            hasCv: cvRead.count > 0,
             detailsConfirmed: readConfirmedAt((detailsRead.data as { confirmed?: unknown } | null)?.confirmed) !== null,
             rtwStatus: rtw === "full" || rtw === "time_limited" || rtw === "needs_sponsorship" ? rtw : "unknown",
             applicationCount: applications.length,

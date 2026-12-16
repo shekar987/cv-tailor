@@ -6,7 +6,7 @@
 // details only when checkContact passes, and writes right to work and years
 // through saveEligibility. My CV stays the place for later edits.
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import {
@@ -21,6 +21,8 @@ import {
   type Profile,
 } from "@/lib/cvStore";
 import { normalizeProfile } from "@/lib/profile";
+import { keptCount, reviewedProfile, uncertainItems, type Decisions, type ProfileSource } from "@/lib/quickStart";
+import { rememberOmissions } from "@/lib/startNotice";
 import { EMPTY_ELIGIBILITY, normalizeEligibility, type Eligibility } from "@/lib/knockouts";
 import { mergeClaims, normalizeClaims, normalizeSkillGuesses, seedClaimsFromCv, type ClaimsRegistry } from "@/lib/claims";
 import { checkContact } from "@/lib/contactCheck";
@@ -63,7 +65,10 @@ export default function StartPage() {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [fields, setFields] = useState<StartFields>(EMPTY_START_FIELDS);
-  const [profileBase, setProfileBase] = useState<Profile | null>(null);
+  const [review, setReview] = useState<{ profile: Profile; cvText: string; source: ProfileSource } | null>(null);
+  const items = useMemo(() => review && !review.profile.detailsConfirmedAt
+    ? uncertainItems(review.cvText, review.profile) : [], [review]);
+  const readCount = useMemo(() => review ? keptCount(review.profile, []) : 0, [review]);
   const [eligibility, setEligibility] = useState<Eligibility>(EMPTY_ELIGIBILITY);
   const [rightToWork, setRightToWork] = useState<StartRightToWork>("unknown");
   const [yearChip, setYearChip] = useState<YearChipId | null>(null);
@@ -101,8 +106,7 @@ export default function StartPage() {
       setEligibility(elig);
       setRightToWork(elig.rightToWork.status);
       setYearChip(yearChipFor(elig.yearsExperience));
-      const base = profile ?? normalizeProfile({});
-      setProfileBase(base);
+      setReview({ profile: profile ?? normalizeProfile({}), cvText: stored?.text ?? "", source: "saved" });
       setFields(fieldsFromProfile(profile));
       if (settings.readFailed) {
         setError("We couldn't read your saved settings. What you see may be out of date, and changes won't save until you reload the page.");
@@ -180,7 +184,9 @@ export default function StartPage() {
           next = normalizeProfile(data.profile);
           delete next.detailsConfirmedAt;
           fixNote = contactFixText(data.contactFixes);
-          const persisted = await saveProfile(next);
+          // Keep the complete extraction in memory for review. Even an
+          // interrupted setup must not persist an unsupported value.
+          const persisted = await saveProfile(reviewedProfile(rec.text, next, "extracted").profile);
           await reseedClaims(rec.text, data.skills);
           if (!persisted) extractError = "Your CV is saved, but your details couldn't be stored. Type them below.";
         } else {
@@ -191,7 +197,7 @@ export default function StartPage() {
       } catch {
         extractError = "Your CV is saved, but the server couldn't be reached to read your details. Type them below.";
       }
-      setProfileBase(next);
+      setReview({ profile: next, cvText: rec.text, source: "extracted" });
       setFields(fieldsFromProfile(next));
       setNotice(fixNote);
       setError(extractError);
@@ -202,8 +208,8 @@ export default function StartPage() {
     }
   }
 
-  async function continueToJob() {
-    if (savingRef.current || !profileBase) return;
+  async function continueToJob(decisions: Decisions) {
+    if (savingRef.current || !review) return;
     const years = yearChip === null ? null : yearsToSave(yearChip, eligibility.yearsExperience);
     const block = startContinueBlock(checkContact(fields), rightToWork, years);
     if (block || rightToWork === "unknown" || years === null) return;
@@ -212,8 +218,9 @@ export default function StartPage() {
     setError("");
     let left = false;
     try {
+      const reviewed = reviewedProfile(review.cvText, review.profile, review.source, decisions);
       const nextProfile: Profile = {
-        ...profileBase,
+        ...reviewed.profile,
         name: fields.name.trim(),
         email: fields.email.trim(),
         phone: fields.phone.trim(),
@@ -229,7 +236,6 @@ export default function StartPage() {
         setError("Couldn't save your details. Check your connection and try again.");
         return;
       }
-      setProfileBase(nextProfile);
       const nextElig = withStartAnswers(eligibility, { rightToWork, yearsExperience: years });
       const res = await saveEligibility(nextElig);
       if (!res.ok) {
@@ -241,6 +247,7 @@ export default function StartPage() {
         return;
       }
       setEligibility(nextElig);
+      if (userIdRef.current) rememberOmissions(userIdRef.current, reviewed.omitted);
       left = true;
       router.replace("/app?welcome=1");
     } finally {
@@ -276,6 +283,8 @@ export default function StartPage() {
               />
             }
             fields={fields}
+            items={items}
+            readCount={readCount}
             rightToWork={rightToWork}
             yearChip={yearChip}
             onPaste={() => {
@@ -289,8 +298,8 @@ export default function StartPage() {
             onField={(field, value) => setFields((f) => ({ ...f, [field]: value }))}
             onRightToWork={setRightToWork}
             onYearChip={setYearChip}
-            onContinue={() => {
-              void continueToJob();
+            onContinue={(decisions) => {
+              void continueToJob(decisions);
             }}
           />
         )}
