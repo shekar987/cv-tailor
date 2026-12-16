@@ -228,6 +228,33 @@ test("a learning skill is taken out of the CV and the letter and does not block"
   assert.equal(end.blocking, false);
 });
 
+test("an invented figure loses only its clause, and an emptied job keeps a master bullet", () => {
+  const cv = "EXPERIENCE\nEngineer | Acme | 2022 – 2024\n• Built Python APIs, cutting response time by 25%.";
+  const mixed = doc({
+    summary: "Ships Python services.",
+    skills: "Technical Tools: Python",
+    experience: "Engineer | Acme | 2022 – 2024\n• Built Python APIs for the payments team, cutting response time by 25% and downtime by 15%.",
+    projects: {},
+    coverLetter: "Dear team,\nI build Python services.\nKind regards",
+  });
+  const out = repairInvented(mixed, registry, [cv], "Python APIs.", [], undefined, cv);
+  assert.match(out.sections.experience, /Built Python APIs for the payments team, cutting response time by 25%/);
+  assert.doesNotMatch(out.sections.experience, /15%/);
+  assert.doesNotMatch(out.sections.experience, /downtime/);
+
+  const onlyInvented = doc({
+    summary: "Ships Python services.",
+    skills: "Technical Tools: Python",
+    experience: "Engineer | Acme | 2022 – 2024\n• Cut downtime by 15% across the estate.",
+    projects: {},
+    coverLetter: "Dear team,\nI build Python services.\nKind regards",
+  });
+  const restored = repairInvented(onlyInvented, registry, [cv], "Python APIs.", [], undefined, cv);
+  assert.doesNotMatch(restored.sections.experience, /15%/);
+  assert.match(restored.sections.experience, /Engineer \| Acme/);
+  assert.match(restored.sections.experience, /Built Python APIs, cutting response time by 25%/);
+});
+
 test("an invented 40% is removed without a button", () => {
   const s = doc({ summary: "Backend engineer who cut review time by 40%.\nShips production services in Python." });
   const out = repairInvented(s, registry, [MASTER], JD, [], undefined, MASTER);

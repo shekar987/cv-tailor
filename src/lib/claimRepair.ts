@@ -625,7 +625,10 @@ export function dropPass(s: RepairSections, items: RepairItem[]): { sections: Re
 
 // Trim, then drop, until the check has nothing left to list (bounded: each
 // round changes at least one sentence, and a removed sentence cannot be
-// listed again).
+// listed again). `cvText` is the user's own CV: an invented figure is cut
+// out of its clause first, then the matching CV line is put back, and only
+// then is the sentence dropped. A job that had bullets does not end with none
+// when the CV still has bullets for that job.
 export function dropUntilClean(
   s: RepairSections,
   registry: ClaimsRegistry | null,
@@ -633,7 +636,8 @@ export function dropUntilClean(
   jd: string,
   grafts: GraftRule[] = [],
   shape: SkillsShape = FLAT_SKILLS,
-  scope: RepairScope = "all"
+  scope: RepairScope = "all",
+  cvText = ""
 ): { sections: RepairSections; changes: RepairChange[] } {
   let cur = s;
   const changes: RepairChange[] = [];
@@ -641,14 +645,153 @@ export function dropUntilClean(
     const trimmed = surgicalUntilStable(cur, registry, sources, jd, grafts, shape, scope);
     cur = trimmed.sections;
     changes.push(...trimmed.changes);
-    const items = listRepairs(cur, checkSections(cur, registry, sources, jd, grafts, shape), registry, shape, scope);
+    let items = listRepairs(cur, checkSections(cur, registry, sources, jd, grafts, shape), registry, shape, scope);
     if (items.length === 0) break;
+    if (scope === "invented" && cvText) {
+      const saved = salvageFigureSentences(cur, items, cvText);
+      if (saved !== cur) {
+        cur = saved;
+        items = listRepairs(cur, checkSections(cur, registry, sources, jd, grafts, shape), registry, shape, scope);
+        if (items.length === 0) break;
+      }
+    }
     const dropped = dropPass(cur, items);
     if (dropped.changes.length === 0) break;
     cur = dropped.sections;
     changes.push(...dropped.changes);
   }
+  if (scope === "invented" && cvText && cur.experience !== s.experience) {
+    cur = { ...cur, experience: restoreEmptiedJobs(s.experience, cur.experience, cvText) };
+  }
   return { sections: cur, changes };
+}
+
+const JOB_BULLET_RE = /^\s*[•▪●◦\-*]\s+/;
+
+// The invented figure's own clause goes. Null when that would not leave a
+// whole sentence (the figure opens the sentence, or the remainder is a fragment).
+export function cutInventedClause(sentence: string, figure: string): string | null {
+  const at = sentence.toLowerCase().indexOf(figure.toLowerCase());
+  if (at < 0) return null;
+  const before = sentence.slice(0, at);
+  const re = /,\s+|;\s+|\s+\band\b\s+/gi;
+  let start = -1;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(before))) start = m.index;
+  if (start < 0) return null;
+  const after = sentence.slice(at + figure.length);
+  const next = after.search(/[,;]/);
+  const end = next === -1 ? sentence.length : at + figure.length + next;
+  let kept = (sentence.slice(0, start) + sentence.slice(end)).replace(/\s{2,}/g, " ").replace(/\s+([,.;])/g, "$1").trim();
+  kept = kept.replace(/[,;]\s*$/, "").trim();
+  if (!/[.!?]$/.test(kept)) kept += ".";
+  if (isBrokenSentence(kept) || kept.toLowerCase().includes(figure.toLowerCase())) return null;
+  return kept;
+}
+
+function masterLineFor(sentence: string, figures: string[], cv: string): string | null {
+  const invented = new Set(figures.map((f) => f.toLowerCase()));
+  const trueFigs = extractFigures(sentence)
+    .map((f) => f.text)
+    .filter((f) => !invented.has(f.toLowerCase()));
+  if (trueFigs.length === 0) return null;
+  for (const raw of cv.split(/\n/)) {
+    const line = raw.trim();
+    if (line.length < 8) continue;
+    const hay = line.toLowerCase();
+    if (!trueFigs.every((f) => hay.includes(f.toLowerCase()))) continue;
+    if (figures.some((f) => hay.includes(f.toLowerCase()))) continue;
+    return line.replace(JOB_BULLET_RE, "").trim();
+  }
+  return null;
+}
+
+function salvageSentence(sentence: string, figures: string[], cv: string): string | null {
+  let cur = sentence;
+  let cutOne = false;
+  for (const fig of figures) {
+    if (!cur.toLowerCase().includes(fig.toLowerCase())) continue;
+    const cut = cutInventedClause(cur, fig);
+    if (!cut) return masterLineFor(sentence, figures, cv);
+    cur = cut;
+    cutOne = true;
+  }
+  if (!cutOne || figures.some((f) => cur.toLowerCase().includes(f.toLowerCase())) || isBrokenSentence(cur)) {
+    return masterLineFor(sentence, figures, cv);
+  }
+  return cur;
+}
+
+function salvageFigureSentences(s: RepairSections, items: RepairItem[], cv: string): RepairSections {
+  let cur = s;
+  for (const it of items) {
+    if (it.figures.length === 0) continue;
+    const next = salvageSentence(it.sentence, it.figures, cv);
+    if (!next || next === it.sentence) continue;
+    const applied = applyToSection(cur, it.section, it.sentence, next);
+    if (applied) cur = applied;
+  }
+  return cur;
+}
+
+function isJobHeader(line: string): boolean {
+  return /\|/.test(line) && /\b(?:19|20)\d{2}|present/i.test(line);
+}
+
+function jobKey(header: string): string {
+  return header
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w.length >= 4 && !/^(?:19|20)\d{2}$/.test(w) && !/^(engineer|developer|intern|placement|junior|senior|present)$/.test(w))
+    .sort()
+    .join(" ");
+}
+
+function jobsWithBullets(text: string): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  let key = "";
+  let bullets: string[] = [];
+  const flush = () => {
+    if (key && bullets.length > 0 && !out.has(key)) out.set(key, bullets);
+  };
+  for (const raw of text.split("\n")) {
+    const t = raw.trim();
+    if (!t) continue;
+    if (JOB_BULLET_RE.test(t)) {
+      if (key) bullets.push(t);
+      continue;
+    }
+    if (isJobHeader(t)) {
+      flush();
+      key = jobKey(t);
+      bullets = [];
+    }
+  }
+  flush();
+  return out;
+}
+
+function restoreEmptiedJobs(original: string, current: string, cv: string): string {
+  const had = jobsWithBullets(original);
+  const master = jobsWithBullets(cv);
+  const lines = current.split("\n");
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    out.push(lines[i]);
+    const t = lines[i].trim();
+    if (!isJobHeader(t)) continue;
+    const key = jobKey(t);
+    let bullets = 0;
+    for (let j = i + 1; j < lines.length; j++) {
+      const next = lines[j].trim();
+      if (!next) continue;
+      if (isJobHeader(next)) break;
+      if (JOB_BULLET_RE.test(next)) bullets++;
+    }
+    const back = master.get(key);
+    if (bullets === 0 && had.has(key) && back && back.length > 0) out.push(...back);
+  }
+  return out.join("\n").replace(/\n{3,}/g, "\n\n");
 }
 
 export type LeftOutClaim = { item: string; reason: string; cvLine: string | null };
@@ -689,7 +832,7 @@ export function repairInvented(
   cvText = ""
 ): { sections: RepairSections; leftOut: LeftOutClaim[] } {
   const before = listRepairs(s, checkSections(s, registry, sources, jd, grafts, shape), registry, shape, "invented");
-  const cleaned = dropUntilClean(s, registry, sources, jd, grafts, shape, "invented");
+  const cleaned = dropUntilClean(s, registry, sources, jd, grafts, shape, "invented", cvText);
   const learningProblem = SKILL_RULE_TEXT.learning_anywhere;
   const leftOut: LeftOutClaim[] = before.map((it) => {
     const learning = it.figures.length === 0 && it.absent.length === 0 && it.problems.some((p) => p.includes(learningProblem));
