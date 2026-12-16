@@ -72,6 +72,9 @@ export type Preferences = {
   // work to the free open-weight model on the user's own PC via the queue.
   // The default stays "premium" until TL-16.
   tailoringEngine: TailoringEngine;
+  // FT-9: opt-out flag for the browser AI polish button (WebGPU, desktop only).
+  // undefined / true = shown when WebGPU is available; false = hidden.
+  useLaptopAi?: boolean;
 };
 
 const MAX_OLD_POOL_TEXT = 15_000;
@@ -93,6 +96,7 @@ export function normalizePreferences(v: unknown): Preferences {
     projectPoolSettings: normalizePoolSettings(o.projectPoolSettings),
     poolTextBeforeCards: typeof o.poolTextBeforeCards === "string" ? o.poolTextBeforeCards.slice(0, MAX_OLD_POOL_TEXT) : "",
     tailoringEngine: o.tailoringEngine === "local" ? "local" : "premium",
+    ...(typeof o.useLaptopAi === "boolean" ? { useLaptopAi: o.useLaptopAi } : {}),
   };
 }
 

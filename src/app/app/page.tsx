@@ -83,6 +83,7 @@ import FormField from "@/components/ui/FormField";
 import StatusText from "@/components/ui/StatusText";
 import Badge from "@/components/ui/Badge";
 import { formatDate } from "@/lib/formatDate";
+import type { PolishResult } from "@/lib/browserAi/polish";
 
 // Server strings for the unlimited-account provider override (tailor route Path A)
 type TailorProvider = "anthropic" | "gemini" | "openrouter";
@@ -696,6 +697,13 @@ export default function Home() {
   const [runResearchCompany, setRunResearchCompany] = useState<string | null>(null);
   // Seconds since the full pipeline started — honest feedback during the wait.
   const [elapsed, setElapsed] = useState(0);
+  // FT-9: Browser AI polish (WebGPU, desktop only — nothing leaves the laptop)
+  const [webGpuCapable, setWebGpuCapable] = useState<boolean | null>(null);
+  const [polishLoading, setPolishLoading] = useState(false);
+  const [polishProgress, setPolishProgress] = useState<{ progress: number; text: string } | null>(null);
+  const [polishResult, setPolishResult] = useState<PolishResult | null>(null);
+  const [polishError, setPolishError] = useState("");
+  const [polishUndone, setPolishUndone] = useState<Set<number>>(new Set());
   // Reaches into CvPreview for the EDITED document when saving to the tracker.
   const previewRef = useRef<CvPreviewHandle>(null);
   const coverRef = useRef<CoverLetterPreviewHandle>(null);
@@ -706,6 +714,13 @@ export default function Home() {
   // quality memo declared below it — the React Compiler refuses to preserve a
   // memo that a function declared above it closes over.
   const pagesRef = useRef<number | null>(null);
+
+  // FT-9: Detect WebGPU capability once on mount (dynamic import keeps engine.ts off the server).
+  useEffect(() => {
+    import("@/lib/browserAi/capabilities")
+      .then(({ checkWebGpuCapable }) => checkWebGpuCapable().then(setWebGpuCapable))
+      .catch(() => setWebGpuCapable(false));
+  }, []);
 
   // On load: fetch CV + profile from Supabase.
   // If the DB has nothing but localStorage does, import it once then clear localStorage.
@@ -3466,6 +3481,128 @@ export default function Home() {
                   )}
                   {result.gaps && result.gaps.length === 0 && (
                     <p className="cardNote">All requirements are covered.</p>
+                  )}
+                </div>
+              )}
+              {result.isFreeMatch && webGpuCapable && preferences.useLaptopAi !== false && (
+                <div className="inputCard" style={{ marginTop: "var(--space-6)" }}>
+                  <h2 className="clHeading">Polish on this laptop</h2>
+                  <p className="cardNote" style={{ marginBottom: "var(--space-4)" }}>
+                    Rewrites up to 3 bullets and your summary toward the job keywords — using a local AI model on your laptop. Nothing leaves your computer.
+                  </p>
+                  {!polishResult && (
+                    <div>
+                      {polishLoading ? (
+                        <div>
+                          <p className="cardNote" style={{ marginBottom: "var(--space-2)" }}>
+                            {polishProgress
+                              ? polishProgress.text || `Loading… ${Math.round(polishProgress.progress * 100)}%`
+                              : "Starting up local AI…"}
+                          </p>
+                          {polishProgress && (
+                            <div
+                              role="progressbar"
+                              aria-valuenow={Math.round(polishProgress.progress * 100)}
+                              aria-valuemin={0}
+                              aria-valuemax={100}
+                              style={{ height: "4px", background: "var(--border)", borderRadius: "2px", overflow: "hidden", marginBottom: "var(--space-2)" }}
+                            >
+                              <div style={{ height: "100%", width: `${Math.round(polishProgress.progress * 100)}%`, background: "var(--amber)", transition: "width 0.3s ease" }} />
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <Button
+                          onClick={async () => {
+                            setPolishLoading(true);
+                            setPolishError("");
+                            try {
+                              const [{ getOrLoadEngine }, { polishSmartMatch }] = await Promise.all([
+                                import("@/lib/browserAi/engine"),
+                                import("@/lib/browserAi/polish"),
+                              ]);
+                              const engine = await getOrLoadEngine((report) => setPolishProgress(report));
+                              const smResult = {
+                                sections: {
+                                  summary: result.summary ?? "",
+                                  skills: result.skills ?? "",
+                                  experience: result.experience ?? "",
+                                  projects: {},
+                                },
+                                coverage: 0,
+                                gaps: result.gaps ?? [],
+                                evidenceIds: result.evidenceIds ?? [],
+                                isFreeMatch: true as const,
+                                coveredBy: result.coveredBy ?? {},
+                              };
+                              const pr = await polishSmartMatch({
+                                engine,
+                                result: smResult,
+                                jdText: jobDescription,
+                                cvText: masterCvText,
+                                retiredClaims: preferences.retiredClaims ?? [],
+                              });
+                              setPolishResult(pr);
+                              setPolishUndone(new Set());
+                            } catch (err) {
+                              setPolishError(err instanceof Error ? err.message : "Local AI failed to start. Try again.");
+                            } finally {
+                              setPolishLoading(false);
+                              setPolishProgress(null);
+                            }
+                          }}
+                        >
+                          Polish on this laptop (free, private){" "}
+                          <span style={{ color: "var(--text-subtle)", fontWeight: 400, fontSize: "0.9em" }}>~640 MB first use</span>
+                        </Button>
+                      )}
+                      {polishError && (
+                        <p className="cardNote" style={{ color: "var(--danger)", marginTop: "var(--space-2)" }}>{polishError}</p>
+                      )}
+                    </div>
+                  )}
+                  {polishResult && (
+                    <div>
+                      <p className="cardNote" style={{ marginBottom: "var(--space-3)" }}>
+                        {polishResult.keptCount === 0
+                          ? "No improvements found — the original text already matches the keywords."
+                          : `Kept ${polishResult.keptCount} of ${polishResult.lines.length} line${polishResult.lines.length === 1 ? "" : "s"}.`}
+                      </p>
+                      <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: "var(--space-3)" }}>
+                        {polishResult.lines.map((line, i) => {
+                          const undone = polishUndone.has(i);
+                          return (
+                            <li key={i} style={{ background: "var(--surface-2)", borderRadius: "var(--r-sm)", padding: "var(--space-3)" }}>
+                              <p style={{ margin: 0, fontSize: "var(--fs-sm)", color: "var(--text-subtle)", marginBottom: "var(--space-1)" }}>
+                                {line.kept && !undone ? "✓ improved" : "original"}
+                              </p>
+                              <p style={{ margin: 0 }}>{undone ? line.original : line.polished}</p>
+                              {line.kept && (
+                                <button
+                                  className="linkBtn"
+                                  style={{ marginTop: "var(--space-2)" }}
+                                  onClick={() =>
+                                    setPolishUndone((prev) => {
+                                      const next = new Set(prev);
+                                      if (next.has(i)) next.delete(i);
+                                      else next.add(i);
+                                      return next;
+                                    })
+                                  }
+                                >
+                                  {undone ? "Restore improvement" : "Undo"}
+                                </button>
+                              )}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                      <div style={{ display: "flex", gap: "var(--space-3)", marginTop: "var(--space-4)" }}>
+                        <Button onClick={() => { setPolishResult(null); setPolishUndone(new Set()); setPolishError(""); }}>
+                          Polish again
+                        </Button>
+                      </div>
+                    </div>
                   )}
                 </div>
               )}
