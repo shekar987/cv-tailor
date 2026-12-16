@@ -352,3 +352,29 @@ export function checkStar(answer: string): StarScore {
 
   return { check, parts, missing, label: "structure only, not content" };
 }
+
+function projectsToText(projects: unknown): string {
+  if (typeof projects === "string") return projects;
+  if (!projects || typeof projects !== "object") return "";
+  return Object.entries(projects as Record<string, unknown>)
+    .map(([name, bullets]) => {
+      const lines = Array.isArray(bullets) ? bullets.filter((item): item is string => typeof item === "string") : [];
+      return [name, ...lines].join("\n");
+    })
+    .join("\n");
+}
+
+// One tap on the result screen: questions from the CV and the job already on screen.
+export function practiceQuestionsForResult(input: {
+  jobDescription: string;
+  experience: string;
+  projects: unknown;
+  company?: string;
+}): FreeQuestion[] {
+  return buildFreeQuestions({
+    requirements: extractRequirements(input.jobDescription),
+    bullets: parseBulletsFromText(input.experience),
+    projectNames: extractProjectNames(projectsToText(input.projects)),
+    company: input.company,
+  });
+}
