@@ -228,6 +228,67 @@ test("a learning skill is taken out of the CV and the letter and does not block"
   assert.equal(end.blocking, false);
 });
 
+test("a learning skill on a tools line does not take the project tools with it", () => {
+  const cv = "SKILLS\nPython, SQL, Docker, AWS\nCurrently studying: Kubernetes, Kafka\nEXPERIENCE\nEngineer | Acme | 2022 – 2024\n• Built Python services.";
+  const levels: ClaimsRegistry = {
+    version: 1,
+    confirmedAt: "2026-12-16T00:00:00Z",
+    seededFrom: null,
+    skills: [
+      { name: "Python", level: "production", confirmed: true },
+      { name: "SQL", level: "project", confirmed: true },
+      { name: "Docker", level: "project", confirmed: true },
+      { name: "AWS", level: "project", confirmed: true },
+      { name: "Kubernetes", level: "learning", confirmed: true },
+      { name: "Kafka", level: "learning", confirmed: true },
+      { name: "RAG and knowledge retrieval", level: "project", confirmed: true },
+    ],
+  };
+  const end = (skills: string) =>
+    repairInvented(
+      doc({
+        summary: "Ships Python services.",
+        skills,
+        experience: "Engineer | Acme | 2022 – 2024\n• Built Python services.",
+        projects: {},
+        coverLetter: "Dear team,\nI build Python services.\nKind regards",
+      }),
+      levels,
+      [cv],
+      "Python services.",
+      [],
+      undefined,
+      cv
+    );
+  const tail = end("**Functional Competencies:** API design | Backend services\n**Technical Tools:** Python | SQL | Docker | AWS | Kubernetes");
+  assert.equal(
+    tail.sections.skills,
+    "**Functional Competencies:** API design | Backend services\n**Technical Tools:** Python | SQL | Docker | AWS"
+  );
+  const middle = end("**Technical Tools:** Python | Kubernetes | SQL | Docker");
+  assert.equal(middle.sections.skills, "**Technical Tools:** Python | SQL | Docker");
+  const two = end("**Technical Tools:** Python | SQL | Kubernetes | Kafka");
+  assert.equal(two.sections.skills, "**Technical Tools:** Python | SQL");
+  const summary = repairInvented(
+    doc({
+      summary: "Strong RAG pipelines and Kubernetes clusters.\nShips Python services.",
+      skills: "**Technical Tools:** Python",
+      experience: "Engineer | Acme | 2022 – 2024\n• Built Python services.",
+      projects: {},
+      coverLetter: "Dear team,\nI build Python services.\nKind regards",
+    }),
+    levels,
+    [cv],
+    "Python services.",
+    [],
+    undefined,
+    cv
+  );
+  assert.match(summary.sections.summary, /RAG/);
+  assert.doesNotMatch(summary.sections.summary, /Kubernetes/);
+  assert.match(summary.sections.summary, /Ships Python services/);
+});
+
 test("an invented figure loses only its clause, and an emptied job keeps a master bullet", () => {
   const cv = "EXPERIENCE\nEngineer | Acme | 2022 – 2024\n• Built Python APIs, cutting response time by 25%.";
   const mixed = doc({

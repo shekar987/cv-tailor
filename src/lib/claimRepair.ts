@@ -215,11 +215,20 @@ export function listRepairs(
   }
   const listed = [...items.values()];
   // Invented figures, tools the CV never shows, and skills the user is still
-  // learning are removed. Other placement rules stay for the writer.
+  // learning are removed. A line that also breaks a project placement rule
+  // must not hand those project skills to the trim: only the learning and
+  // absent skills (and the invented figures) stay on the item.
   const learningProblem = SKILL_RULE_TEXT.learning_anywhere;
   const kept =
     scope === "invented"
-      ? listed.filter((it) => it.figures.length > 0 || it.absent.length > 0 || it.problems.some((p) => p.includes(learningProblem)))
+      ? listed.flatMap((it) => {
+          const skills = it.skills.filter(
+            (sk) => it.absent.includes(sk) || it.problems.some((p) => p.startsWith(`${sk}:`) && p.includes(learningProblem))
+          );
+          if (it.figures.length === 0 && skills.length === 0) return [];
+          const problems = it.problems.filter((p) => it.figures.some((f) => p.includes(f)) || skills.some((sk) => p.startsWith(`${sk}:`)));
+          return [{ ...it, skills, problems }];
+        })
       : listed;
   return kept.map((it, i) => ({ ...it, id: `r${i + 1}` }));
 }
@@ -655,6 +664,14 @@ export function dropUntilClean(
         if (items.length === 0) break;
       }
     }
+    if (scope === "invented") {
+      const excised = exciseInventedSkills(cur, items);
+      if (excised !== cur) {
+        cur = excised;
+        items = listRepairs(cur, checkSections(cur, registry, sources, jd, grafts, shape), registry, shape, scope);
+        if (items.length === 0) break;
+      }
+    }
     const dropped = dropPass(cur, items);
     if (dropped.changes.length === 0) break;
     cur = dropped.sections;
@@ -728,6 +745,40 @@ function salvageFigureSentences(s: RepairSections, items: RepairItem[], cv: stri
     if (it.figures.length === 0) continue;
     const next = salvageSentence(it.sentence, it.figures, cv);
     if (!next || next === it.sentence) continue;
+    const applied = applyToSection(cur, it.section, it.sentence, next);
+    if (applied) cur = applied;
+  }
+  return cur;
+}
+
+// A prose sentence that names a skill we are keeping and a learning skill:
+// take out only the learning skill's words. Null when that does not leave a
+// clean sentence that no longer names it.
+function exciseSkills(sentence: string, skills: string[]): string | null {
+  let out = sentence;
+  const forms = [...new Set(skills.flatMap((sk) => [sk, ...distinctiveTokens(sk)]))].filter((f) => f.length >= 2).sort((a, b) => b.length - a.length);
+  for (const f of forms) out = out.replace(new RegExp(`\\b${esc(f)}\\b`, "gi"), "");
+  out = out
+    .replace(/\s{2,}/g, " ")
+    .replace(/\s+([,.;:])/g, "$1")
+    .replace(/\(\s*\)/g, "")
+    .replace(/,\s*,/g, ",")
+    .replace(/\s+\band\s+(?=[,.]|$)/gi, "")
+    .replace(/\band\s+and\b/gi, "and")
+    .replace(/^\s*(?:and|or|but)\s+/i, "")
+    .replace(/[,:;]\s*$/g, "")
+    .trim();
+  if (!/[.!?]$/.test(out) && /[.!?]$/.test(sentence.trim())) out += sentence.trim().slice(-1);
+  if (!out || isBrokenSentence(out) || skills.some((sk) => skillMentioned(out, sk))) return null;
+  return out;
+}
+
+function exciseInventedSkills(s: RepairSections, items: RepairItem[]): RepairSections {
+  let cur = s;
+  for (const it of items) {
+    if (it.figures.length > 0 || it.skills.length === 0) continue;
+    const next = exciseSkills(it.sentence, it.skills);
+    if (!next) continue;
     const applied = applyToSection(cur, it.section, it.sentence, next);
     if (applied) cur = applied;
   }
