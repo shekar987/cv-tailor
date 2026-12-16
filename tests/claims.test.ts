@@ -143,10 +143,10 @@ test("checkClaims: learning skills are caught through the matcher's variants; bl
   assert.equal(enforce.skillViolations[0].skill, "Kubernetes");
   assert.equal(enforce.skillViolations[0].level, "learning");
   assert.match(enforce.skillViolations[0].claim, /K8s clusters/);
-  assert.equal(enforce.blocking, true);
+  assert.equal(enforce.blocking, false, "a learning-skill placement rule does not block the download");
 
   const confirmed: ClaimsRegistry = { ...unconfirmed, confirmedAt: "2026-09-17T00:00:00Z", skills: unconfirmed.skills.map((s) => ({ ...s, confirmed: true })) };
-  assert.equal(checkClaims(out, confirmed, [cv]).blocking, true);
+  assert.equal(checkClaims(out, confirmed, [cv]).blocking, false);
   assert.equal(checkClaims([{ where: "cv", text: "Built Python tooling." }], confirmed, [cv]).blocking, false);
   // an absent figure blocks whenever levels exist; with no registry it only warns
   assert.equal(checkClaims([{ where: "cv", text: "Cut costs 35% with Python tooling" }], confirmed, [cv]).blocking, true);
@@ -184,7 +184,7 @@ React 19, Firebase
   assert.equal(asWork.skillViolations.length, 1);
   assert.equal(asWork.skillViolations[0].level, "project");
   assert.match(asWork.skillViolations[0].claim, /^written as work experience: "Built React dashboards/);
-  assert.equal(asWork.blocking, true);
+  assert.equal(asWork.blocking, true, "the figure 3 is not on the CV, so the download still waits for that removal");
   // Proficiency wording anywhere: a competency claim.
   for (const line of ["Proficient in React and Python.", "Two years' industry experience building React frontends.", "Strong React skills."]) {
     const c = checkClaims([{ where: "coverLetter", text: line }], registry, [cv]);
@@ -231,7 +231,7 @@ test("levels are enforced per section even when the master CV's own bullet carri
   assert.match(c.skillViolations.find((v) => v.skill === "RAG and knowledge retrieval")!.claim, /LLM\/RAG know/);
   assert.equal(byRule["LangChain"], "project_lead_tool", "third Technical Tool");
   assert.equal(byRule["LlamaIndex"], undefined, "tenth tool and under Projects is fine");
-  assert.equal(c.blocking, true);
+  assert.equal(c.blocking, false, "lead-tool and experience placement rules do not block the download");
   // Under Projects alone, the same skills pass.
   const ok = checkClaims([{ where: "cv", text: projects["0"][0], experience: "Full Stack Engineer | Northgate Systems | 2023\n• Shipped 20+ API modules.", skills: "**Technical Tools:** Python | FastAPI" }], registry, [master]);
   assert.deepEqual(ok.skillViolations, []);
@@ -530,6 +530,30 @@ test("a figure the posting spells out supports the same figure in digits (Softwi
 });
 
 // ── Seeding noise (30 Sep audit, Phase 3) ────────────────────────────────────
+
+test("a project skill in a placement entry does not block", () => {
+  const experience = "Software Engineering Placement | Northgate | Jun 2024 – Sep 2024\n• Built React dashboards for the team.";
+  const registry: ClaimsRegistry = {
+    version: 1,
+    confirmedAt: "2026-12-16T00:00:00Z",
+    seededFrom: null,
+    skills: [{ name: "React", level: "project", confirmed: true }],
+  };
+  const c = checkClaims([{ where: "cv", text: experience, experience }], registry, ["PROJECTS\nRideX\nReact"]);
+  assert.equal(c.skillViolations.some((v) => v.rule === "project_in_experience"), true, "a placement counts as work");
+  assert.equal(c.blocking, false);
+  const cv = `SKILLS
+React, Python
+INTERNSHIPS
+Software Intern | Acme | Jun 2024 – Sep 2024
+- Built dashboards in React.
+PROJECTS
+RideX
+Python, Firebase`;
+  const level = Object.fromEntries(seedClaimsFromCv(cv).skills.map((s) => [s.name, s.level]));
+  assert.equal(level["React"], "production", "an internship entry is work");
+  assert.notEqual(level["Python"], "learning");
+});
 
 test("re-read keeps a level the user set or confirmed", () => {
   const cv = `SKILLS

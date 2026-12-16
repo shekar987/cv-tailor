@@ -205,7 +205,7 @@ export function familiarText(cvText: string): string {
 
 export type CvSection = "skills" | "experience" | "projects" | "other";
 const SKILLS_HEADING_RE = /^(?:(?:technical|core|key)\s+)?(?:skills|competencies|technologies|tools|tech(?:nical)?\s+stack|toolkit)\b/i;
-const EXPERIENCE_HEADING_RE = /^(?:(?:work|professional|relevant)\s+)?(?:experience|employment(?:\s+history)?|work\s+history|career(?:\s+history)?)\b/i;
+const EXPERIENCE_HEADING_RE = /^(?:(?:work|professional|relevant)\s+)?(?:experience|employment(?:\s+history)?|work\s+history|career(?:\s+history)?|placements?|internships?|work\s+placements?|industrial\s+placements?)\b/i;
 const PROJECTS_HEADING_RE = /^(?:(?:personal|selected|key|side)\s+)?projects?\b|^portfolio\b/i;
 const TECH_LINE_PREFIX_RE = /^(?:tech(?:nologies)?|stack|tech\s+stack|built\s+with|tools)\s*:\s*/i;
 const LINK_LINE_RE = /^(?:live|github|demo|url|link|repo)\b|https?:\/\//i;
@@ -1035,9 +1035,15 @@ export function checkClaims(
     }
   }
 
-  // Blocking as soon as the registry has levels: a figure absent from the
-  // sources, or any skill claimed above its level.
-  const blocking = mode === "enforce" && (numberViolations.some((n) => n.kind === "absent" || n.kind === "combined") || skillViolations.length > 0);
+  // Invented figures and tools the CV never shows still block until they are
+  // removed. Placement rules (learning anywhere, a project skill in work
+  // including a placement or internship, competency wording, lead tools)
+  // are recorded for the writer and never block a download.
+  const placementRule = (rule: SkillRule) =>
+    rule === "learning_anywhere" || rule === "project_in_experience" || rule === "project_as_competency" || rule === "project_lead_tool";
+  const blocking =
+    mode === "enforce" &&
+    (numberViolations.some((n) => n.kind === "absent" || n.kind === "combined") || skillViolations.some((v) => !placementRule(v.rule)));
   return { mode, skillViolations, numberViolations, blocking };
 }
 
