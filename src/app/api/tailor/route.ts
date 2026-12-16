@@ -1590,17 +1590,15 @@ export async function POST(req: NextRequest) {
       if (!profErr && prof && prof.is_unlimited !== true) {
         const used = typeof prof.claude_tailors_used === "number" ? prof.claude_tailors_used : 0;
         if (used >= CLAUDE_LIFETIME_LIMIT) {
-          const own = await loadOwnOpenRouterKey(supabase, userId);
-          if (!own.error && !own.key) {
-            const smart = tailorPostWhenNoAiCredit({
-              isAdmin: false,
-              unlimited: false,
-              claudeUsed: used,
-              claudeLimit: CLAUDE_LIFETIME_LIMIT,
-              hasOwnKey: false,
-            });
-            if (smart) return NextResponse.json(smart.body, { status: smart.status });
-          }
+          // A stored key does not keep a non-admin on the AI path.
+          const smart = tailorPostWhenNoAiCredit({
+            isAdmin: false,
+            unlimited: false,
+            claudeUsed: used,
+            claudeLimit: CLAUDE_LIFETIME_LIMIT,
+            hasOwnKey: false,
+          });
+          if (smart) return NextResponse.json(smart.body, { status: smart.status });
         }
       }
     }
@@ -1673,12 +1671,14 @@ export async function POST(req: NextRequest) {
       const sharedFailure =
         err instanceof ProviderCreditError || (err instanceof ProviderRateLimitError && route.provider === "anthropic");
       if (sharedFailure && route.reason !== "own_key") {
-        const own = await loadOwnOpenRouterKey(supabase, userId);
+        const admin = isAdminEmail(email);
+        const own = admin ? await loadOwnOpenRouterKey(supabase, userId) : { key: null };
         const fb = chooseFallback({
           failedProvider: route.provider,
           routeReason: route.reason,
           ownKey: own.key,
           envOpenRouterKey: !!process.env.OPENROUTER_API_KEY,
+          isAdmin: admin,
         });
         if (fb) {
           const reason: FallbackReason = err instanceof ProviderCreditError ? "provider_credit" : "provider_limit";

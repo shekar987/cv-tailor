@@ -12,6 +12,69 @@ export type FallbackReason = "provider_credit" | "provider_limit";
 export type FallbackSource = "own_key" | "env_key";
 export type Fallback = { provider: "openrouter"; apiKeyOverride: string | undefined; source: FallbackSource };
 
+export type OwnKeyLookup = { key: string | null; error: "lookup" | "decrypt" | null; geminiOnly: boolean };
+
+// Once the free AI CVs are used. A non-admin never reaches "own_key", even
+// when a key is stored, and the denial does not name a key.
+export function routeWhenClaudeExhausted(
+  isAdmin: boolean,
+  own: OwnKeyLookup,
+  geminiOnlyMessage?: string,
+): { kind: "own_key" } | { kind: "deny"; status: number; body: Record<string, unknown> } {
+  if (!isAdmin) {
+    return {
+      kind: "deny",
+      status: 402,
+      body: {
+        error: "Your free AI CVs are used. Every CV from now on is free with Smart Match.",
+        errorType: "smart_match",
+      },
+    };
+  }
+  if (own.error === "lookup") {
+    return {
+      kind: "deny",
+      status: 503,
+      body: { error: "Couldn't check your saved API key just now. Please try again in a moment." },
+    };
+  }
+  if (!own.key) {
+    if (own.error === "decrypt") {
+      return {
+        kind: "deny",
+        status: 422,
+        body: {
+          error: "We could not read your saved API key. Go to Settings and enter it again.",
+          errorType: "key_decrypt_failed",
+        },
+      };
+    }
+    if (own.geminiOnly) {
+      return {
+        kind: "deny",
+        status: 402,
+        body: {
+          needsKeys: true,
+          error:
+            geminiOnlyMessage ??
+            "Your Gemini key cannot tailor a CV. Gemini's free plan allows 5 requests a minute and one CV needs 8. Add an OpenRouter key in Settings to continue.",
+          errorType: "needs_openrouter_key",
+        },
+      };
+    }
+    return {
+      kind: "deny",
+      status: 402,
+      body: {
+        needsKeys: true,
+        error: "You have used your 3 free tailored CVs. Add your own API key in Settings to continue.",
+        errorType: "needs_keys",
+      },
+    };
+  }
+  return { kind: "own_key" };
+}
+
 export function chooseFallback(a: {
   // The provider whose run just failed.
   failedProvider: string;
@@ -20,9 +83,12 @@ export function chooseFallback(a: {
   routeReason: "unlimited" | "ok" | "own_key";
   ownKey: string | null;
   envOpenRouterKey: boolean;
+  // FT-6B: source "own_key" only for the admin account. A non-admin never
+  // falls back onto a saved key.
+  isAdmin: boolean;
 }): Fallback | null {
   if (a.routeReason === "own_key" || a.failedProvider === "openrouter") return null;
-  if (a.ownKey) return { provider: "openrouter", apiKeyOverride: a.ownKey, source: "own_key" };
+  if (a.isAdmin && a.ownKey) return { provider: "openrouter", apiKeyOverride: a.ownKey, source: "own_key" };
   if (a.routeReason === "unlimited" && a.envOpenRouterKey) return { provider: "openrouter", apiKeyOverride: undefined, source: "env_key" };
   return null;
 }

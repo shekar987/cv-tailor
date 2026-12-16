@@ -431,10 +431,10 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
       case "needs_cv": return notice("Save your main CV first.", "The interviewer's questions are built from it.", "/customize", "Go to My CV →");
       case "needs_jd": return notice("Add the job description first.", "The interview is built from it. Paste it into this application in Applications, then come back.", "/applications", "Open your applications list →");
       case "needs_migration": return notice("Mock interviews aren't switched on yet.", error);
-      case "needs_keys": return notice("You have used your 3 free tailored CVs.", "Add your own API key to continue. It is free and takes about 2 minutes.", "/settings", "Add my API key →");
-      case "needs_openrouter_key": return notice("Your Gemini key cannot run a mock interview.", "After your free tailored CVs are used, a mock interview needs an OpenRouter key. Add one in Settings to continue.", "/settings", "Add an OpenRouter key →");
-      case "key_decrypt_failed": return notice("Please enter your API key again.", "Your saved key can no longer be read. Please go to Settings and replace it.", "/settings", "Go to Settings →");
-      case "user_key_limit": return notice("Your API key has reached today's limit.", "Its free quota resets daily — come back tomorrow to continue.");
+      case "needs_keys": return notice("Your free AI CVs are used.", "Every CV from now on is free with Smart Match. Free practice on this page checks the shape of your answer.");
+      case "needs_openrouter_key": return notice("Free practice is available.", "A mock interview that uses an AI CV is not available on this account. Free practice checks the shape of your answer.");
+      case "key_decrypt_failed": return notice("That could not be started.", "Free practice on this page is still available.");
+      case "user_key_limit": return notice("That's today's limit.", "Smart Match CVs are still free. Free practice on this page is still available.");
       default: return <div className="limitNotice" role="alert">{error}</div>;
     }
   }

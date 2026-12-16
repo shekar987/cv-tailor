@@ -59,6 +59,8 @@ import type { SeniorityFit } from "@/lib/seniority";
 import { isGraduateScheme, graduateSectionOrder } from "@/lib/graduateMode";
 import type { BulletChanges, RoleChanges } from "@/lib/bulletIds";
 import { fallbackNotice } from "@/lib/fallbackRoute";
+import { practiceQuestionsForResult, type FreeQuestion } from "@/lib/freePractice";
+import FreePractice from "../applications/[id]/interview/FreePractice";
 import { postingAgeDays } from "@/lib/postingAge";
 import { loadWorkspace, saveWorkspace } from "@/lib/workspace";
 import { writeJustSaved } from "@/lib/justSaved";
@@ -648,12 +650,10 @@ export default function Home() {
   // Saved, but the API had something to tell us (e.g. no CV snapshot column yet).
   const [appliedNotice, setAppliedNotice] = useState("");
 
-  // FT-2: free letter generator state (no AI, no credit)
+  // FT-2 / FT-6B: free letter is one tap. Company and role come from the job already read.
   const [freeLetterLoading, setFreeLetterLoading] = useState(false);
   const [freeLetterError, setFreeLetterError] = useState("");
-  const [freeLetterWhy, setFreeLetterWhy] = useState("");
-  const [freeLetterCompany, setFreeLetterCompany] = useState("");
-  const [freeLetterRole, setFreeLetterRole] = useState("");
+  const [freePracticeQuestions, setFreePracticeQuestions] = useState<FreeQuestion[] | null>(null);
 
   // Free-tier position for the usage chip. Null (load failed, signed out,
   // column blocked) hides the chip — quota display must never break the page.
@@ -766,16 +766,23 @@ export default function Home() {
 
       // The usage chip. Fire-and-forget: null just hides it.
       getUsage().then(setUsage);
-      // Key presence only. A failed read leaves Smart Match off, and /api/tailor
-      // still answers the no-key case itself.
-      supabase
-        .from("user_api_keys")
-        .select("provider")
-        .then(({ data, error }) => {
-          if (error || !Array.isArray(data)) return;
-          setHasOpenRouter(data.some((row) => row?.provider === "openrouter"));
+      // Admin key hints only. A non-admin gets 404: Smart Match is then known
+      // to be the path after the included AI CVs. A failed read leaves Smart
+      // Match off, and /api/tailor still answers that case itself.
+      fetch("/api/keys")
+        .then(async (res) => {
+          if (res.status === 404) {
+            setHasOpenRouter(false);
+            setOpenRouterKnown(true);
+            return;
+          }
+          if (!res.ok) return;
+          const payload = await res.json().catch(() => ({}));
+          const rows = Array.isArray(payload.keys) ? payload.keys : [];
+          setHasOpenRouter(rows.some((row: { provider?: string }) => row?.provider === "openrouter"));
           setOpenRouterKnown(true);
-        });
+        })
+        .catch(() => {});
 
       // Section order for rendering, resolved BEFORE the results are allowed
       // to render: a restored CV must not paint in the default order and then
@@ -1926,10 +1933,10 @@ export default function Home() {
         body: JSON.stringify({
           cvText: masterCvText,
           evidenceIds: Array.isArray(result.evidenceIds) ? result.evidenceIds.slice(0, 3) : [],
-          roleTitle: freeLetterRole || realValue(result.analysis?.role_title) || "",
-          companyName: freeLetterCompany || realValue(result.analysis?.company_name) || "",
+          roleTitle: realValue(result.analysis?.role_title) || "",
+          companyName: realValue(result.analysis?.company_name) || "",
           profileName: displayProfile?.name || "",
-          whyCompany: freeLetterWhy.trim() || null,
+          whyCompany: null,
           rtwStatement: null,
           template: "corporate",
         }),
@@ -1947,6 +1954,17 @@ export default function Home() {
     } finally {
       setFreeLetterLoading(false);
     }
+  }
+
+  function startFreePractice() {
+    if (!result) return;
+    const company = realValue(result.analysis?.company_name) || undefined;
+    setFreePracticeQuestions(practiceQuestionsForResult({
+      jobDescription: resultJd || jobDescription,
+      experience: result.experience ?? "",
+      projects: result.projects,
+      company,
+    }));
   }
 
   async function handleApplied(force = false) {
@@ -2769,12 +2787,8 @@ export default function Home() {
               </Card>
             )}
 
-            {/* ── Saved key unreadable — re-entry needed (e.g. after KEY_ENCRYPTION_SECRET rotation) ── */}
-            {/* ── The SHARED account has run out of credit ──
-                Not the user's fault and not fixable by retrying, but the app
-                has an answer: their own free OpenRouter key runs tailoring
-                instead. Found by the first real paid run on 2026-09-24, when
-                every tailor returned a bare "Tailoring failed". */}
+            {/* The shared AI service is down, or the free AI CVs are used.
+                Smart Match still tailors from the CV itself. */}
             {/* ── A contact detail that is not an address ("Gmail" printed as
                 the email on every CV, 17–22 Oct 2026): shown as soon as the
                 profile loads, and what a refused click points at. */}
@@ -2794,11 +2808,8 @@ export default function Home() {
               <div className="limitNotice" role="alert" data-provider-credit>
                 <div className="limitNotice__title">{errorStep === "pre-check" ? "The free check" : "Tailoring"} is temporarily unavailable.</div>
                 <div className="limitNotice__body">
-                  Our free AI service is not available right now. This is not a problem with your account, and it did not use one of your tailored CVs. Connect your own free AI account in Settings (you paste in its API key once) and {errorStep === "pre-check" ? "the free check and tailoring run" : "tailoring runs"} on it instead, straight away.
+                  Our free AI service is not available right now. This is not a problem with your account, and it did not use one of your tailored CVs. Smart Match can still tailor this CV for free.
                 </div>
-                <Button href="/settings" className="limitNotice__cta">
-                  Add my API key →
-                </Button>
                 <div style={{ marginTop: "var(--space-3)" }}>
                   <Button variant="secondary" onClick={runSmartMatch} disabled={loading}>
                     {loading ? "Matching…" : "Tailor free (Smart Match)"}
@@ -2810,26 +2821,19 @@ export default function Home() {
 
             {errorType === "key_decrypt_failed" && (
               <div className="limitNotice" role="alert">
-                <div className="limitNotice__title">Please enter your API key again.</div>
+                <div className="limitNotice__title">That could not be read.</div>
                 <div className="limitNotice__body">
-                  Your saved key can no longer be read. Please go to Settings and replace it.
+                  Smart Match can still tailor this CV for free.
                 </div>
-                <Button href="/settings" className="limitNotice__cta">
-                  Go to Settings →
-                </Button>
               </div>
             )}
 
-            {/* ── Free tailors used up — no keys saved yet ── */}
             {errorType === "needs_keys" && (
               <div className="limitNotice" role="alert">
-                <div className="limitNotice__title">You have used your 3 free tailored CVs.</div>
+                <div className="limitNotice__title">Your free AI CVs are used.</div>
                 <div className="limitNotice__body">
-                  Add your own API key to continue. It is free and takes about 2 minutes.
+                  Every CV from now on is free with Smart Match.
                 </div>
-                <Button href="/settings" className="limitNotice__cta">
-                  Add my API key →
-                </Button>
                 <div style={{ marginTop: "var(--space-3)" }}>
                   <Button variant="secondary" onClick={runSmartMatch} disabled={loading}>
                     {loading ? "Matching…" : "Tailor free (Smart Match)"}
@@ -2842,25 +2846,18 @@ export default function Home() {
             {/* ── Has a Gemini key, but Gemini can't complete a run ── */}
             {errorType === "needs_openrouter_key" && (
               <div className="limitNotice" role="alert">
-                <div className="limitNotice__title">Your Gemini key cannot tailor a CV.</div>
+                <div className="limitNotice__title">This CV can be tailored free.</div>
                 <div className="limitNotice__body">
-                  Gemini&apos;s free plan allows 5 requests a minute. Tailoring one CV needs 8, so it cannot finish. Add an OpenRouter key in Settings instead.
+                  Smart Match reorders your own CV for this job. Nothing is added or invented.
                 </div>
-                <Button href="/settings" className="limitNotice__cta">
-                  Add an OpenRouter key →
-                </Button>
               </div>
             )}
 
-            {/* ── User's own key quota exhausted ── */}
             {errorType === "user_key_limit" && (
               <div className="limitNotice" role="alert">
-                <div className="limitNotice__title">Your API key has reached today&apos;s limit.</div>
+                <div className="limitNotice__title">That&apos;s today&apos;s limit.</div>
                 <div className="limitNotice__body">
-                  {error || "The free limit on your key starts again each day. Try again tomorrow."}
-                </div>
-                <div className="limitNotice__body">
-                  A subscription plan with higher limits is on the way.
+                  Smart Match CVs are still free.
                 </div>
               </div>
             )}
@@ -3478,46 +3475,34 @@ export default function Home() {
                   <p className="cardNote" style={{ marginBottom: "var(--space-4)" }}>
                     Built only from your CV. Nothing invented.
                   </p>
-                  <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-3)" }}>
-                    <FormField label="Company">
-                      <Input
-                        value={freeLetterCompany || realValue(result.analysis?.company_name) || ""}
-                        onChange={(e) => setFreeLetterCompany(e.target.value)}
-                        placeholder="Company name"
-                        maxLength={100}
-                      />
-                    </FormField>
-                    <FormField label="Role title">
-                      <Input
-                        value={freeLetterRole || realValue(result.analysis?.role_title) || ""}
-                        onChange={(e) => setFreeLetterRole(e.target.value)}
-                        placeholder="Role title"
-                        maxLength={100}
-                      />
-                    </FormField>
-                    <FormField label="Why this company? (optional)">
-                      <Textarea
-                        value={freeLetterWhy}
-                        onChange={(e) => setFreeLetterWhy(e.target.value)}
-                        placeholder="One or two sentences about why this company appeals to you."
-                        maxLength={400}
-                        rows={3}
-                      />
-                    </FormField>
-                    {freeLetterError && (
-                      <StatusText tone="error">{freeLetterError}</StatusText>
-                    )}
-                    <Button
-                      onClick={runFreeLetter}
-                      disabled={freeLetterLoading}
-                    >
+                  {freeLetterError && (
+                    <StatusText tone="error">{freeLetterError}</StatusText>
+                  )}
+                  <div className="actions">
+                    <Button onClick={runFreeLetter} disabled={freeLetterLoading} data-letter-smart>
                       {freeLetterLoading ? "Writing…" : "Write letter free"}
+                    </Button>
+                    <Button variant="secondary" onClick={startFreePractice} data-free-practice>
+                      Practice interview free
                     </Button>
                   </div>
                 </div>
               )}
+              {freePracticeQuestions && (
+                <FreePractice
+                  questions={freePracticeQuestions}
+                  company={realValue(result.analysis?.company_name) || undefined}
+                  onDone={() => setFreePracticeQuestions(null)}
+                  startImmediately
+                />
+              )}
               {result.coverLetter && (
                 <>
+                  <div className="actions">
+                    <Button variant="secondary" onClick={startFreePractice} data-free-practice>
+                      Practice interview free
+                    </Button>
+                  </div>
                   <h2 className="clHeading">Cover Letter</h2>
                   <CoverLetterPreview
                     key={previewKey}
