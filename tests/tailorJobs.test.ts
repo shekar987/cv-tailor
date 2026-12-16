@@ -98,7 +98,7 @@ test("the cost counter totals only done rows, in GBP", () => {
   assert.equal(formatGbp(0.07), "£0.07");
   assert.equal(formatGbp(Number.NaN), "£0.00");
   assert.equal(engineLabel("local"), "Local (free)");
-  assert.equal(engineLabel("premium"), "Premium (uses your key)");
+  assert.equal(engineLabel("premium"), "Premium (included AI)");
 });
 
 test("queue round trip (logic): input → worker output → verified result", () => {
