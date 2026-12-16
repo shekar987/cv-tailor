@@ -315,7 +315,7 @@ MSc Computer Science — University of Hartwell`;
   const lv = Object.fromEntries(withModel.skills.map((s) => [s.name, s.level]));
   assert.equal(lv["Docker"], "project");
   assert.equal(lv["Python"], "production");
-  assert.equal(lv["Terraform"], "learning");
+  assert.equal(lv["Terraform"], "project", "a learning guess is not learning unless the CV says studying");
   assert.deepEqual(seedClaimsFromCv("").skills, []);
   // A CV with no headings: an inline "Skills:" line is the skills section and
   // the rest is its work history.
@@ -530,6 +530,45 @@ test("a figure the posting spells out supports the same figure in digits (Softwi
 });
 
 // ── Seeding noise (30 Sep audit, Phase 3) ────────────────────────────────────
+
+test("own-CV skills never default to learning", () => {
+  const cv = `SKILLS
+CI/CD, Problem Solving, Technical Documentation, Feature Development, Production Support, System Design
+Familiar with: Excel, Copilot
+Currently studying: Kubernetes
+
+EXPERIENCE
+Engineer | Acme | 2023 – 2024
+- Built the release pipeline with CI/CD and owned Problem Solving for live incidents.
+
+PROJECTS
+Widget
+React, TypeScript, System Design`;
+  const seed = seedClaimsFromCv(cv, [
+    { name: "CI/CD", level: "learning" },
+    { name: "Problem Solving", level: "learning" },
+    { name: "Technical Documentation", level: "learning" },
+    { name: "Terraform", level: "learning" },
+  ]);
+  const level = Object.fromEntries(seed.skills.map((s) => [s.name, s.level]));
+  assert.equal(level["CI/CD"], "production", "a job entry shows it");
+  assert.equal(level["Problem Solving"], "production");
+  assert.equal(level["Technical Documentation"], "project");
+  assert.equal(level["Feature Development"], "project");
+  assert.equal(level["Production Support"], "project");
+  assert.equal(level["System Design"], "project");
+  assert.equal(level["Excel"], "familiar");
+  assert.equal(level["Copilot"], "familiar");
+  assert.equal(level["Kubernetes"], "learning", "currently studying still means learning");
+  assert.equal(level["Terraform"], "project", "not printed as studying");
+  for (const name of ["CI/CD", "Problem Solving", "Technical Documentation", "Excel", "Copilot", "System Design"]) {
+    assert.notEqual(level[name], "learning", name);
+  }
+  const block = renderClaimsBlock(seed);
+  assert.match(block, /FAMILIAR[^\n]*Excel/);
+  assert.match(block, /LEARNING - FORBIDDEN[^\n]*Kubernetes/);
+  assert.doesNotMatch(block, /FAMILIAR[^\n]*Kubernetes/);
+});
 
 test("seed: a link written as an item is not a skill; a plural glued to the next word is two; one skill per line seeds", () => {
   const cv = `SKILLS

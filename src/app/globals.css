@@ -1509,6 +1509,7 @@ textarea { resize: vertical; min-height: 96px; }
   transition: transform var(--duration-fast) var(--ease), opacity var(--duration-fast) var(--ease);
 }
 .claimChip.production { color: var(--success); border-color: var(--success-border); background: var(--success-dim); }
+.claimChip.familiar { color: var(--amber); border-color: var(--amber-border); background: var(--amber-dim); }
 .claimChip.learning { color: var(--danger); border-color: var(--danger-border); background: var(--danger-dim); text-decoration: line-through; }
 .claimChip.unconfirmed { border-style: dashed; }
 span.claimChip { cursor: default; }

@@ -26,7 +26,7 @@ import { FLAT_SKILLS, type SkillsShape } from "./formatStyles/ids.ts";
 import { parseSkillsBlock, toolItems, toolLines, writeToolLines, addToolItem } from "./skillsLines.ts";
 import { unglue } from "./textRuns.ts";
 
-export type ClaimLevel = "production" | "project" | "learning";
+export type ClaimLevel = "production" | "project" | "familiar" | "learning";
 export type ClaimSkill = { name: string; level: ClaimLevel; confirmed: boolean };
 export type ClaimsRegistry = {
   version: 1;
@@ -41,7 +41,7 @@ export type ClaimMode = "warn" | "enforce";
 
 export const MAX_CLAIM_SKILLS = 80;
 export const MAX_SKILL_NAME = 60;
-const LEVELS: readonly ClaimLevel[] = ["production", "project", "learning"];
+const LEVELS: readonly ClaimLevel[] = ["production", "project", "familiar", "learning"];
 
 // ── Registry shape ───────────────────────────────────────────────────────────
 
@@ -141,12 +141,15 @@ export function cvFingerprint(text: string): string {
 
 // ── Seeding and merging ──────────────────────────────────────────────────────
 
-// Lines of the CV that describe skills still being learned. Any skill named
-// on one of them is `learning`, whatever the model guessed — the CV's own
-// framing wins.
-const LEARNING_LINE_RE =
-  /\b(?:currently\s+(?:studying|learning|developing|exploring)|learning|studying|familiar\s+with|exposure\s+to|coursework|basic\s+(?:knowledge|understanding)|beginner|self[- ]teaching|reading\s+up\s+on|working\s+towards|in\s+progress)\b/i;
-const LEARNING_HEADING_RE = /^\s*(?:currently\s+)?(?:studying|learning|developing)\b[^a-z]*$/i;
+// Lines that say a skill is still being learned. Only "currently studying",
+// "currently learning", "studying", or a "Learning:" label — not "familiar
+// with", "exposure to", "coursework" or "basic". A skill printed in the
+// skills, experience or projects sections never defaults to learning.
+const LEARNING_LINE_RE = /\b(?:currently\s+(?:studying|learning)|studying)\b|\blearning\s*:/i;
+const LEARNING_HEADING_RE = /^\s*(?:currently\s+)?(?:studying|learning)\b[^a-z]*$/i;
+// "Familiar with" is its own display group, not learning and not a ban.
+const FAMILIAR_LINE_RE = /\bfamiliar\s+with\b/i;
+const FAMILIAR_HEADING_RE = /^\s*familiar\s+with\b[^a-z]*$/i;
 const HEADING_RE = /^\s*(?:[A-Z][A-Z\s&/-]{2,40}|[A-Z][\w\s&/-]{2,40}):?\s*$/;
 
 // "Machine Learning (NPTEL)", "Deep Learning" and the like are subjects, not
@@ -166,6 +169,25 @@ export function learningText(cvText: string): string {
       continue;
     }
     if (underLearningHeading || LEARNING_LINE_RE.test(t)) out.push(t);
+  }
+  return out.join("\n");
+}
+
+// Lines that say "familiar with". Skills named there are the familiar group
+// unless a job entry already shows them (that stays production).
+export function familiarText(cvText: string): string {
+  const lines = (cvText || "").split(/\r?\n/);
+  const out: string[] = [];
+  let underFamiliarHeading = false;
+  for (const line of lines) {
+    const t = line.trim();
+    if (!t) continue;
+    if (HEADING_RE.test(t) && t.length <= 45) {
+      underFamiliarHeading = FAMILIAR_HEADING_RE.test(t);
+      if (underFamiliarHeading) out.push(t);
+      continue;
+    }
+    if (underFamiliarHeading || FAMILIAR_LINE_RE.test(t)) out.push(t);
   }
   return out.join("\n");
 }
@@ -333,16 +355,33 @@ export function seedClaimsFromCv(cvText: string, modelGuesses: { name: string; l
     if (!k || seen.has(k)) continue;
     seen.add(k);
     const evidenced = experience && matchAtsKeywords(experience, [g.name]).matched > 0;
-    extra.push({ name: g.name, level: g.level === "learning" ? "learning" : evidenced ? "production" : "project" });
+    // A model's "learning" guess is not evidence. Studying language is applied
+    // in seedClaims, and only to a skill the CV does not already show in a job.
+    extra.push({ name: g.name, level: evidenced ? "production" : "project" });
   }
-  return seedClaims(cvText, [...det, ...extra]);
+  const seeded = seedClaims(cvText, [...det, ...extra]);
+  // A job entry wins over a studying line: the skill was used at work.
+  if (!experience) return seeded;
+  return {
+    ...seeded,
+    skills: seeded.skills.map((s) => (matchAtsKeywords(experience, [s.name]).matched > 0 ? { ...s, level: "production" as const } : s)),
+  };
 }
 
 export function seedClaims(cvText: string, guesses: { name: string; level: ClaimLevel }[]): ClaimsRegistry {
   const learning = learningText(cvText);
+  const familiar = familiarText(cvText);
   const skills: ClaimSkill[] = normalizeSkillGuesses(guesses).map((g) => {
     const onLearningLine = learning ? matchAtsKeywords(learning, [g.name]).matched > 0 : false;
-    return { name: g.name, level: onLearningLine ? "learning" : g.level, confirmed: false };
+    const onFamiliarLine = familiar ? matchAtsKeywords(familiar, [g.name]).matched > 0 : false;
+    // Studying language overrides a guess. A learning guess with no such line
+    // is not learning. "Familiar with" is its own group, unless the caller
+    // already evidenced production use.
+    let level = g.level;
+    if (onLearningLine) level = "learning";
+    else if (level === "learning") level = "project";
+    else if (onFamiliarLine && level !== "production") level = "familiar";
+    return { name: g.name, level, confirmed: false };
   });
   return { version: 1, skills, confirmedAt: null, seededFrom: cvFingerprint(cvText) };
 }
@@ -373,7 +412,7 @@ const NEVER_REFUSE =
   "A job asking for a forbidden or absent skill is NOT a reason to refuse, apologise, or write commentary about the gap - leave that skill out, do not mention that it is being studied, and lead with the candidate's genuine strengths. Output only the section requested, always.";
 
 export const DEFAULT_CLAIMS_BLOCK =
-  `- FORBIDDEN: any skill the master CV lists under a "currently studying", "learning", "familiar with", "exposure to" or similar heading or phrase - omit it entirely, in every section and in the cover letter. Never present a personal-project skill as work experience.
+  `- FORBIDDEN: any skill the master CV lists under "currently studying" or "currently learning" - omit it entirely, in every section and in the cover letter. A skill the CV marks "familiar with" may be listed in the skills section; do not describe it as years of production use. Never present a personal-project skill as paid work experience.
 - ${NEVER_REFUSE}`;
 
 // A model step that answered with a refusal or meta-commentary instead of
@@ -390,6 +429,7 @@ export function renderClaimsBlock(r: ClaimsRegistry | null | undefined): string 
   const list = (level: ClaimLevel) => r.skills.filter((s) => s.level === level).map((s) => s.name);
   const production = list("production");
   const project = list("project");
+  const familiar = list("familiar");
   const learning = list("learning");
   const lines = [
     "CLAIMS REGISTRY - the candidate's own statement of what each skill can honestly be called. It is checked deterministically after you write:",
@@ -398,6 +438,10 @@ export function renderClaimsBlock(r: ClaimsRegistry | null | undefined): string 
   if (project.length)
     lines.push(
       `- PROJECT-ONLY (built in personal projects; write "built <project> with X" or list it under that project - NEVER "proficient in X", "experienced with X", "X years of X"): ${project.join(", ")}`
+    );
+  if (familiar.length)
+    lines.push(
+      `- FAMILIAR (the CV says "familiar with"; list it in the skills section; do not describe it as years of production use): ${familiar.join(", ")}`
     );
   if (learning.length)
     lines.push(
