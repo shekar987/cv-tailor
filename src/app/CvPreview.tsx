@@ -85,16 +85,9 @@ type CvPreviewProps = {
   // Eligibility is loaded but the right-to-work answer is not given: the
   // block asks for it instead of showing nothing.
   rightToWorkUnset?: boolean;
-  // "Fix it" beside the blocked Download (the claims repair, /api/fix-claims).
-  // Plain flags only: the button carries data-fix-claims and the PAGE handles
-  // its click on the wrapper it already listens on, so no callback prop
-  // defeats the memo that keeps inline edits alive.
-  fixClaimsAvailable?: boolean;
-  fixingClaims?: boolean;
   // "I applied. Save to Applications" beside Download CV, outlined since Chunk 28
   // (Download CV is the filled action: a new user downloads first). Plain values
-  // only, for the same reason as Fix it — the page handles the click on its
-  // wrapper ([data-applied]).
+  // only — the page handles the click on its wrapper ([data-applied]).
   appliedLabel?: string;
   appliedDisabled?: boolean;
   appliedTitle?: string;
@@ -133,7 +126,7 @@ export type CvPreviewHandle = {
 };
 
 const CvPreview = React.forwardRef<CvPreviewHandle, CvPreviewProps>(function CvPreview(
-  { data, profile, fileBaseName = "CV", sectionOrder, downloadsDisabled = false, downloadsDisabledReason, rightToWorkForForms = "", rightToWorkUnset = false, targetPages = 2, fixClaimsAvailable = false, fixingClaims = false, appliedLabel, appliedDisabled = false, appliedTitle, trackerHref, newJobLabel, pagesNote, pagesWarn = false, formatStyle = "ukji" },
+  { data, profile, fileBaseName = "CV", sectionOrder, downloadsDisabled = false, downloadsDisabledReason, rightToWorkForForms = "", rightToWorkUnset = false, targetPages = 2, appliedLabel, appliedDisabled = false, appliedTitle, trackerHref, newJobLabel, pagesNote, pagesWarn = false, formatStyle = "ukji" },
   fwdRef
 ) {
   const order = resolveSectionOrder(sectionOrder);
@@ -712,12 +705,7 @@ const CvPreview = React.forwardRef<CvPreviewHandle, CvPreviewProps>(function CvP
   return (
     <div className="cvDocWrap">
       <div className="cvActions">
-        <DownloadButton label="Download CV" primary={!(downloadsDisabled && fixClaimsAvailable)} onPdf={downloadPdf} onWord={downloadWord} busy={busy} disabled={downloadsDisabled} disabledReason={downloadsDisabledReason || "Fix the flagged claims first"} />
-        {downloadsDisabled && fixClaimsAvailable && (
-          <Button type="button" data-fix-claims disabled={fixingClaims} aria-busy={fixingClaims || undefined}>
-            {fixingClaims ? "Fixing…" : "Fix it"}
-          </Button>
-        )}
+        <DownloadButton label="Download CV" primary onPdf={downloadPdf} onWord={downloadWord} busy={busy} disabled={downloadsDisabled} disabledReason={downloadsDisabledReason || "Download isn't available yet"} />
         {trackerHref ? (
           <Button href={trackerHref} variant="secondary" aria-label={`${(appliedLabel ?? "Saved to Applications").replace(/\s*✓$/, "")}. Open this application on Applications.`} data-applied-link>
             {appliedLabel ?? "Saved to Applications ✓"}

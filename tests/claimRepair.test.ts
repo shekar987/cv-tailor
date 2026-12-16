@@ -15,6 +15,7 @@ import {
   applyModelEdits,
   replacementPasses,
   dropUntilClean,
+  repairInvented,
   replaceSentence,
   locate,
   rebold,
@@ -166,6 +167,18 @@ test("drop: what no trim or rewrite fixed is removed, so the check always ends c
   assert.equal(out.sections.summary, "Ships production services in Python.");
   assert.equal(out.sections.coverLetter, "Dear team,\nI build production services in Python.\nKind regards");
   assert.ok(out.changes.some((c) => c.how === "removed" && c.section === "coverLetter"));
+});
+
+test("an invented 40% is removed without a button", () => {
+  const s = doc({ summary: "Backend engineer who cut review time by 40%.\nShips production services in Python." });
+  const out = repairInvented(s, registry, [MASTER], JD, [], undefined, MASTER);
+  assert.ok(!/40%/.test(out.sections.summary));
+  assert.match(out.sections.summary, /Ships production services in Python/);
+  assert.equal(out.leftOut.length, 1);
+  assert.equal(out.leftOut[0].item, "40%");
+  assert.equal(out.leftOut[0].reason, "This figure is not in your CV");
+  // A project skill in Experience is a placement rule, not an invented fact, so it stays.
+  assert.match(out.sections.experience, /LLM\/RAG/);
 });
 
 test("a figure absent from the master CV is listed with the figure and left to the model, then dropped", () => {

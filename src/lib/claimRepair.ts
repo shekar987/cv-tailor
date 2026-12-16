@@ -139,7 +139,15 @@ function isToolLine(line: string, shape: SkillsShape): boolean {
 // sentence that breaks any rule for a flagged skill is listed at once, so one
 // repair round (and one model call) covers them all. A sentence named by
 // several problems is one item.
-export function listRepairs(s: RepairSections, check: ClaimCheck, registry?: ClaimsRegistry | null, shape: SkillsShape = FLAT_SKILLS): RepairItem[] {
+export type RepairScope = "all" | "invented";
+
+export function listRepairs(
+  s: RepairSections,
+  check: ClaimCheck,
+  registry?: ClaimsRegistry | null,
+  shape: SkillsShape = FLAT_SKILLS,
+  scope: RepairScope = "all"
+): RepairItem[] {
   const registered = registryMentions(registry);
   const items = new Map<string, RepairItem>();
   const add = (section: RepairSection, sentence: string, problem: string, skill?: string, figure?: string, absent = false) => {
@@ -205,7 +213,11 @@ export function listRepairs(s: RepairSections, check: ClaimCheck, registry?: Cla
       }
     }
   }
-  return [...items.values()].map((it, i) => ({ ...it, id: `r${i + 1}` }));
+  const listed = [...items.values()];
+  // Placement rules (learning / project level) stay for the writer. The
+  // automatic repair only removes invented figures and tools the CV never shows.
+  const kept = scope === "invented" ? listed.filter((it) => it.figures.length > 0 || it.absent.length > 0) : listed;
+  return kept.map((it, i) => ({ ...it, id: `r${i + 1}` }));
 }
 
 // ── Locating a sentence in the section text ──────────────────────────────────
@@ -484,12 +496,13 @@ export function surgicalUntilStable(
   sources: (string | null | undefined)[],
   jd: string,
   grafts: GraftRule[] = [],
-  shape: SkillsShape = FLAT_SKILLS
+  shape: SkillsShape = FLAT_SKILLS,
+  scope: RepairScope = "all"
 ): { sections: RepairSections; changes: RepairChange[] } {
   let cur = s;
   const changes: RepairChange[] = [];
   for (let round = 0; round < 4; round++) {
-    const pass = surgicalPass(cur, listRepairs(cur, checkSections(cur, registry, sources, jd, grafts, shape), registry, shape), registry, shape);
+    const pass = surgicalPass(cur, listRepairs(cur, checkSections(cur, registry, sources, jd, grafts, shape), registry, shape, scope), registry, shape);
     if (pass.changes.length === 0) break;
     cur = pass.sections;
     changes.push(...pass.changes);
@@ -601,15 +614,16 @@ export function dropUntilClean(
   sources: (string | null | undefined)[],
   jd: string,
   grafts: GraftRule[] = [],
-  shape: SkillsShape = FLAT_SKILLS
+  shape: SkillsShape = FLAT_SKILLS,
+  scope: RepairScope = "all"
 ): { sections: RepairSections; changes: RepairChange[] } {
   let cur = s;
   const changes: RepairChange[] = [];
   for (let round = 0; round < 6; round++) {
-    const trimmed = surgicalUntilStable(cur, registry, sources, jd, grafts, shape);
+    const trimmed = surgicalUntilStable(cur, registry, sources, jd, grafts, shape, scope);
     cur = trimmed.sections;
     changes.push(...trimmed.changes);
-    const items = listRepairs(cur, checkSections(cur, registry, sources, jd, grafts, shape), registry, shape);
+    const items = listRepairs(cur, checkSections(cur, registry, sources, jd, grafts, shape), registry, shape, scope);
     if (items.length === 0) break;
     const dropped = dropPass(cur, items);
     if (dropped.changes.length === 0) break;
@@ -617,4 +631,51 @@ export function dropUntilClean(
     changes.push(...dropped.changes);
   }
   return { sections: cur, changes };
+}
+
+export type LeftOutClaim = { item: string; reason: string; cvLine: string | null };
+
+const CLOSE_STOP = new Set([
+  "with", "from", "that", "this", "your", "have", "been", "were", "they", "their", "into", "about", "after", "before",
+  "while", "which", "when", "where", "than", "then", "also", "only", "just", "over", "under", "and", "the", "for",
+  "you", "our", "not", "but", "are", "was", "has", "had", "using", "used",
+]);
+
+// The closest line of the user's own CV, or null when nothing in it mentions this.
+export function closestCvLine(cv: string, needle: string): string | null {
+  const words = [...new Set((needle || "").toLowerCase().split(/[^a-z0-9+#]+/).filter((w) => w.length >= 4 && !CLOSE_STOP.has(w)))];
+  if (words.length === 0) return null;
+  let best: { line: string; score: number } | null = null;
+  for (const raw of (cv || "").split(/\r?\n/)) {
+    const line = raw.trim().replace(/^[•▪●◦\-*]\s+/, "");
+    if (line.length < 8) continue;
+    const hay = line.toLowerCase();
+    let score = 0;
+    for (const w of words) if (hay.includes(w)) score++;
+    if (score === 0) continue;
+    if (!best || score > best.score) best = { line, score };
+  }
+  if (!best || best.score < 2) return null;
+  return best.line;
+}
+
+// Last step of a tailor: remove invented figures and tools the CV never shows.
+// Placement rules are left for the writer. Each removal is one quiet line.
+export function repairInvented(
+  s: RepairSections,
+  registry: ClaimsRegistry | null,
+  sources: (string | null | undefined)[],
+  jd: string,
+  grafts: GraftRule[] = [],
+  shape: SkillsShape = FLAT_SKILLS,
+  cvText = ""
+): { sections: RepairSections; leftOut: LeftOutClaim[] } {
+  const before = listRepairs(s, checkSections(s, registry, sources, jd, grafts, shape), registry, shape, "invented");
+  const cleaned = dropUntilClean(s, registry, sources, jd, grafts, shape, "invented");
+  const leftOut: LeftOutClaim[] = before.map((it) => {
+    const item = it.figures[0] || it.absent[0] || it.skills[0] || it.sentence.slice(0, 80);
+    const reason = it.figures.length > 0 ? "This figure is not in your CV" : "Your CV does not show this";
+    return { item, reason, cvLine: closestCvLine(cvText, `${item} ${it.sentence}`) };
+  });
+  return { sections: cleaned.sections, leftOut };
 }

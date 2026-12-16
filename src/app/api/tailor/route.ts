@@ -69,7 +69,9 @@ import {
   applyModelEdits,
   replacementPasses,
   applyToSection,
+  repairInvented,
   type RepairSections,
+  type LeftOutClaim,
 } from "@/lib/claimRepair";
 import { buildEvidenceMap, renderEvidenceBlock, graftRules, poolCoverageBlock, projectFacts } from "@/lib/evidenceMap";
 import {
@@ -542,14 +544,14 @@ async function runPipeline(opts: {
       // Exact trims (lib/claimRepair): only the flagged words go — "LLM/RAG"
       // → "LLM", a list item — so every other word, figure and outcome
       // stays. A fast (OpenRouter) run gets these too.
-      const t = surgicalUntilStable(asSections(), registry, sources, jd, grafts, style.skills);
+      const t = surgicalUntilStable(asSections(), registry, sources, jd, grafts, style.skills, "invented");
       if (t.changes.length > 0) {
         write(t.sections);
         claimFix.trimmed = t.changes.map((c) => c.after);
       }
       // One rewrite call for what a trim cannot fix, each sentence accepted
       // only when it passes the check on its own and keeps the role title.
-      const items = listRepairs(asSections(), checkSections(asSections(), registry, sources, jd, grafts, style.skills), registry, style.skills);
+      const items = listRepairs(asSections(), checkSections(asSections(), registry, sources, jd, grafts, style.skills), registry, style.skills, "invented");
       if (!fast && items.length > 0) {
         const a = (analysis && typeof analysis === "object" ? analysis : {}) as Record<string, unknown>;
         const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").slice(0, 30) : []);
@@ -570,7 +572,7 @@ async function runPipeline(opts: {
           claimFix.rewritten = applied.changes.map((c) => c.section);
         }
       }
-      claimFix.remaining = listRepairs(asSections(), checkSections(asSections(), registry, sources, jd, grafts, style.skills), registry, style.skills).length;
+      claimFix.remaining = listRepairs(asSections(), checkSections(asSections(), registry, sources, jd, grafts, style.skills), registry, style.skills, "invented").length;
     } catch (e) {
       console.error("Claims repair pass failed:", e instanceof Error ? e.message : String(e));
     }
@@ -1317,7 +1319,7 @@ async function runPipeline(opts: {
   // function on the edited preview. The letter may quote the posting's own
   // facts about the company; the CV may not, so only the letter gets the JD
   // as a source.
-  const claimCheck = checkClaims(
+  let claimCheck = checkClaims(
     [
       { where: "cv", text: finalText, experience: finalSections.experience, skills: finalSections.skills, skillsShape: style.skills },
       { where: "coverLetter", text: typeof coverLetter === "string" ? coverLetter : "", extraSources: [jd] },
@@ -1366,6 +1368,45 @@ async function runPipeline(opts: {
   if (typeof experienceFinal === "string") experienceFinal = gateResult.sections.experience;
   if (typeof coverLetter === "string") coverLetter = gateResult.sections.coverLetter;
 
+  // Last step, before the preview: remove invented figures and tools the CV
+  // never shows. Placement rules are not stripped here. Nothing is left that
+  // still states an invented fact.
+  let claimsLeftOut: LeftOutClaim[] = [];
+  try {
+    const finished: RepairSections = {
+      summary: typeof summary === "string" ? summary : "",
+      skills: typeof skillsFinal === "string" ? skillsFinal : "",
+      experience: typeof experienceFinal === "string" ? experienceFinal : "",
+      projects: projectsFinal && typeof projectsFinal === "object" ? (projectsFinal as Record<string, string[]>) : {},
+      coverLetter: typeof coverLetter === "string" ? coverLetter : "",
+    };
+    const repaired = repairInvented(finished, claims ?? null, [cv, projectsPool], jd, grafts, style.skills, cv);
+    summary = repaired.sections.summary;
+    if (typeof skillsFinal === "string") skillsFinal = repaired.sections.skills;
+    if (typeof experienceFinal === "string") experienceFinal = repaired.sections.experience;
+    if (projectsFinal && typeof projectsFinal === "object") {
+      projectsFinal = repaired.sections.projects;
+      if (projectsPool) selectedFinal = selectedFinal.map((p, i) => ({ ...p, bullets: repaired.sections.projects[String(i)] ?? p.bullets }));
+    }
+    if (typeof coverLetter === "string") coverLetter = repaired.sections.coverLetter;
+    claimsLeftOut = repaired.leftOut;
+    const repairedText = tailoredSectionsText(
+      { summary, skills: skillsFinal, experience: experienceFinal, projects: projectsFinal },
+      style.skills
+    );
+    claimCheck = checkClaims(
+      [
+        { where: "cv", text: repairedText, experience: experienceFinal, skills: skillsFinal, skillsShape: style.skills },
+        { where: "coverLetter", text: typeof coverLetter === "string" ? coverLetter : "", extraSources: [jd] },
+      ],
+      claims,
+      [cv, projectsPool],
+      grafts
+    );
+  } catch (e) {
+    console.error("Final claims repair failed:", e instanceof Error ? e.message : String(e));
+  }
+
   return {
     analysis,
     research,
@@ -1380,6 +1421,7 @@ async function runPipeline(opts: {
     coverLetter,
     atsScore,
     claimCheck,
+    claimsLeftOut,
     claimFix,
     // Requirement → evidence for this posting (lib/evidenceMap), and what the
     // sentence-by-sentence fact check changed (lib/supportCheck).
