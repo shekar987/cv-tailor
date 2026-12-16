@@ -18,6 +18,8 @@ import { createClient } from "@/lib/supabase/server";
 import { callClaude, callLLM, ProviderCreditError, ProviderRateLimitError, type Provider } from "@/lib/claude";
 import { decrypt } from "@/lib/keyEncryption";
 import { DAILY_TAILOR_LIMIT, CLAUDE_LIFETIME_LIMIT } from "@/lib/limits";
+import { isAdminEmail } from "@/lib/admin";
+import { routeWhenClaudeExhausted, type OwnKeyLookup } from "@/lib/fallbackRoute";
 
 type Supabase = Awaited<ReturnType<typeof createClient>>;
 
@@ -48,6 +50,19 @@ export function formatDuration(ms: number): string {
 }
 
 export type RouteDenied = { ok: false; status: number; body: Record<string, unknown> };
+
+// The signed-in session's address, when the server client can read it.
+// A failure is not an admin: a user key must not be used on a guess.
+export async function sessionIsAdmin(supabase: Supabase): Promise<boolean> {
+  try {
+    const { data, error } = await supabase.auth.getClaims();
+    if (error || !data?.claims) return false;
+    const email = typeof data.claims.email === "string" ? data.claims.email : null;
+    return isAdminEmail(email);
+  } catch {
+    return false;
+  }
+}
 
 // The user's own OpenRouter key, decrypted for this request only — never
 // logged, never returned to the client. Used by Path C below and by the
@@ -97,6 +112,7 @@ export async function callForUser(
     if (prof?.is_unlimited === true) {
       let apiKeyOverride: string | undefined;
       if (chosen === "openrouter" && !process.env.OPENROUTER_API_KEY) {
+        if (!(await sessionIsAdmin(supabase))) throw new Error("OpenRouter is not available on this account");
         const own = await loadOwnOpenRouterKey(supabase, userId);
         if (!own.key) throw new Error("OpenRouter is selected but no OpenRouter key is available");
         apiKeyOverride = own.key;
@@ -108,6 +124,7 @@ export async function callForUser(
     return { result: await callClaude(options), provider: "anthropic", fallback: false };
   } catch (e) {
     if (!(e instanceof ProviderCreditError) && !(e instanceof ProviderRateLimitError)) throw e;
+    if (!(await sessionIsAdmin(supabase))) throw e;
     const own = await loadOwnOpenRouterKey(supabase, userId);
     if (!own.key) throw e;
     console.warn(`callForUser fallback: anthropic → openrouter (own_key) after ${e instanceof ProviderCreditError ? "provider_credit" : "provider_limit"}`);
@@ -133,9 +150,11 @@ export async function callOnPath(
   options: { system: string; userInput: string; expectJson?: boolean; maxTokens?: number }
 ): Promise<unknown> {
   if (path === "own_key") {
-    const own = await loadOwnOpenRouterKey(supabase, userId);
-    if (!own.key) throw new Error("The OpenRouter key this interview started on is no longer available");
-    return callLLM({ provider: "openrouter", apiKeyOverride: own.key, ...options });
+    if (await sessionIsAdmin(supabase)) {
+      const own = await loadOwnOpenRouterKey(supabase, userId);
+      if (!own.key) throw new Error("The OpenRouter key this interview started on is no longer available");
+      return callLLM({ provider: "openrouter", apiKeyOverride: own.key, ...options });
+    }
   }
   if (path === "unlimited") {
     // Re-checked on every call: the path is stored in a row the user can write.
@@ -143,6 +162,7 @@ export async function callOnPath(
     if (prof?.is_unlimited === true && (bodyProvider === "openrouter" || bodyProvider === "gemini")) {
       let apiKeyOverride: string | undefined;
       if (bodyProvider === "openrouter" && !process.env.OPENROUTER_API_KEY) {
+        if (!(await sessionIsAdmin(supabase))) throw new Error("OpenRouter is not available on this account");
         const own = await loadOwnOpenRouterKey(supabase, userId);
         if (!own.key) throw new Error("OpenRouter is selected but no OpenRouter key is available");
         apiKeyOverride = own.key;
@@ -153,8 +173,10 @@ export async function callOnPath(
   try {
     return await callClaude(options);
   } catch (e) {
-    // The shared account ran out mid-interview: the user's own key, once.
+    // The shared account ran out mid-interview: the admin's own key, once.
+    // A non-admin stays on the error. Their key is not a fallback.
     if (!(e instanceof ProviderCreditError) && !(e instanceof ProviderRateLimitError)) throw e;
+    if (!(await sessionIsAdmin(supabase))) throw e;
     const own = await loadOwnOpenRouterKey(supabase, userId);
     if (!own.key) throw e;
     return callLLM({ provider: "openrouter", apiKeyOverride: own.key, ...options });
@@ -257,71 +279,21 @@ export async function resolveLlmRoute(
     return { ok: true, provider: "anthropic", apiKeyOverride: undefined, reason: "ok", refund };
   }
 
-  // Path C: Claude credits exhausted — route to the user's own key.
-  //
-  // OpenRouter ONLY. Gemini is deliberately not in this rotation: its free
-  // tier allows 5 requests/minute, and one tailoring run makes 8 calls — five
-  // of them fired in parallel in wave 1, after Step 0 has already spent one.
-  // A user on their own Gemini key therefore cannot complete a single run.
-  // That is a structural ceiling, not an occasional rate limit, so attempting
-  // it would only burn ~20 seconds and their quota before failing.
-  //
-  // Saving a Gemini key in Settings is still supported; it just isn't used
-  // for automatic tailoring.
+  // Path C: Claude credits exhausted. Admin only may use a saved OpenRouter
+  // key. A non-admin is not looked up and is not charged the daily slot:
+  // Smart Match does not spend it. Gemini stays out of this rotation (its
+  // free tier cannot finish one tailor).
   if (lifetimeReason === "claude_limit_reached") {
-    const own = await loadOwnOpenRouterKey(supabase, userId);
-    if (own.error === "lookup") {
-      // Never claim "you have no key" when we simply failed to look.
-      return {
-        ok: false,
-        status: 503,
-        body: { error: "Couldn't check your saved API key just now. Please try again in a moment." },
-      };
+    const admin = await sessionIsAdmin(supabase);
+    const own: OwnKeyLookup = admin
+      ? await loadOwnOpenRouterKey(supabase, userId)
+      : { key: null, error: null, geminiOnly: false };
+    const decision = routeWhenClaudeExhausted(admin, own, opts.geminiOnlyMessage);
+    if (decision.kind === "own_key" && own.key) {
+      return { ok: true, provider: "openrouter", apiKeyOverride: own.key, reason: "own_key", refund };
     }
-    const openrouterKey = own.key;
-    const decryptFailed = own.error === "decrypt";
-    const geminiLookup = { data: own.geminiOnly };
-
-    if (!openrouterKey) {
-      if (decryptFailed) {
-        return {
-          ok: false,
-          status: 422,
-          body: {
-            error: "We could not read your saved API key. Go to Settings and enter it again.",
-            errorType: "key_decrypt_failed",
-          },
-        };
-      }
-      // Distinguish "saved the wrong kind of key" from "saved nothing at all".
-      // Telling someone who HAS added a key to add a key is the same confusing
-      // message this routing was fixed to avoid.
-      if (geminiLookup.data) {
-        return {
-          ok: false,
-          status: 402,
-          body: {
-            needsKeys: true,
-            error:
-              opts.geminiOnlyMessage ??
-              "Your Gemini key cannot tailor a CV. Gemini's free plan allows 5 requests a minute and one CV needs 8. Add an OpenRouter key in Settings to continue.",
-            errorType: "needs_openrouter_key",
-          },
-        };
-      }
-      // Capped and no usable key saved — prompt the Settings page.
-      return {
-        ok: false,
-        status: 402,
-        body: {
-          needsKeys: true,
-          error: "You have used your 3 free tailored CVs. Add your own API key in Settings to continue.",
-          errorType: "needs_keys",
-        },
-      };
-    }
-
-    return { ok: true, provider: "openrouter", apiKeyOverride: openrouterKey, reason: "own_key", refund };
+    if (!admin) await refund();
+    if (decision.kind === "deny") return { ok: false, status: decision.status, body: decision.body };
   }
 
   // 'profile_not_found', 'forbidden' (auth.uid() was null inside the RPC) or

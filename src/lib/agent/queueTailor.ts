@@ -21,7 +21,7 @@ import type { JobFetcher } from "@/lib/importJob/fetchJob";
 import { runFitGate } from "@/lib/fitGate";
 import { normalizeEligibility } from "@/lib/knockouts";
 import { CLAUDE_LIFETIME_LIMIT, DAILY_TAILOR_LIMIT } from "@/lib/limits";
-import { loadOwnOpenRouterKey, resolveLlmRoute, WINDOW_MS } from "@/lib/llmRouting";
+import { loadOwnOpenRouterKey, resolveLlmRoute, sessionIsAdmin, WINDOW_MS } from "@/lib/llmRouting";
 import { normalizePreferences } from "@/lib/preferences";
 import { normalizeProfile } from "@/lib/profile";
 import type { RetiredClaim } from "@/lib/retiredClaims";
@@ -116,13 +116,16 @@ function nameFrom(profileName: string, masterCv: string): string {
 }
 
 async function loadContext(supabase: Supabase, userId: string): Promise<TailorContext> {
+  const admin = await sessionIsAdmin(supabase);
   const [cvRes, profileRes, settingsRes, appsRes, profRes, ownKey] = await Promise.all([
     supabase.from("master_cvs").select("text").eq("user_id", userId).maybeSingle(),
     supabase.from("cv_profiles").select("data").eq("user_id", userId).maybeSingle(),
     supabase.from("user_settings").select("eligibility, claims, preferences").eq("user_id", userId).maybeSingle(),
     supabase.from("applications").select("company_name, date_applied").eq("user_id", userId).limit(500),
     supabase.from("profiles").select("tailor_count, tailor_count_reset_at, claude_tailors_used, is_unlimited").eq("id", userId).maybeSingle(),
-    loadOwnOpenRouterKey(supabase, userId),
+    admin
+      ? loadOwnOpenRouterKey(supabase, userId)
+      : Promise.resolve({ key: null as string | null, geminiOnly: false, error: null as "lookup" | "decrypt" | null }),
   ]);
 
   const masterCv = typeof cvRes.data?.text === "string" ? cvRes.data.text : "";
@@ -138,7 +141,7 @@ async function loadContext(supabase: Supabase, userId: string): Promise<TailorCo
     }))
     .filter((row) => row.company && row.date_applied && new Date(row.date_applied).getTime() >= since);
 
-  const { budget, resetAt } = budgetFromProfile(profRes.data, !!ownKey.key);
+  const { budget, resetAt } = budgetFromProfile(profRes.data, admin && !!ownKey.key);
   const projects: Project[] = (profile?.projects ?? []).map((project) => ({
     name: project.name,
     tech: project.tech.split(/[,|]/).map((item) => item.trim()).filter(Boolean),
@@ -337,7 +340,7 @@ async function produce(
     }
     // Claude credits are gone and there is no own key. The daily slot was
     // already taken by the router, so Smart Match spends no second one.
-    if (route.body.errorType === "needs_keys" || route.body.errorType === "needs_openrouter_key") {
+    if (route.body.errorType === "needs_keys" || route.body.errorType === "needs_openrouter_key" || route.body.errorType === "smart_match") {
       const result = await preparePerJobCv({
         ...input,
         budget: { ...ctx.budget, dailyUsed: 0, aiCredit: false, hasOwnKey: false, unlimited: false },
