@@ -16,6 +16,8 @@ import {
   replacementPasses,
   dropUntilClean,
   repairInvented,
+  closestCvLine,
+  isBrokenSentence,
   replaceSentence,
   locate,
   rebold,
@@ -67,7 +69,8 @@ const doc = (over: Partial<RepairSections> = {}): RepairSections => ({
 test("the blocked Northwind bullet: only the flagged half of LLM/RAG goes, every other word and the bold figures stay", () => {
   const s = doc();
   const check = checkSections(s, registry, [MASTER], JD);
-  assert.equal(check.blocking, true);
+  assert.ok(check.skillViolations.length > 0);
+  assert.equal(check.blocking, false, "the skill rules are still detected and do not block");
   const out = surgicalUntilStable(s, registry, [MASTER], JD);
   assert.match(
     out.sections.experience,
@@ -167,6 +170,28 @@ test("drop: what no trim or rewrite fixed is removed, so the check always ends c
   assert.equal(out.sections.summary, "Ships production services in Python.");
   assert.equal(out.sections.coverLetter, "Dear team,\nI build production services in Python.\nKind regards");
   assert.ok(out.changes.some((c) => c.how === "removed" && c.section === "coverLetter"));
+});
+
+test("the left-out list shows the item, the reason and the closest CV line", () => {
+  const cv = "SKILLS\nPython\nEXPERIENCE\nEngineer | Acme | 2023\n• Cut review time by caching repeated queries.";
+  const s = doc({ summary: "Backend engineer who cut review time by 40%.\nShips production services in Python." });
+  const out = repairInvented(s, registry, [cv], JD, [], undefined, cv);
+  const row = out.leftOut.find((x) => x.item === "40%");
+  assert.ok(row);
+  assert.equal(row.reason, "This figure is not in your CV");
+  assert.match(row.cvLine ?? "", /Cut review time by caching repeated queries/);
+  assert.equal(closestCvLine("SKILLS\nPython", "40%"), null);
+});
+
+test("a repaired summary never starts with a lowercase fragment", () => {
+  assert.equal(isBrokenSentence("and improved review time."), true);
+  assert.equal(isBrokenSentence("Ships production services in Python."), false);
+  const text = "and improved review time by naming RAG.\nShips Python services.";
+  assert.equal(replaceSentence(text, "and improved review time by naming RAG.", "and improved review time."), "Ships Python services.");
+  const s = doc({ summary: "and cut review time by 40%.\nShips production services in Python." });
+  const out = repairInvented(s, registry, [MASTER], JD);
+  assert.match(out.sections.summary, /^Ships production services in Python\./);
+  assert.doesNotMatch(out.sections.summary, /^\s*[a-z]/);
 });
 
 test("an invented 40% is removed without a button", () => {

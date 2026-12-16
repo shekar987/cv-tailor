@@ -290,15 +290,28 @@ function isEmptyLine(line: string): boolean {
   return !line.replace(BULLET_RE, "").replace(/\*\*/g, "").replace(/[.,;:–—\s-]/g, "");
 }
 
+// A removal must leave a whole sentence. A lowercase opening or a dangling
+// clause ("and", "with", a trailing comma) is not one, so the caller drops
+// the sentence instead.
+export function isBrokenSentence(text: string): boolean {
+  const body = text.replace(BULLET_RE, "").replace(/\*\*/g, "").trim();
+  if (!body) return true;
+  if (/^[a-z]/.test(body)) return true;
+  if (/[,:;–—]\s*$/.test(body)) return true;
+  if (/\b(?:and|or|but|with|for|including|of|to|by|from|via|using|into|across)\s*[.?!]?\s*$/i.test(body)) return true;
+  return false;
+}
+
 // Replace one sentence in a block of text; "" removes it. The line it sat on
 // is tidied, and removed when nothing is left of it. null = not found.
 export function replaceSentence(text: string, sentence: string, replacement: string): string | null {
   const r = locate(text, sentence);
   if (!r) return null;
-  const out = text.slice(0, r[0]) + replacement + text.slice(r[1]);
+  const use = replacement.trim() && isBrokenSentence(replacement) ? "" : replacement;
+  const out = text.slice(0, r[0]) + use + text.slice(r[1]);
   // (lastIndexOf clamps a negative start to 0 and would find a newline AT 0.)
   const lineStart = r[0] === 0 ? 0 : out.lastIndexOf("\n", r[0] - 1) + 1;
-  let lineEnd = out.indexOf("\n", r[0] + replacement.length);
+  let lineEnd = out.indexOf("\n", r[0] + use.length);
   if (lineEnd === -1) lineEnd = out.length;
   const line = tidyLine(out.slice(lineStart, lineEnd));
   const rebuilt = isEmptyLine(line)
@@ -462,6 +475,7 @@ export function removeSkillMentions(sentence: string, skills: string[], listLine
     }
   }
   out = tidyLine(out);
+  if (isBrokenSentence(out)) return null;
   if (out === sentence.trim() || skills.some((sk) => mentions(stripBold(out), sk))) return null;
   return out;
 }

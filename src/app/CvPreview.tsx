@@ -27,6 +27,7 @@ import { linkParts, displayUrl } from "@/lib/projectLinks";
 import { cleanTagline } from "@/lib/profile";
 import { ensureHttps } from "@/lib/cvDocument";
 import { RENDER_OPTIONS, normalizeFormatStyle, type FormatStyleId } from "@/lib/formatStyles/ids";
+import type { LeftOutClaim } from "@/lib/claimRepair";
 
 // A download the server held, with the sentence that says why (the contact check, the
 // user's list of ruled-out wording). The reason is the message; a retry would not help.
@@ -98,6 +99,8 @@ type CvPreviewProps = {
   // The page estimate, as the toolbar's right-hand note.
   pagesNote?: string;
   pagesWarn?: boolean;
+  // Invented claims the tailor removed. Empty or absent: no line beside Download.
+  claimsLeftOut?: LeftOutClaim[];
   // The run's format style (lib/formatStyles ids): UKJI prints LinkedIn /
   // GitHub / Portfolio labels on the contact line, CareerSet the addresses
   // themselves. Plain data, memo-safe; echoed in collectPayload so both
@@ -126,7 +129,7 @@ export type CvPreviewHandle = {
 };
 
 const CvPreview = React.forwardRef<CvPreviewHandle, CvPreviewProps>(function CvPreview(
-  { data, profile, fileBaseName = "CV", sectionOrder, downloadsDisabled = false, downloadsDisabledReason, rightToWorkForForms = "", rightToWorkUnset = false, targetPages = 2, appliedLabel, appliedDisabled = false, appliedTitle, trackerHref, newJobLabel, pagesNote, pagesWarn = false, formatStyle = "ukji" },
+  { data, profile, fileBaseName = "CV", sectionOrder, downloadsDisabled = false, downloadsDisabledReason, rightToWorkForForms = "", rightToWorkUnset = false, targetPages = 2, appliedLabel, appliedDisabled = false, appliedTitle, trackerHref, newJobLabel, pagesNote, pagesWarn = false, formatStyle = "ukji", claimsLeftOut },
   fwdRef
 ) {
   const order = resolveSectionOrder(sectionOrder);
@@ -706,6 +709,25 @@ const CvPreview = React.forwardRef<CvPreviewHandle, CvPreviewProps>(function CvP
     <div className="cvDocWrap">
       <div className="cvActions">
         <DownloadButton label="Download CV" primary onPdf={downloadPdf} onWord={downloadWord} busy={busy} disabled={downloadsDisabled} disabledReason={downloadsDisabledReason || "Download isn't available yet"} />
+        {claimsLeftOut && claimsLeftOut.length > 0 && (
+          <span className="cvReadyNote" data-claims-left-out>
+            CV ready. {claimsLeftOut.length} unsupported {claimsLeftOut.length === 1 ? "claim" : "claims"} left out.{" "}
+            <button type="button" className="inlineLink" popoverTarget="claims-left-out" data-left-out-view>
+              View
+            </button>
+            <div id="claims-left-out" popover="auto" role="dialog" aria-label="Unsupported claims left out" data-left-out-popover className="leftOutPopover">
+              <ul>
+                {claimsLeftOut.map((row, i) => (
+                  <li key={`${row.item}-${i}`}>
+                    <strong>{row.item}</strong>
+                    <span>{row.reason}</span>
+                    <span>{row.cvLine ?? "No line in your CV mentions this"}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </span>
+        )}
         {trackerHref ? (
           <Button href={trackerHref} variant="secondary" aria-label={`${(appliedLabel ?? "Saved to Applications").replace(/\s*✓$/, "")}. Open this application on Applications.`} data-applied-link>
             {appliedLabel ?? "Saved to Applications ✓"}

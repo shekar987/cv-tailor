@@ -3209,6 +3209,7 @@ export default function Home() {
                 sectionOrder={runSectionOrder}
                 fileBaseName={buildFileBaseName(displayProfile, result.analysis, "CV")}
                 downloadsDisabled={staleRun || !!contactBlock || !!retiredCvReason}
+                claimsLeftOut={result.claimsLeftOut}
               />
               {/* The answer bank for the application form (lib/answerBank), from the Eligibility answers. */}
               <FormAnswers facts={eligibility} />
