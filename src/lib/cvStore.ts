@@ -34,7 +34,15 @@ async function getUserId(): Promise<string | null> {
 
 // ─── Master CV ────────────────────────────────────────────────────────────────
 
+// Routing needs to distinguish an empty table from an unsuccessful read.
+// Keep the nullable getters for pages that only need a value if available.
+type ReadResult<T> = { data: T | null; readFailed: boolean }
+
 export async function getMasterCV(): Promise<MasterCV | null> {
+  return (await readMasterCV()).data
+}
+
+export async function readMasterCV(): Promise<ReadResult<MasterCV>> {
   try {
     const supabase = createClient()
     let { data, error } = await supabase
@@ -49,15 +57,18 @@ export async function getMasterCV(): Promise<MasterCV | null> {
         .select('text, updated_at')
         .maybeSingle())
     }
-    if (error || !data) return null
+    if (error || !data) return { data: null, readFailed: !!error }
     const pool = (data as { projects_pool?: unknown }).projects_pool
     return {
-      text: data.text,
-      updatedAt: new Date(data.updated_at).getTime(),
-      projectsPool: typeof pool === 'string' && pool.trim() ? pool : null,
+      data: {
+        text: data.text,
+        updatedAt: new Date(data.updated_at).getTime(),
+        projectsPool: typeof pool === 'string' && pool.trim() ? pool : null,
+      },
+      readFailed: false,
     }
   } catch {
-    return null
+    return { data: null, readFailed: true }
   }
 }
 
@@ -288,18 +299,22 @@ export async function clearMasterCV(): Promise<void> {
 // ─── Profile ──────────────────────────────────────────────────────────────────
 
 export async function getProfile(): Promise<Profile | null> {
+  return (await readProfile()).data
+}
+
+export async function readProfile(): Promise<ReadResult<Profile>> {
   try {
     const supabase = createClient()
     const { data, error } = await supabase
       .from('cv_profiles')
       .select('data')
       .maybeSingle()
-    if (error || !data || !data.data) return null
+    if (error || !data?.data) return { data: null, readFailed: !!error }
     // Profiles saved before normalisation existed may carry model-shaped
     // surprises; coerce on the way out so every consumer sees the real shape.
-    return normalizeProfile(data.data)
+    return { data: normalizeProfile(data.data), readFailed: false }
   } catch {
-    return null
+    return { data: null, readFailed: true }
   }
 }
 

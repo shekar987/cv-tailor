@@ -3338,13 +3338,10 @@ export default function ApplicationsPage() {
               }
               title="No applications yet"
               actions={
-                <>
-                  <Button onClick={startNewRow}>+ Add application</Button>
-                  <Button variant="secondary" href="/app">Tailor a CV</Button>
-                </>
+                <Button href="/app">Tailor your first CV</Button>
               }
             >
-              Tailor a CV and click <strong>Applied</strong> to save it here. You can also add an application you sent another way.
+              Paste a job description to tailor your CV. Click <strong>Applied</strong> and it will appear here.
             </EmptyState>
           </Card>
         )}

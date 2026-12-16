@@ -3,11 +3,12 @@
 import Link from "next/link";
 import { useRef } from "react";
 import LogoMark from "@/components/ui/LogoMark";
+import { rememberPendingJob } from "@/lib/startRouting";
 import { verdictFontClass } from "../design/fonts.ts";
 import VerdictBoard from "./VerdictBoard.tsx";
 import "../design.css";
 
-const SIGNUP_URL = "/auth/login?mode=signup&next=%2Fapp%2Fnext";
+const SIGNUP_URL = "/auth/login?mode=signup&next=%2Fstart";
 
 function WinStamp() {
   return (
@@ -22,16 +23,7 @@ export default function HomePage() {
 
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    const link = inputRef.current?.value.trim() ?? "";
-    if (link) {
-      // TODO (JH-Today chunk): read jh.pendingJob in /app/next so the job
-      // link prefills the tailor workspace on sign-up.
-      try {
-        sessionStorage.setItem("jh.pendingJob", link);
-      } catch {
-        // sessionStorage unavailable; proceed without it.
-      }
-    }
+    rememberPendingJob(inputRef.current?.value ?? null);
     window.location.href = SIGNUP_URL;
   }
 

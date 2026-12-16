@@ -5162,6 +5162,47 @@ button.inlineLink { margin-block: -8px; }
 .start { display: flex; flex-direction: column; gap: var(--space-4); min-width: 0; max-width: 40rem; }
 .start .pageTitle { margin-bottom: 0; }
 .start .tagline { margin-top: 0; }
+.startSummary { font-size: var(--text-lg); color: var(--text-subtle); line-height: var(--leading-snug); text-wrap: balance; }
+.startQuick { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-3); overflow-wrap: anywhere; }
+.startQuick .inputCard { padding: var(--space-4); margin: 0; }
+.startQuick .cvHelp, .startQuick .startActions { margin: 0; }
+.startQuick .startGroup > legend { padding: 0; margin-bottom: var(--space-2); }
+.startQuick .startChoice { padding: var(--space-2) var(--space-3); }
+.startQuick .startChip { padding-inline: var(--space-3); }
+.startQuick .startReview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  background: var(--surface);
+  border: 1px solid var(--border-card);
+  border-radius: var(--radius-md);
+}
+.startReviewLabel { color: var(--amber); font-size: var(--text-sm); font-weight: 600; }
+.startReview strong { font-size: var(--text-lg); line-height: var(--leading-snug); }
+.startReview p, .startReview blockquote { color: var(--text-subtle); font-size: var(--text-sm); }
+.startReview blockquote { margin: 0; padding-left: var(--space-3); border-left: 2px solid var(--amber-border); }
+.startReview q { color: var(--text); white-space: pre-wrap; }
+.startReviewActions, .startContactLine, .startResolved {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.startReviewActions { flex-wrap: wrap; margin-top: auto; padding-top: var(--space-1); }
+.startQuick .cta:not([data-start-continue]) { min-height: 44px; font-size: var(--text-sm); padding: var(--space-2) var(--space-3); line-height: var(--leading-snug); }
+.startContactLine, .startResolved { justify-content: space-between; font-size: var(--text-sm); }
+.startQuick .startContact { padding-block: var(--space-2); }
+.startContactLine .cta, .startResolved .cta { flex: none; }
+.startResolved { padding-left: var(--space-2); overflow: clip; color: var(--muted); }
+.startResolved > span:nth-child(2) { flex: 1; }
+.startKept { color: var(--success); }
+.startResolved [data-look="verdict"] .jh-stamp { min-height: 0; font-size: var(--text-sm); padding: var(--space-1) var(--space-2); color: var(--jh-stamp-text); }
+@media (min-width: 640px) {
+  .startQuick { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .startQuick > :not(.startReview, .startResolved),
+  .startQuick > :nth-child(odd):has(+ .startContact) { grid-column: 1 / -1; }
+  .startQuick .startChoices { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .startQuick .startChoice { justify-content: flex-start; }
+}
 .startFields { display: flex; flex-direction: column; gap: var(--space-3); margin-top: var(--space-3); }
 .startField { display: flex; flex-direction: column; gap: var(--space-1); font-size: var(--text-sm); font-weight: 600; color: var(--text-subtle); min-width: 0; }
 .startField .fitEvidence { font-weight: 400; }
