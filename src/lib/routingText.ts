@@ -1,11 +1,9 @@
 // What runs the next tailor for this account, in one honest sentence
-// (30 Sep audit, Phase 3). Settings used to say "This account runs without
-// limits." for an unlimited account and never mentioned the daily cap,
-// which applies on every path — the user's own key included. Pure and
-// import-free (tests/); the numbers come from lib/usage and the route order
-// from lib/llmRouting resolveLlmRoute: the daily cap first, then the free
-// Claude credits, then the user's OpenRouter key, else Smart Match (free,
-// built from the CV itself — no key and no wall).
+// (30 Sep audit, Phase 3; FT-6B rewrote the lines that named a key).
+// Pure and import-free (tests/); the numbers come from lib/usage and the
+// route order from lib/llmRouting resolveLlmRoute: the daily cap first,
+// then the free Claude credits, then (admin only) OpenRouter, else Smart
+// Match, which is free and built from the CV itself.
 
 export type UsageLike = { dailyUsed: number; dailyLimit: number; claudeUsed: number; claudeLimit: number; unlimited: boolean };
 export type RoutingSummary = {
@@ -18,6 +16,9 @@ export type RoutingSummary = {
 
 const PROVIDER_LABEL: Record<string, string> = { anthropic: "Claude", openrouter: "OpenRouter", gemini: "Gemini" };
 
+export const INCLUDED_CVS = "3 AI CVs included. After that, every CV is free with Smart Match.";
+export const DAILY_LIMIT_LINE = "That's today's limit. Smart Match CVs are still free.";
+
 export function describeRouting(
   usage: UsageLike | null | undefined,
   hasOpenRouter: boolean,
@@ -26,8 +27,8 @@ export function describeRouting(
   if (!usage) {
     return {
       next: "none",
-      headline: "Your usage could not be read just now.",
-      detail: hasOpenRouter ? "Jobhuntz uses your free tailored CVs first, then your own API key." : "Jobhuntz uses your free tailored CVs first. After them you need your own API key.",
+      headline: INCLUDED_CVS,
+      detail: "Smart Match builds your CV from your own CV lines. No AI and no cost.",
     };
   }
   const dailyLeft = Math.max(usage.dailyLimit - usage.dailyUsed, 0);
@@ -42,9 +43,9 @@ export function describeRouting(
   }
   if (dailyLeft === 0) {
     return {
-      next: "blocked",
-      headline: `You have reached today's limit: ${usage.dailyLimit} tailored CVs a day. The limit also applies on your own API key.`,
-      detail: "You can tailor again when the limit resets.",
+      next: "smart",
+      headline: DAILY_LIMIT_LINE,
+      detail: "Smart Match reorders your own CV for this job.",
     };
   }
   if (claudeLeft > 0) {
@@ -52,21 +53,21 @@ export function describeRouting(
       next: "claude",
       headline: `${dailyLeft} of ${usage.dailyLimit} left today. ${claudeLeft} of ${usage.claudeLimit} free tailored CV${usage.claudeLimit === 1 ? "" : "s"} left in total.`,
       detail: hasOpenRouter
-        ? "Your next tailored CV is a free one. When the free ones are used, Jobhuntz uses your own API key. The daily limit still applies."
-        : "Your next tailored CV is a free one. When the free ones are used, you will need your own API key. The daily limit applies in both cases.",
+        ? "Your next tailored CV is a free one. When the free ones are used, this account uses OpenRouter. The daily limit still applies."
+        : INCLUDED_CVS,
     };
   }
   if (hasOpenRouter) {
     return {
       next: "openrouter",
       headline: `${dailyLeft} of ${usage.dailyLimit} left today. Your free tailored CVs are used.`,
-      detail: "Your next tailored CV uses your own API key. Free models are slower, and some second attempts at wording are skipped. Every honesty check still runs.",
+      detail: "Your next tailored CV uses OpenRouter. Free models are slower, and some second attempts at wording are skipped. Every honesty check still runs.",
     };
   }
   return {
     next: "smart",
     headline: "Your free AI CVs are used. Every CV from now on is free with Smart Match.",
-    detail: "Smart Match builds your CV from your own CV lines. No AI, no key, no cost.",
+    detail: "Smart Match builds your CV from your own CV lines. No AI and no cost.",
   };
 }
 
@@ -74,8 +75,7 @@ export function describeRouting(
 // Company research counts as 1 tailored CV, and that was said only in the
 // paragraph above a plain button; a new user has 3 in total. The button now
 // carries the cost and what is left, in the order the route spends them
-// (lib/llmRouting): today's limit first, then the free ones, then the user's
-// own key (the daily limit still applies). The smaller of the two counts is
+// (lib/llmRouting): today's limit first, then the free ones. The smaller of the two counts is
 // the one named, because it is the one that runs out first. An unlimited
 // account has no count; a usage that could not be read still names the cost.
 export const RESEARCH_BUTTON = "Research company";

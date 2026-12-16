@@ -228,7 +228,7 @@ export function totalSavedGbp(rows: Array<{ status: string; estimated_gbp?: numb
 export type TailoringEngine = "premium" | "local";
 
 export function engineLabel(engine: TailoringEngine): string {
-  return engine === "local" ? "Local (free)" : "Premium (uses your key)";
+  return engine === "local" ? "Local (free)" : "Premium (included AI)";
 }
 
 // The website's read of a worker result: clean the summary and run the honesty

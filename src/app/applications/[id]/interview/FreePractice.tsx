@@ -8,6 +8,8 @@ type Props = {
   questions: FreeQuestion[];
   company?: string;
   onDone: () => void;
+  /** The result screen's one tap opens the first question, not a second start button. */
+  startImmediately?: boolean;
 };
 
 type PartKey = "situation" | "task" | "action" | "result";
@@ -24,8 +26,8 @@ function formatTime(totalSeconds: number): string {
   return `${m}:${String(s).padStart(2, "0")}`;
 }
 
-export default function FreePractice({ questions, company, onDone }: Props) {
-  const [started, setStarted] = useState(false);
+export default function FreePractice({ questions, company, onDone, startImmediately = false }: Props) {
+  const [started, setStarted] = useState(startImmediately);
   const [index, setIndex] = useState(0);
   const [answers, setAnswers] = useState<string[]>(() => Array(questions.length).fill(""));
   const [scores, setScores] = useState<(StarScore | null)[]>(() => Array(questions.length).fill(null));

@@ -250,32 +250,29 @@ export default function PrepPage({ params }: { params: Promise<{ id: string }> }
       case "needs_keys":
         return (
           <div className="limitNotice" role="alert">
-            <div className="limitNotice__title">You have used your 3 free tailored CVs.</div>
-            <div className="limitNotice__body">Add your own API key to continue. It is free and takes about 2 minutes.</div>
-            <Button href="/settings" className="limitNotice__cta">Add my API key →</Button>
+            <div className="limitNotice__title">Your free AI CVs are used.</div>
+            <div className="limitNotice__body">Every CV from now on is free with Smart Match.</div>
           </div>
         );
       case "needs_openrouter_key":
         return (
           <div className="limitNotice" role="alert">
-            <div className="limitNotice__title">Your Gemini key cannot make an interview pack.</div>
-            <div className="limitNotice__body">After your free tailored CVs are used, an interview pack needs an OpenRouter key. Add one in Settings to continue.</div>
-            <Button href="/settings" className="limitNotice__cta">Add an OpenRouter key →</Button>
+            <div className="limitNotice__title">An interview pack that uses an AI CV is not available on this account.</div>
+            <div className="limitNotice__body">Free practice checks the shape of your answer.</div>
           </div>
         );
       case "key_decrypt_failed":
         return (
           <div className="limitNotice" role="alert">
-            <div className="limitNotice__title">Please enter your API key again.</div>
-            <div className="limitNotice__body">Your saved key can no longer be read. Please go to Settings and replace it.</div>
-            <Button href="/settings" className="limitNotice__cta">Go to Settings →</Button>
+            <div className="limitNotice__title">That could not be started.</div>
+            <div className="limitNotice__body">Free practice is still available.</div>
           </div>
         );
       case "user_key_limit":
         return (
           <div className="limitNotice" role="alert">
-            <div className="limitNotice__title">Your API key has reached today&apos;s limit.</div>
-            <div className="limitNotice__body">Its free quota resets daily — come back tomorrow to continue.</div>
+            <div className="limitNotice__title">That&apos;s today&apos;s limit.</div>
+            <div className="limitNotice__body">Smart Match CVs are still free.</div>
           </div>
         );
       default:
