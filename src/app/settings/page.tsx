@@ -145,6 +145,9 @@ export default function SettingsPage() {
   const [engineSaving, setEngineSaving] = useState(false);
   const [engineError, setEngineError] = useState("");
   const [savedGbp, setSavedGbp] = useState<number | null>(null);
+  // FT-9: Laptop AI toggle state.
+  const [laptopAiSaving, setLaptopAiSaving] = useState(false);
+  const [laptopAiError, setLaptopAiError] = useState("");
 
   async function generateCalFeed() {
     if (calGenerating) return;
@@ -181,6 +184,22 @@ export default function SettingsPage() {
       setEngineError("Couldn't save that — try again.");
     } finally {
       setEngineSaving(false);
+    }
+  }
+
+  async function setLaptopAi(enabled: boolean) {
+    if (!prefs || laptopAiSaving) return;
+    const next: Preferences = { ...prefs, useLaptopAi: enabled };
+    setPrefs(next);
+    setLaptopAiSaving(true);
+    setLaptopAiError("");
+    try {
+      const res = await savePreferences(next);
+      if (!res.ok) setLaptopAiError("Couldn't save that — try again.");
+    } catch {
+      setLaptopAiError("Couldn't save that — try again.");
+    } finally {
+      setLaptopAiSaving(false);
     }
   }
 
@@ -634,9 +653,53 @@ export default function SettingsPage() {
             {calError && <StatusText role="alert">{calError}</StatusText>}
           </Card>
 
+          <Card variant="ruled" data-laptop-ai>
+            <div className="keyCardHeader">
+              <span className="keyLabel"><Folio n={3 + SLOTS.length + 1} />Laptop AI</span>
+            </div>
+            <p className="keyCaveat">
+              After tailoring, a &ldquo;Polish on this laptop (free, private)&rdquo; button appears on the Tailor page on
+              desktop computers with a WebGPU graphics card. It downloads a small AI model (~640 MB, one time) and uses it
+              to rephrase up to three bullet points toward the job&apos;s keywords. The model runs entirely on your computer
+              &mdash; nothing is sent to any server.
+            </p>
+            {prefsReadFailed ? (
+              <StatusText role="alert">Couldn&apos;t load your settings. Refresh to change this.</StatusText>
+            ) : !prefs ? (
+              <Skeleton lines={1} label="Loading laptop AI setting" />
+            ) : (
+              <>
+                <label className="label" style={{ display: "flex", alignItems: "center", gap: "0.5rem", cursor: "pointer" }}>
+                  <input
+                    type="checkbox"
+                    checked={prefs.useLaptopAi ?? true}
+                    disabled={laptopAiSaving}
+                    onChange={(e) => setLaptopAi(e.target.checked)}
+                    data-laptop-ai-toggle
+                  />
+                  Show the &ldquo;Polish on this laptop&rdquo; button when WebGPU is available
+                </label>
+                {laptopAiError && <StatusText role="alert">{laptopAiError}</StatusText>}
+                <div className="actions" style={{ marginTop: "0.75rem" }}>
+                  <Button
+                    variant="secondary"
+                    disabled={!prefs}
+                    onClick={async () => {
+                      const { clearModelCache } = await import("@/lib/browserAi/engine");
+                      await clearModelCache();
+                    }}
+                    data-laptop-ai-clear-cache
+                  >
+                    Clear cached model
+                  </Button>
+                </div>
+              </>
+            )}
+          </Card>
+
           <Card variant="ruled" data-your-data>
             <div className="keyCardHeader">
-              <span className="keyLabel"><Folio n={3 + SLOTS.length + 1} />Your data</span>
+              <span className="keyLabel"><Folio n={3 + SLOTS.length + 2} />Your data</span>
             </div>
             <p className="keyCaveat">
               Everything in your account as one JSON file: CV, answers, applications, interview packs and interview transcripts. Or delete it all for good. What is stored and who processes it is in the <Link href="/privacy" className="inlineLink">privacy notice</Link>;
