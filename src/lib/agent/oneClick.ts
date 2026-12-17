@@ -15,3 +15,12 @@ type Candidate = { job_url: string; status: string; tailored_cv?: { stored: bool
 export function readyJobs<T extends Candidate>(jobs: T[]) {
   return jobs.filter(j => j.status === "queued" && j.tailored_cv?.stored && boardOf(j.job_url)).slice(0,10);
 }
+export function confirmation(url: string, text: string) {
+  if (!boardOf(url)) return null;
+  const line = text.split(/\n/).map(s=>s.trim()).find(s=>
+    /\b(?:thank(?:s| you) for (?:applying|your application)|(?:your )?application (?:has been |was )?(?:successfully )?(?:received|submitted|sent)|we(?:'ve| have) received your application)\b/i.test(s)
+    && !/\b(?:not|failed|unable|error|if|when|once|unsuccessful)\b/i.test(s));
+  const path = new URL(url).pathname;
+  const proofText = line?.slice(0,500) || (/\/(?:confirmation|application[-_]submitted|thank[-_]?you|success)\/?$/i.test(path) ? path : null);
+  return proofText ? {proofUrl:url, proofText} : null;
+}

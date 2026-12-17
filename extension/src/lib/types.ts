@@ -53,15 +53,23 @@ export interface Profile {
 export interface JobApplyRequest {
   jobId: string;
   jobUrl: string;
-  tailoredPdfUrl: string;
+  userId: string;
+  cvName: string;
+  letterName?: string;
+  cvLines: string[];
+  answers: Record<string,string>;
+  facts?: import("../../../src/lib/answerBank.ts").AnswerFacts;
   coverLetterText?: string;
   profile: Profile;
-  dryRun: boolean;
+  resume?: boolean;
 }
 
 export interface ApplyStatus {
   jobId: string;
-  status: "filling" | "needs_you" | "submitted" | "skipped";
+  status: "filling" | "needs_you" | "filled_dry_run" | "check_needed" | "submitted" | "skipped";
+  questions?: string[];
+  manual?: boolean;
+  draft?: string;
   pauseReason?: PauseReason;
   pauseLabel?: string;
   pausedField?: string;
