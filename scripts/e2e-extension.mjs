@@ -75,7 +75,8 @@ const hosts = {
   workable: "apply.workable.com",
 };
 const shots = process.argv[2] && resolve(process.argv[2]);
-const prefix = Object.keys(hosts).length === 1 ? "aa6b" : "aa7b";
+const prefix = process.env.AUDIT_PREFIX || "aa9a";
+let paused = false;
 const page = browser.pages()[0];
 page.setDefaultTimeout(45000);
 page.on("console", (m) => {
@@ -147,7 +148,21 @@ try {
         }
         return json({ devices });
       }
-      if (path === "/api/agent/jobs") return json({ jobs: row ? [row] : [] });
+      if (path === "/api/agent/jobs") {
+        if (u.searchParams.has("timeline")) return json({ events: [
+          { ts: "2026-12-17T08:00:00Z", step: "fit_gate", message: "Strong match" },
+          { ts: "2026-12-17T08:01:00Z", step: "tailored_cv" },
+          { ts: "2026-12-17T08:02:00Z", step: "extension_start" },
+        ] });
+        if (req.method() === "PATCH") {
+          const patch = req.postDataJSON();
+          if (patch.action === "retry") {
+            assert.equal(patch.checked, true);
+            row.status = "queued";
+          } else paused = patch.paused;
+        }
+        return json({ jobs: row ? [row] : [], outcomes: { summary: "4 replies from 14 sent", holdStretch: true }, controls: { paused, blocked: paused, cap: 10, sent: 0 } });
+      }
       if (path === "/api/agent/extension") {
         const body = req.postDataJSON();
         switch (body.action) {
@@ -220,7 +235,17 @@ try {
   await screenshot("connect");
   await page.getByRole("button", { name: "Connect", exact: true }).click();
   await page.waitForSelector("[data-ext-connected]");
+  await page.getByText("4 replies from 14 sent", { exact: false }).waitFor();
   await screenshot("connected");
+  await worker.evaluate(async () => {
+    const { jh_credential } = await chrome.storage.local.get("jh_credential");
+    await chrome.storage.local.set({ jh_credential: { ...jh_credential, expiresAt: 1 }, jh_submit_real: true });
+  });
+  await reload();
+  assert.ok(await worker.evaluate(async () => {
+    const { jh_credential, jh_submit_real } = await chrome.storage.local.get(null);
+    return jh_credential.expiresAt > Date.now() && jh_submit_real === false;
+  }));
   // Simulate an interrupted, already claimed job across a reload.
   row = {
     id: "recovery",
@@ -242,6 +267,26 @@ try {
   );
   await reload();
   assert.equal(row.extension?.status, "needs_you");
+  await page.getByRole("button", { name: "Pause all" }).click();
+  await page.getByText("Chrome applications paused").waitFor();
+  await page.getByText("Timeline", { exact: true }).click();
+  await page.getByText("Started filling the form").waitFor();
+  await screenshot("paused");
+  await page.getByRole("button", { name: "Resume" }).click();
+  await page.getByRole("button", { name: "Pause all" }).waitFor();
+  const hoursAgo = hours => new Date(Date.now() - hours * 3600000).toISOString();
+  row = { ...row, extension: null, status: "processing", claimed_at: hoursAgo(72), heartbeat_at: hoursAgo(1) };
+  await reload();
+  await page.locator("[data-status=processing]").waitFor();
+  const retry = page.getByRole("button", { name: "Retry", exact: true });
+  assert.equal(await retry.count(), 0);
+  row.heartbeat_at = hoursAgo(72);
+  await reload();
+  await retry.click();
+  await page.getByText("Check your email before retrying", { exact: true }).waitFor();
+  assert.equal(row.status, "processing");
+  await page.getByRole("button", { name: "I checked, retry" }).click();
+  await page.locator("[data-status=queued]").waitFor();
   for (board of Object.keys(hosts)) {
     const cases = process.argv.includes("--screens") ? ["dry", "question"] :
       ["dry", "question", "proof", "uncertain", "frame"];
@@ -334,6 +379,12 @@ try {
         assert.equal(await frame.locator("input[name=rtw]:checked").inputValue(), "Yes");
         if (mode === "question") assert.equal(await frame.locator("#commute").inputValue(), "Leeds");
         if (mode === "dry") await screenshot(board + "-filled");
+      }
+      if (mode === "uncertain") {
+        await page.getByRole("button", { name: "Retry", exact: true }).click();
+        await page.getByText("Check your email before retrying", { exact: true }).waitFor();
+        await page.getByRole("button", { name: "Cancel", exact: true }).last().click();
+        assert.equal(clicks, 1);
       }
       console.log("PASS", board, mode, expected);
       await tab.close();
