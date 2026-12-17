@@ -88,7 +88,7 @@ export async function POST(req: NextRequest) {
       Date.now() - Date.parse(device.created_at) > 86400000
     )
       return unauthorized();
-    const { data: previous } = await events().eq("step", "extension").limit(1).maybeSingle();
+    const { data: previous } = await events().in("step", ["extension", "retry_checked"]).limit(1).maybeSingle().throwOnError();
     if (action === "claim") {
       const resume = body.resume === true && previous?.data?.status === "needs_you";
       if (

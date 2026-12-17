@@ -16,6 +16,8 @@ export const maxDuration = 300;
 
 const MAX_URLS_PER_REQUEST = 50;
 
+import { needsCheck } from "@/lib/agent/controls";
+
 type QueueMode = "dry_run" | "submit";
 
 function splitUrls(input: unknown): string[] {
@@ -267,7 +269,7 @@ export async function GET() {
 
     const withEvents = (jobs ?? []).map((j) => ({
       ...j,
-      extension: results.get(j.id) ?? null,
+      extension: j.status === "queued" ? null : results.get(j.id) ?? null,
       last_event: lastEvent.get(j.id as string) ?? null,
       observer: observer.get(j.id as string) ?? null,
       fit_gate: fitGate.get(j.id as string) ?? null,
@@ -298,6 +300,7 @@ export async function PATCH(req: NextRequest) {
     const action = typeof body.action === "string" ? body.action : "";
     if (!id) return NextResponse.json({ error: "Missing job id" }, { status: 400 });
 
+    let retryStatus: string | undefined;
     let patch: Record<string, unknown>;
     if (action === "cancel") {
       patch = { status: "cancelled" };
@@ -310,7 +313,21 @@ export async function PATCH(req: NextRequest) {
         .eq("id", id)
         .eq("user_id", userId)
         .maybeSingle();
-      if (held?.status === "needs_review") {
+      if (!held || !["failed","needs_human","needs_review","cancelled","dry_run_done"].includes(held.status))
+        return NextResponse.json({ error: "Cannot retry this job." }, { status: 409 });
+      retryStatus = held.status;
+      const { data: prior } = await supabase.from("apply_events").select("step,data")
+        .eq("user_id", userId).eq("job_id", id)
+        .in("step", ["extension", "submit_unconfirmed", "captcha_after_submit"])
+        .order("ts", { ascending: false }).limit(1).maybeSingle().throwOnError();
+      if (prior?.data?.status === "submitted") return invalidBody();
+      if (needsCheck(prior?.step, prior?.data?.status)) {
+        if (body.checked !== true)
+          return NextResponse.json({ error: "Check your email before retrying" }, { status: 409 });
+        await supabase.from("apply_events").insert({ user_id: userId, job_id: id,
+          step: "retry_checked", message: "Email checked before retry" }).throwOnError();
+      }
+      if (held.status === "needs_review") {
         const { data: ev } = await supabase
           .from("apply_events")
           .select("step, data")
@@ -362,14 +379,14 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ error: "Unknown action" }, { status: 400 });
     }
 
-    const { data, error } = await supabase
+    const update = supabase
       .from("apply_jobs")
       .update(patch)
       .not("status","in","(submitted,processing,claimed)")
       .eq("id", id)
-      .eq("user_id", userId)
-      .select()
-      .maybeSingle();
+      .eq("user_id", userId);
+    if (retryStatus) update.eq("status", retryStatus);
+    const { data, error } = await update.select().maybeSingle();
     if (error) {
       console.error("agent jobs patch error:", error.message);
       return NextResponse.json({ error: "Failed to update job" }, { status: 500 });

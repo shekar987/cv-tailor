@@ -17,6 +17,8 @@ import { workerPresence } from "@/lib/agent/deviceStatus";
 import { formatDate } from "@/lib/formatDate";
 import { FieldsDrawer, type ObserverData } from "./FieldsDrawer";
 
+import { needsCheck } from "@/lib/agent/controls";
+
 const PAGE_TAGLINE = "Ready jobs have a tailored CV. Review anything that needs your answer here.";
 
 type JobEvent = { ts: string; level: string; step: string | null; message: string | null } | null;
@@ -332,9 +334,20 @@ export default function AgentPage() {
         body: JSON.stringify({ id, action, ...extra }),
       });
       if (res.ok) await loadJobs();
+      else setError((await res.json()).error || "Could not update the queue.");
     } catch {
-      /* the live table will catch up */
+      setError("Could not update the queue.");
     }
+  }
+
+  async function retry(job: Job) {
+    const checked = needsCheck(job.last_event?.step, job.extension?.status);
+    if (checked && !(await confirm({
+      title: "Check your email before retrying",
+      message: "The employer may already have your application. Only retry if you have checked.",
+      confirmLabel: "I checked, retry", cancelLabel: "Cancel", danger: true,
+    }))) return;
+    await patchJob(job.id, "retry", { checked });
   }
 
   async function switchToSubmit(job: Job) {
@@ -782,8 +795,7 @@ export default function AgentPage() {
                                   Cancel
                                 </button>
                               )}
-                            {j.extension?.status !== "check_needed" &&
-                              j.extension?.status !== "needs_you" &&
+                            {j.extension?.status !== "needs_you" &&
                               j.cv_hold?.kind !== "waiting" &&
                               (j.status === "failed" ||
                                 j.status === "cancelled" ||
@@ -793,7 +805,7 @@ export default function AgentPage() {
                                 <button
                                   type="button"
                                   className="inlineLink"
-                                  onClick={() => patchJob(j.id, "retry")}
+                                  onClick={() => retry(j)}
                                 >
                                   Retry
                                 </button>

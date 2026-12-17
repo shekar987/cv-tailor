@@ -335,6 +335,12 @@ try {
         if (mode === "question") assert.equal(await frame.locator("#commute").inputValue(), "Leeds");
         if (mode === "dry") await screenshot(board + "-filled");
       }
+      if (mode === "uncertain") {
+        await page.getByRole("button", { name: "Retry", exact: true }).click();
+        await page.getByText("Check your email before retrying", { exact: true }).waitFor();
+        await page.getByRole("button", { name: "Cancel", exact: true }).last().click();
+        assert.equal(clicks, 1);
+      }
       console.log("PASS", board, mode, expected);
       await tab.close();
     }
