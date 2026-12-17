@@ -84,3 +84,12 @@ test("draft claims reject invented numbers and tools", async () => {
   assert.ok(!safeDraft("I used Kubernetes.", "Built APIs in Python.", []));
   assert.ok(safeDraft("I built APIs in Python.", "Built APIs in Python.", []));
 });
+
+test("smile icons have actual pixel dimensions and artwork", () => {
+  for(const size of [16,48,128]){
+    const png=readFileSync("extension/icons/icon-"+size+".png");
+    assert.equal(png.readUInt32BE(16),size);
+    assert.equal(png.readUInt32BE(20),size);
+    assert.ok(png.length>150);
+  }
+});
