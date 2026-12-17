@@ -1,152 +1,119 @@
-// Jobhuntz extension service worker (MV3)
-// Handles externally_connectable messages from the site and coordinates apply jobs.
+import {boardOf,confirmation,formFrame,boards} from "../../src/lib/agent/oneClick.ts";
+import {loadCredential,saveCredential,clearCredential,submitEnabled} from "./lib/storage.ts";
+import {request,report,flush} from "./lib/transport.ts";
+import type {JobApplyRequest,ApplyStatus,ExtCredential,SiteMessage} from "./lib/types.ts";
 
-import {
-  submitEnabled,
-  saveCredential,
-  loadCredential,
-  clearCredential,
-  saveJobStatus,
-  loadJobStatus,
-} from "./lib/storage.ts";
-import type { SiteMessage, ApplyStatus, JobApplyRequest } from "./lib/types.ts";
+const pause=(ms:number)=>new Promise(resolve=>setTimeout(resolve,ms));
+let busy=false;
 
-// Site origins allowed to send messages (externally_connectable in manifest)
-const ALLOWED_ORIGINS = ["https://jobhuntz.app", "http://localhost:3000"];
-
-function isAllowedOrigin(origin: string): boolean {
-  return ALLOWED_ORIGINS.some((o) => origin === o || origin.startsWith(o));
-}
-
-// Map of jobId → tabId so we can send messages to the right tab
-const applyTabs = new Map<string, number>();
-
-// Called when the site page sends chrome.runtime.sendMessage(extId, message)
-chrome.runtime.onMessageExternal.addListener(
-  (message: SiteMessage, sender, sendResponse) => {
-    const origin = sender.origin ?? sender.url ?? "";
-    if (!isAllowedOrigin(origin)) {
-      sendResponse({ error: "Unauthorised origin" });
-      return false;
-    }
-
-    switch (message.type) {
-      case "JH_CONNECT": {
-        const { token, userId, deviceId } = message;
-        const expiresAt = Date.now() + 30 * 24 * 60 * 60 * 1000; // 30 days
-        saveCredential({ token, userId, deviceId, expiresAt })
-          .then(() => sendResponse({ ok: true, deviceId }))
-          .catch(() => sendResponse({ error: "Storage error" }));
-        return true; // async response
-      }
-
-      case "JH_DISCONNECT":
-        clearCredential()
-          .then(() => sendResponse({ ok: true }))
-          .catch(() => sendResponse({ error: "Storage error" }));
-        return true;
-
-      case "JH_APPLY": {
-        const job = message.job;
-        startApplyJob(job, sender.tab?.id)
-          .then((status) => sendResponse({ ok: true, status }))
-          .catch((err) => sendResponse({ error: String(err) }));
-        return true;
-      }
-
-      case "JH_STATUS_REQUEST": {
-        loadJobStatus(message.jobId)
-          .then((status) => sendResponse({ status }))
-          .catch(() => sendResponse({ status: null }));
-        return true;
-      }
-
-      default:
-        sendResponse({ error: "Unknown message type" });
-        return false;
+async function grant(url:string){
+  const origins=Object.keys(boards).filter(host=>boardOf("https://"+host)===boardOf(url)).map(host=>"https://"+host+"/*");
+  if(await chrome.permissions.contains({origins})) return;
+  const tab=await chrome.tabs.create({url:chrome.runtime.getURL("popup.html")+"?board="+new URL(url).hostname});
+  for(let i=0;i<80;i++){
+    await pause(250);
+    if(await chrome.permissions.contains({origins})){
+      if(tab.id) await chrome.tabs.remove(tab.id).catch(()=>{});
+      return;
     }
   }
-);
-
-// Messages from content scripts
-chrome.runtime.onMessage.addListener(
-  (message: { type: string; status?: ApplyStatus }, sender, sendResponse) => {
-    if(message.type==="JH_CAN_SUBMIT"){
-      submitEnabled().then(allowed=>sendResponse({allowed}));
-      return true;
-    }
-    if (message.type === "JH_APPLY_STATUS" && message.status) {
-      const status = message.status;
-      saveJobStatus(status).catch(() => {});
-      // Relay status back to any open /agent tabs
-      broadcastStatus(status);
-      sendResponse({ ok: true });
-    }
-    return false;
-  }
-);
-
-async function startApplyJob(
-  job: JobApplyRequest,
-  callerTabId: number | undefined
-): Promise<ApplyStatus> {
-  const cred = await loadCredential();
-  if (!cred) {
-    return {
-      jobId: job.jobId,
-      status: "skipped",
-      error: "Extension not connected — open /agent and click Connect",
-    };
-  }
-
-  const initialStatus: ApplyStatus = { jobId: job.jobId, status: "filling" };
-  await saveJobStatus(initialStatus);
-
-  // Open the job URL in a new background tab
-  const tab = await chrome.tabs.create({ url: job.jobUrl, active: false });
-  if (!tab.id) {
-    return { jobId: job.jobId, status: "skipped", error: "Could not open tab" };
-  }
-
-  applyTabs.set(job.jobId, tab.id);
-
-  // Wait for the tab to finish loading, then inject the content script message
-  await waitForTabLoad(tab.id);
-
-  // Send the fill instruction to the content script
-  chrome.tabs.sendMessage(tab.id, {
-    type: "JH_DO_APPLY",
-    job,
-  });
-
-  return initialStatus;
+  throw Error("Allow access to this board and try again.");
 }
 
-function waitForTabLoad(tabId: number): Promise<void> {
-  return new Promise((resolve) => {
-    function listener(id: number, info: chrome.tabs.OnUpdatedInfo) {
-      if (id === tabId && info.status === "complete") {
-        chrome.tabs.onUpdated.removeListener(listener);
-        resolve();
-      }
-    }
-    chrome.tabs.onUpdated.addListener(listener);
-    // 30-second timeout
-    setTimeout(() => {
-      chrome.tabs.onUpdated.removeListener(listener);
-      resolve();
-    }, 30_000);
-  });
+async function selectForm(tabId:number,url:string){
+  for(let i=0;i<24;i++){
+    await pause(400);
+    const tab=await chrome.tabs.get(tabId);
+    if(tab.status!=="complete") continue;
+    if(!tab.url || boardOf(tab.url)!==boardOf(url)) break;
+    const frames=await chrome.scripting.executeScript({target:{tabId,allFrames:true},func:()=>{
+      const count=document.querySelectorAll("form input:not([type=hidden]),form select,form textarea").length;
+      return {url:location.href,score:count+(document.querySelector("form input[type=file]")?100:0)};
+    }}).catch(()=>[]);
+    const frame=formFrame(frames.filter(f=>f.result && boardOf(f.result.url)===boardOf(url))
+      .map(f=>({frameId:f.frameId,result:f.result!.score})));
+    if(frame!==undefined) return frame;
+  }
+  return undefined;
 }
 
-function broadcastStatus(status: ApplyStatus): void {
-  chrome.tabs.query({ url: ["https://jobhuntz.app/agent*", "http://localhost:3000/agent*"] })
-    .then((tabs) => {
-      for (const tab of tabs) {
-        if (tab.id) {
-          chrome.tabs.sendMessage(tab.id, { type: "JH_STATUS", status }).catch(() => {});
-        }
-      }
-    })
-    .catch(() => {});
+async function evidence(tabId:number,frameId:number,url:string){
+  const frames=await chrome.scripting.executeScript({target:{tabId,allFrames:true},func:()=>({
+    url:location.href,text:document.body?.innerText||""
+  })}).catch(()=>[]);
+  for(const frame of frames){
+    if(frame.frameId!==frameId && frame.frameId!==0) continue;
+    const page=frame.result;
+    if(page && boardOf(page.url)===boardOf(url)){
+      const proof=confirmation(page.url,page.text);
+      if(proof) return proof;
+    }
+  }
+  return null;
 }
+
+async function run(job:JobApplyRequest,cred:ExtCredential):Promise<ApplyStatus>{
+  const {jobId,jobUrl}=job;
+  const needs=(question:string):ApplyStatus=>({jobId,status:"needs_you",manual:true,questions:[question]});
+  const tabKey="tab:"+jobId;
+  const prior=job.resume && (await chrome.storage.session.get(tabKey))[tabKey] as number;
+  const tab=prior ? await chrome.tabs.get(prior).catch(()=>null):null;
+  const tabId=(tab?.url && boardOf(tab.url)===boardOf(jobUrl) ? tab.id :
+    (await chrome.tabs.create({url:jobUrl,active:false})).id);
+  if(!tabId) return needs("Open the job tab and check the form");
+  await chrome.storage.session.set({[tabKey]:tabId});
+  const frameId=await selectForm(tabId,jobUrl);
+  if(frameId===undefined) return needs("Open the application form or sign in on the job tab");
+  await chrome.scripting.executeScript({target:{tabId,frameIds:[frameId]},files:["content-greenhouse.js"]});
+  const send=(type:string)=>chrome.tabs.sendMessage(tabId,{type,job},{frameId});
+  const filled=await send("JH_FILL");
+  if(!filled?.questions) return needs("Check the form in the job tab");
+  if(filled.questions.length) return {...filled,jobId,status:"needs_you"};
+  if(await evidence(tabId,frameId,jobUrl)) return needs("A confirmation already exists. Check the job tab");
+  const active=await (await request(cred,jobId,"active")).json();
+  if(!active.ok || (await loadCredential())?.deviceId!==cred.deviceId) throw Error("Device disconnected");
+  if(!await submitEnabled()) return {status:"filled_dry_run",jobId};
+  const uncertain:ApplyStatus={jobId,status:"check_needed"};
+  const clicked=await send("JH_CLICK").catch(()=>null);
+  if(clicked?.questions) return {...clicked,status:"needs_you",jobId};
+  if(!clicked?.clicked) return uncertain;
+  for(let i=0;i<20;i++){
+    await pause(400);
+    const proof=await evidence(tabId,frameId,jobUrl);
+    if(proof) return {jobId,status:"submitted",...proof};
+  }
+  return uncertain;
+}
+
+async function apply(job:JobApplyRequest,origin:string){
+  if(busy) throw Error("Another application is being filled.");
+  busy=true;
+  try{
+    const cred=await loadCredential();
+    if(!cred || cred.origin!==origin || cred.userId!==job.userId || !boardOf(job.jobUrl)) throw Error("Reconnect on Jobhuntz.");
+    await flush();
+    await grant(job.jobUrl);
+    const claim=await (await request(cred,job.jobId,"claim",{resume:job.resume})).json();
+    if(claim.url!==job.jobUrl) throw Error("The job changed. Refresh the queue.");
+    const result=await run(job,cred).catch(():ApplyStatus=>({jobId:job.jobId,status:"needs_you",manual:true,questions:["Check the job tab and connection"]}));
+    await report(cred,result);
+    return {ok:true,status:result.status};
+  } finally {busy=false;}
+}
+
+async function external(msg:SiteMessage,origin:string){
+  if(msg.type==="JH_CONNECT"){
+    await saveCredential({...msg,origin,expiresAt:Date.now()+86400000});
+    return {ok:true,deviceId:msg.deviceId};
+  }
+  if(msg.type==="JH_DISCONNECT"){await clearCredential();return {ok:true};}
+  if(msg.type==="JH_APPLY") return apply(msg.job,origin);
+  return {ok:false};
+}
+chrome.runtime.onMessageExternal.addListener((msg:SiteMessage,sender,send)=>{
+  const origin=sender.origin??"";
+  if(origin!=="https://jobhuntz.app" || sender.frameId!==0) return false;
+  external(msg,origin).then(send,e=>send({ok:false,error:e.message}));
+  return true;
+});
+chrome.runtime.onStartup.addListener(()=>{void flush().catch(()=>{});});

@@ -37,3 +37,6 @@ export function queueState(result:ApplyStatus, url:string) {
     default: return null;
   }
 }
+export function formFrame(frames:{frameId:number;result:number}[]){
+  return frames.filter(f=>f.result>0).sort((a,b)=>b.result-a.result)[0]?.frameId;
+}

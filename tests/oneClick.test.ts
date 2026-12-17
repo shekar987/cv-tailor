@@ -47,3 +47,9 @@ test("sensitive answers require explicit approval or a diversity default", async
   assert.equal(answer("Expected salary",{}),null);
   assert.equal(answer("I agree to terms",{"i agree to terms":"Yes"}),null);
 });
+
+test("pick one form frame, never a shell or a second frame", async () => {
+  const { formFrame } = await import("../src/lib/agent/oneClick.ts");
+  assert.equal(formFrame([{frameId:0,result:0},{frameId:4,result:3},{frameId:6,result:2}]),4);
+  assert.equal(formFrame([{frameId:0,result:0}]),undefined);
+});
