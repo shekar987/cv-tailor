@@ -150,7 +150,7 @@ try {
       }
       if (path === "/api/agent/jobs") {
         if (req.method() === "PATCH") paused = req.postDataJSON().paused;
-        return json({ jobs: row ? [row] : [], controls: { paused, cap: 10, sent: 0 } });
+        return json({ jobs: row ? [row] : [], controls: { paused, blocked: paused, cap: 10, sent: 0 } });
       }
       if (path === "/api/agent/extension") {
         const body = req.postDataJSON();

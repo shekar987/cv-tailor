@@ -13,3 +13,13 @@ test("pause prevents any new claim", async () => {
   assert.ok(controls({agentPaused: true}).paused);
   assert.equal(controls({}).paused, false);
 });
+
+test("cap defaults to ten, reserves pending claims and permits the last active slot", async () => {
+  const { controls, capacity } = await import("../src/lib/agent/controls.ts");
+  for (const cap of [0,11,1.5,undefined]) assert.equal(controls({agentDailySubmitCap:cap}).cap,10);
+  const policy = controls({agentDailySubmitCap:3});
+  assert.equal(capacity(policy,2,1).blocked,true);
+  assert.equal(capacity(policy,2,1).active,true);
+  assert.equal(capacity(policy,2,2).active,false);
+  assert.equal(capacity(policy,3,0).active,false);
+});

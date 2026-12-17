@@ -92,7 +92,7 @@ export async function POST(req: NextRequest) {
       return unauthorized();
     const { data: previous } = await events().in("step", ["extension", "retry_checked"]).limit(1).maybeSingle().throwOnError();
     if (action === "claim") {
-      if ((await readControls(db, userId)).paused) return conflict("Applications paused.");
+      if ((await readControls(db, userId)).blocked) return conflict("Paused or daily limit reached.");
       const resume = body.resume === true && previous?.data?.status === "needs_you";
       if (
         job.status !== (resume ? "needs_human" : "queued") ||
@@ -132,7 +132,7 @@ export async function POST(req: NextRequest) {
     if (job.claimed_by !== device.id) return conflict("This device no longer holds the job.");
     if (action === "active") {
       const policy = await readControls(db, userId);
-      return reply({ ok: job.status === "processing" && !policy.paused });
+      return reply({ ok: job.status === "processing" && policy.active });
     }
     if (action === "file" && job.status === "processing") {
       const file = await download(body.letter ? cv.letterPath : cv.cvPath);

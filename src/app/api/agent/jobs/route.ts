@@ -301,10 +301,15 @@ export async function PATCH(req: NextRequest) {
     if (!id) return NextResponse.json({ error: "Missing job id" }, { status: 400 });
 
     if (action === "controls") {
-      if (typeof body.paused !== "boolean") return invalidBody();
+      const { cap, paused } = body;
+      if (typeof paused !== "boolean" && cap === undefined) return invalidBody();
+      if (cap !== undefined && (typeof cap !== "number" || !Number.isInteger(cap) || cap < 1 || cap > 10))
+        return invalidBody();
       const { data } = await supabase.from("user_settings").select("preferences")
         .eq("user_id", userId).maybeSingle().throwOnError();
-      const preferences = { ...data?.preferences, agentPaused: body.paused };
+      const preferences = { ...data?.preferences };
+      if (typeof paused === "boolean") preferences.agentPaused = paused;
+      if (cap !== undefined) preferences.agentDailySubmitCap = cap;
       await supabase.from("user_settings").upsert({ user_id: userId, preferences }, { onConflict: "user_id" }).throwOnError();
       return NextResponse.json({ ok: true });
     }

@@ -126,7 +126,7 @@ function jobTitle(j: Job): string {
 
 export default function AgentPage() {
   const [confirm, confirmDialog] = useConfirm();
-  const [policy, setPolicy] = useState({ paused: false });
+  const [policy, setPolicy] = useState({ paused: false, cap: 10, sent: 0, blocked: false });
   const [jobs, setJobs] = useState<Job[] | null>(null);
   const [devices, setDevices] = useState<Device[] | null>(null);
   const [error, setError] = useState("");
@@ -458,11 +458,11 @@ export default function AgentPage() {
     (j) => j.status === "needs_human" && j.extension?.status === "needs_you",
   ).length;
   async function applyJobs(batch: Job[]) {
-    if (!extId || !extConnected || policy.paused || applying) return;
+    if (!extId || !extConnected || policy.blocked || applying) return;
     setApplying(true);
     setError("");
     try {
-      for (const row of batch.slice(0, 10)) {
+      for (const row of batch.slice(0, policy.cap - policy.sent)) {
         const response = await fetch("/api/agent/extension", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -495,6 +495,11 @@ export default function AgentPage() {
             <Button type="button" onClick={() => patchJob("", "controls", { paused: !policy.paused })}>
               {policy.paused ? "Resume" : "Pause all"}
             </Button>
+            <label>Daily limit <select value={policy.cap} onChange={event =>
+              patchJob("", "controls", { cap: Number(event.target.value) })}>
+              {Array.from({ length: 10 }, (_, i) => <option key={i}>{i + 1}</option>)}
+            </select></label>
+            <span>{policy.sent} of {policy.cap} today</span>
             {policy.paused && <span>Chrome applications paused</span>}
           </div>
         )}
@@ -587,7 +592,7 @@ export default function AgentPage() {
             </div>
             <Button
               type="button"
-              disabled={!extConnected || policy.paused || applying || !ready.length}
+              disabled={!extConnected || policy.blocked || applying || !ready.length}
               onClick={() => void applyJobs(ready)}
             >
               {applying ? "Filling…" : "Apply to all ready"}
@@ -655,7 +660,7 @@ export default function AgentPage() {
                                     )}
                                   </>
                                 )}
-                                <Button type="submit" disabled={!extConnected || policy.paused || applying}>
+                                <Button type="submit" disabled={!extConnected || policy.blocked || applying}>
                                   {j.extension.manual
                                     ? "Continue after checking the tab"
                                     : "Approve, save and continue"}
@@ -754,7 +759,7 @@ export default function AgentPage() {
                               <Button
                                 type="button"
                                 variant="secondary"
-                                disabled={!extConnected || policy.paused || applying}
+                                disabled={!extConnected || policy.blocked || applying}
                                 onClick={() => void applyJobs([j])}
                               >
                                 Apply
