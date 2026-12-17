@@ -53,6 +53,8 @@ export type CvLength = "auto" | "one" | "two";
 export const EARLY_CAREER_YEARS = 3;
 
 export type Preferences = {
+  agentPaused?: boolean;
+  agentDailySubmitCap?: number;
   version: 1;
   includeRightToWorkOnCv: boolean;
   onePageCv: boolean;
@@ -86,6 +88,9 @@ export function normalizePreferences(v: unknown): Preferences {
   const cvLength: CvLength = o.cvLength === "one" ? "one" : o.cvLength === "two" || o.cvLength === "auto" ? "two" : o.onePageCv === true ? "one" : "two";
   return {
     version: 1,
+    ...(typeof o.agentPaused === "boolean" ? { agentPaused: o.agentPaused } : {}),
+    ...(typeof o.agentDailySubmitCap === "number" && Number.isInteger(o.agentDailySubmitCap) &&
+      o.agentDailySubmitCap >= 1 && o.agentDailySubmitCap <= 10 ? { agentDailySubmitCap: o.agentDailySubmitCap } : {}),
     includeRightToWorkOnCv: o.includeRightToWorkOnCv === true,
     onePageCv: cvLength === "one",
     cvLength,

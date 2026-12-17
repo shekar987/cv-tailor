@@ -16,7 +16,7 @@ export const maxDuration = 300;
 
 const MAX_URLS_PER_REQUEST = 50;
 
-import { needsCheck } from "@/lib/agent/controls";
+import { needsCheck, readControls } from "@/lib/agent/controls";
 
 type QueueMode = "dry_run" | "submit";
 
@@ -280,7 +280,7 @@ export async function GET() {
           ? screenshotUrl.get(j.screenshot_path) ?? null
           : null,
     }));
-    return NextResponse.json({ jobs: withEvents });
+    return NextResponse.json({ jobs: withEvents, controls: await readControls(supabase, userId) });
   } catch (err) {
     console.error("GET /api/agent/jobs error:", err instanceof Error ? err.message : "unknown");
     return NextResponse.json({ error: "Internal error" }, { status: 500 });
@@ -300,6 +300,14 @@ export async function PATCH(req: NextRequest) {
     const action = typeof body.action === "string" ? body.action : "";
     if (!id) return NextResponse.json({ error: "Missing job id" }, { status: 400 });
 
+    if (action === "controls") {
+      if (typeof body.paused !== "boolean") return invalidBody();
+      const { data } = await supabase.from("user_settings").select("preferences")
+        .eq("user_id", userId).maybeSingle().throwOnError();
+      const preferences = { ...data?.preferences, agentPaused: body.paused };
+      await supabase.from("user_settings").upsert({ user_id: userId, preferences }, { onConflict: "user_id" }).throwOnError();
+      return NextResponse.json({ ok: true });
+    }
     let retryStatus: string | undefined;
     let patch: Record<string, unknown>;
     if (action === "cancel") {

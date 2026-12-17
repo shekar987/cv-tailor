@@ -75,7 +75,8 @@ const hosts = {
   workable: "apply.workable.com",
 };
 const shots = process.argv[2] && resolve(process.argv[2]);
-const prefix = Object.keys(hosts).length === 1 ? "aa6b" : "aa7b";
+const prefix = process.env.AUDIT_PREFIX || "aa9a";
+let paused = false;
 const page = browser.pages()[0];
 page.setDefaultTimeout(45000);
 page.on("console", (m) => {
@@ -147,7 +148,10 @@ try {
         }
         return json({ devices });
       }
-      if (path === "/api/agent/jobs") return json({ jobs: row ? [row] : [] });
+      if (path === "/api/agent/jobs") {
+        if (req.method() === "PATCH") paused = req.postDataJSON().paused;
+        return json({ jobs: row ? [row] : [], controls: { paused, cap: 10, sent: 0 } });
+      }
       if (path === "/api/agent/extension") {
         const body = req.postDataJSON();
         switch (body.action) {
@@ -242,6 +246,11 @@ try {
   );
   await reload();
   assert.equal(row.extension?.status, "needs_you");
+  await page.getByRole("button", { name: "Pause all" }).click();
+  await page.getByText("Chrome applications paused").waitFor();
+  await screenshot("paused");
+  await page.getByRole("button", { name: "Resume" }).click();
+  await page.getByRole("button", { name: "Pause all" }).waitFor();
   for (board of Object.keys(hosts)) {
     const cases = process.argv.includes("--screens") ? ["dry", "question"] :
       ["dry", "question", "proof", "uncertain", "frame"];

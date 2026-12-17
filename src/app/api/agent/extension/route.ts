@@ -10,6 +10,8 @@ import { createHash } from "node:crypto";
 import type { ApplyStatus } from "../../../../../extension/src/lib/types";
 import { boardOf, queueState } from "@/lib/agent/oneClick";
 
+import { readControls } from "@/lib/agent/controls";
+
 const reply = NextResponse.json;
 const conflict = (error: string) => reply({ error }, { status: 409 });
 
@@ -90,6 +92,7 @@ export async function POST(req: NextRequest) {
       return unauthorized();
     const { data: previous } = await events().in("step", ["extension", "retry_checked"]).limit(1).maybeSingle().throwOnError();
     if (action === "claim") {
+      if ((await readControls(db, userId)).paused) return conflict("Applications paused.");
       const resume = body.resume === true && previous?.data?.status === "needs_you";
       if (
         job.status !== (resume ? "needs_human" : "queued") ||
@@ -127,7 +130,10 @@ export async function POST(req: NextRequest) {
       return reply({ ok: true, url: job.job_url });
     }
     if (job.claimed_by !== device.id) return conflict("This device no longer holds the job.");
-    if (action === "active") return reply({ ok: job.status === "processing" });
+    if (action === "active") {
+      const policy = await readControls(db, userId);
+      return reply({ ok: job.status === "processing" && !policy.paused });
+    }
     if (action === "file" && job.status === "processing") {
       const file = await download(body.letter ? cv.letterPath : cv.cvPath);
       return file
