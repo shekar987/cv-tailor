@@ -490,7 +490,7 @@ export default function AgentPage() {
             />
             <div className="agentQueueRow">
               <fieldset className="agentMode">
-                <legend className="cvHelp">When the worker runs these:</legend>
+                <legend className="cvHelp">PC worker only. Chrome uses the extension toggle.</legend>
                 <label>
                   <input type="radio" name="mode" checked={mode === "dry_run"} onChange={() => setMode("dry_run")} /> Dry run —
                   fill in, stop before submit
@@ -552,7 +552,7 @@ export default function AgentPage() {
                     <th>Job</th>
                     <th>Site</th>
                     <th>Status</th>
-                    <th>Mode</th>
+                    <th>PC mode</th>
                     <th>Tries</th>
                     <th>Last update</th>
                     <th aria-label="Actions" />
@@ -685,19 +685,19 @@ export default function AgentPage() {
                             Queue it
                           </button>
                         )}
-                        {j.status !== "cancelled" && j.status !== "submitted" && (
+                        {!["cancelled","submitted","processing","claimed"].includes(j.status) && (
                           <button type="button" className="inlineLink" onClick={() => patchJob(j.id, "cancel")}>
                             Cancel
                           </button>
                         )}
-                        {j.extension?.status !== "check_needed" && j.cv_hold?.kind !== "waiting" && (j.status === "failed" || j.status === "cancelled" || j.status === "dry_run_done" || j.status === "needs_review" || j.status === "needs_human") && (
+                        {j.extension?.status !== "check_needed" && j.extension?.status !== "needs_you" && j.cv_hold?.kind !== "waiting" && (j.status === "failed" || j.status === "cancelled" || j.status === "dry_run_done" || j.status === "needs_review" || j.status === "needs_human") && (
                           <button type="button" className="inlineLink" onClick={() => patchJob(j.id, "retry")}>
                             Retry
                           </button>
                         )}
                         {j.mode === "dry_run" ? (
                           <button type="button" className="inlineLink" onClick={() => switchToSubmit(j)}>
-                            Switch to submit
+                            Switch PC to submit
                           </button>
                         ) : (
                           <button type="button" className="inlineLink" onClick={() => patchJob(j.id, "set_mode", { mode: "dry_run" })}>

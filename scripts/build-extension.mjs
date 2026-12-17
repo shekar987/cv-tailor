@@ -27,10 +27,7 @@ mkdirSync(join(dist, "icons"), { recursive: true });
 cpSync(join(root, "extension", "manifest.json"), join(dist, "manifest.json"));
 cpSync(join(src, "popup.html"), join(dist, "popup.html"));
 for (const size of ["16", "48", "128"]) {
-  cpSync(
-    join(root, "extension", "icons", `icon-${size}.png`),
-    join(dist, "icons", `icon-${size}.png`)
-  );
+  cpSync(join(root, "extension", "icons", `icon-${size}.png`), join(dist, "icons", `icon-${size}.png`));
 }
 
 /** @type {import('esbuild').BuildOptions} */
@@ -77,11 +74,23 @@ if (isWatch) {
   }
   if (!isDev) {
     const zip = new JSZip();
-    const names = ["manifest.json","popup.html","popup.js","background.js","content-greenhouse.js","content-site.js",
-      "icons/icon-16.png","icons/icon-48.png","icons/icon-128.png"];
-    for(const name of names) zip.file(name,readFileSync(join(dist,name)));
-    mkdirSync(join(root,"public"),{recursive:true});
-    writeFileSync(join(root,"public","jobhuntz-extension.zip"),await zip.generateAsync({type:"nodebuffer",compression:"DEFLATE"}));
+    const names = [
+      "manifest.json",
+      "popup.html",
+      "popup.js",
+      "background.js",
+      "content-greenhouse.js",
+      "content-site.js",
+      "icons/icon-16.png",
+      "icons/icon-48.png",
+      "icons/icon-128.png",
+    ];
+    for (const name of names) zip.file(name, readFileSync(join(dist, name)));
+    mkdirSync(join(root, "public"), { recursive: true });
+    writeFileSync(
+      join(root, "public", "jobhuntz-extension.zip"),
+      await zip.generateAsync({ type: "nodebuffer", compression: "DEFLATE" }),
+    );
   }
   console.log(`[build-extension] built to ${dist}`);
 }

@@ -4,132 +4,255 @@ import { normalizeProfile } from "@/lib/profile";
 import { normalizeEligibility } from "@/lib/knockouts";
 import { SENT_CV_BUCKET } from "@/lib/sentCv";
 import { extractPdfText } from "@/lib/pdfTextCheck";
-import {manual, normal, diversity} from "../../../../../extension/src/lib/questions";
-import {safeDraft} from "@/lib/agent/draftCheck";
-import {createHash} from "node:crypto";
-import type {ApplyStatus} from "../../../../../extension/src/lib/types";
-import { boardOf,queueState } from "@/lib/agent/oneClick";
+import { manual, normal, diversity } from "../../../../../extension/src/lib/questions";
+import { safeDraft } from "@/lib/agent/draftCheck";
+import { createHash } from "node:crypto";
+import type { ApplyStatus } from "../../../../../extension/src/lib/types";
+import { boardOf, queueState } from "@/lib/agent/oneClick";
 
 const reply = NextResponse.json;
-const conflict = (error: string) => reply({ error }, {status:409});
+const conflict = (error: string) => reply({ error }, { status: 409 });
 
 export async function POST(req: NextRequest) {
   const caller = await signedIn();
   if (!caller) return unauthorized();
-  const {supabase: db, userId} = caller;
+  const { supabase: db, userId } = caller;
   const body = await readJsonBody(req);
   if (!body || typeof body.jobId !== "string") return invalidBody();
   const { jobId, action } = body;
-  const {data:job} = await db.from("apply_jobs").select("*").eq("user_id",userId).eq("id",jobId).maybeSingle();
+  const { data: job } = await db
+    .from("apply_jobs")
+    .select("*")
+    .eq("user_id", userId)
+    .eq("id", jobId)
+    .maybeSingle();
   if (!job || !boardOf(job.job_url)) return conflict("Unsupported job.");
-  const events = () => db.from("apply_events").select("data").eq("user_id",userId).eq("job_id",jobId).order("ts",{ascending:false});
+  const events = () =>
+    db
+      .from("apply_events")
+      .select("data")
+      .eq("user_id", userId)
+      .eq("job_id", jobId)
+      .order("ts", { ascending: false });
 
-  const {data:files} = await events().eq("step","tailored_cv").limit(1).maybeSingle();
+  const { data: files } = await events().eq("step", "tailored_cv").limit(1).maybeSingle();
   const cv = files?.data;
   if (!cv?.cvPath || !cv.cvFileName) return conflict("Wait for a tailored CV.");
-  const download = async (path:string) => {
-    if (!path?.startsWith(userId+"/"+jobId+"/") || path.includes("..")) return null;
+  const download = async (path: string) => {
+    if (!path?.startsWith(userId + "/" + jobId + "/") || path.includes("..")) return null;
     return (await db.storage.from(SENT_CV_BUCKET).download(path)).data;
   };
-  if(action==="answer"){
-    const {data:last}=await events().eq("step","extension").limit(1).maybeSingle();
-    const question=last?.data?.questions?.[0];
-    if(job.status!=="needs_human" || last?.data?.status!=="needs_you" || !question ||
-      question!==body.question || last.data.manual || manual(question) ||
-      typeof body.value!=="string" || !body.value.trim() || body.value.length>4000) return invalidBody();
-    const save=(key:string,value:string)=>db.from("apply_events").insert({
-      job_id:jobId,user_id:userId,step:"approved_answer",message:"Answer approved",data:{key,value}
-    }).throwOnError();
-    await save(normal(question),body.value.trim());
-    if(diversity(question) && body.prefer===true) await save("@diversity","Prefer not to say");
-    return reply({ok:true});
+  if (action === "answer") {
+    const { data: last } = await events().eq("step", "extension").limit(1).maybeSingle();
+    const question = last?.data?.questions?.[0];
+    if (
+      job.status !== "needs_human" ||
+      last?.data?.status !== "needs_you" ||
+      !question ||
+      question !== body.question ||
+      last.data.manual ||
+      manual(question) ||
+      typeof body.value !== "string" ||
+      !body.value.trim() ||
+      body.value.length > 4000
+    )
+      return invalidBody();
+    const save = (key: string, value: string) =>
+      db
+        .from("apply_events")
+        .insert({
+          job_id: jobId,
+          user_id: userId,
+          step: "approved_answer",
+          message: "Answer approved",
+          data: { key, value },
+        })
+        .throwOnError();
+    await save(normal(question), body.value.trim());
+    if (diversity(question) && body.prefer === true) await save("@diversity", "Prefer not to say");
+    return reply({ ok: true });
   }
   if (action !== "prepare" && action !== "answer") {
     const token = req.headers.get("x-jh-device");
-    if(!token) return unauthorized();
-    const {data:device} = await db.from("agent_devices").select("id,token_hash,created_at")
-      .eq("id",body.deviceId).eq("user_id",userId).eq("revoked",false).maybeSingle();
-    if (!device || createHash("sha256").update(token).digest("hex")!==device.token_hash ||
-        Date.now()-Date.parse(device.created_at)>86400000) return unauthorized();
-    const {data:previous} = await events().eq("step","extension").limit(1).maybeSingle();
-    if(action==="claim"){
-      const resume = body.resume===true && previous?.data?.status==="needs_you";
-      if(job.status!==(resume?"needs_human":"queued") || ["check_needed","submitted"].includes(previous?.data?.status)) return conflict("This job has already started.");
-      const since = new Date().toISOString().slice(0,10)+"T00:00:00Z";
-      const {count,error} = await db.from("apply_events").select("id",{head:true,count:"exact"})
-        .eq("user_id",userId).eq("step","extension_start").gte("ts",since);
-      if(error || (!resume && (count??10)>=10)) return conflict("Daily limit reached. Try again tomorrow.");
-      const {data:claimed} = await db.from("apply_jobs").update({status:"processing",claimed_by:device.id,
-        claimed_at:new Date().toISOString(),attempts:job.attempts+1,last_error:null})
-        .eq("id",jobId).eq("user_id",userId).eq("status",job.status).select("id").maybeSingle();
-      if(!claimed) return conflict("Already claimed.");
-      if(!resume) await db.from("apply_events").insert({job_id:jobId,user_id:userId,step:"extension_start",message:"Filling"}).throwOnError();
-      return reply({ok:true,url:job.job_url});
+    if (!token) return unauthorized();
+    const { data: device } = await db
+      .from("agent_devices")
+      .select("id,token_hash,created_at")
+      .eq("id", body.deviceId)
+      .eq("user_id", userId)
+      .eq("revoked", false)
+      .maybeSingle();
+    if (
+      !device ||
+      createHash("sha256").update(token).digest("hex") !== device.token_hash ||
+      Date.now() - Date.parse(device.created_at) > 86400000
+    )
+      return unauthorized();
+    const { data: previous } = await events().eq("step", "extension").limit(1).maybeSingle();
+    if (action === "claim") {
+      const resume = body.resume === true && previous?.data?.status === "needs_you";
+      if (
+        job.status !== (resume ? "needs_human" : "queued") ||
+        ["check_needed", "submitted"].includes(previous?.data?.status)
+      )
+        return conflict("This job has already started.");
+      const since = new Date().toISOString().slice(0, 10) + "T00:00:00Z";
+      const { count, error } = await db
+        .from("apply_events")
+        .select("id", { head: true, count: "exact" })
+        .eq("user_id", userId)
+        .eq("step", "extension_start")
+        .gte("ts", since);
+      if (error || (!resume && (count ?? 10) >= 10)) return conflict("Daily limit reached. Try again tomorrow.");
+      const { data: claimed } = await db
+        .from("apply_jobs")
+        .update({
+          status: "processing",
+          claimed_by: device.id,
+          claimed_at: new Date().toISOString(),
+          attempts: job.attempts + 1,
+          last_error: null,
+        })
+        .eq("id", jobId)
+        .eq("user_id", userId)
+        .eq("status", job.status)
+        .select("id")
+        .maybeSingle();
+      if (!claimed) return conflict("Already claimed.");
+      if (!resume)
+        await db
+          .from("apply_events")
+          .insert({ job_id: jobId, user_id: userId, step: "extension_start", message: "Filling" })
+          .throwOnError();
+      return reply({ ok: true, url: job.job_url });
     }
-    if(job.claimed_by!==device.id) return conflict("This device no longer holds the job.");
-    if(action==="active") return reply({ok:job.status==="processing"});
-    if(action==="file" && job.status==="processing"){
+    if (job.claimed_by !== device.id) return conflict("This device no longer holds the job.");
+    if (action === "active") return reply({ ok: job.status === "processing" });
+    if (action === "file" && job.status === "processing") {
       const file = await download(body.letter ? cv.letterPath : cv.cvPath);
-      return file ? new NextResponse(file,{headers:{"Content-Type":file.type,"Cache-Control":"no-store"}}) : conflict("File unavailable.");
+      return file
+        ? new NextResponse(file, { headers: { "Content-Type": file.type, "Cache-Control": "no-store" } })
+        : conflict("File unavailable.");
     }
     const result = body.result as ApplyStatus;
-    if(action!=="report" || result?.jobId!==jobId) return invalidBody();
-    const status = queueState(result,job.job_url);
-    if(!status) return invalidBody();
-    if(job.status!=="processing" && !(job.status===status && previous?.data?.status===result.status)) return conflict("Job closed.");
-    if(result.draft){
-      const [master,settings,saved]=await Promise.all([
-        db.from("master_cvs").select("text").eq("user_id",userId).maybeSingle(),
-        db.from("user_settings").select("claims").eq("user_id",userId).maybeSingle(),
-        db.from("apply_events").select("data").eq("user_id",userId).eq("step","approved_answer").limit(500)
+    if (action !== "report" || result?.jobId !== jobId) return invalidBody();
+    const status = queueState(result, job.job_url);
+    if (!status) return invalidBody();
+    if (job.status !== "processing" && !(job.status === status && previous?.data?.status === result.status))
+      return conflict("Job closed.");
+    if (result.draft) {
+      const [master, settings, saved] = await Promise.all([
+        db.from("master_cvs").select("text").eq("user_id", userId).maybeSingle(),
+        db.from("user_settings").select("claims").eq("user_id", userId).maybeSingle(),
+        db.from("apply_events").select("data").eq("user_id", userId).eq("step", "approved_answer").limit(500),
       ]);
-      if(settings.error || !safeDraft(result.draft,master.data?.text??"",(saved.data??[]).map(e=>e.data.value),settings.data?.claims)) delete result.draft;
+      if (
+        settings.error ||
+        !safeDraft(
+          result.draft,
+          master.data?.text ?? "",
+          (saved.data ?? []).map((e) => e.data.value),
+          settings.data?.claims,
+        )
+      )
+        delete result.draft;
     }
-    const proof = status==="submitted";
-    const message = proof ? result.proofText : result.error || result.questions?.join(" · ") ||
-      (result.status==="check_needed" ? "We pressed Submit but saw no confirmation" : "Filled, not sent");
-    if(job.status==="processing"){
-      await db.from("apply_events").insert({job_id:jobId,user_id:userId,step:"extension",message,data:result}).throwOnError();
-      const {data:updated} = await db.rpc("update_job_status",{p_device_token:token,p_job_id:jobId,p_status:status,
-        p_error:result.error??null,p_data:proof?{confirmation_url:result.proofUrl}:{}});
-      if(!updated) return conflict("Could not save status.");
+    const proof = status === "submitted";
+    const message = proof
+      ? result.proofText
+      : result.error ||
+        result.questions?.join(" · ") ||
+        (result.status === "check_needed" ? "We pressed Submit but saw no confirmation" : "Filled, not sent");
+    if (job.status === "processing") {
+      await db
+        .from("apply_events")
+        .insert({ job_id: jobId, user_id: userId, step: "extension", message, data: result })
+        .throwOnError();
+      const { data: updated } = await db.rpc("update_job_status", {
+        p_device_token: token,
+        p_job_id: jobId,
+        p_status: status,
+        p_error: result.error ?? null,
+        p_data: proof ? { confirmation_url: result.proofUrl } : {},
+      });
+      if (!updated) return conflict("Could not save status.");
     }
-    if(proof && !job.application_id){
+    if (proof && !job.application_id) {
       // The tracker enforces a unique session per user, including retried deliveries.
-      const key = "extension-"+jobId;
-      const lookup = () => db.from("applications").select("id").eq("user_id",userId).eq("tailor_session_id",key).maybeSingle();
+      const key = "extension-" + jobId;
+      const lookup = () =>
+        db.from("applications").select("id").eq("user_id", userId).eq("tailor_session_id", key).maybeSingle();
       let id = (await lookup()).data?.id;
-      if(!id){
-        const inserted = await db.from("applications").insert({status:"Applied",date_applied:new Date().toISOString().slice(0,10),
-          user_id:userId,tailor_session_id:key,company_name:job.company || new URL(job.job_url).hostname,
-          role:job.role || "Application",cv_reference:cv.cvFileName,source:"tailored",
-          notes:[job.job_url,result.proofText,result.proofUrl].join("\n")}).select("id").single();
+      if (!id) {
+        const inserted = await db
+          .from("applications")
+          .insert({
+            status: "Applied",
+            date_applied: new Date().toISOString().slice(0, 10),
+            user_id: userId,
+            tailor_session_id: key,
+            company_name: job.company || new URL(job.job_url).hostname,
+            role: job.role || "Application",
+            cv_reference: cv.cvFileName,
+            source: "tailored",
+            notes: [job.job_url, result.proofText, result.proofUrl].join("\n"),
+          })
+          .select("id")
+          .single();
         id = inserted.data?.id || (await lookup()).data?.id;
-        if(!id) return reply({error:"Tracker unavailable."},{status:503});
+        if (!id) return reply({ error: "Tracker unavailable." }, { status: 503 });
       }
-      await db.from("apply_jobs").update({application_id:id}).eq("user_id",userId).eq("id",jobId).throwOnError();
+      await db
+        .from("apply_jobs")
+        .update({ application_id: id })
+        .eq("user_id", userId)
+        .eq("id", jobId)
+        .throwOnError();
     }
-    return reply({ok:true});
+    return reply({ ok: true });
   }
-  if (action !== "prepare" || !["queued","needs_human"].includes(job.status)) return conflict("This job is not ready.");
-  const [profile,settings,master,saved,letter] = await Promise.all([
-    db.from("cv_profiles").select("data").eq("user_id",userId).maybeSingle(),
-    db.from("user_settings").select("eligibility,claims").eq("user_id",userId).maybeSingle(),
-    db.from("master_cvs").select("text").eq("user_id",userId).maybeSingle(),
-    db.from("apply_events").select("data").eq("user_id",userId).eq("step","approved_answer").order("ts",{ascending:false}).limit(500),
-    download(cv.letterPath)
+  if (action !== "prepare" || !["queued", "needs_human"].includes(job.status))
+    return conflict("This job is not ready.");
+  const [profile, settings, master, saved, letter] = await Promise.all([
+    db.from("cv_profiles").select("data").eq("user_id", userId).maybeSingle(),
+    db.from("user_settings").select("eligibility,claims").eq("user_id", userId).maybeSingle(),
+    db.from("master_cvs").select("text").eq("user_id", userId).maybeSingle(),
+    db
+      .from("apply_events")
+      .select("data")
+      .eq("user_id", userId)
+      .eq("step", "approved_answer")
+      .order("ts", { ascending: false })
+      .limit(500),
+    download(cv.letterPath),
   ]);
   const p = normalizeProfile(profile.data?.data);
-  if(!p?.name || settings.error || saved.error || master.error) return conflict("Check your profile and saved answers.");
-  const [firstName,...rest] = p.name.trim().split(/\s+/);
-  const answers = Object.fromEntries((saved.data??[]).reverse().map(e=>[e.data.key,e.data.value]));
-  return reply({
-    jobId,jobUrl:job.job_url, userId,
-    profile:{firstName,lastName:rest.join(" "),email:p.email,phone:p.phone,location:p.location,
-      linkedin:p.linkedin,github:p.github,website:p.website},
-    answers, facts: normalizeEligibility(settings.data?.eligibility),
-    cvLines:(master.data?.text??"").split("\n").filter(Boolean),
-    cvName:cv.cvFileName,letterName:letter ? cv.letterFileName : undefined,
-    coverLetterText:letter ? await extractPdfText(await letter.arrayBuffer()).catch(()=>"") : "",
-  }, {headers:{"Cache-Control":"no-store"}});
+  if (!p?.name || settings.error || saved.error || master.error)
+    return conflict("Check your profile and saved answers.");
+  const [firstName, ...rest] = p.name.trim().split(/\s+/);
+  const answers = Object.fromEntries((saved.data ?? []).reverse().map((e) => [e.data.key, e.data.value]));
+  return reply(
+    {
+      jobId,
+      jobUrl: job.job_url,
+      userId,
+      profile: {
+        firstName,
+        lastName: rest.join(" "),
+        email: p.email,
+        phone: p.phone,
+        location: p.location,
+        linkedin: p.linkedin,
+        github: p.github,
+        website: p.website,
+      },
+      answers,
+      facts: normalizeEligibility(settings.data?.eligibility),
+      cvLines: (master.data?.text ?? "").split("\n").filter(Boolean),
+      cvName: cv.cvFileName,
+      letterName: letter ? cv.letterFileName : undefined,
+      coverLetterText: letter ? await extractPdfText(await letter.arrayBuffer()).catch(() => "") : "",
+    },
+    { headers: { "Cache-Control": "no-store" } },
+  );
 }

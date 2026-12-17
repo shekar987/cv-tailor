@@ -55,11 +55,11 @@ export interface JobApplyRequest {
   jobId: string;
   jobUrl: string;
   userId: string;
-  files?: {cv:string;letter?:string};
+  files?: { cv: string; letter?: string };
   cvName: string;
   letterName?: string;
   cvLines: string[];
-  answers: Record<string,string>;
+  answers: Record<string, string>;
   facts?: import("../../../src/lib/answerBank.ts").AnswerFacts;
   coverLetterText?: string;
   profile: Profile;
@@ -82,8 +82,8 @@ export interface ApplyStatus {
 
 // Messages from site page → extension background (via externally_connectable)
 export type SiteMessage =
-  | { type:"JH_CONNECT" } | { type:"JH_PAIRED" }
+  | { type: "JH_CONNECT" }
+  | { type: "JH_PAIRED" }
   | { type: "JH_APPLY"; job: JobApplyRequest }
   | { type: "JH_STATUS_REQUEST"; jobId: string }
-  | { type: "JH_DISCONNECT"; deviceId:string };
-
+  | { type: "JH_DISCONNECT"; deviceId: string };

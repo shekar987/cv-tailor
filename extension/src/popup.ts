@@ -2,15 +2,17 @@
 
 import { loadCredential, clearCredential } from "./lib/storage.ts";
 
-import {boards,boardOf} from "../../src/lib/agent/oneClick.ts";
+import { boards, boardOf } from "../../src/lib/agent/oneClick.ts";
 
-const host=new URLSearchParams(location.search).get("board");
-if(host && Object.hasOwn(boards,host)){
-  const button=document.createElement("button");
-  button.textContent="Allow Jobhuntz to fill forms on "+host;
-  button.onclick=async()=>{
-    const origins=Object.keys(boards).filter(x=>boardOf("https://"+x)===boardOf("https://"+host)).map(x=>"https://"+x+"/*");
-    if(await chrome.permissions.request({origins})) window.close();
+const host = new URLSearchParams(location.search).get("board");
+if (host && Object.hasOwn(boards, host)) {
+  const button = document.createElement("button");
+  button.textContent = "Allow Jobhuntz to fill forms on " + host;
+  button.onclick = async () => {
+    const origins = Object.keys(boards)
+      .filter((x) => boardOf("https://" + x) === boardOf("https://" + host))
+      .map((x) => "https://" + x + "/*");
+    if (await chrome.permissions.request({ origins })) window.close();
   };
   document.body.prepend(button);
 }

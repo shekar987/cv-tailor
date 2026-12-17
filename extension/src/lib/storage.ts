@@ -7,7 +7,7 @@ const CRED_KEY = "jh_credential";
 const STATUS_PREFIX = "jh_status_";
 
 export async function saveCredential(cred: ExtCredential): Promise<void> {
-  await chrome.storage.local.set({ [CRED_KEY]: cred, jh_submit_real:false });
+  await chrome.storage.local.set({ [CRED_KEY]: cred, jh_submit_real: false });
 }
 
 export async function loadCredential(): Promise<ExtCredential | null> {
@@ -23,11 +23,11 @@ export async function loadCredential(): Promise<ExtCredential | null> {
 }
 
 export async function clearCredential(): Promise<void> {
-  await chrome.storage.local.remove([CRED_KEY,"jh_submit_real"]);
+  await chrome.storage.local.remove([CRED_KEY, "jh_submit_real"]);
 }
 
-export function paired(c:Partial<ExtCredential>){
-  return !!(c.deviceId && c.userId && c.token && c.expiresAt && c.expiresAt>Date.now());
+export function paired(c: Partial<ExtCredential>) {
+  return !!(c.deviceId && c.userId && c.token && c.expiresAt && c.expiresAt > Date.now());
 }
 
 export async function saveJobStatus(status: ApplyStatus): Promise<void> {
@@ -44,6 +44,8 @@ export async function isConnected(): Promise<boolean> {
   const cred = await loadCredential();
   return cred !== null;
 }
-export async function submitEnabled(read:()=>Promise<Record<string,unknown>>=()=>chrome.storage.local.get("jh_submit_real")){
-  return (await read()).jh_submit_real===true;
+export async function submitEnabled(
+  read: () => Promise<Record<string, unknown>> = () => chrome.storage.local.get("jh_submit_real"),
+) {
+  return (await read()).jh_submit_real === true;
 }
