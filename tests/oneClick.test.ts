@@ -25,3 +25,8 @@ test("tracker requires proof from the same board", async () => {
   assert.equal(queueState({jobId:"1",status:"submitted",proofText:"Thank you for applying",proofUrl:site},url),null);
   assert.equal(queueState({jobId:"1",status:"submitted",proofText:"Thank you for applying",proofUrl:url},url),"submitted");
 });
+
+test("only an explicit boolean in extension storage enables submit", async () => {
+  const { submitEnabled } = await import("../extension/src/lib/storage.ts");
+  for (const value of [undefined,false,"true",true]) assert.equal(await submitEnabled(async () => ({jh_submit_real:value})),value===true);
+});

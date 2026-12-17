@@ -40,3 +40,6 @@ export async function isConnected(): Promise<boolean> {
   const cred = await loadCredential();
   return cred !== null;
 }
+export async function submitEnabled(read:()=>Promise<Record<string,unknown>>=()=>chrome.storage.local.get("jh_submit_real")){
+  return (await read()).jh_submit_real===true;
+}

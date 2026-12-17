@@ -2,6 +2,7 @@
 // Handles externally_connectable messages from the site and coordinates apply jobs.
 
 import {
+  submitEnabled,
   saveCredential,
   loadCredential,
   clearCredential,
@@ -70,6 +71,10 @@ chrome.runtime.onMessageExternal.addListener(
 // Messages from content scripts
 chrome.runtime.onMessage.addListener(
   (message: { type: string; status?: ApplyStatus }, sender, sendResponse) => {
+    if(message.type==="JH_CAN_SUBMIT"){
+      submitEnabled().then(allowed=>sendResponse({allowed}));
+      return true;
+    }
     if (message.type === "JH_APPLY_STATUS" && message.status) {
       const status = message.status;
       saveJobStatus(status).catch(() => {});
