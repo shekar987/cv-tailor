@@ -154,6 +154,7 @@ function Timeline({ job }: { job: Job }) {
 
 export default function AgentPage() {
   const [confirm, confirmDialog] = useConfirm();
+  const [outcomes, setOutcomes] = useState<{ summary: string } | null>(null);
   const [policy, setPolicy] = useState({ paused: false, cap: 10, sent: 0, blocked: false });
   const [jobs, setJobs] = useState<Job[] | null>(null);
   const [devices, setDevices] = useState<Device[] | null>(null);
@@ -216,6 +217,7 @@ export default function AgentPage() {
         return;
       }
       if (data.needsMigration) setNeedsMigration(true);
+      setOutcomes(data.outcomes ?? null);
       if (data.controls) setPolicy(data.controls);
       setJobs(Array.isArray(data.jobs) ? (data.jobs as Job[]) : []);
     } catch {
@@ -532,6 +534,7 @@ export default function AgentPage() {
           </div>
         )}
 
+        {outcomes && <p className="cvHelp">Last 30 days · {outcomes.summary}</p>}
         {error && <StatusText role="alert">{error}</StatusText>}
         {notice && (
           <div className="limitNotice" role="status">
@@ -615,7 +618,7 @@ export default function AgentPage() {
             <div>
               <SectionHeading folio={2}>Your jobs</SectionHeading>
               <p className="cvHelp" aria-live="polite">
-                {readyCount} ready · {questionsCount} {questionsCount === 1 ? "needs" : "need"} you · Up to 10 a day
+                {readyCount} ready · {questionsCount} {questionsCount === 1 ? "needs" : "need"} you · Up to {policy.cap} a day
               </p>
             </div>
             <Button

@@ -155,7 +155,7 @@ try {
           { ts: "2026-12-17T08:02:00Z", step: "extension_start" },
         ] });
         if (req.method() === "PATCH") paused = req.postDataJSON().paused;
-        return json({ jobs: row ? [row] : [], controls: { paused, blocked: paused, cap: 10, sent: 0 } });
+        return json({ jobs: row ? [row] : [], outcomes: { summary: "4 replies from 14 sent" }, controls: { paused, blocked: paused, cap: 10, sent: 0 } });
       }
       if (path === "/api/agent/extension") {
         const body = req.postDataJSON();
@@ -229,6 +229,7 @@ try {
   await screenshot("connect");
   await page.getByRole("button", { name: "Connect", exact: true }).click();
   await page.waitForSelector("[data-ext-connected]");
+  await page.getByText("4 replies from 14 sent", { exact: false }).waitFor();
   await screenshot("connected");
   await worker.evaluate(async () => {
     const { jh_credential } = await chrome.storage.local.get("jh_credential");

@@ -50,3 +50,8 @@ export function autoApplyStats(confirmed: Confirmed[], today: string) {
     byFamily: split(row => family(row.role)),
   };
 }
+
+export function summary({ sent, replies }: { sent: number; replies: number }) {
+  if (sent < 10) return "Not enough sent yet";
+  return replies + (replies === 1 ? " reply" : " replies") + " from " + sent + " sent";
+}

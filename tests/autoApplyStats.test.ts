@@ -24,3 +24,9 @@ test("30 UK calendar days, unique sends, rates per ten and separate groups", asy
   assert.equal(s.byFamily.backend.replies,2);
   assert.equal(s.byFit.stretch.perTen.replies,0);
 });
+
+test("the summary is withheld until ten confirmed sends", async () => {
+  const { summary } = await import("../src/lib/autoApplyStats.ts");
+  assert.equal(summary({sent:9,replies:4}),"Not enough sent yet");
+  assert.equal(summary({sent:14,replies:4}),"4 replies from 14 sent");
+});
