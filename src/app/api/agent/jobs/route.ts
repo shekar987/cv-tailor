@@ -16,6 +16,7 @@ export const maxDuration = 300;
 
 const MAX_URLS_PER_REQUEST = 50;
 
+import { readOutcomes } from "@/lib/agent/outcomes";
 import { needsCheck, readControls, updateControls } from "@/lib/agent/controls";
 
 type QueueMode = "dry_run" | "submit";
@@ -292,7 +293,10 @@ export async function GET(request: NextRequest) {
           ? screenshotUrl.get(j.screenshot_path) ?? null
           : null,
     }));
-    return NextResponse.json({ jobs: withEvents, controls: await readControls(supabase, userId) });
+    const [controls, outcomes] = await Promise.all([
+      readControls(supabase, userId), readOutcomes(supabase, userId).catch(() => null),
+    ]);
+    return NextResponse.json({ jobs: withEvents, controls, outcomes }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (err) {
     console.error("GET /api/agent/jobs error:", err instanceof Error ? err.message : "unknown");
     return NextResponse.json({ error: "Internal error" }, { status: 500 });
