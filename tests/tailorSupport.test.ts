@@ -42,3 +42,9 @@ test("close terms cannot invent named tools",()=>{
   assert.deepEqual(support.supported("AWS",null,["Azure"]),[]);
   assert.deepEqual(support.supported("Excel and MCP",null,terms.slice(0,2)),terms.slice(0,2));
 });
+
+test("one tap survives a fresh extraction without duplication",()=>{
+  const next = support.confirmSkill(support.confirmSkill(registry,"Excel","project"),"Excel","production");
+  assert.equal(next.skills.filter(s=>s.name==="Excel").length,1);
+  assert.deepEqual(support.supported(cv,next,["Excel"]),["Excel"]);
+});

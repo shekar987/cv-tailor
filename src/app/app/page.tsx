@@ -30,7 +30,8 @@ import type { GameKind } from "@/lib/games/core";
 import { matchAtsKeywords, tailoredSectionsText, type AtsMatchResult } from "@/lib/atsMatch";
 import { checkContact, contactBlockMessage } from "@/lib/contactCheck";
 import { factGuardNotices, factGuardItemKey, normalizeFactGuard, type FactGuardReport } from "@/lib/factGuard";
-import { normalizeClaims, checkClaims, seedClaimsFromCv, type ClaimsRegistry, type ClaimCheck } from "@/lib/claims";
+import { confirmSkill, jobTerms, supported } from "@/lib/tailorSupport";
+import { skillKey, normalizeClaims, checkClaims, seedClaimsFromCv, type ClaimsRegistry, type ClaimCheck } from "@/lib/claims";
 import { qualityReport, type QualityReport } from "@/lib/quality";
 import { type RepairChange, type LeftOutClaim } from "@/lib/claimRepair";
 import { CLAIMS_CHECK_FAILED, claimsDownloadHeld } from "@/lib/claimsHold";
@@ -1017,6 +1018,30 @@ export default function Home() {
   // Step 1 of the click-through: run ONLY the JD analyzer + a local keyword
   // check against the raw CV, so the user sees a rough fit estimate before the
   // paid 8-step pipeline runs. Never blocks on a low score — just informs.
+  const [dismissedSkills, setDismissedSkills] = useState<string[]>([]);
+  const [savingGap, setSavingGap] = useState(false);
+  const gaps = useMemo(() => {
+    const terms = jobTerms(gateAnalysis);
+    const covered = supported(masterCvText,claims,terms);
+    return terms.filter(t => !covered.includes(t) && !dismissedSkills.includes(skillKey(t)) &&
+      !claims?.skills.some(s => s.confirmed && skillKey(s.name) === skillKey(t)));
+  },[gateAnalysis,claims,masterCvText,dismissedSkills]);
+
+  async function answerGap(name: string, level: "production" | "project" | "familiar" | null) {
+    if (level) {
+      const next = confirmSkill(claims ?? seedClaimsFromCv(masterCvText), name, level);
+      if (next.skills.length > 120) return setError("Your saved skills list is full.");
+      setSavingGap(true);
+      try {
+        if (!(await saveClaims(next)).ok) return setError("Could not save this skill. Try again.");
+        setClaims(next);
+        setPreCheck(matchAtsKeywords(masterCvText+"\n"+supported(masterCvText,next,jobTerms(gateAnalysis)).join("\n"),
+          (gateAnalysis as Result["analysis"])?.top_15_ats_keywords));
+      } finally { setSavingGap(false); }
+    }
+    setDismissedSkills(old => [...old,skillKey(name)]);
+  }
+
   async function handlePreCheck() {
     if (!masterCvText.trim()) {
       setError("Add your main CV on My CV first.");
@@ -2534,6 +2559,14 @@ export default function Home() {
             {/* Step 2: the gate result. Never blocks below 10/15 — just informs. */}
             {preCheck && (
               <Card variant="dashed">
+                {gaps.length > 0 && <div className="gateNote">
+                  <strong>This job also wants:</strong>
+                  {gaps.map(name => <div key={name} style={{marginBlock:12}}>
+                    <div>{name}</div>
+                    <div className="stackChips">{([["Used at work","production"],["Used in a project","project"],["Studied it","familiar"],["Not yet",null]] as const)
+                      .map(([label,level]) => <button key={label} type="button" className="claimChip" disabled={savingGap} onClick={()=>answerGap(name,level)}>{label}</button>)}</div>
+                  </div>)}
+                </div>}
                 {gateInfo && (
                   <p className="gateRole">
                     Looks like: <strong>{gateInfo.role || "this role"}</strong>

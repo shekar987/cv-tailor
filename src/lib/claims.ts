@@ -27,7 +27,7 @@ import { parseSkillsBlock, toolItems, toolLines, writeToolLines, addToolItem } f
 import { unglue } from "./textRuns.ts";
 
 export type ClaimLevel = "production" | "project" | "familiar" | "learning";
-export type ClaimSkill = { name: string; level: ClaimLevel; confirmed: boolean };
+export type ClaimSkill = { name: string; level: ClaimLevel; confirmed: boolean; manual?: boolean };
 export type ClaimsRegistry = {
   version: 1;
   skills: ClaimSkill[];
@@ -113,8 +113,9 @@ export function normalizeClaims(v: unknown): ClaimsRegistry | null {
       name,
       level: (LEVELS as readonly string[]).includes(s.level as string) ? (s.level as ClaimLevel) : "project",
       confirmed: s.confirmed === true,
+      ...(s.manual === true && s.confirmed === true ? {manual:true} : {}),
     });
-    if (skills.length >= MAX_CLAIM_SKILLS) break;
+    if (skills.length >= MAX_CLAIM_SKILLS + 40) break;
   }
   return {
     version: 1,
@@ -395,8 +396,11 @@ export function mergeClaims(existing: ClaimsRegistry | null, seed: ClaimsRegistr
   const skills: ClaimSkill[] = seed.skills.map((s) => {
     const prev = byKey.get(skillKey(s.name));
     if (!prev) return s;
-    return { name: prev.name, level: prev.level, confirmed: prev.confirmed };
+    return { ...prev };
   });
+  for (const s of existing.skills) {
+    if (s.manual && !skills.some(x => skillKey(x.name) === skillKey(s.name))) skills.push(s);
+  }
   return { version: 1, skills, confirmedAt: existing.confirmedAt, seededFrom: seed.seededFrom };
 }
 

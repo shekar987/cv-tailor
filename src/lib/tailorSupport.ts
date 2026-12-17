@@ -39,3 +39,8 @@ export function placeSkills(text: string, terms: string[], grouped: boolean) {
 export function usage(text: string, terms: string[]) {
   return "used "+terms.filter(t => namesRequirement(text,t)).length+" of "+terms.length+" supported keywords";
 }
+
+export function confirmSkill(registry: ClaimsRegistry, name: string, level: ClaimsRegistry["skills"][number]["level"]) {
+  const rest = registry.skills.filter(s => skillKey(s.name) !== skillKey(name));
+  return {...registry, skills:[{name,level,confirmed:true,manual:true},...rest]};
+}
