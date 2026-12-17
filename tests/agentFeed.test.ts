@@ -27,3 +27,10 @@ test("unlisted Ashby jobs and invalid payloads never enter the feed", () => {
   assert.deepEqual(parseBoard(board,{jobs:[{...ashby.jobs[0],isListed:false}]}),[]);
   assert.throws(() => parseBoard(board,{error:"unavailable"}));
 });
+
+test("fifty distinct employer boards use documented HTTPS hosts", async () => {
+  const { employers } = await import("../src/lib/agent/employers.ts");
+  assert.equal(new Set(employers.map(boardUrl)).size,50);
+  assert.equal(new Set(employers.map(b => b.company)).size,50);
+  assert.equal(new Set(employers.map(b => b.source)).size,3);
+});
