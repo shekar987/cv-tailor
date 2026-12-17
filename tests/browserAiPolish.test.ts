@@ -322,3 +322,43 @@ describe("browser AI loads only after a click", () => {
     assert.equal(normalizePreferences({ useLaptopAi: false }).useLaptopAi, false);
   });
 });
+
+describe("applyPolishedLines", () => {
+  test("writes a kept bullet into experience and the summary into summary, and undo puts the original back", async () => {
+    const { applyPolishedLines } = await import("../src/lib/browserAi/polish.ts");
+    assert.equal(typeof applyPolishedLines, "function");
+    const summary = "Full-stack engineer with 4 years at Northgate building distributed data systems.";
+    const bullet = "Built and owned the data ingestion pipeline handling 150,000 requests per day at Northgate";
+    const experience = `Engineer | Northgate | 2022 — 2024\n• ${bullet}\n• Kept the on-call rota`;
+    const lines = [
+      { original: summary, polished: "Full-stack engineer with 4 years at Northgate delivering distributed data pipeline systems.", kept: true },
+      { original: bullet, polished: "Owned the data ingestion pipeline processing 150,000 daily requests at Northgate", kept: true },
+      { original: "This bullet is not in the CV at all and must be left untouched entirely", polished: "A different sentence that must not appear", kept: true },
+    ];
+    const applied = applyPolishedLines(summary, experience, lines, new Set());
+    assert.equal(applied.summary, lines[0].polished);
+    assert.match(applied.experience, /Owned the data ingestion pipeline processing 150,000 daily requests at Northgate/);
+    assert.doesNotMatch(applied.experience, /A different sentence/);
+    assert.match(applied.experience, /• Kept the on-call rota/);
+    assert.match(applied.experience, /Engineer \| Northgate/);
+    const undone = applyPolishedLines(summary, experience, lines, new Set([0, 1]));
+    assert.equal(undone.summary, summary);
+    assert.equal(undone.experience, experience);
+  });
+
+  test("the tailor page puts kept lines into the result the preview and download read", () => {
+    const src = fs.readFileSync(new URL("../src/app/app/page.tsx", import.meta.url), "utf8");
+    const buttonAt = src.indexOf("Polish on this laptop (free, private)");
+    assert.ok(buttonAt > 0);
+    const clickAt = src.lastIndexOf("onClick={async () => {", buttonAt);
+    const handler = src.slice(clickAt, buttonAt);
+    assert.match(handler, /applyPolishedLines\(/);
+    assert.match(handler, /setResult\(/);
+    assert.match(handler, /setPreviewKey\(/);
+    const undoAt = src.indexOf('undone ? "Restore improvement" : "Undo"');
+    const undoClick = src.lastIndexOf("onClick=", undoAt);
+    const undoHandler = src.slice(undoClick, undoAt);
+    assert.match(undoHandler, /applyPolishedLines\(/);
+    assert.match(undoHandler, /setResult\(/);
+  });
+});

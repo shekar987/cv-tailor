@@ -83,6 +83,7 @@ import FormField from "@/components/ui/FormField";
 import StatusText from "@/components/ui/StatusText";
 import Badge from "@/components/ui/Badge";
 import { formatDate } from "@/lib/formatDate";
+import { applyPolishedLines } from "@/lib/browserAi/polish";
 import type { PolishResult } from "@/lib/browserAi/polish";
 
 // Server strings for the unlimited-account provider override (tailor route Path A)
@@ -704,6 +705,9 @@ export default function Home() {
   const [polishResult, setPolishResult] = useState<PolishResult | null>(null);
   const [polishError, setPolishError] = useState("");
   const [polishUndone, setPolishUndone] = useState<Set<number>>(new Set());
+  // The summary and experience the polish was written onto, so Undo can put
+  // the original text back by exact match.
+  const [polishBase, setPolishBase] = useState<{ summary: string; experience: string } | null>(null);
   // Reaches into CvPreview for the EDITED document when saving to the tracker.
   const previewRef = useRef<CvPreviewHandle>(null);
   const coverRef = useRef<CoverLetterPreviewHandle>(null);
@@ -3535,6 +3539,7 @@ export default function Home() {
                                 isFreeMatch: true as const,
                                 coveredBy: result.coveredBy ?? {},
                               };
+                              const base = { summary: result.summary ?? "", experience: result.experience ?? "" };
                               const pr = await polishSmartMatch({
                                 engine,
                                 result: smResult,
@@ -3542,8 +3547,12 @@ export default function Home() {
                                 cvText: masterCvText,
                                 retiredClaims: preferences.retiredClaims ?? [],
                               });
+                              const applied = applyPolishedLines(base.summary, base.experience, pr.lines, new Set());
+                              setPolishBase(base);
                               setPolishResult(pr);
                               setPolishUndone(new Set());
+                              setResult((current) => (current ? { ...current, summary: applied.summary, experience: applied.experience } : current));
+                              setPreviewKey((k) => k + 1);
                             } catch (err) {
                               setPolishError(err instanceof Error ? err.message : "Local AI failed to start. Try again.");
                             } finally {
@@ -3581,14 +3590,16 @@ export default function Home() {
                                 <button
                                   className="linkBtn"
                                   style={{ marginTop: "var(--space-2)" }}
-                                  onClick={() =>
-                                    setPolishUndone((prev) => {
-                                      const next = new Set(prev);
-                                      if (next.has(i)) next.delete(i);
-                                      else next.add(i);
-                                      return next;
-                                    })
-                                  }
+                                  onClick={() => {
+                                    if (!polishBase || !polishResult) return;
+                                    const next = new Set(polishUndone);
+                                    if (next.has(i)) next.delete(i);
+                                    else next.add(i);
+                                    setPolishUndone(next);
+                                    const applied = applyPolishedLines(polishBase.summary, polishBase.experience, polishResult.lines, next);
+                                    setResult((current) => (current ? { ...current, summary: applied.summary, experience: applied.experience } : current));
+                                    setPreviewKey((k) => k + 1);
+                                  }}
                                 >
                                   {undone ? "Restore improvement" : "Undo"}
                                 </button>

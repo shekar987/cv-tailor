@@ -238,3 +238,30 @@ export async function polishSmartMatch(params: {
   const keptCount = lines.filter((l) => l.kept).length;
   return { lines, keptCount };
 }
+
+/**
+ * Put each kept line into the summary or the experience. A line whose original
+ * text is the whole summary replaces the summary. Otherwise the first exact
+ * copy of that text in the experience is replaced. A line that is not found,
+ * or that the user undid, leaves both strings unchanged.
+ */
+export function applyPolishedLines(
+  summary: string,
+  experience: string,
+  lines: readonly PolishedLine[],
+  undone: ReadonlySet<number> = new Set(),
+): { summary: string; experience: string } {
+  let nextSummary = summary;
+  let nextExperience = experience;
+  lines.forEach((line, i) => {
+    if (!line.kept || undone.has(i) || line.polished === line.original) return;
+    if (nextSummary === line.original) {
+      nextSummary = line.polished;
+      return;
+    }
+    const at = nextExperience.indexOf(line.original);
+    if (at === -1) return;
+    nextExperience = nextExperience.slice(0, at) + line.polished + nextExperience.slice(at + line.original.length);
+  });
+  return { summary: nextSummary, experience: nextExperience };
+}
