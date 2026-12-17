@@ -1,0 +1,165 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+const site = "https://jobhuntz.app";
+const url = "https://boards.greenhouse.io/demo/jobs/1";
+const job = { job_url: url, status: "queued", tailored_cv: { stored: true } };
+test("only queued supported jobs with AA-4 files are ready, limited to ten", async () => {
+  const { readyJobs } = await import("../src/lib/agent/oneClick.ts");
+  assert.deepEqual(
+    readyJobs([
+      { ...job, status: "submitted" },
+      { ...job, tailored_cv: null },
+      { ...job, job_url: "https://linkedin.com/jobs/1" },
+    ]),
+    [],
+  );
+  assert.equal(readyJobs(Array(13).fill(job)).length, 10);
+});
+
+test("only new board evidence after a click is proof", async () => {
+  const { confirmation } = await import("../src/lib/agent/oneClick.ts");
+  assert.equal(confirmation(url, "Submitted"), null);
+  assert.equal(confirmation(url, "Your application was not submitted"), null);
+  assert.equal(confirmation(url, "Thank you for applying!")?.proofUrl, url);
+  assert.ok(confirmation(url + "/confirmation", ""));
+});
+
+test("tracker requires proof from the same board", async () => {
+  const { queueState } = await import("../src/lib/agent/oneClick.ts");
+  assert.equal(queueState({ jobId: "1", status: "filled_dry_run" }, url), "dry_run_done");
+  assert.equal(queueState({ jobId: "1", status: "submitted", proofText: "Submitted", proofUrl: url }, url), null);
+  assert.equal(
+    queueState({ jobId: "1", status: "submitted", proofText: "Thank you for applying", proofUrl: site }, url),
+    null,
+  );
+  assert.equal(
+    queueState({ jobId: "1", status: "submitted", proofText: "Thank you for applying", proofUrl: url }, url),
+    "submitted",
+  );
+});
+
+test("only an explicit boolean in extension storage enables submit", async () => {
+  const { submitEnabled } = await import("../extension/src/lib/storage.ts");
+  for (const value of [undefined, false, "true", true])
+    assert.equal(await submitEnabled(async () => ({ jh_submit_real: value })), value === true);
+});
+
+test("declarations are manual and choice matching never guesses", async () => {
+  const { manual, choice } = await import("../extension/src/lib/questions.ts");
+  assert.ok(manual("I certify that this is true"));
+  assert.ok(manual("Consent to privacy policy"));
+  assert.equal(choice(["No", "Yes"], " yes "), 1);
+  assert.equal(choice(["No", "Yes"], "Maybe"), -1);
+});
+
+test("sensitive answers require explicit approval or a diversity default", async () => {
+  const { answer } = await import("../extension/src/lib/questions.ts");
+  assert.equal(answer("Gender", {}), null);
+  assert.equal(answer("Gender", { "@diversity": "Prefer not to say" }), "Prefer not to say");
+  assert.equal(answer("Expected salary", { "expected salary": "45000" }), "45000");
+  assert.equal(answer("Expected salary", {}), null);
+  assert.equal(answer("I agree to terms", { "i agree to terms": "Yes" }), null);
+});
+
+test("pick one form frame, never a shell or a second frame", async () => {
+  const { formFrame } = await import("../src/lib/agent/oneClick.ts");
+  assert.equal(
+    formFrame([
+      { frameId: 0, result: 0 },
+      { frameId: 4, result: 3 },
+      { frameId: 6, result: 2 },
+    ]),
+    4,
+  );
+  assert.equal(formFrame([{ frameId: 0, result: 0 }]), undefined);
+});
+
+test("empty, HTML and wrong MIME downloads cannot be uploaded", async () => {
+  const { validPdf } = await import("../src/lib/agent/oneClick.ts");
+  const pdf = new TextEncoder().encode("%PDF-1.7\nbody\n%%EOF");
+  assert.equal(validPdf(pdf, "application/pdf"), true);
+  assert.equal(validPdf(pdf, "text/html"), false);
+  assert.equal(validPdf(new Uint8Array(), "application/pdf"), false);
+  assert.equal(validPdf(new TextEncoder().encode("<html>"), "application/pdf"), false);
+});
+
+test("a partial or expired credential never pairs", async () => {
+  const { paired } = await import("../extension/src/lib/storage.ts");
+  const cred = { token: "token", deviceId: "dev", userId: "user", expiresAt: Date.now() + 60000 };
+  assert.ok(paired(cred));
+  assert.ok(!paired({ ...cred, deviceId: "" }));
+  assert.ok(!paired({ ...cred, expiresAt: 0 }));
+});
+
+test("production origins match exactly", async () => {
+  const { allowedSite } = await import("../src/lib/agent/oneClick.ts");
+  assert.ok(allowedSite(site) && allowedSite("https://www.jobhuntz.app"));
+  for (const other of [site + ".evil.com", site + ":8000", "http://localhost:3000"])
+    assert.ok(!allowedSite(other));
+  assert.doesNotMatch(readFileSync("extension/manifest.json", "utf8"), /localhost|127\.0\.0\.1/);
+});
+
+test("draft claims reject invented numbers and tools", async () => {
+  const { safeDraft } = await import("../src/lib/agent/draftCheck.ts");
+  assert.ok(!safeDraft("I saved 85% using Kubernetes.", "Built APIs in Python.", []));
+  assert.ok(!safeDraft("I used Kubernetes.", "Built APIs in Python.", []));
+  assert.ok(safeDraft("I built APIs in Python.", "Built APIs in Python.", []));
+});
+
+test("smile icons have actual pixel dimensions and artwork", () => {
+  for (const size of [16, 48, 128]) {
+    const png = readFileSync("extension/icons/icon-" + size + ".png");
+    assert.equal(png.readUInt32BE(16), size);
+    assert.equal(png.readUInt32BE(20), size);
+    assert.ok(png.length > 150);
+  }
+});
+
+test("production build packages the download and the install guide links it", () => {
+  assert.match(JSON.parse(readFileSync("package.json", "utf8")).scripts.prebuild, /build:ext/);
+  assert.match(readFileSync("src/app/agent/page.tsx", "utf8"), /jobhuntz-extension.zip/);
+  assert.match(readFileSync("scripts/build-extension.mjs", "utf8"), /jobhuntz-extension.zip/);
+});
+
+const platforms = { lever: "jobs.lever.co", ashby: "jobs.ashbyhq.com", workable: "apply.workable.com" };
+for (const [provider, host] of Object.entries(platforms)) {
+  test(provider + " is opt-in, has a saved form and uses the same proof gate", async () => {
+    const { boardOf, readyJobs, queueState } = await import("../src/lib/agent/oneClick.ts");
+    const job_url = "https://" + host + "/fictional/job";
+    assert.equal(boardOf(job_url), provider);
+    assert.equal(boardOf("https://" + host + ".invalid/apply"), null);
+    assert.equal(readyJobs([{ ...job, job_url }]).length, 1);
+    assert.equal(
+      queueState(
+        { jobId: "1", status: "submitted", proofText: "Thank you for applying!", proofUrl: url },
+        job_url,
+      ),
+      null,
+    );
+    const manifest = JSON.parse(readFileSync("extension/manifest.json", "utf8"));
+    assert.ok(manifest.optional_host_permissions.includes("https://" + host + "/*"));
+    assert.match(readFileSync("tests/fixtures/" + provider + "-form.html", "utf8"), /<form/);
+  });
+}
+
+test("listing links open the application once and preserve referral parameters", async () => {
+  const { formUrl } = await import("../src/lib/agent/oneClick.ts");
+  for (const [provider, host] of Object.entries(platforms)) {
+    const base = "https://" + host + (provider === "workable" ? "/north/j/123" : "/north/123");
+    const end = provider === "workable" ? "/apply/" : provider === "lever" ? "/apply" : "/application";
+    const form = base + end + "?source=referral";
+    assert.equal(formUrl(base + "?source=referral"), form);
+    assert.equal(formUrl(form), form);
+  }
+  assert.equal(formUrl("https://company.myworkdayjobs.com/test"), null);
+});
+
+test("one ready queue, prominent answers and PC controls under More and Advanced", () => {
+  const page = readFileSync("src/app/agent/page.tsx", "utf8");
+  assert.match(page, /Applies only where you can win/);
+  assert.equal(page.match(/Apply to all ready/g)?.length, 1);
+  assert.match(page, /<summary>More<\/summary>[\s\S]*<summary>Advanced<\/summary>[\s\S]*data-devices/);
+  assert.match(page, /agentQuestions/);
+  assert.ok(page.indexOf("data-queue-table") < page.indexOf("data-queue-form"));
+});

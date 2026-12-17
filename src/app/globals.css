@@ -4902,6 +4902,11 @@ button.inlineLink { margin-block: -8px; }
 }
 
 /* ── Auto-apply (/agent, Chunk 33) ──────────────────────────────────────────── */
+.agentInstall {display:flex; align-items:center; flex-wrap:wrap; gap:16px; margin-top:12px}
+.agentInstall ol {flex:1 1 280px; padding-left:20px; line-height:1.65; font-size:var(--text-sm)}
+.agentQuestions {display:grid; gap:10px; min-width:0; overflow-wrap:anywhere; margin-block:10px}
+.agentQuestions textarea {width:100%; min-height:84px}
+.agentQuestions ol {padding-left:20px}
 .agentPitch {
   margin: var(--space-4) 0 var(--space-5);
   padding: var(--space-4);
@@ -4940,6 +4945,16 @@ button.inlineLink { margin-block: -8px; }
 .agentRejected__url { font-family: var(--font-mono, ui-monospace, monospace); font-size: var(--text-xs); color: var(--text-subtle); word-break: break-all; }
 .agentRejected__why { color: var(--text); }
 .agentTableWrap { overflow-x: auto; }
+@media (max-width: 820px) {
+  .agentTableWrap .agentTable, .agentTable tbody, .agentTable tr, .agentTable td { display: block; width: 100%; max-width: none; }
+  .agentTable thead { display:none; }
+  .agentTable tbody tr { border-top:1px solid var(--border); padding-block:16px; }
+  .agentTable tbody td { padding:4px 0; border:0; overflow-wrap:anywhere; }
+  .agentTable tbody td:nth-child(5)::before { content:"Attempts · "; color:var(--muted); }
+  .agentTable tbody td.agentTable__job, .agentTable tbody td.agentTable__actions { display:flex; flex-wrap:wrap; gap:10px; }
+  .agentTable tbody td.agentTable__actions {flex-direction:row; align-items:center;}
+}
+
 .agentTable { width: 100%; border-collapse: collapse; font-size: var(--text-sm); }
 .agentTable th {
   text-align: left;
@@ -5919,4 +5934,50 @@ button.inlineLink { margin-block: -8px; }
     width: 100%;
     max-width: 100%;
   }
+}
+/* Apply board */
+.applyBoard .appBar + * { min-width:0; }
+.applyBoard [data-ext-card] { padding-block:18px; }
+.applyBoard [data-ext-card] .cvHelp { max-width:68ch; line-height:1.55; }
+.applyBoard .boardHeading, .applyBoard .boardConnection {
+  display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px;
+}
+.applyBoard .agentDeviceRow {display:flex; align-items:center; flex-wrap:wrap; gap:14px; margin:0;}
+.applyBoard .boardConnection > p { margin:0; flex:1 1 370px; }
+.applyBoard .boardHeading {margin-bottom:16px;}
+.applyBoard .boardHeading h2 {margin-bottom:4px;}
+.applyBoard .agentStatus {font-size:13px; padding:4px 10px; line-height:1.35; white-space:normal;}
+.applyBoard .agentTableWrap {overflow:visible;}
+.applyBoard .agentTable,.applyBoard .agentTable tbody {display:block;width:100%;}
+.applyBoard .agentTable thead {display:none;}
+.applyBoard .agentTable [data-job-row] {
+  display:grid; grid-template-columns:minmax(0,1fr) auto auto;
+  align-items:center; column-gap:18px; row-gap:5px; padding:20px 0;
+  border-top:1px solid var(--border);
+}
+.applyBoard .agentTable tbody td {border:none; max-width:none; min-width:0; padding:0; overflow-wrap:anywhere;}
+.applyBoard .agentTable__job {grid-column:1; grid-row:1; gap:5px;}
+.applyBoard .agentTable__jobTop a {font-size:16px; font-weight:600; text-decoration:none; color:var(--text);}
+.applyBoard .agentTable__jobTop a:hover {text-decoration:underline;}
+.applyBoard .agentTable .agentTable__event {grid-column:1; grid-row:2; color:var(--muted);}
+.applyBoard .agentTable .agentTable__actions {grid-column:3; grid-row:1; align-items:center; flex-direction:row; justify-content:flex-end;}
+.applyBoard .agentTable .jobChip {grid-column:2; grid-row:1;}
+.applyBoard .agentTable td:nth-child(5)::before {content:none;}
+.applyBoard .agentTable .agentTable__job .cvHelp {font-size:12px;}
+.applyBoard .agentQuestions {order:5; border-left:3px solid var(--amber); background:var(--surface-2); padding:16px; border-radius:4px 12px 12px 4px;}
+.applyBoard .agentQuestions ol {margin:0;}
+.applyBoard .agentQuestions textarea {resize:vertical;}
+.applyBoard .agentQuestions button {justify-self:start;}
+.applyBoard .agentQuestions label {line-height:1.5;}
+.applyBoard details > summary {cursor:pointer;font-weight:500; padding-block:12px;}
+.applyBoard details details {padding-left:16px;}
+.applyBoard .agentUrls {min-height:90px;}
+.applyBoard .agentTable__fieldsRow, .applyBoard .agentTable__fieldsRow td {display:block;width:100%;}
+@media(max-width:720px) {
+  .applyBoard .agentTable [data-job-row] {grid-template-columns:minmax(0,1fr); gap:10px;}
+  .applyBoard .agentTable [data-job-row] td {grid-column:1; grid-row:auto;}
+  .applyBoard .agentTable .agentTable__actions {justify-content:flex-start;}
+  .applyBoard .agentTable .agentTable__event:empty {display:none;}
+  .applyBoard .boardHeading > button {width:100%;}
+  .applyBoard .agentQuestions button {white-space:normal;}
 }
