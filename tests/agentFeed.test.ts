@@ -59,3 +59,12 @@ test("missing storage hides the feed without affecting the queue", async () => {
   const unavailable = () => { throw {code:"42P01"}; };
   assert.deepEqual(await availableFeed({from:unavailable} as never,"demo",3),[]);
 });
+
+test("an outdated batch never substitutes a different job or accepts an injected URL", async () => {
+  const { selectBatch } = await import("../src/lib/agent/feedStore.ts");
+  const jobs = parseBoard({source:"lever",slug:"demo",company:"Demo"},lever);
+  assert.deepEqual(selectBatch(jobs,[jobs[0].url]),jobs);
+  assert.equal(selectBatch(jobs,["https://other.invalid"]),null);
+  assert.equal(selectBatch(jobs,[jobs[0].url,jobs[0].url]),null);
+  assert.equal(selectBatch([], [jobs[0].url]),null);
+});

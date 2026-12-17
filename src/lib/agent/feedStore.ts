@@ -68,3 +68,8 @@ export async function availableFeed(db: RouteSupabase, userId: string, limit: nu
     throw error;
   }
 }
+
+export function selectBatch(available: Posting[], urls: string[]) {
+  const selected = available.filter(item => urls.includes(item.url));
+  return urls.length && selected.length === urls.length ? selected : null;
+}

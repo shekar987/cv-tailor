@@ -479,7 +479,51 @@ export default function AgentPage() {
     await applyJobs([row]);
   }
 
+  type Match = { url: string; title: string; company: string; location: string };
+  const [feed, setFeed] = useState<Match[]>([]);
+  const [preparing, setPreparing] = useState(false);
   const [applying, setApplying] = useState(false);
+  const loaded = jobs !== null;
+  useEffect(() => {
+    if (!loaded || policy.blocked || preparing || applying || needsMigration) {
+      setFeed([]);
+      return;
+    }
+    const controller = new AbortController();
+    fetch("/api/agent/jobs?feed=1", { signal: controller.signal, cache: "no-store" })
+      .then(response => response.ok ? response.json() : null)
+      .then(data => { if (!controller.signal.aborted) setFeed(data?.feed ?? []); })
+      .catch(() => { if (!controller.signal.aborted) setFeed([]); });
+    return () => controller.abort();
+  }, [loaded, policy.blocked, policy.cap, policy.sent, preparing, applying, needsMigration, queuing]);
+
+  async function fillFeed() {
+    if (preparing || applying || policy.blocked || !extConnected || !feed.length) return;
+    setPreparing(true);
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch("/api/agent/jobs", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ feed: true, urls: feed.map(item => item.url), mode: "dry_run" }),
+      });
+      const data = await response.json();
+      if (!response.ok) throw Error(data.error || "Could not prepare the jobs.");
+      const ids = new Set(data.queued.map((item: Job) => item.id));
+      const queue = await fetch("/api/agent/jobs", { cache: "no-store" });
+      if (!queue.ok) throw Error("Could not check the prepared jobs.");
+      const rows: Job[] = (await queue.json()).jobs;
+      const prepared = readyJobs(rows.filter(item => ids.has(item.id)));
+      if (prepared.length < feed.length) setNotice("Some jobs need review or were already queued. Check Your jobs below.");
+      if (prepared.length) await applyJobs(prepared);
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Could not prepare the jobs.");
+    } finally {
+      await loadJobs();
+      setPreparing(false);
+    }
+  }
+
   const ready = readyJobs(jobs ?? []);
   const priority = (j: Job) => (readyJobs([j]).length ? 0 : j.status === "needs_human" ? 1 : 2);
   const boardRows = [...(jobs ?? [])].sort((a, b) => priority(a) - priority(b));
@@ -616,6 +660,22 @@ export default function AgentPage() {
           </div>
         </Card>
 
+        {(preparing || feed.length > 0) && (
+          <Card variant="ruled">
+            <h2>{preparing ? "Preparing your applications…" :
+              "Ready for you today: " + feed.length + (feed.length === 1 ? " job" : " jobs") + " you can win"}</h2>
+            {feed.map(item => (
+              <p key={item.url} style={{ overflowWrap: "anywhere" }}>
+                <a href={item.url} target="_blank" rel="noopener noreferrer">{item.title}</a>
+                {" · "}{item.company} · {item.location}
+              </p>
+            ))}
+            <p className="cvHelp">Free tailoring. Forms stop before sending unless you enabled Submit for real in Chrome.</p>
+            <Button type="button" disabled={!extConnected || policy.blocked || applying || preparing}
+              onClick={() => void fillFeed()}>Tailor and fill all</Button>
+          </Card>
+        )}
+
         {/* The live queue */}
         <Card variant="ruled" data-queue-table>
           <div className="boardHeading">
@@ -627,7 +687,7 @@ export default function AgentPage() {
             </div>
             <Button
               type="button"
-              disabled={!extConnected || policy.blocked || applying || !ready.length}
+              disabled={!extConnected || policy.blocked || applying || preparing || !ready.length}
               onClick={() => void applyJobs(ready)}
             >
               {applying ? "Filling…" : "Apply to all ready"}
@@ -695,7 +755,7 @@ export default function AgentPage() {
                                     )}
                                   </>
                                 )}
-                                <Button type="submit" disabled={!extConnected || policy.blocked || applying}>
+                                <Button type="submit" disabled={!extConnected || policy.blocked || applying || preparing}>
                                   {j.extension.manual
                                     ? "Continue after checking the tab"
                                     : "Approve, save and continue"}
@@ -795,7 +855,7 @@ export default function AgentPage() {
                               <Button
                                 type="button"
                                 variant="secondary"
-                                disabled={!extConnected || policy.blocked || applying}
+                                disabled={!extConnected || policy.blocked || applying || preparing}
                                 onClick={() => void applyJobs([j])}
                               >
                                 Apply

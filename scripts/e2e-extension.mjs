@@ -77,6 +77,7 @@ const hosts = {
 const shots = process.argv[2] && resolve(process.argv[2]);
 const prefix = process.env.AUDIT_PREFIX || "aa9a";
 let paused = false;
+let feedReady = false;
 const page = browser.pages()[0];
 page.setDefaultTimeout(45000);
 page.on("console", (m) => {
@@ -149,6 +150,14 @@ try {
         return json({ devices });
       }
       if (path === "/api/agent/jobs") {
+        if (u.searchParams.has("feed")) return json({ feed: !feedReady ? [] : [
+          { url: row.job_url, title: row.role, company: row.company, location: "London, UK" },
+        ] });
+        if (req.method() === "POST") {
+          assert.deepEqual(req.postDataJSON(), { feed: true, urls: [row.job_url], mode: "dry_run" });
+          feedReady = false;
+          return json({ queued: [row] });
+        }
         if (u.searchParams.has("timeline")) return json({ events: [
           { ts: "2026-12-17T08:00:00Z", step: "fit_gate", message: "Strong match" },
           { ts: "2026-12-17T08:01:00Z", step: "tailored_cv" },
@@ -301,11 +310,13 @@ try {
       const real = ["proof", "uncertain"].includes(mode);
       await popup.waitForSelector("#state-connected", { timeout: 35000 });
       if ((await popup.locator("#submit-toggle").isChecked()) !== real) await popup.locator(".slider").click();
+      feedReady = board === "greenhouse" && mode === "dry";
       await reload();
+      if (feedReady) await page.getByText("Ready for you today", { exact: false }).waitFor();
       if (mode === "dry") await screenshot(board + "-ready");
       console.log("Filling", board, mode);
       const opened = browser.waitForEvent("page", { timeout: 15000 });
-      await page.getByRole("button", { name: "Apply", exact: true }).click();
+      await page.getByRole("button", { name: feedReady ? "Tailor and fill all" : "Apply", exact: true }).click();
       const tab = await opened;
       await tab.waitForLoadState("domcontentloaded");
       await tab.waitForURL((url) => url.hostname === hosts[board]);
