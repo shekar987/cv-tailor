@@ -10,6 +10,10 @@ import { createHash } from "node:crypto";
 import type { ApplyStatus } from "../../../../../extension/src/lib/types";
 import { boardOf, queueState } from "@/lib/agent/oneClick";
 
+import { claimRetry, readControls } from "@/lib/agent/controls";
+
+import { trackerDetail } from "@/lib/agent/outcomes";
+
 const reply = NextResponse.json;
 const conflict = (error: string) => reply({ error }, { status: 409 });
 
@@ -88,8 +92,9 @@ export async function POST(req: NextRequest) {
       Date.now() - Date.parse(device.created_at) > 86400000
     )
       return unauthorized();
-    const { data: previous } = await events().eq("step", "extension").limit(1).maybeSingle();
+    const { data: previous } = await events().in("step", ["extension", "retry_checked"]).limit(1).maybeSingle().throwOnError();
     if (action === "claim") {
+      if ((await readControls(db, userId)).blocked) return conflict("Paused or daily limit reached.");
       const resume = body.resume === true && previous?.data?.status === "needs_you";
       if (
         job.status !== (resume ? "needs_human" : "queued") ||
@@ -110,6 +115,7 @@ export async function POST(req: NextRequest) {
           status: "processing",
           claimed_by: device.id,
           claimed_at: new Date().toISOString(),
+          heartbeat_at: null,
           attempts: job.attempts + 1,
           last_error: null,
         })
@@ -127,7 +133,10 @@ export async function POST(req: NextRequest) {
       return reply({ ok: true, url: job.job_url });
     }
     if (job.claimed_by !== device.id) return conflict("This device no longer holds the job.");
-    if (action === "active") return reply({ ok: job.status === "processing" });
+    if (action === "active") {
+      const policy = await readControls(db, userId);
+      return reply({ ok: job.status === "processing" && claimRetry(job, false) === "live" && policy.active });
+    }
     if (action === "file" && job.status === "processing") {
       const file = await download(body.letter ? cv.letterPath : cv.cvPath);
       return file
@@ -184,18 +193,21 @@ export async function POST(req: NextRequest) {
         db.from("applications").select("id").eq("user_id", userId).eq("tailor_session_id", key).maybeSingle();
       let id = (await lookup()).data?.id;
       if (!id) {
+        const { data: fit } = await events().eq("step", "fit_gate").limit(1).maybeSingle().throwOnError();
+        const { detail, ...dates } = trackerDetail(fit?.data?.verdict ?? "unknown", boardOf(job.job_url)!,
+          job.status === "submitted" && job.heartbeat_at ? Date.parse(job.heartbeat_at) : Date.now());
         const inserted = await db
           .from("applications")
           .insert({
-            status: "Applied",
-            date_applied: new Date().toISOString().slice(0, 10),
+            status: "applied",
+            ...dates,
             user_id: userId,
             tailor_session_id: key,
             company_name: job.company || new URL(job.job_url).hostname,
             role: job.role || "Application",
             cv_reference: cv.cvFileName,
             source: "tailored",
-            notes: [job.job_url, result.proofText, result.proofUrl].join("\n"),
+            notes: [detail, job.job_url, result.proofText, result.proofUrl].join("\n"),
           })
           .select("id")
           .single();

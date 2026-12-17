@@ -17,6 +17,8 @@ import { workerPresence } from "@/lib/agent/deviceStatus";
 import { formatDate } from "@/lib/formatDate";
 import { FieldsDrawer, type ObserverData } from "./FieldsDrawer";
 
+import { claimExpiry, claimRetry, eventLabel, needsCheck } from "@/lib/agent/controls";
+
 const PAGE_TAGLINE = "Ready jobs have a tailored CV. Review anything that needs your answer here.";
 
 type JobEvent = { ts: string; level: string; step: string | null; message: string | null } | null;
@@ -51,6 +53,8 @@ type Job = {
   status: string;
   mode: "dry_run" | "submit";
   attempts: number;
+  claimed_at?: string | null;
+  heartbeat_at?: string | null;
   last_error: string | null;
   confirmation_url: string | null;
   application_id?: string | null;
@@ -122,8 +126,38 @@ function jobTitle(j: Job): string {
   }
 }
 
+function Timeline({ job }: { job: Job }) {
+  const [events, setEvents] = useState<NonNullable<JobEvent>[] | null>(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const controller = new AbortController();
+    setEvents(null);
+    fetch("/api/agent/jobs?timeline=" + encodeURIComponent(job.id), { signal: controller.signal })
+      .then(response => response.json())
+      .then(data => setEvents(data.events ?? []))
+      .catch(() => { if (!controller.signal.aborted) setEvents([]); });
+    return () => controller.abort();
+  }, [open, job.id, job.last_event?.ts, job.status]);
+  return (
+    <details onToggle={e => setOpen(e.currentTarget.open)}>
+      <summary>Timeline</summary>
+      {events === null ? "Loading…" : !events.length ? "No updates available." : events.map((event, index) => (
+        <p key={index} style={{ overflowWrap: "anywhere" }}>
+          <time dateTime={event.ts}>{new Date(event.ts).toLocaleString("en-GB")}</time>
+          <br />{eventLabel(event.step || "Update")}{event.message && " · " + event.message}
+        </p>
+      ))}
+      {job.status === "submitted" && job.confirmation_url && /^https:\/\//i.test(job.confirmation_url) &&
+        <a href={job.confirmation_url} target="_blank" rel="noopener noreferrer">View confirmation ↗</a>}
+    </details>
+  );
+}
+
 export default function AgentPage() {
   const [confirm, confirmDialog] = useConfirm();
+  const [outcomes, setOutcomes] = useState<{ summary: string; holdStretch: boolean } | null>(null);
+  const [policy, setPolicy] = useState({ paused: false, cap: 10, sent: 0, blocked: false });
   const [jobs, setJobs] = useState<Job[] | null>(null);
   const [devices, setDevices] = useState<Device[] | null>(null);
   const [error, setError] = useState("");
@@ -185,6 +219,8 @@ export default function AgentPage() {
         return;
       }
       if (data.needsMigration) setNeedsMigration(true);
+      setOutcomes(data.outcomes ?? null);
+      if (data.controls) setPolicy(data.controls);
       setJobs(Array.isArray(data.jobs) ? (data.jobs as Job[]) : []);
     } catch {
       setError("Couldn't reach the server. Check your connection.");
@@ -238,6 +274,15 @@ export default function AgentPage() {
       if (channel) void supabase.removeChannel(channel);
     };
   }, []);
+
+  // Refresh capacity when the next inactive claim expires, even without a realtime event.
+  useEffect(() => {
+    const now = Date.now();
+    const next = Math.min(...(jobs ?? []).map(job => claimExpiry(job) ?? 0).filter(expiry => expiry > now));
+    if (!Number.isFinite(next)) return;
+    const timer = setTimeout(() => void loadJobsRef.current(), next - now + 1000);
+    return () => clearTimeout(timer);
+  }, [jobs]);
 
   // Tick the clock and re-read devices every 15s. last_seen_at is only written
   // while the worker is running (it bumps it on every poll), so nothing pushes
@@ -332,9 +377,20 @@ export default function AgentPage() {
         body: JSON.stringify({ id, action, ...extra }),
       });
       if (res.ok) await loadJobs();
+      else setError((await res.json()).error || "Could not update the queue.");
     } catch {
-      /* the live table will catch up */
+      setError("Could not update the queue.");
     }
+  }
+
+  async function retry(job: Job) {
+    const checked = claimRetry(job, false) === "check" || needsCheck(job.last_event?.step, job.extension?.status);
+    if (checked && !(await confirm({
+      title: "Check your email before retrying",
+      message: "The employer may already have your application. Only retry if you have checked.",
+      confirmLabel: "I checked, retry", cancelLabel: "Cancel", danger: true,
+    }))) return;
+    await patchJob(job.id, "retry", { checked });
   }
 
   async function switchToSubmit(job: Job) {
@@ -443,11 +499,11 @@ export default function AgentPage() {
     (j) => j.status === "needs_human" && j.extension?.status === "needs_you",
   ).length;
   async function applyJobs(batch: Job[]) {
-    if (!extId || !extConnected || applying) return;
+    if (!extId || !extConnected || policy.blocked || applying) return;
     setApplying(true);
     setError("");
     try {
-      for (const row of batch.slice(0, 10)) {
+      for (const row of batch.slice(0, policy.cap - policy.sent)) {
         const response = await fetch("/api/agent/extension", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -475,7 +531,25 @@ export default function AgentPage() {
       <div className="container container--narrow">
         <AppHeader title="Applies only where you can win" tagline={PAGE_TAGLINE} />
         {confirmDialog}
+        {jobs && !needsMigration && (
+          <div className="limitNotice" style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "center" }}>
+            <Button type="button" onClick={() => patchJob("", "controls", { paused: !policy.paused })}>
+              {policy.paused ? "Resume" : "Pause all"}
+            </Button>
+            <label>Daily limit <select value={policy.cap} onChange={event =>
+              patchJob("", "controls", { cap: Number(event.target.value) })}>
+              {Array.from({ length: 10 }, (_, i) => <option key={i}>{i + 1}</option>)}
+            </select></label>
+            <span>{policy.sent} of {policy.cap} today</span>
+            {policy.paused && <span>Chrome applications paused</span>}
+          </div>
+        )}
 
+        {outcomes && <p className="cvHelp">Last 30 days · {outcomes.summary}</p>}
+        {outcomes?.holdStretch && (
+          <p className="limitNotice">No replies from at least 10 stretch applications in the last 30 days.
+            New stretch jobs are held until you confirm them individually.</p>
+        )}
         {error && <StatusText role="alert">{error}</StatusText>}
         {notice && (
           <div className="limitNotice" role="status">
@@ -559,12 +633,12 @@ export default function AgentPage() {
             <div>
               <SectionHeading folio={2}>Your jobs</SectionHeading>
               <p className="cvHelp" aria-live="polite">
-                {readyCount} ready · {questionsCount} {questionsCount === 1 ? "needs" : "need"} you · Up to 10 a day
+                {readyCount} ready · {questionsCount} {questionsCount === 1 ? "needs" : "need"} you · Up to {policy.cap} a day
               </p>
             </div>
             <Button
               type="button"
-              disabled={!extConnected || applying || !ready.length}
+              disabled={!extConnected || policy.blocked || applying || !ready.length}
               onClick={() => void applyJobs(ready)}
             >
               {applying ? "Filling…" : "Apply to all ready"}
@@ -589,6 +663,7 @@ export default function AgentPage() {
                 </thead>
                 <tbody>
                   {boardRows.map((j) => {
+                    const stale = !j.confirmation_url && claimRetry(j, false, now) === "check";
                     const fieldsOpen = openFields.has(j.id);
                     const fieldCount = j.observer?.field_count ?? j.observer?.elements?.length ?? null;
                     return (
@@ -632,7 +707,7 @@ export default function AgentPage() {
                                     )}
                                   </>
                                 )}
-                                <Button type="submit" disabled={!extConnected || applying}>
+                                <Button type="submit" disabled={!extConnected || policy.blocked || applying}>
                                   {j.extension.manual
                                     ? "Continue after checking the tab"
                                     : "Approve, save and continue"}
@@ -689,7 +764,8 @@ export default function AgentPage() {
                                 {j.last_error}
                               </span>
                             )}
-                            {j.status === "submitted" && j.confirmation_url && (
+                            <Timeline job={j} />
+                            {j.status === "submitted" && j.confirmation_url && /^https:\/\//i.test(j.confirmation_url) && (
                               <a
                                 href={j.confirmation_url}
                                 target="_blank"
@@ -731,7 +807,7 @@ export default function AgentPage() {
                               <Button
                                 type="button"
                                 variant="secondary"
-                                disabled={!extConnected || applying}
+                                disabled={!extConnected || policy.blocked || applying}
                                 onClick={() => void applyJobs([j])}
                               >
                                 Apply
@@ -782,18 +858,18 @@ export default function AgentPage() {
                                   Cancel
                                 </button>
                               )}
-                            {j.extension?.status !== "check_needed" &&
-                              j.extension?.status !== "needs_you" &&
+                            {(stale || (j.extension?.status !== "needs_you" &&
+                              !(outcomes?.holdStretch && j.fit_gate?.verdict === "stretch" && j.status === "needs_review") &&
                               j.cv_hold?.kind !== "waiting" &&
                               (j.status === "failed" ||
                                 j.status === "cancelled" ||
                                 j.status === "dry_run_done" ||
                                 j.status === "needs_review" ||
-                                j.status === "needs_human") && (
+                                j.status === "needs_human"))) && (
                                 <button
                                   type="button"
                                   className="inlineLink"
-                                  onClick={() => patchJob(j.id, "retry")}
+                                  onClick={() => retry(j)}
                                 >
                                   Retry
                                 </button>

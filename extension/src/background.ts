@@ -7,7 +7,7 @@ import {
   formFrame,
   boards,
 } from "../../src/lib/agent/oneClick.ts";
-import { paired, loadCredential, saveCredential, clearCredential, submitEnabled } from "./lib/storage.ts";
+import { shouldRenew, paired, loadCredential, saveCredential, clearCredential, submitEnabled } from "./lib/storage.ts";
 import { request, report, flush } from "./lib/transport.ts";
 import type { JobApplyRequest, ApplyStatus, ExtCredential, SiteMessage } from "./lib/types.ts";
 
@@ -201,13 +201,25 @@ async function external(msg: SiteMessage, origin: string) {
     return { ok: true, deviceId };
   }
   if (msg.type === "JH_PAIRED") {
-    const cred = await loadCredential();
+    const cred = await loadCredential(true);
     if (!cred || cred.origin !== origin) return { ok: false };
+    if (!busy && shouldRenew(cred, origin)) {
+      const res = await fetch(origin + "/api/agent/devices", {
+        method: "POST", credentials: "include", redirect: "error",
+        headers: { "content-type": "application/json", "x-jh-device": cred.token },
+        body: JSON.stringify({ renewId: cred.deviceId }),
+      });
+      if (!res.ok) return { ok: false };
+      const renewed = await res.json();
+      if (renewed.deviceId !== cred.deviceId || renewed.userId !== cred.userId || !renewed.token)
+        return { ok: false };
+      await saveCredential({ ...cred, token: renewed.token, expiresAt: Date.now() + 86400000 });
+    }
     if (!busy) await flush();
     return { ok: true, deviceId: cred.deviceId };
   }
   if (msg.type === "JH_DISCONNECT") {
-    if ((await loadCredential())?.deviceId === msg.deviceId) await clearCredential();
+    if ((await loadCredential(true))?.deviceId === msg.deviceId) await clearCredential();
     return { ok: true };
   }
   if (msg.type === "JH_APPLY") return apply(msg.job, origin);

@@ -130,6 +130,8 @@ type Props = {
 
 export default function TodayBoard({ jobs }: Props) {
   const seeded = jobs ? groupToday(jobs) : EMPTY;
+  type Sent = { id: string; company_name: string; role: string; due: boolean; followup_date: string | null };
+  const [recent, setRecent] = useState<Sent[]>([]);
   const [view, setView] = useState<TodayView>(seeded);
   const [phase, setPhase] = useState<"loading" | "ready" | "empty" | "error">(
     jobs ? (queuedCount(seeded) === 0 ? "empty" : "ready") : "loading",
@@ -152,13 +154,14 @@ export default function TodayBoard({ jobs }: Props) {
           window.location.assign("/auth/login?next=/today");
           return;
         }
-        const data = (await res.json().catch(() => null)) as { jobs?: unknown } | null;
+        const data = (await res.json().catch(() => null)) as { jobs?: unknown; outcomes?: { recent: Sent[] } } | null;
         if (!res.ok || !data || !Array.isArray(data.jobs)) {
           if (!cancel) setPhase("error");
           return;
         }
         if (cancel) return;
-        const grouped = groupToday(data.jobs);
+        setRecent(data.outcomes?.recent ?? []);
+        const grouped = groupToday(data.jobs.filter(job => job?.status !== "submitted"));
         setView(grouped);
         setPhase(queuedCount(grouped) === 0 ? "empty" : "ready");
       } catch {
@@ -235,7 +238,19 @@ export default function TodayBoard({ jobs }: Props) {
         {phase === "error" ? (
           <p className="td-status" role="alert">We could not load your jobs. Refresh the page to try again.</p>
         ) : null}
-        {phase === "empty" ? (
+        {!!recent.length && (
+          <section className="td-list" aria-label="Confirmed applications">
+            <h2>Applications and follow-ups</h2>
+            {recent.map(item => (
+              <p key={item.id}>
+                <Link href={"/applications?saved=" + item.id}>{item.company_name} · {item.role}</Link>
+                {" · "}{item.due ? "Follow-up due" : "Sent today"}
+                {item.followup_date && (item.due ? " " : " · Follow up ") + item.followup_date}
+              </p>
+            ))}
+          </section>
+        )}
+        {phase === "empty" && !recent.length ? (
           <div className="td-empty">
             <p className="td-date jh-meta">{todayDateLine()}</p>
             <h1 className="td-h1">No jobs checked yet</h1>

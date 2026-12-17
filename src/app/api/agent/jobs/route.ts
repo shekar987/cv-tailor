@@ -16,6 +16,9 @@ export const maxDuration = 300;
 
 const MAX_URLS_PER_REQUEST = 50;
 
+import { readOutcomes } from "@/lib/agent/outcomes";
+import { claimRetry, needsCheck, readControls, updateControls } from "@/lib/agent/controls";
+
 type QueueMode = "dry_run" | "submit";
 
 function splitUrls(input: unknown): string[] {
@@ -180,12 +183,24 @@ export async function POST(req: NextRequest) {
 }
 
 // ─── GET /api/agent/jobs — the user's queue with each job's latest event ──────
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
     const caller = await signedIn();
     if (!caller) return unauthorized();
     const { supabase, userId } = caller;
 
+    const timeline = request.nextUrl.searchParams.get("timeline");
+    if (timeline) {
+      const events = [];
+      for (let offset = 0; ; offset += 200) {
+        const { data } = await supabase.from("apply_events").select("ts,step,message")
+          .eq("user_id", userId).eq("job_id", timeline).order("ts").order("id")
+          .range(offset, offset + 199).throwOnError();
+        events.push(...data);
+        if (data.length < 200) break;
+      }
+      return NextResponse.json({ events }, { headers: { "Cache-Control": "private, no-store" } });
+    }
     try {
       await releaseExpiredCvWaits(supabase, userId);
     } catch (err) {
@@ -267,7 +282,7 @@ export async function GET() {
 
     const withEvents = (jobs ?? []).map((j) => ({
       ...j,
-      extension: results.get(j.id) ?? null,
+      extension: j.status === "queued" ? null : results.get(j.id) ?? null,
       last_event: lastEvent.get(j.id as string) ?? null,
       observer: observer.get(j.id as string) ?? null,
       fit_gate: fitGate.get(j.id as string) ?? null,
@@ -278,7 +293,10 @@ export async function GET() {
           ? screenshotUrl.get(j.screenshot_path) ?? null
           : null,
     }));
-    return NextResponse.json({ jobs: withEvents });
+    const [controls, outcomes] = await Promise.all([
+      readControls(supabase, userId), readOutcomes(supabase, userId).catch(() => null),
+    ]);
+    return NextResponse.json({ jobs: withEvents, controls, outcomes }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (err) {
     console.error("GET /api/agent/jobs error:", err instanceof Error ? err.message : "unknown");
     return NextResponse.json({ error: "Internal error" }, { status: 500 });
@@ -296,8 +314,17 @@ export async function PATCH(req: NextRequest) {
     if (!body) return invalidBody();
     const id = typeof body.id === "string" ? body.id : "";
     const action = typeof body.action === "string" ? body.action : "";
+    if (action === "controls") {
+      const { data } = await supabase.from("user_settings").select("preferences")
+        .eq("user_id", userId).maybeSingle().throwOnError();
+      const preferences = updateControls(data?.preferences ?? {}, body);
+      if (!preferences) return invalidBody();
+      await supabase.from("user_settings").upsert({ user_id: userId, preferences }, { onConflict: "user_id" }).throwOnError();
+      return NextResponse.json({ ok: true });
+    }
     if (!id) return NextResponse.json({ error: "Missing job id" }, { status: 400 });
-
+    let retryStatus: string | undefined;
+    let stale: { claimed_at: string | null; heartbeat_at: string | null } | undefined;
     let patch: Record<string, unknown>;
     if (action === "cancel") {
       patch = { status: "cancelled" };
@@ -306,11 +333,30 @@ export async function PATCH(req: NextRequest) {
       // put back on the queue by a plain retry — that would send the master CV.
       const { data: held } = await supabase
         .from("apply_jobs")
-        .select("id, job_url, ats, status, company, role")
+        .select("id, job_url, ats, status, company, role, claimed_at, heartbeat_at, confirmation_url")
         .eq("id", id)
         .eq("user_id", userId)
         .maybeSingle();
-      if (held?.status === "needs_review") {
+      const decision = held && claimRetry(held, body.checked === true);
+      if (!held || held.confirmation_url || decision === "live" ||
+          (!decision && !["failed","needs_human","needs_review","cancelled","dry_run_done"].includes(held.status)))
+        return NextResponse.json({ error: "Cannot retry this job." }, { status: 409 });
+      if (decision === "check")
+        return NextResponse.json({ error: "Check your email before retrying" }, { status: 409 });
+      if (decision === "retry") stale = held;
+      retryStatus = held.status;
+      const { data: prior } = await supabase.from("apply_events").select("step,data")
+        .eq("user_id", userId).eq("job_id", id)
+        .in("step", ["extension", "submit_unconfirmed", "captcha_after_submit"])
+        .order("ts", { ascending: false }).limit(1).maybeSingle().throwOnError();
+      if (prior?.data?.status === "submitted") return invalidBody();
+      if (!stale && needsCheck(prior?.step, prior?.data?.status)) {
+        if (body.checked !== true)
+          return NextResponse.json({ error: "Check your email before retrying" }, { status: 409 });
+        await supabase.from("apply_events").insert({ user_id: userId, job_id: id,
+          step: "retry_checked", message: "Email checked before retry" }).throwOnError();
+      }
+      if (held.status === "needs_review") {
         const { data: ev } = await supabase
           .from("apply_events")
           .select("step, data")
@@ -319,6 +365,9 @@ export async function PATCH(req: NextRequest) {
           .order("ts", { ascending: false })
           .limit(40);
         const kind = holdKind(ev ?? []);
+        // AA-3 already holds every new stretch. A retry must not silently override this hold.
+        if (kind === "stretch" && (await readOutcomes(supabase, userId)).holdStretch)
+          return NextResponse.json({ error: "Review this stretch job and confirm it explicitly." }, { status: 409 });
         if (kind === "waiting" || kind === "stretch" || kind === "needs_check") {
           try {
             await confirmHeldJob(supabase, userId, held as QueueJob);
@@ -362,17 +411,32 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ error: "Unknown action" }, { status: 400 });
     }
 
-    const { data, error } = await supabase
+    const update = supabase
       .from("apply_jobs")
       .update(patch)
-      .not("status","in","(submitted,processing,claimed)")
       .eq("id", id)
-      .eq("user_id", userId)
-      .select()
-      .maybeSingle();
+      .eq("user_id", userId);
+    if (retryStatus) update.eq("status", retryStatus);
+    if (stale) {
+      // Compare both timestamps atomically with the status. Never clear a refreshed lease.
+      for (const column of ["claimed_at", "heartbeat_at"] as const) {
+        const value = stale[column];
+        if (value === null) update.is(column, null);
+        else update.eq(column, value);
+      }
+      update.is("confirmation_url", null);
+    } else {
+      update.not("status", "in", "(submitted,processing,claimed)");
+    }
+    const { data, error } = await update.select().maybeSingle();
     if (error) {
       console.error("agent jobs patch error:", error.message);
       return NextResponse.json({ error: "Failed to update job" }, { status: 500 });
+    }
+    if (stale) {
+      if (!data) return NextResponse.json({ error: "Job activity changed. Refresh the queue." }, { status: 409 });
+      await supabase.from("apply_events").insert({ user_id: userId, job_id: id,
+        step: "retry_checked", message: "Email checked before retrying an inactive job" }).throwOnError();
     }
     if (!data) return NextResponse.json({ error: "Job not found" }, { status: 404 });
     return NextResponse.json({ job: data });
