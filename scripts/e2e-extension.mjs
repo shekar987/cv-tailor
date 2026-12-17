@@ -164,7 +164,7 @@ try {
           { ts: "2026-12-17T08:02:00Z", step: "extension_start" },
         ] });
         if (req.method() === "PATCH") paused = req.postDataJSON().paused;
-        return json({ jobs: row ? [row] : [], outcomes: { summary: "4 replies from 14 sent", holdStretch: true }, controls: { paused, blocked: paused, cap: 10, sent: 0 } });
+        return json({ jobs: row && !feedReady ? [row] : [], outcomes: { summary: "4 replies from 14 sent", holdStretch: true }, controls: { paused, blocked: paused, cap: 10, sent: 0 } });
       }
       if (path === "/api/agent/extension") {
         const body = req.postDataJSON();

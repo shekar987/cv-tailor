@@ -73,3 +73,7 @@ export function selectBatch(available: Posting[], urls: string[]) {
   const selected = available.filter(item => urls.includes(item.url));
   return urls.length && selected.length === urls.length ? selected : null;
 }
+
+export function feedSlots(remaining: number, starts: number, freeCVs: number) {
+  return Math.max(0, Math.min(remaining, 10 - starts, freeCVs));
+}

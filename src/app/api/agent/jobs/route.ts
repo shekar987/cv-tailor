@@ -9,14 +9,14 @@ import { detectAts, normaliseJobUrl, isLinkedIn } from "@/lib/agent/ats";
 import { LINKEDIN_BLOCKED, LINKEDIN_BLOCKED_MESSAGE } from "@/lib/agent/guardrails";
 import { runFitGate } from "@/lib/fitGate";
 import { holdKind } from "@/lib/agent/perJobCv";
-import { confirmHeldJob, releaseExpiredCvWaits, tailorNewJobs, type QueueJob } from "@/lib/agent/queueTailor";
+import { freeFeedSlots, confirmHeldJob, releaseExpiredCvWaits, tailorNewJobs, type QueueJob } from "@/lib/agent/queueTailor";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
 
 const MAX_URLS_PER_REQUEST = 50;
 
-import { availableFeed, selectBatch } from "@/lib/agent/feedStore";
+import { availableFeed, feedSlots, selectBatch } from "@/lib/agent/feedStore";
 import type { SignedIn } from "@/lib/routeAuth";
 import { readOutcomes } from "@/lib/agent/outcomes";
 import { needsCheck, readControls, updateControls } from "@/lib/agent/controls";
@@ -27,7 +27,8 @@ async function dailyFeed({ supabase, userId }: SignedIn) {
   const { count } = await supabase.from("apply_events").select("id", { count: "exact", head: true })
     .eq("user_id", userId).eq("step", "extension_start")
     .gte("ts", new Date().toISOString().slice(0,10) + "T00:00:00Z").throwOnError();
-  return availableFeed(supabase, userId, Math.min(policy.cap - policy.sent, 10 - (count ?? 10)));
+  const freeCVs = await freeFeedSlots(supabase, userId);
+  return availableFeed(supabase, userId, feedSlots(policy.cap - policy.sent, count ?? 10, freeCVs));
 }
 
 type QueueMode = "dry_run" | "submit";

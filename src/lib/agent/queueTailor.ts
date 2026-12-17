@@ -110,6 +110,16 @@ function budgetFromProfile(row: {
   };
 }
 
+export async function freeFeedSlots(supabase: Supabase, userId: string) {
+  const [master, profile] = await Promise.all([
+    supabase.from("master_cvs").select("text").eq("user_id", userId).maybeSingle().throwOnError(),
+    supabase.from("profiles").select("tailor_count,tailor_count_reset_at").eq("id", userId).maybeSingle().throwOnError(),
+  ]);
+  if (!master.data?.text?.trim() || !profile.data) return 0;
+  const { budget } = budgetFromProfile(profile.data, false);
+  return Math.max(0, budget.dailyLimit - budget.dailyUsed);
+}
+
 function nameFrom(profileName: string, masterCv: string): string {
   if (profileName.trim()) return profileName.trim().slice(0, 80);
   const line = masterCv.split("\n").map((l) => l.trim()).find((l) => l && !/^[A-Z\s]{4,}$/.test(l));

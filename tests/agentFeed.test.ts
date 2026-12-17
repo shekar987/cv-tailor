@@ -68,3 +68,11 @@ test("an outdated batch never substitutes a different job or accepts an injected
   assert.equal(selectBatch(jobs,[jobs[0].url,jobs[0].url]),null);
   assert.equal(selectBatch([], [jobs[0].url]),null);
 });
+
+test("daily feed only offers jobs that fit today's free CV and extension allowances", async () => {
+  const { feedSlots } = await import("../src/lib/agent/feedStore.ts");
+  assert.equal(feedSlots(4,9,5),1);
+  assert.equal(feedSlots(3,2,1),1);
+  assert.equal(feedSlots(3,2,0),0);
+  assert.equal(feedSlots(0,0,5),0);
+});
