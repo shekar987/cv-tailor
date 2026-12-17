@@ -404,3 +404,19 @@ describe("applyPolishedLines", () => {
     assert.match(handler, /sources:\s*\[masterCvText/);
   });
 });
+
+describe("polish reset", () => {
+  test("a new job and a new tailored CV clear the polish result", () => {
+    const src = fs.readFileSync(new URL("../src/app/app/page.tsx", import.meta.url), "utf8");
+    assert.match(src, /function clearPolish\(\) \{[^}]*setPolishResult\(null\)/);
+    const clearRun = src.slice(src.indexOf("function clearRun()"), src.indexOf("function clearResult()"));
+    assert.match(clearRun, /clearPolish\(\)/);
+    const change = src.slice(src.indexOf("function changeJobDescription"), src.indexOf("async function handleImport"));
+    assert.match(change, /setResult\(null\);[\s\S]{0,160}clearPolish\(\)/);
+    const fresh = [...src.matchAll(/setResult\(fresh\);/g)];
+    assert.equal(fresh.length, 2);
+    for (const spot of fresh) {
+      assert.match(src.slice(spot.index ?? 0, (spot.index ?? 0) + 48), /setResult\(fresh\);\s*clearPolish\(\)/);
+    }
+  });
+});

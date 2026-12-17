@@ -1392,6 +1392,7 @@ export default function Home() {
         ...(source === "jd" && gateExtras?.gapCheck ? { gapCheck: gateExtras.gapCheck } : {}),
       };
       setResult(fresh);
+      clearPolish();
       // "For this run": the next posting goes back to the saved defaults.
       setRunPool(null);
       endGame("done");
@@ -1497,6 +1498,7 @@ export default function Home() {
           : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
       const fresh: Result = { ...(data as Result) };
       setResult(fresh);
+      clearPolish();
       setResultJd(jdText);
       setResultSource("jd");
       setTailorSessionId(sessionId);
@@ -1886,6 +1888,7 @@ export default function Home() {
         setResult(null);
         setResultJd(null);
         setResultSource(null);
+        clearPolish();
       }
     }
   }
@@ -2148,8 +2151,17 @@ export default function Home() {
     }
   }
 
+  function clearPolish() {
+    setPolishResult(null);
+    setPolishUndone(new Set());
+    setPolishError("");
+    setPolishProgress(null);
+    setPolishBase(null);
+  }
+
   // Empty the workspace: result, its JD, session, gate and quality state.
   function clearRun() {
+    clearPolish();
     setResult(null);
     setResultJd(null);
     setResultSource(null);
