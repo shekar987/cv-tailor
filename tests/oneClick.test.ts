@@ -77,3 +77,10 @@ test("production origins match exactly", async () => {
   for(const other of [site+".evil.com",site+":8000","http://localhost:3000"]) assert.ok(!allowedSite(other));
   assert.doesNotMatch(readFileSync("extension/manifest.json","utf8"), /localhost|127\.0\.0\.1/);
 });
+
+test("draft claims reject invented numbers and tools", async () => {
+  const { safeDraft } = await import("../src/lib/agent/draftCheck.ts");
+  assert.ok(!safeDraft("I saved 85% using Kubernetes.", "Built APIs in Python.", []));
+  assert.ok(!safeDraft("I used Kubernetes.", "Built APIs in Python.", []));
+  assert.ok(safeDraft("I built APIs in Python.", "Built APIs in Python.", []));
+});

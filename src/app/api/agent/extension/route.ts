@@ -5,6 +5,7 @@ import { normalizeEligibility } from "@/lib/knockouts";
 import { SENT_CV_BUCKET } from "@/lib/sentCv";
 import { extractPdfText } from "@/lib/pdfTextCheck";
 import {manual, normal, diversity} from "../../../../../extension/src/lib/questions";
+import {safeDraft} from "@/lib/agent/draftCheck";
 import {createHash} from "node:crypto";
 import type {ApplyStatus} from "../../../../../extension/src/lib/types";
 import { boardOf,queueState } from "@/lib/agent/oneClick";
@@ -76,6 +77,14 @@ export async function POST(req: NextRequest) {
     const status = queueState(result,job.job_url);
     if(!status) return invalidBody();
     if(job.status!=="processing" && !(job.status===status && previous?.data?.status===result.status)) return conflict("Job closed.");
+    if(result.draft){
+      const [master,settings,saved]=await Promise.all([
+        db.from("master_cvs").select("text").eq("user_id",userId).maybeSingle(),
+        db.from("user_settings").select("claims").eq("user_id",userId).maybeSingle(),
+        db.from("apply_events").select("data").eq("user_id",userId).eq("step","approved_answer").limit(500)
+      ]);
+      if(settings.error || !safeDraft(result.draft,master.data?.text??"",(saved.data??[]).map(e=>e.data.value),settings.data?.claims)) delete result.draft;
+    }
     const proof = status==="submitted";
     const message = proof ? result.proofText : result.error || result.questions?.join(" · ") ||
       (result.status==="check_needed" ? "We pressed Submit but saw no confirmation" : "Filled, not sent");

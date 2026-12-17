@@ -1,3 +1,4 @@
+import {checkAvailability,mapLabelToFieldKey,draftFreeTextAnswer} from "./lib/promptApi.ts";
 import { buildAnswerMap } from "./lib/answerBank.ts";
 import { matchFieldLabel } from "./lib/fieldMatcher.ts";
 import { answer, choice, manual, normal, sensitive } from "./lib/questions.ts";
@@ -98,7 +99,15 @@ async function fill(job:JobApplyRequest){
   }
   await wait(350);
   const questions=[...new Set([...failed,...review(application(),job)])];
-  return {questions,manual:failed.length>0 || (!!questions[0] && manual(questions[0]))};
+  const first=questions[0];
+  const isManual=failed.length>0 || !!(first && (manual(first) || wall()));
+  let draft:string|null=null;
+  if(first && !isManual && !sensitive(first) && await checkAvailability()==="available"){
+    const mapped=await mapLabelToFieldKey(first,Object.keys(map));
+    draft=mapped ? map[mapped as keyof typeof map]??null :
+      await draftFreeTextAnswer(first,[...Object.entries(job.answers).slice(0,8).map(([k,v])=>k+": "+v),...job.cvLines]);
+  }
+  return {questions,manual:isManual,draft:draft||undefined};
 }
 
 async function upload(el:HTMLInputElement,job:JobApplyRequest,letter:boolean){

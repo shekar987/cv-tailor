@@ -414,7 +414,7 @@ export default function AgentPage() {
   async function applyJobs(batch: Job[]) {
     if (!extId || !extConnected || applying) return;
     setApplying(true);
-    setError(null);
+    setError("");
     try {
       for (const row of batch.slice(0,10)) {
         const response = await fetch("/api/agent/extension", {
@@ -556,6 +556,7 @@ export default function AgentPage() {
                             <strong>Needs you</strong>
                             <ol>{j.extension.questions?.map(q=><li key={q}>{q}</li>)}</ol>
                             {!j.extension.manual && <>
+                              {j.extension.draft && <p>Draft from your CV and answers. Check it before approving.</p>}
                               <textarea name="answer" className="textInput" aria-label="Answer the first question" required maxLength={4000} defaultValue={j.extension.draft}/>
                               {diversity(j.extension.questions?.[0]??"") && <label><input type="checkbox" name="prefer"/> Default to “Prefer not to say” for other diversity questions</label>}
                             </>}
