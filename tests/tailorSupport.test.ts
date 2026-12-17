@@ -48,3 +48,8 @@ test("one tap survives a fresh extraction without duplication",()=>{
   assert.equal(next.skills.filter(s=>s.name==="Excel").length,1);
   assert.deepEqual(support.supported(cv,next,["Excel"]),["Excel"]);
 });
+
+test("letter only names selected CV projects",()=>{
+  const letter = support.plainLetter("Having read the job description, these are the four areas:\nI built Atlas.\nI built Beacon.",["Atlas","Beacon"],["Atlas"]);
+  assert.equal(letter,"I built Atlas.");
+});

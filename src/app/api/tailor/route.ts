@@ -13,7 +13,7 @@ import { isAdminEmail } from "@/lib/admin";
 import { tailorPostWhenNoAiCredit } from "@/lib/smartMatchFallback";
 import { chooseFallback, openRouterLimitMessage, fallbackExhaustedMessage, type FallbackReason } from "@/lib/fallbackRoute";
 import { MAX_CV_CHARS, MAX_JD_CHARS, MAX_POOL_CHARS, MAX_CLAIMS_JSON, MAX_ELIGIBILITY_JSON, CV_TOO_LONG, JD_TOO_LONG, POOL_TOO_LONG, CLAUDE_LIFETIME_LIMIT } from "@/lib/limits";
-import { jobTerms, supported, placeSkills, usage } from "@/lib/tailorSupport";
+import { plainLetter, plainLetterPrompt, jobTerms, supported, placeSkills, usage } from "@/lib/tailorSupport";
 import { normalizeClaims, renderClaimsBlock, checkClaims, isLearningTech, looksLikeRefusal, demoteProjectTools, skillsFromCv, type ClaimsRegistry } from "@/lib/claims";
 import { normalizeVariants, renderVariantBlock, productionLeadSkills, type Variant } from "@/lib/variants";
 import { normalizePreferences, pageTargetFor, type CvLength } from "@/lib/preferences";
@@ -866,6 +866,8 @@ async function runPipeline(opts: {
   const required = requiredRaw.total > 0 ? requiredRaw : null;
 
   // Wave 2 — cover letter + score annotation
+  const letterProjects = (projectsPool ? selectedFinal.map(p=>p.name) : projectNames)
+    .filter((_,i) => (projectsFinal as Record<string,string[]> | null)?.[String(i)]?.length);
   const coverLetterInput = JSON.stringify({ analysis, research });
   const atsInput = JSON.stringify({
     score: {
@@ -881,7 +883,7 @@ async function runPipeline(opts: {
   });
 
   const [coverLetterRaw, atsAnnotation] = await Promise.all([
-    callLLM({ provider, apiKeyOverride, system: style.prompts.coverLetter(cv, claimsBlock, omitRightToWork, evidenceBlock, style.letter.pointsFromEvidence ? eligiblePointsBlock(evidence) : ""), userInput: coverLetterInput, maxTokens: 1200 })
+    callLLM({ provider, apiKeyOverride, system: plainLetterPrompt(style.prompts.coverLetter(cv, claimsBlock, omitRightToWork, evidenceBlock, ""),letterProjects), userInput: coverLetterInput, maxTokens: 1200 })
       .catch(swallowStep("")),
     coverage.total > 0
       ? callLLM({ provider, apiKeyOverride, system: atsScoringPrompt(renderBandBlock(coverage, required)), userInput: atsInput, expectJson: true })
@@ -1274,6 +1276,8 @@ async function runPipeline(opts: {
     coverLetter = t.text;
     if (t.tidy.areasCount || t.tidy.otherDegreeModules.length > 0 || t.tidy.doubleStops > 0) letterCheck.tidy = t.tidy;
   }
+  if (typeof coverLetter === "string") coverLetter = plainLetter(coverLetter,
+    [...projectNames,...projectFacts(cv,projectsPool).projects.map(p=>p.name)],letterProjects);
   letterCheck.honestGap.stated = typeof coverLetter === "string" && hasHonestGap(coverLetter);
   if (style.letter.renumberPoints && typeof coverLetter === "string") {
     letterCheck.points = { found: countNumberedPoints(coverLetter), expected: style.letter.points, ...pointsTidy };

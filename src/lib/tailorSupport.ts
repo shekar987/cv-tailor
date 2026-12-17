@@ -44,3 +44,20 @@ export function confirmSkill(registry: ClaimsRegistry, name: string, level: Clai
   const rest = registry.skills.filter(s => skillKey(s.name) !== skillKey(name));
   return {...registry, skills:[{name,level,confirmed:true,manual:true},...rest]};
 }
+
+export function plainLetterPrompt(prompt: string, projects: string[]) {
+  return prompt.replace(/STRUCTURE — [^\n]*\n[\s\S]*?\nTRUTH:/,
+    "STRUCTURE — Write 3 to 4 plain paragraphs, without headings, lists or a template introduction. "+
+    "Open with the role, employer and strongest supported result. Give concrete evidence in the middle. "+
+    "State an essential gap honestly if needed. Close with a short request and thanks. "+
+    "Only mention projects in this CV list: "+JSON.stringify(projects)+".\n\nTRUTH:");
+}
+
+export function plainLetter(text: string, known: string[], selected: string[]) {
+  const excluded = known.filter(n => n && !selected.some(s => skillKey(s) === skillKey(n)));
+  return text.split(/\r?\n/).filter(line =>
+    !/^\s*(?:Having read the job description|I have read the job description and feel)/i.test(line) &&
+    !excluded.some(n => namesRequirement(line,n)))
+    .map(line=>line.replace(/^\s*\d+[.)]\s+(?:[^:]{1,65}:\s*)?/,""))
+    .join("\n").replace(/\n{3,}/g,"\n\n").trim();
+}
