@@ -113,3 +113,33 @@ test("capitalised office tools and technical contexts count",()=>{
     assert.deepEqual(support.supported(line,null,[t]),[t]);
   }
 });
+
+const draft = {summary:"",skills:"",experience:"",projects:{},coverLetter:""};
+test("empty project restores only its own ordered CV bullets up to the draft count",()=>{
+  const master = "Projects\nOther\n- Used React.\nJobhuntz\n- Built a Next.js app.\n- Added tests.\n- Documented setup.";
+  const rejected = "Built a Next.js and React app.";
+  for (const count of [1,2]) {
+    const result = support.anchor(master,null,["React"],["Jobhuntz","Other"],{
+      ...draft,projects:{0:[rejected,"Added React hooks."].slice(0,count)}
+    });
+    assert.deepEqual(result.projects[0],["Built a Next.js app.","Added tests."].slice(0,count));
+  }
+});
+test("a project without source bullets cannot restore rejected claims",()=>{
+  const r = support.anchor("Projects\nJobhuntz",null,["React"],["Jobhuntz"],{...draft,projects:{0:["Used React."]}});
+  assert.deepEqual(r.projects[0],[]);
+});
+test("a surviving project bullet prevents restoration",()=>{
+  const r = support.anchor(cv,null,["React"],["Atlas"],{...draft,projects:{0:["Used SQL.","Used React."]}});
+  assert.deepEqual(r.projects[0],["Used SQL."]);
+});
+test("empty job restores its own first bullet only for a one-bullet draft",()=>{
+  const header = "Engineer | Acme | 2024";
+  const r = support.anchor("Experience\n"+header+body,null,["React"],[],{...draft,experience:header+"\n- Used React."});
+  assert.equal(r.experience,header+"\n- Built Python services.");
+});
+test("a job without source bullets cannot restore rejected claims",()=>{
+  const header = "Engineer | Acme | 2024";
+  const r = support.anchor("Experience\n"+header,null,["React"],[],{...draft,experience:header+"\n- Used React."});
+  assert.equal(r.experience,header);
+});

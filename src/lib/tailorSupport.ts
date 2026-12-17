@@ -1,6 +1,6 @@
 import { learningText, namesRequirement, skillKey, type ClaimsRegistry } from "./claims.ts";
 import { impliedSkills } from "./defensibleSkills.ts";
-import { projectFacts } from "./evidenceMap.ts";
+import { BULLET_RE, projectFacts } from "./evidenceMap.ts";
 import { parseMasterExperience } from "./bulletIds.ts";
 import type { RepairSections } from "./claimRepair.ts";
 import { keepToolItems, addToolItem, parseSkillsBlock, toolItems } from "./skillsLines.ts";
@@ -143,13 +143,24 @@ export function anchor(cv:string, registry:ClaimsRegistry|null, terms:string[], 
   const facts = projectFacts(normalized,pool);
   // Short unadorned titles can look like section headings to the general parser.
   const projectLines = normalized.split(/^PROJECTS$/m)[1]?.split("\n") ?? [];
+  // Evidence text also includes descriptions and pool entries. Only marked
+  // bullets from the CV itself are eligible for restoration.
+  const cvBullets = new Map<string,string[]>();
   let owner = "";
   for (const line of projectLines) {
-    const title = names.find(n=>n && key(n)===key(line));
+    const heading = line.replace(/\*\*/g,"").trim();
+    const label = heading.split(/\s[—–|·]\s|\s\(|\s{2,}/)[0];
+    const title = names.find(n=>n && key(n)===key(heading))
+      ?? names.find(n=>n && key(n)===key(label));
     if (title) { owner=title; continue; }
     if (!line.trim()) continue;
-    if (!bullet.test(line)) { owner=""; continue; }
+    if (!BULLET_RE.test(heading)) { owner=""; continue; }
     if (!owner) continue;
+    const original = heading.replace(BULLET_RE,"").trim();
+    if (!original) continue;
+    const list = cvBullets.get(key(owner)) ?? [];
+    list.push(original);
+    cvBullets.set(key(owner),list);
     let entry = facts.projects.find(p=>key(p.name)===key(owner));
     if (!entry) { entry={name:owner,text:""}; facts.projects.push(entry); }
     entry.text+="\n"+line;
@@ -168,7 +179,7 @@ export function anchor(cv:string, registry:ClaimsRegistry|null, terms:string[], 
   const manual = registry?.skills.filter(s=>s.manual || s.level==="familiar").map(s=>s.name) ?? [];
   const watched = [...new Set([...terms,...manual])];
   const supportedBy = (source:string) => {
-    const allowed = new Set(supported(source,null,watched));
+    const allowed = new Set(source.trim() ? supported(source,null,watched) : []);
     return (line:string) => watched.every(t=>allowed.has(t) || !namesRequirement(line,t));
   };
   const summary = sections.summary.split(/(?<=[.!?])\s+/).filter(supportedBy(paid+"\n"+allProjects)).join(" ");
@@ -179,7 +190,6 @@ export function anchor(cv:string, registry:ClaimsRegistry|null, terms:string[], 
     const matches = roles.filter((_,i)=>best && scores[i]===best);
     const own = matches.length===1 ? matches[0].lines : undefined;
     const source = own?.join("\n") || paid;
-    if (!source) return [...header,...lines];
     const accepts = supportedBy(source);
     const kept = lines.filter(l=>!bullet.test(l) || accepts(l));
     // Replace rejected transfers with unused original bullets before claimRepair.
@@ -192,9 +202,12 @@ export function anchor(cv:string, registry:ClaimsRegistry|null, terms:string[], 
     const matches = facts.projects.filter(p=>name && key(p.name)===key(name));
     const own = matches.length===1 ? matches[0] : undefined;
     const other = facts.projects.filter(p=>p!==own); // Never borrow another project's bullet.
-    if (!own) { projects[id] = allProjects ? bullets.filter(supportedBy(allProjects)) : bullets; continue; }
-    const allowed = supportedBy(own.text);
-    projects[id] = bullets.filter(b=>allowed(b) && !other.some(p=>p.text.toLowerCase().includes(b.toLowerCase()) && !own?.text.toLowerCase().includes(b.toLowerCase())));
+    const allowed = supportedBy(own?.text ?? allProjects);
+    const kept = bullets.filter(b=>allowed(b) && (!own || !other.some(p=>
+      p.text.toLowerCase().includes(b.toLowerCase()) && !own.text.toLowerCase().includes(b.toLowerCase()))));
+    projects[id] = bullets.length && !kept.length && name
+      ? (cvBullets.get(key(name)) ?? []).slice(0,bullets.length)
+      : kept;
   }
   return {...sections,summary,experience,projects};
 }
