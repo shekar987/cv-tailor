@@ -1,6 +1,6 @@
 import type { RouteSupabase } from "../routeAuth";
 
-export function needsCheck(step?: string, status?: string) {
+export function needsCheck(step?: string | null, status?: string) {
   return status === "check_needed" || step === "submit_unconfirmed" || step === "captcha_after_submit";
 }
 
@@ -43,4 +43,15 @@ const steps: Record<string, string> = {
 };
 export function eventLabel(step: string) {
   return Object.hasOwn(steps, step) ? steps[step] : step.replaceAll("_", " ");
+}
+
+export function updateControls(current: Record<string, unknown>, body: Record<string, unknown>) {
+  const { cap, paused } = body;
+  if (typeof paused !== "boolean" && cap === undefined) return null;
+  if (cap !== undefined && (typeof cap !== "number" || !Number.isInteger(cap) || cap < 1 || cap > 10))
+    return null;
+  const preferences = { ...current };
+  if (typeof paused === "boolean") preferences.agentPaused = paused;
+  if (cap !== undefined) preferences.agentDailySubmitCap = cap;
+  return preferences;
 }

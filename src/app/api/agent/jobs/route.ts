@@ -16,7 +16,7 @@ export const maxDuration = 300;
 
 const MAX_URLS_PER_REQUEST = 50;
 
-import { needsCheck, readControls } from "@/lib/agent/controls";
+import { needsCheck, readControls, updateControls } from "@/lib/agent/controls";
 
 type QueueMode = "dry_run" | "submit";
 
@@ -310,21 +310,15 @@ export async function PATCH(req: NextRequest) {
     if (!body) return invalidBody();
     const id = typeof body.id === "string" ? body.id : "";
     const action = typeof body.action === "string" ? body.action : "";
-    if (!id) return NextResponse.json({ error: "Missing job id" }, { status: 400 });
-
     if (action === "controls") {
-      const { cap, paused } = body;
-      if (typeof paused !== "boolean" && cap === undefined) return invalidBody();
-      if (cap !== undefined && (typeof cap !== "number" || !Number.isInteger(cap) || cap < 1 || cap > 10))
-        return invalidBody();
       const { data } = await supabase.from("user_settings").select("preferences")
         .eq("user_id", userId).maybeSingle().throwOnError();
-      const preferences = { ...data?.preferences };
-      if (typeof paused === "boolean") preferences.agentPaused = paused;
-      if (cap !== undefined) preferences.agentDailySubmitCap = cap;
+      const preferences = updateControls(data?.preferences ?? {}, body);
+      if (!preferences) return invalidBody();
       await supabase.from("user_settings").upsert({ user_id: userId, preferences }, { onConflict: "user_id" }).throwOnError();
       return NextResponse.json({ ok: true });
     }
+    if (!id) return NextResponse.json({ error: "Missing job id" }, { status: 400 });
     let retryStatus: string | undefined;
     let patch: Record<string, unknown>;
     if (action === "cancel") {

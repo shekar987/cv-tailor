@@ -10,13 +10,16 @@ export async function saveCredential(cred: ExtCredential): Promise<void> {
   await chrome.storage.local.set({ [CRED_KEY]: cred, jh_submit_real: false });
 }
 
-export async function loadCredential(): Promise<ExtCredential | null> {
+export function shouldRenew(cred: ExtCredential, origin: string) {
+  return cred.origin === origin && cred.expiresAt - Date.now() < 3600000;
+}
+
+export async function loadCredential(forRenewal = false): Promise<ExtCredential | null> {
   const result = await chrome.storage.local.get(CRED_KEY);
   const cred = result[CRED_KEY] as ExtCredential | undefined;
   if (!cred) return null;
   // Treat expired credentials as absent
-  if (!paired(cred)) {
-    await chrome.storage.local.remove(CRED_KEY);
+  if (!paired(cred) && !forRenewal) {
     return null;
   }
   return cred;

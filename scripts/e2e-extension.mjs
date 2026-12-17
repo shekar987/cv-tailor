@@ -230,6 +230,15 @@ try {
   await page.getByRole("button", { name: "Connect", exact: true }).click();
   await page.waitForSelector("[data-ext-connected]");
   await screenshot("connected");
+  await worker.evaluate(async () => {
+    const { jh_credential } = await chrome.storage.local.get("jh_credential");
+    await chrome.storage.local.set({ jh_credential: { ...jh_credential, expiresAt: 1 }, jh_submit_real: true });
+  });
+  await reload();
+  assert.ok(await worker.evaluate(async () => {
+    const { jh_credential, jh_submit_real } = await chrome.storage.local.get(null);
+    return jh_credential.expiresAt > Date.now() && jh_submit_real === false;
+  }));
   // Simulate an interrupted, already claimed job across a reload.
   row = {
     id: "recovery",

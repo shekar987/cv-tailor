@@ -29,3 +29,18 @@ test("timeline explains extension steps in plain words", async () => {
   assert.equal(eventLabel("extension_start"),"Started filling the form");
   assert.equal(eventLabel("tailored_cv"),"Tailored CV ready");
 });
+
+test("an expired device may only be offered for renewal on the original site", async () => {
+  const { shouldRenew } = await import("../extension/src/lib/storage.ts");
+  const cred = { origin: "https://jobhuntz.app", expiresAt: Date.now()-1, deviceId:"d", userId:"u", token:"test" };
+  assert.equal(shouldRenew(cred,cred.origin),true);
+  assert.equal(shouldRenew(cred,"https://other.invalid"),false);
+  assert.equal(shouldRenew({...cred,expiresAt: Date.now()+86400000},cred.origin),false);
+});
+
+test("account controls need no job id and preserve unrelated preferences", async () => {
+  const { updateControls } = await import("../src/lib/agent/controls.ts");
+  assert.deepEqual(updateControls({version:1, agentPaused:true},{action:"controls",id:"",cap:3}),
+    {version:1,agentPaused:true,agentDailySubmitCap:3});
+  assert.equal(updateControls({}, {cap:11}), null);
+});
