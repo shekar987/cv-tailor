@@ -1,0 +1,44 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { repairInvented } from "../src/lib/claimRepair.ts";
+import { seedClaimsFromCv } from "../src/lib/claims.ts";
+import { buildEvidenceMap } from "../src/lib/evidenceMap.ts";
+import * as support from "../src/lib/tailorSupport.ts";
+
+const cv = "MSc Computing\nExperience\nAcme Engineer 2024\n- Built a platform with Python.\nProjects\nAtlas\n- Built a dashboard with SQL.\nBeacon\n- Built a parser with Rust.\nCurrently studying: Kubernetes, Docker";
+const registry = seedClaimsFromCv(cv, [{ name: "Kubernetes", level: "learning" }]);
+const ticked = { ...registry, skills: ["Microsoft 365","AI agents"].map(name => ({ name, level: "familiar" as const, confirmed: true })) };
+const terms = ["Microsoft 365","AI agents","Python","SQL"];
+test("study never supports production or close terms", () => {
+  assert.deepEqual(support.supported(cv, registry, ["Kubernetes","containers in production","containers"]), []);
+});
+test("remove the whole broken sentence or restore the original line", () => {
+  for (const summary of ["Built a Kubernetes-based platform with Python.", "Deployed on Kubernetes, and tested APIs.", "Used Python and Kubernetes."]) {
+    const r = repairInvented({ summary, skills:"", experience:"", projects:{}, coverLetter:"" },registry,[cv],"",[],undefined,cv);
+    assert.doesNotMatch(r.sections.summary,/Kubernetes| -based|on,|and\./i);
+    if (summary.includes("-based")) assert.ok(["","Built a platform with Python."].includes(r.sections.summary));
+  }
+});
+test("confirmed basics count as listed, without inventing work", () => {
+  assert.deepEqual(buildEvidenceMap({required_skills:terms.slice(0,2)},cv,"",ticked).items.map(i=>i.status),["listed","listed"]);
+  const skills = support.placeSkills("", support.supported(cv,ticked,terms),true);
+  assert.match(skills,/Microsoft 365/);
+  assert.match(skills,/AI agents/);
+});
+test("no transfer from project to job or between project IDs", () => {
+  const r = support.anchor(cv,ticked,terms,["Atlas","Beacon"],{
+    summary:"Used AI agents.", experience:"Acme Engineer 2024\n- Built a dashboard with SQL.",
+    projects:{"0":["Built a parser with Rust."],"1":["Built a parser with Rust."]}, skills:"",coverLetter:""
+  });
+  assert.doesNotMatch(r.experience,/SQL/);
+  assert.doesNotMatch(r.summary,/agents/);
+  assert.doesNotMatch(r.projects["0"].join(" "),/Rust/);
+  assert.match(r.projects["1"].join(" "),/Rust/);
+});
+test("SQL belongs with databases",()=>{
+  assert.equal(support.placeSkills("Technical Tools:\nTesting: SQL, Jest\nCloud & DevOps: SQL",["SQL"],true).match(/^.*SQL.*$/gm)?.join(""),"Databases: SQL");
+});
+test("close terms cannot invent named tools",()=>{
+  assert.deepEqual(support.supported("AWS",null,["Azure"]),[]);
+  assert.deepEqual(support.supported("Excel and MCP",null,terms.slice(0,2)),terms.slice(0,2));
+});

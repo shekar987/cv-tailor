@@ -116,6 +116,7 @@ function hasOwnNotice(errorType: string | null): boolean {
 type Result = {
   provider?: string; // echoed back for unlimited accounts only
   summary?: string;
+  keywordUsage?: string;
   skills?: string;
   experience?: string;
   projects?: any;
@@ -2867,6 +2868,7 @@ export default function Home() {
           <section className="results riseIn" ref={resultsRef}>
             <div className="resultsMain">
             <p className="folio folio--text" aria-hidden="true">Tailored result</p>
+            {result.keywordUsage && <p className="fitEvidence">{result.keywordUsage}</p>}
             {result.isFreeMatch && (
               <p className="fitEvidence" data-free-match>Free match: built from your own CV lines.</p>
             )}

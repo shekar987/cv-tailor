@@ -1,0 +1,41 @@
+import { learningText, namesRequirement, skillKey, type ClaimsRegistry } from "./claims.ts";
+import { impliedSkills } from "./defensibleSkills.ts";
+import { addToolItem, parseSkillsBlock, toolItems } from "./skillsLines.ts";
+import { SKILLS_SHAPE } from "./formatStyles/ids.ts";
+
+export function jobTerms(input: unknown): string[] {
+  const a = (input ?? {}) as Record<string, unknown>;
+  const terms = [a.required_skills, a.top_15_ats_keywords, a.nice_to_have_skills]
+    .flatMap(v => Array.isArray(v) ? v : [])
+    .filter((v): v is string => typeof v === "string" && v.length <= 60 && !/[\n\r|<>]/.test(v))
+    .map(v => v.trim()).filter(Boolean);
+  return [...new Map(terms.map(t => [skillKey(t), t])).values()].slice(0,80);
+}
+
+export function supported(cv: string, registry: ClaimsRegistry | null, terms: string[]): string[] {
+  const studying = learningText(cv);
+  const skills = registry?.skills ?? [];
+  const blocked = skills.filter(s => s.level === "learning").map(s => s.name);
+  const safe = cv.split(/\r?\n/).filter(l => !studying.includes(l.trim()) &&
+    !blocked.some(s => namesRequirement(l,s))).join("\n");
+  const confirmed = skills.filter(s => s.confirmed && s.level !== "learning" && !namesRequirement(studying,s.name));
+  const source = [safe,...confirmed.map(s=>s.name)].join("\n");
+  const inferred = impliedSkills(source,blocked);
+  return terms.filter(t => !namesRequirement(studying,t) && !blocked.some(s => namesRequirement(t,s)) &&
+    (namesRequirement(source,t) || inferred.some(i => skillKey(i) === skillKey(t))));
+}
+
+export function placeSkills(text: string, terms: string[], grouped: boolean) {
+  const shape = grouped ? SKILLS_SHAPE.careerset : SKILLS_SHAPE.ukji;
+  let out = text;
+  if (terms.length && !parseSkillsBlock(out,shape).header) out = (out.trimEnd()+"\nTechnical Tools: ").trimStart();
+  for (const t of terms) {
+    const block = parseSkillsBlock(out,shape);
+    if (!toolItems(block).some(i => skillKey(i) === skillKey(t))) out = addToolItem(block,t,null);
+  }
+  return out;
+}
+
+export function usage(text: string, terms: string[]) {
+  return "used "+terms.filter(t => namesRequirement(text,t)).length+" of "+terms.length+" supported keywords";
+}

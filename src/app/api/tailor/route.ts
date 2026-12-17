@@ -13,6 +13,7 @@ import { isAdminEmail } from "@/lib/admin";
 import { tailorPostWhenNoAiCredit } from "@/lib/smartMatchFallback";
 import { chooseFallback, openRouterLimitMessage, fallbackExhaustedMessage, type FallbackReason } from "@/lib/fallbackRoute";
 import { MAX_CV_CHARS, MAX_JD_CHARS, MAX_POOL_CHARS, MAX_CLAIMS_JSON, MAX_ELIGIBILITY_JSON, CV_TOO_LONG, JD_TOO_LONG, POOL_TOO_LONG, CLAUDE_LIFETIME_LIMIT } from "@/lib/limits";
+import { jobTerms, supported, placeSkills, usage } from "@/lib/tailorSupport";
 import { normalizeClaims, renderClaimsBlock, checkClaims, isLearningTech, looksLikeRefusal, demoteProjectTools, skillsFromCv, type ClaimsRegistry } from "@/lib/claims";
 import { normalizeVariants, renderVariantBlock, productionLeadSkills, type Variant } from "@/lib/variants";
 import { normalizePreferences, pageTargetFor, type CvLength } from "@/lib/preferences";
@@ -271,7 +272,12 @@ async function runPipeline(opts: {
   // the claims check holds the CV to it (a technology the master CV never
   // shows is an invention wherever it appears).
   const evidence = buildEvidenceMap(analysis, cv, projectsPool, claims);
-  const evidenceBlock = renderEvidenceBlock(evidence);
+  const supportedTerms = supported(cv, claims ?? null, jobTerms(analysis)).filter(t => !findRetired(t, retiredClaims).length);
+  for (const i of evidence.items) {
+    if (i.status === "gap" && supportedTerms.includes(i.term)) i.status = "listed";
+  }
+  const evidenceBlock = renderEvidenceBlock(evidence) + "\nUse these supported terms verbatim in skills, strongest evidence first: " + JSON.stringify(supportedTerms) +
+    ". Also use them in the summary and matching bullet only where that exact job or project shows use. Never transfer evidence.";
   const grafts = graftRules(evidence);
   const coverageBlock = projectsPool ? poolCoverageBlock(projectsPool, evidence) : "";
   // The posting's requirements the CV never shows (lib/jdCopyGuard): a
@@ -851,6 +857,7 @@ async function runPipeline(opts: {
       for (const t of again.demoted) if (!claimFix.toolsDemoted.includes(t)) claimFix.toolsDemoted.push(t);
     }
   }
+  if (typeof skillsFinal === "string") skillsFinal = placeSkills(skillsFinal,supportedTerms,style.skills.grouped);
   const sections = { summary, skills: skillsFinal, experience: typeof experienceFinal === "string" ? stripBulletIds(experienceFinal) : experienceFinal, projects: projectsFinal };
   const tailoredText = tailoredSectionsText(sections, style.skills);
   const terms = (analysis && typeof analysis === "object" ? analysis : {}) as Record<string, unknown>;
@@ -1417,6 +1424,7 @@ async function runPipeline(opts: {
     // the downloads and the Applied snapshot read it.
     formatStyle: style.id,
     styleCheck,
+    keywordUsage: usage(String(skillsFinal ?? ""), supportedTerms),
     summary,
     skills: skillsFinal,
     experience: experienceFinal,
