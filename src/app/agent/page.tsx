@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { diversity } from "../../../extension/src/lib/questions";
 import { readyJobs } from "@/lib/agent/oneClick";
 import AppHeader from "@/components/ui/AppHeader";
 import Button from "@/components/ui/Button";
@@ -398,6 +399,16 @@ export default function AgentPage() {
   }
 
   const loading = jobs === null && !error;
+  async function continueJob(row:Job,form:FormData){
+    const question=row.extension?.questions?.[0];
+    if(!row.extension?.manual){
+      const res=await fetch("/api/agent/extension",{method:"POST",headers:{"content-type":"application/json"},
+        body:JSON.stringify({action:"answer",jobId:row.id,question,value:form.get("answer"),prefer:form.has("prefer")})});
+      if(!res.ok){ setError("Could not save your answer. Check the question and try again."); return; }
+    }
+    await applyJobs([row]);
+  }
+
   const [applying,setApplying] = useState(false);
   const ready = readyJobs(jobs ?? []);
   async function applyJobs(batch: Job[]) {
@@ -412,6 +423,7 @@ export default function AgentPage() {
         });
         const job = await response.json();
         if (!response.ok) throw new Error(job.error);
+        job.resume = row.status==="needs_human";
         const result = await chrome.runtime.sendMessage(extId,{type:"JH_APPLY",job});
         if (!result?.ok) throw new Error(result?.error || "Reconnect the extension.");
         await loadJobs();
@@ -539,6 +551,17 @@ export default function AgentPage() {
                     <Fragment key={j.id}>
                     <tr data-job-row data-status={j.status}>
                       <td className="agentTable__job">
+                        {j.status==="needs_human" && j.extension?.status==="needs_you" && (
+                          <form key={j.extension.questions?.[0]} className="agentQuestions" onSubmit={e=>{e.preventDefault();void continueJob(j,new FormData(e.currentTarget));}}>
+                            <strong>Needs you</strong>
+                            <ol>{j.extension.questions?.map(q=><li key={q}>{q}</li>)}</ol>
+                            {!j.extension.manual && <>
+                              <textarea name="answer" className="textInput" aria-label="Answer the first question" required maxLength={4000} defaultValue={j.extension.draft}/>
+                              {diversity(j.extension.questions?.[0]??"") && <label><input type="checkbox" name="prefer"/> Default to “Prefer not to say” for other diversity questions</label>}
+                            </>}
+                            <Button type="submit" disabled={!extConnected || applying}>{j.extension.manual?"Continue after checking the tab":"Approve, save and continue"}</Button>
+                          </form>
+                        )}
                         <div className="agentTable__jobTop">
                           {j.screenshot_url && (
                             <button

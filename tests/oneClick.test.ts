@@ -38,3 +38,12 @@ test("declarations are manual and choice matching never guesses", async () => {
   assert.equal(choice(["No","Yes"], " yes "),1);
   assert.equal(choice(["No","Yes"], "Maybe"),-1);
 });
+
+test("sensitive answers require explicit approval or a diversity default", async () => {
+  const { answer } = await import("../extension/src/lib/questions.ts");
+  assert.equal(answer("Gender",{}),null);
+  assert.equal(answer("Gender",{"@diversity":"Prefer not to say"}),"Prefer not to say");
+  assert.equal(answer("Expected salary",{"expected salary":"45000"}),"45000");
+  assert.equal(answer("Expected salary",{}),null);
+  assert.equal(answer("I agree to terms",{"i agree to terms":"Yes"}),null);
+});

@@ -4,6 +4,7 @@ import { normalizeProfile } from "@/lib/profile";
 import { normalizeEligibility } from "@/lib/knockouts";
 import { SENT_CV_BUCKET } from "@/lib/sentCv";
 import { extractPdfText } from "@/lib/pdfTextCheck";
+import {manual, normal, diversity} from "../../../../../extension/src/lib/questions";
 import {createHash} from "node:crypto";
 import type {ApplyStatus} from "../../../../../extension/src/lib/types";
 import { boardOf,queueState } from "@/lib/agent/oneClick";
@@ -29,6 +30,19 @@ export async function POST(req: NextRequest) {
     if (!path?.startsWith(userId+"/"+jobId+"/") || path.includes("..")) return null;
     return (await db.storage.from(SENT_CV_BUCKET).download(path)).data;
   };
+  if(action==="answer"){
+    const {data:last}=await events().eq("step","extension").limit(1).maybeSingle();
+    const question=last?.data?.questions?.[0];
+    if(job.status!=="needs_human" || last?.data?.status!=="needs_you" || !question ||
+      question!==body.question || last.data.manual || manual(question) ||
+      typeof body.value!=="string" || !body.value.trim() || body.value.length>4000) return invalidBody();
+    const save=(key:string,value:string)=>db.from("apply_events").insert({
+      job_id:jobId,user_id:userId,step:"approved_answer",message:"Answer approved",data:{key,value}
+    }).throwOnError();
+    await save(normal(question),body.value.trim());
+    if(diversity(question) && body.prefer===true) await save("@diversity","Prefer not to say");
+    return reply({ok:true});
+  }
   if (action !== "prepare" && action !== "answer") {
     const token = req.headers.get("x-jh-device");
     if(!token) return unauthorized();
