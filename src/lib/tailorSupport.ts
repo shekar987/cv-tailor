@@ -140,7 +140,8 @@ function roleScore(header:string, master:string) {
 function anchorSources(cv:string, names:string[]) {
   const parts = { work:[] as string[], projects:[] as string[], profile:[] as string[], other:[] as string[] };
   let section: keyof typeof parts | "skip" = "other";
-  for (const raw of cv.split(/\r?\n/)) {
+  const lines = cv.split(/\r?\n/);
+  for (const [index,raw] of lines.entries()) {
     const line = raw.replace(/\*\*/g,"").trim();
     const heading = line.replace(/:$/,"").trim();
     if (/^(?:(?:work|professional|employment|relevant) )?experience$|^(?:work|employment|employment history|work history|career(?: history)?|professional background|roles|placements?(?: and work)?|internships?)$/i.test(heading)) {
@@ -161,10 +162,24 @@ function anchorSources(cv:string, names:string[]) {
       section="skip";
       continue;
     }
-    // A dated job can follow a profile or skills list with no work heading.
-    if (section!=="projects" && !bullet.test(line) && /\b(?:19|20)\d\d\b/.test(line) &&
-        (/\|.*\|/.test(line) || /\b(?:engineer|developer|analyst|manager|intern|consultant)\b/i.test(line)) &&
-        !/\b(?:degree|university|bsc|msc|phd)\b/i.test(line)) section="work";
+    // Unknown headings need no title dictionary. A comma-separated job
+    // followed by bullets can carry its dates on the next line or omit them.
+    if (section!=="projects" && !bullet.test(line) &&
+        !/\b(?:degree|university|college|bsc|msc|phd|beng|meng|diploma)\b/i.test(line)) {
+      const year = /\b(?:19|20)\d\d\b/;
+      const datedRole = year.test(line) &&
+        (/\|.*\|/.test(line) || /\b(?:engineer|developer|analyst|manager|intern|consultant)\b/i.test(line));
+      const commaHeader = /^[^,]+,\s*\S/.test(line) && !/[.!?]$/.test(line);
+      if (commaHeader) {
+        const next = lines.slice(index+1,index+6).filter(l=>l.trim());
+        const datesBelow = year.test(next[0] ?? "") && !bullet.test(next[0]);
+        if (bullet.test(next[datesBelow ? 1 : 0] ?? "") &&
+            (year.test(line) || datesBelow || index>0 && !/skills\s*:?$/i.test(lines[index-1].trim()))) {
+          section="work";
+        }
+      }
+      if (datedRole) section="work";
+    }
     if (section==="skip" || learningText(line)) continue;
     if (section==="projects") {
       const [label] = line.split(/:\s+/);
@@ -258,8 +273,9 @@ export function anchor(cv:string, registry:ClaimsRegistry|null, terms:string[], 
         !/@|https?:|www\.|\d[\d ()+-]{7,}/i.test(l) && acceptsSummary(l));
       const line = original || prose || roles[0]?.header.split(/[|,\n]/)[0];
       if (line) summary = line.replace(bullet,"").trim().replace(/([^.!?])$/,"$1.");
-      // With no usable prose, refer to the CV without asserting a skill.
-      if (!summary) summary = "Please see my CV for details.";
+      // A skills-only CV supports a list, never a claim of work experience.
+      const listed = cv.replace(/\*\*/g,"").trim().match(/^(?:technical\s+)?skills\s*(?::\s*|\r?\n)([^\r\n]+)$/i)?.[1]?.trim();
+      if (!summary && listed) summary = "Skills include "+listed.replace(/[.]+$/,"")+".";
     }
   }
   const experience = jobBlocks(sections.experience).flatMap(({header,lines})=>{

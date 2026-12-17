@@ -195,3 +195,28 @@ test("unlabelled work prose supports a summary without copying contact details",
   const r = support.anchor("alex@example.org\nBuilt APIs in Python.",null,evidenceTerms,[],{...draft,summary:"Used Kubernetes."});
   assert.equal(r.summary,"Built APIs in Python.");
 });
+
+for (const [heading,job] of [
+  ["What I have done","Acme, Platform Lead, 2022 – 2024"],
+  ["Where I've worked","Platform Lead, Acme\n2022 to 2024"],
+  ["Selected engagements","Acme, Platform Lead"],
+  ["Delivery record","Backend Engineer, Acme Ltd, London\nJan 2022 – Mar 2024"]
+]) {
+  test("a comma job after SKILLS starts work under "+heading,()=>{
+    const bullets = "\n• Built 12 REST APIs in Python\n• Tuned SQL queries\n• Mentored juniors";
+    const master = "SKILLS\nReact, Kubernetes\n"+heading+"\n"+job+bullets;
+    const result = support.anchor(master,null,evidenceTerms,[],{
+      ...draft,experience:job+bullets+"\n• Used Kubernetes.",summary:intro+" Used React."
+    });
+    assert.equal(result.experience,job+bullets);
+    assert.equal(result.summary,intro);
+  });
+}
+test("skills-only summary names only the listed skill without a placeholder",()=>{
+  const r = support.anchor("SKILLS\nSQL",null,evidenceTerms,[],{...draft,summary:"Used Kubernetes."});
+  assert.equal(r.summary,"Skills include SQL.");
+});
+test("an empty CV cannot supply an invented summary or a placeholder",()=>{
+  const r = support.anchor("",null,evidenceTerms,[],{...draft,summary:"Used Kubernetes."});
+  assert.equal(r.summary,"");
+});
