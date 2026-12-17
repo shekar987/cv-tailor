@@ -58,3 +58,11 @@ test("MSc suggestions are opt-in",()=>{
   assert.ok(support.suggestedBasics(cv).has("algorithms"));
   assert.deepEqual(support.supported(cv,null,["algorithms"]),[]);
 });
+
+test("broader wording is searchable both ways without licensing sibling tools",()=>{
+  for (const [signal,target] of [["n8n","agentic workflows"],["tool calling","AI agents"],["RAG","Generative AI"],["GitHub Actions","CI/CD"],["Docker","containers"],["Teams","Microsoft 365"]]) {
+    assert.ok(support.signalsFor(target).includes(signal));
+    assert.deepEqual(support.supported(signal,null,[target]),[target]);
+  }
+  assert.deepEqual(support.supported("AI agents and Microsoft 365",null,["n8n","Excel"]),[]);
+});

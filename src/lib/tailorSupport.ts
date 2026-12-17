@@ -20,7 +20,7 @@ export function supported(cv: string, registry: ClaimsRegistry | null, terms: st
     !blocked.some(s => namesRequirement(l,s))).join("\n");
   const confirmed = skills.filter(s => s.confirmed && s.level !== "learning" && !namesRequirement(studying,s.name));
   const source = [safe,...confirmed.map(s=>s.name)].join("\n");
-  const inferred = impliedSkills(source,blocked);
+  const inferred = [...impliedSkills(source,blocked),...broaderTerms(source)];
   return terms.filter(t => !namesRequirement(studying,t) && !blocked.some(s => namesRequirement(t,s)) &&
     (namesRequirement(source,t) || inferred.some(i => skillKey(i) === skillKey(t))));
 }
@@ -75,4 +75,25 @@ export function suggestedBasics(cv: string) {
     suggestions.push("data structures","algorithms","OOP");
   if (/\bprojects?\b/i.test(cv)) suggestions.push("Git","debugging","documentation");
   return new Set(suggestions);
+}
+
+// Related wording can be searched in either direction. Only a concrete
+// signal licenses a broader term, never the reverse or a sibling tool.
+const closeTerms = [
+  [["MCP","tool calling","Claude Code agents","n8n"],["AI agents","agentic workflows"]],
+  [["LLM","LLMs","RAG"],["Generative AI"]],
+  [["GitHub Actions"],["CI/CD"]],
+  [["Docker"],["containers"]],
+  [["Word","Excel","Teams"],["Microsoft 365"]]
+] as const;
+
+export function signalsFor(term: string): readonly string[] {
+  return closeTerms.find(([,targets])=>targets.some(t=>skillKey(t)===skillKey(term)))?.[0] ?? [];
+}
+
+export function broaderTerms(source: string) {
+  return closeTerms.flatMap(([signals,terms]) => signals.some(s =>
+    ["Word","Excel","Teams"].includes(s)
+      ? new RegExp("\\b"+s+"\\b").test(source) || namesRequirement(source,"Microsoft "+s)
+      : namesRequirement(source,s)) ? [...terms] : []);
 }
