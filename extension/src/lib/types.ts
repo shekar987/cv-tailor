@@ -30,6 +30,7 @@ export interface FieldMatch {
 }
 
 export interface ExtCredential {
+  origin: string;
   token: string;
   userId: string;
   deviceId: string;

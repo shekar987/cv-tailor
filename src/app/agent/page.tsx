@@ -65,6 +65,7 @@ type Job = {
   cv_hold?: CvHold;
   tailored_cv?: TailoredCv;
   created_at: string;
+  extension?: import("../../../extension/src/lib/types").ApplyStatus;
   last_event: JobEvent;
 };
 
@@ -108,6 +109,8 @@ const STATUS_TONE: Record<string, "neutral" | "amber" | "success" | "danger"> = 
 function statusLabel(j: Job): string {
   if (j.cv_hold?.kind === "needs_check") return "Needs your check";
   if (j.cv_hold?.kind === "waiting") return "Waiting for tomorrow's free CVs";
+  if(j.status==="processing") return "Filling";
+  if(j.extension && ["needs_human","dry_run_done"].includes(j.status)) return STATUS_LABELS[j.extension.status] ?? j.extension.status;
   return STATUS_LABELS[j.status] ?? j.status;
 }
 
@@ -635,7 +638,7 @@ export default function AgentPage() {
                             className="inlineLink"
                             data-mark-applied
                           >
-                            Mark applied in tracker
+                            View in tracker
                           </a>
                         )}
                         {j.status === "needs_review" && (j.fit_gate?.verdict === "stretch" || j.cv_hold?.kind === "needs_check") && (
@@ -648,7 +651,7 @@ export default function AgentPage() {
                             Cancel
                           </button>
                         )}
-                        {j.cv_hold?.kind !== "waiting" && (j.status === "failed" || j.status === "cancelled" || j.status === "dry_run_done" || j.status === "needs_review" || j.status === "needs_human") && (
+                        {j.extension?.status !== "check_needed" && j.cv_hold?.kind !== "waiting" && (j.status === "failed" || j.status === "cancelled" || j.status === "dry_run_done" || j.status === "needs_review" || j.status === "needs_human") && (
                           <button type="button" className="inlineLink" onClick={() => patchJob(j.id, "retry")}>
                             Retry
                           </button>

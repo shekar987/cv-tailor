@@ -4,7 +4,9 @@ import { normalizeProfile } from "@/lib/profile";
 import { normalizeEligibility } from "@/lib/knockouts";
 import { SENT_CV_BUCKET } from "@/lib/sentCv";
 import { extractPdfText } from "@/lib/pdfTextCheck";
-import { boardOf } from "@/lib/agent/oneClick";
+import {createHash} from "node:crypto";
+import type {ApplyStatus} from "../../../../../extension/src/lib/types";
+import { boardOf,queueState } from "@/lib/agent/oneClick";
 
 const reply = NextResponse.json;
 const conflict = (error: string) => reply({ error }, {status:409});
@@ -27,6 +29,65 @@ export async function POST(req: NextRequest) {
     if (!path?.startsWith(userId+"/"+jobId+"/") || path.includes("..")) return null;
     return (await db.storage.from(SENT_CV_BUCKET).download(path)).data;
   };
+  if (action !== "prepare" && action !== "answer") {
+    const token = req.headers.get("x-jh-device");
+    if(!token) return unauthorized();
+    const {data:device} = await db.from("agent_devices").select("id,token_hash,created_at")
+      .eq("id",body.deviceId).eq("user_id",userId).eq("revoked",false).maybeSingle();
+    if (!device || createHash("sha256").update(token).digest("hex")!==device.token_hash ||
+        Date.now()-Date.parse(device.created_at)>86400000) return unauthorized();
+    const {data:previous} = await events().eq("step","extension").limit(1).maybeSingle();
+    if(action==="claim"){
+      const resume = body.resume===true && previous?.data?.status==="needs_you";
+      if(job.status!==(resume?"needs_human":"queued") || ["check_needed","submitted"].includes(previous?.data?.status)) return conflict("This job has already started.");
+      const since = new Date().toISOString().slice(0,10)+"T00:00:00Z";
+      const {count,error} = await db.from("apply_events").select("id",{head:true,count:"exact"})
+        .eq("user_id",userId).eq("step","extension_start").gte("ts",since);
+      if(error || (!resume && (count??10)>=10)) return conflict("Daily limit reached. Try again tomorrow.");
+      const {data:claimed} = await db.from("apply_jobs").update({status:"processing",claimed_by:device.id,
+        claimed_at:new Date().toISOString(),attempts:job.attempts+1,last_error:null})
+        .eq("id",jobId).eq("user_id",userId).eq("status",job.status).select("id").maybeSingle();
+      if(!claimed) return conflict("Already claimed.");
+      if(!resume) await db.from("apply_events").insert({job_id:jobId,user_id:userId,step:"extension_start",message:"Filling"}).throwOnError();
+      return reply({ok:true,url:job.job_url});
+    }
+    if(job.claimed_by!==device.id) return conflict("This device no longer holds the job.");
+    if(action==="active") return reply({ok:job.status==="processing"});
+    if(action==="file" && job.status==="processing"){
+      const file = await download(body.letter ? cv.letterPath : cv.cvPath);
+      return file ? new NextResponse(file,{headers:{"Content-Type":file.type,"Cache-Control":"no-store"}}) : conflict("File unavailable.");
+    }
+    const result = body.result as ApplyStatus;
+    if(action!=="report" || result?.jobId!==jobId) return invalidBody();
+    const status = queueState(result,job.job_url);
+    if(!status) return invalidBody();
+    if(job.status!=="processing" && !(job.status===status && previous?.data?.status===result.status)) return conflict("Job closed.");
+    const proof = status==="submitted";
+    const message = proof ? result.proofText : result.error || result.questions?.join(" · ") ||
+      (result.status==="check_needed" ? "We pressed Submit but saw no confirmation" : "Filled, not sent");
+    if(job.status==="processing"){
+      await db.from("apply_events").insert({job_id:jobId,user_id:userId,step:"extension",message,data:result}).throwOnError();
+      const {data:updated} = await db.rpc("update_job_status",{p_device_token:token,p_job_id:jobId,p_status:status,
+        p_error:result.error??null,p_data:proof?{confirmation_url:result.proofUrl}:{}});
+      if(!updated) return conflict("Could not save status.");
+    }
+    if(proof && !job.application_id){
+      // The tracker enforces a unique session per user, including retried deliveries.
+      const key = "extension-"+jobId;
+      const lookup = () => db.from("applications").select("id").eq("user_id",userId).eq("tailor_session_id",key).maybeSingle();
+      let id = (await lookup()).data?.id;
+      if(!id){
+        const inserted = await db.from("applications").insert({status:"Applied",date_applied:new Date().toISOString().slice(0,10),
+          user_id:userId,tailor_session_id:key,company_name:job.company || new URL(job.job_url).hostname,
+          role:job.role || "Application",cv_reference:cv.cvFileName,source:"tailored",
+          notes:[job.job_url,result.proofText,result.proofUrl].join("\n")}).select("id").single();
+        id = inserted.data?.id || (await lookup()).data?.id;
+        if(!id) return reply({error:"Tracker unavailable."},{status:503});
+      }
+      await db.from("apply_jobs").update({application_id:id}).eq("user_id",userId).eq("id",jobId).throwOnError();
+    }
+    return reply({ok:true});
+  }
   if (action !== "prepare" || !["queued","needs_human"].includes(job.status)) return conflict("This job is not ready.");
   const [profile,settings,master,saved,letter] = await Promise.all([
     db.from("cv_profiles").select("data").eq("user_id",userId).maybeSingle(),

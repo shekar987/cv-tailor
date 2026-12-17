@@ -24,3 +24,16 @@ export function confirmation(url: string, text: string) {
   const proofText = line?.slice(0,500) || (/\/(?:confirmation|application[-_]submitted|thank[-_]?you|success)\/?$/i.test(path) ? path : null);
   return proofText ? {proofUrl:url, proofText} : null;
 }
+import type { ApplyStatus } from "../../../extension/src/lib/types.ts";
+export function queueState(result:ApplyStatus, url:string) {
+  switch(result.status){
+    case "needs_you": case "check_needed": return "needs_human";
+    case "filled_dry_run": return "dry_run_done";
+    case "skipped": return "failed";
+    case "submitted":
+      return result.proofUrl && typeof result.proofText === "string" && result.proofText.trim()
+        && boardOf(result.proofUrl) === boardOf(url) && confirmation(result.proofUrl,result.proofText)
+        ? "submitted" : null;
+    default: return null;
+  }
+}

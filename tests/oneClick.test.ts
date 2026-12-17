@@ -17,3 +17,11 @@ test("only new board evidence after a click is proof", async () => {
   assert.equal(confirmation(url, "Thank you for applying!")?.proofUrl, url);
   assert.ok(confirmation(url + "/confirmation", ""));
 });
+
+test("tracker requires proof from the same board", async () => {
+  const { queueState } = await import("../src/lib/agent/oneClick.ts");
+  assert.equal(queueState({jobId:"1",status:"filled_dry_run"},url), "dry_run_done");
+  assert.equal(queueState({jobId:"1",status:"submitted",proofText:"Submitted",proofUrl:url}, url), null);
+  assert.equal(queueState({jobId:"1",status:"submitted",proofText:"Thank you for applying",proofUrl:site},url),null);
+  assert.equal(queueState({jobId:"1",status:"submitted",proofText:"Thank you for applying",proofUrl:url},url),"submitted");
+});
