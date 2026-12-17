@@ -68,7 +68,7 @@ const browser = await chromium.launchPersistentContext("", {
   args: ["--disable-extensions-except=" + ext, "--load-extension=" + ext, "--host-resolver-rules=MAP * ~NOTFOUND"],
 });
 const site = "https://jobhuntz.app";
-const hosts = { greenhouse: "boards.greenhouse.io" };
+const hosts = {greenhouse:"boards.greenhouse.io",lever:"jobs.lever.co",ashby:"jobs.ashbyhq.com",workable:"apply.workable.com"};
 const shots = process.argv[2] && resolve(process.argv[2]);
 const prefix = Object.keys(hosts).length === 1 ? "aa6b" : "aa7b";
 const page = browser.pages()[0];
@@ -254,7 +254,8 @@ try {
         status: "queued",
         mode: "dry_run",
         attempts: 0,
-        job_url: "https://" + hosts[board] + "/fictional/" + mode,
+        job_url: "https://" + hosts[board] + "/fictional/" + (board==="workable"?"j/":"") + mode +
+          ({greenhouse:"",lever:"/apply",ashby:"/application",workable:"/apply/"})[board],
         tailored_cv: { cvFileName: cvName, stored: true },
       };
       await popup.goto(new URL("popup.html?case=" + mode, worker.url()).href);
@@ -303,6 +304,9 @@ try {
       } else {
         const frame = mode === "frame" ? tab.frames()[1] : tab.mainFrame();
         assert.equal(await frame.locator("input[type=email]").inputValue(), profile.email);
+        if(board==="lever" || board==="ashby") assert.equal(await frame.locator("input").first().inputValue(),"Alex Green");
+        else assert.equal(await frame.locator("input").first().inputValue(),"Alex");
+        if(board!=="greenhouse") assert.equal(await frame.locator("textarea").first().inputValue(),"Dear Northstar team");
         assert.equal(
           await frame
             .locator("input[type=file]")

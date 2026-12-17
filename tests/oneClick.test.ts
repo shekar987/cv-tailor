@@ -121,3 +121,31 @@ test("production build packages the download and the install guide links it", ()
   assert.match(readFileSync("src/app/agent/page.tsx", "utf8"), /jobhuntz-extension.zip/);
   assert.match(readFileSync("scripts/build-extension.mjs", "utf8"), /jobhuntz-extension.zip/);
 });
+
+const platforms = {lever:"jobs.lever.co",ashby:"jobs.ashbyhq.com",workable:"apply.workable.com"};
+for(const [provider,host] of Object.entries(platforms)){
+  test(provider+" is opt-in, has a saved form and uses the same proof gate",async()=>{
+    const {boardOf,readyJobs,queueState}=await import("../src/lib/agent/oneClick.ts");
+    const job_url="https://"+host+"/fictional/job";
+    assert.equal(boardOf(job_url),provider);
+    assert.equal(boardOf("https://"+host+".invalid/apply"),null);
+    assert.equal(readyJobs([{...job,job_url}]).length,1);
+    assert.equal(queueState({jobId:"1",status:"submitted",proofText:"Thank you for applying!",proofUrl:url},job_url),null);
+    const manifest=JSON.parse(readFileSync("extension/manifest.json","utf8"));
+    assert.ok(manifest.optional_host_permissions.includes("https://"+host+"/*"));
+    assert.match(readFileSync("tests/fixtures/"+provider+"-form.html","utf8"),/<form/);
+  });
+}
+
+test("listing links open the application once and preserve referral parameters",async()=>{
+  const {formUrl}=await import("../src/lib/agent/oneClick.ts");
+  for(const [provider,host] of Object.entries(platforms)){
+    const base="https://"+host+(provider==="workable"?"/north/j/123":"/north/123");
+    const end=provider==="workable"?"/apply/":provider==="lever"?"/apply":"/application";
+    const form=base+end+"?source=referral";
+    assert.equal(formUrl(base+"?source=referral"),form);
+    assert.equal(formUrl(form),form);
+  }
+  assert.equal(formUrl("https://company.myworkdayjobs.com/test"),null);
+});
+

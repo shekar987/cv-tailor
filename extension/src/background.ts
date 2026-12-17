@@ -1,4 +1,4 @@
-import { allowedSite, validPdf, boardOf, confirmation, formFrame, boards } from "../../src/lib/agent/oneClick.ts";
+import { formUrl, allowedSite, validPdf, boardOf, confirmation, formFrame, boards } from "../../src/lib/agent/oneClick.ts";
 import { paired, loadCredential, saveCredential, clearCredential, submitEnabled } from "./lib/storage.ts";
 import { request, report, flush } from "./lib/transport.ts";
 import type { JobApplyRequest, ApplyStatus, ExtCredential, SiteMessage } from "./lib/types.ts";
@@ -88,12 +88,14 @@ async function run(job: JobApplyRequest, cred: ExtCredential): Promise<ApplyStat
   const tabKey = "tab:" + jobId;
   const prior = job.resume && ((await chrome.storage.session.get(tabKey))[tabKey] as number);
   const tab = prior ? await chrome.tabs.get(prior).catch(() => null) : null;
-  let tabId = tab?.url && boardOf(tab.url) === boardOf(jobUrl) ? tab.id : undefined;
+  const destination=formUrl(jobUrl);
+  if(!destination) return needs("Unsupported board");
+  let tabId=tab?.url && formUrl(tab.url)===destination ? tab.id : undefined;
   if (!tabId) {
     tabId = (await chrome.tabs.create({ url: "about:blank", active: false })).id;
     if (tabId) {
       await pause(250);
-      await chrome.tabs.update(tabId, { url: jobUrl });
+      await chrome.tabs.update(tabId, { url: destination });
     }
   }
   if (!tabId) return needs("Open the job tab and check the form");
@@ -102,7 +104,7 @@ async function run(job: JobApplyRequest, cred: ExtCredential): Promise<ApplyStat
   if (frameId === undefined) return needs("Open the application form or sign in on the job tab");
   await chrome.scripting.executeScript({
     target: { tabId, frameIds: [frameId] },
-    files: ["content-greenhouse.js"],
+    files: ["content-board.js"],
   });
   async function pdf(letter: boolean) {
     const res = await request(cred, jobId, "file", { letter });

@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Jobhuntz – One-click Apply",
   "version": "0.2.0",
-  "description": "Fill Greenhouse applications with your saved answers and tailored CV.",
+  "description": "Fill Greenhouse, Lever, Ashby and Workable applications with your saved answers and tailored CV.",
   "icons": {
     "16": "icons/icon-16.png",
     "48": "icons/icon-48.png",
@@ -43,6 +43,10 @@
     "https://www.jobhuntz.app/*"
   ],
   "optional_host_permissions": [
+    "https://jobs.lever.co/*",
+    "https://jobs.eu.lever.co/*",
+    "https://jobs.ashbyhq.com/*",
+    "https://apply.workable.com/*",
     "https://job-boards.greenhouse.io/*",
     "https://boards.greenhouse.io/*"
   ]

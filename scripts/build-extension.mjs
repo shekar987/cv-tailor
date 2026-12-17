@@ -49,7 +49,7 @@ const sharedOptions = {
 const entryPoints = [
   { in: join(src, "background.ts"), out: join(dist, "background") },
   { in: join(src, "content-site.ts"), out: join(dist, "content-site") },
-  { in: join(src, "content-greenhouse.ts"), out: join(dist, "content-greenhouse") },
+  { in: join(src, "content-board.ts"), out: join(dist, "content-board") },
   { in: join(src, "popup.ts"), out: join(dist, "popup") },
 ];
 
@@ -79,7 +79,7 @@ if (isWatch) {
       "popup.html",
       "popup.js",
       "background.js",
-      "content-greenhouse.js",
+      "content-board.js",
       "content-site.js",
       "icons/icon-16.png",
       "icons/icon-48.png",
