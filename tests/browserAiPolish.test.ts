@@ -210,6 +210,23 @@ Owned the data ingestion pipeline processing 150,000 daily requests`,
     assert.equal(summaryLine!.kept, true);
     assert.equal(result.keptCount, 1);
   });
+
+  test("rejects a rewrite that invents a number the original line did not have", async () => {
+    const original = "Built APIs for the billing service and kept them stable at Northgate";
+    const invented = "Built 12 APIs for the billing service and kept them stable at Northgate";
+    const result = await polishSmartMatch({
+      engine: makeEngine(invented),
+      result: makeResult(`• ${original}`),
+      jdText: "APIs billing",
+      cvText: original,
+      retiredClaims: [],
+    });
+    const line = result.lines.find((l) => l.original === original);
+    assert.ok(line, "should return an entry for the bullet");
+    assert.equal(line!.kept, false, "an invented figure must be rejected");
+    assert.match(line!.reason ?? "", /changed a number/);
+    assert.equal(line!.polished, original);
+  });
 });
 
 // ── Lazy load ────────────────────────────────────────────────────────────────
@@ -360,5 +377,30 @@ describe("applyPolishedLines", () => {
     const undoHandler = src.slice(undoClick, undoAt);
     assert.match(undoHandler, /applyPolishedLines\(/);
     assert.match(undoHandler, /setResult\(/);
+  });
+
+  test("a kept line that adds a claim the CV cannot support is not written in", async () => {
+    const { applyPolishedLines } = await import("../src/lib/browserAi/polish.ts");
+    const original = "Built and owned the data ingestion pipeline handling 150,000 requests per day at Northgate";
+    const rewritten = "Built and owned the Kubernetes data ingestion pipeline handling 150,000 requests per day at Northgate";
+    const experience = `• ${original}`;
+    const applied = applyPolishedLines("", experience, [{ original, polished: rewritten, kept: true }], new Set(), {
+      registry: null,
+      sources: [original],
+      grafts: [{ term: "Kubernetes", status: "gap" }],
+    });
+    assert.equal(applied.experience, experience);
+    assert.equal(applied.lines[0].kept, false);
+    assert.match(applied.lines[0].reason ?? "", /claims/);
+  });
+
+  test("the tailor page passes the claims sources into the apply step", () => {
+    const page = fs.readFileSync(new URL("../src/app/app/page.tsx", import.meta.url), "utf8");
+    const polish = fs.readFileSync(new URL("../src/lib/browserAi/polish.ts", import.meta.url), "utf8");
+    assert.match(polish, /checkClaims\(/);
+    const buttonAt = page.indexOf("Polish on this laptop (free, private)");
+    const handler = page.slice(page.lastIndexOf("onClick={async () => {", buttonAt), buttonAt);
+    assert.match(handler, /grafts:\s*runGrafts/);
+    assert.match(handler, /sources:\s*\[masterCvText/);
   });
 });

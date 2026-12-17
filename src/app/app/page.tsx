@@ -3547,9 +3547,18 @@ export default function Home() {
                                 cvText: masterCvText,
                                 retiredClaims: preferences.retiredClaims ?? [],
                               });
-                              const applied = applyPolishedLines(base.summary, base.experience, pr.lines, new Set());
+                              const applied = applyPolishedLines(base.summary, base.experience, pr.lines, new Set(), {
+                                registry: claims,
+                                sources: [masterCvText, projectsPool],
+                                grafts: runGrafts,
+                                skills: result.skills ?? "",
+                                projects: result.projects,
+                                coverLetter: result.coverLetter ?? "",
+                                extraSources: [resultJd ?? jobDescription],
+                                skillsShape: STYLE_RULES[normalizeFormatStyle(result.formatStyle)].skills,
+                              });
                               setPolishBase(base);
-                              setPolishResult(pr);
+                              setPolishResult({ ...pr, lines: applied.lines, keptCount: applied.lines.filter((line) => line.kept).length });
                               setPolishUndone(new Set());
                               setResult((current) => (current ? { ...current, summary: applied.summary, experience: applied.experience } : current));
                               setPreviewKey((k) => k + 1);
@@ -3596,7 +3605,16 @@ export default function Home() {
                                     if (next.has(i)) next.delete(i);
                                     else next.add(i);
                                     setPolishUndone(next);
-                                    const applied = applyPolishedLines(polishBase.summary, polishBase.experience, polishResult.lines, next);
+                                    const applied = applyPolishedLines(polishBase.summary, polishBase.experience, polishResult.lines, next, {
+                                      registry: claims,
+                                      sources: [masterCvText, projectsPool],
+                                      grafts: runGrafts,
+                                      skills: result.skills ?? "",
+                                      projects: result.projects,
+                                      coverLetter: result.coverLetter ?? "",
+                                      extraSources: [resultJd ?? jobDescription],
+                                      skillsShape: STYLE_RULES[normalizeFormatStyle(result.formatStyle)].skills,
+                                    });
                                     setResult((current) => (current ? { ...current, summary: applied.summary, experience: applied.experience } : current));
                                     setPreviewKey((k) => k + 1);
                                   }}

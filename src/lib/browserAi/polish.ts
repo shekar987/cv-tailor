@@ -8,7 +8,9 @@
 
 import type { MLCEngineInterface } from "@mlc-ai/web-llm";
 import type { SmartMatchResult } from "../smartMatch.ts";
-import { extractFigures } from "../claims.ts";
+import { checkClaims, extractFigures, type ClaimsRegistry, type GraftRule } from "../claims.ts";
+import { tailoredSectionsText } from "../atsMatch.ts";
+import type { SkillsShape } from "../formatStyles/ids.ts";
 import { applyRetired, type RetiredClaim } from "../retiredClaims.ts";
 
 // ── Types ────────────────────────────────────────────────────────────────────
@@ -41,8 +43,9 @@ function extractJdKeywords(jdText: string): string[] {
 // ── Validation helpers ────────────────────────────────────────────────────────
 
 /**
- * Every figure (number+unit) that appeared in `original` must still appear
- * in `rewritten`. Uses the same extractFigures() the claims check uses.
+ * Every figure in `original` must still appear in `rewritten`, and `rewritten`
+ * must not introduce a figure the original line did not have. Uses the same
+ * extractFigures() the claims check uses.
  *
  * Uses digit-boundary regex rather than substring includes so that "10" is
  * not treated as present when only "100" appears.
@@ -59,6 +62,10 @@ function figuresPreserved(original: string, rewritten: string): boolean {
     // Require a digit-free boundary on both sides so "10" ≠ "100"
     const re = new RegExp(`(?<!\\d)${numStr}(?!\\d)`);
     if (!re.test(rewNorm)) return false;
+  }
+  const origKeys = new Set(origFigures.map((fig) => fig.key));
+  for (const fig of extractFigures(rewritten)) {
+    if (!origKeys.has(fig.key)) return false;
   }
   return true;
 }
@@ -239,29 +246,105 @@ export async function polishSmartMatch(params: {
   return { lines, keptCount };
 }
 
+/** What the page's claims check already knows about this CV. */
+export type PolishClaimsContext = {
+  registry: ClaimsRegistry | null;
+  sources: (string | null | undefined)[];
+  grafts?: GraftRule[];
+  skills?: string;
+  projects?: unknown;
+  coverLetter?: string;
+  extraSources?: (string | null | undefined)[];
+  skillsShape?: SkillsShape;
+};
+
+function claimSnapshot(summary: string, experience: string, ctx: PolishClaimsContext) {
+  const sec = {
+    summary,
+    skills: ctx.skills ?? "",
+    experience,
+    projects: ctx.projects ?? {},
+    coverLetter: ctx.coverLetter ?? "",
+  };
+  return checkClaims(
+    [
+      {
+        where: "cv",
+        text: tailoredSectionsText(sec, ctx.skillsShape),
+        experience,
+        skills: sec.skills,
+        skillsShape: ctx.skillsShape,
+      },
+      { where: "coverLetter", text: sec.coverLetter, extraSources: ctx.extraSources },
+    ],
+    ctx.registry,
+    ctx.sources,
+    ctx.grafts ?? [],
+  );
+}
+
+function introducesClaimViolation(
+  beforeSummary: string,
+  beforeExperience: string,
+  afterSummary: string,
+  afterExperience: string,
+  ctx: PolishClaimsContext,
+): boolean {
+  const before = claimSnapshot(beforeSummary, beforeExperience, ctx);
+  const after = claimSnapshot(afterSummary, afterExperience, ctx);
+  const numbers = new Set(before.numberViolations.map((v) => `${v.where}|${v.kind}|${v.figure}`));
+  for (const v of after.numberViolations) {
+    if (!numbers.has(`${v.where}|${v.kind}|${v.figure}`)) return true;
+  }
+  const skills = new Set(before.skillViolations.map((v) => `${v.where}|${v.rule}|${v.skill}`));
+  for (const v of after.skillViolations) {
+    if (!skills.has(`${v.where}|${v.rule}|${v.skill}`)) return true;
+  }
+  return false;
+}
+
 /**
  * Put each kept line into the summary or the experience. A line whose original
  * text is the whole summary replaces the summary. Otherwise the first exact
  * copy of that text in the experience is replaced. A line that is not found,
- * or that the user undid, leaves both strings unchanged.
+ * or that the user undid, leaves both strings unchanged. When a claims context
+ * is given, a line that adds a violation the CV did not already have stays as
+ * the original.
  */
 export function applyPolishedLines(
   summary: string,
   experience: string,
   lines: readonly PolishedLine[],
   undone: ReadonlySet<number> = new Set(),
-): { summary: string; experience: string } {
+  claims?: PolishClaimsContext,
+): { summary: string; experience: string; lines: PolishedLine[] } {
   let nextSummary = summary;
   let nextExperience = experience;
+  const out: PolishedLine[] = [];
   lines.forEach((line, i) => {
-    if (!line.kept || undone.has(i) || line.polished === line.original) return;
-    if (nextSummary === line.original) {
-      nextSummary = line.polished;
+    if (!line.kept || undone.has(i) || line.polished === line.original) {
+      out.push(line);
       return;
     }
-    const at = nextExperience.indexOf(line.original);
-    if (at === -1) return;
-    nextExperience = nextExperience.slice(0, at) + line.polished + nextExperience.slice(at + line.original.length);
+    let trialSummary = nextSummary;
+    let trialExperience = nextExperience;
+    if (nextSummary === line.original) {
+      trialSummary = line.polished;
+    } else {
+      const at = nextExperience.indexOf(line.original);
+      if (at === -1) {
+        out.push(line);
+        return;
+      }
+      trialExperience = nextExperience.slice(0, at) + line.polished + nextExperience.slice(at + line.original.length);
+    }
+    if (claims && introducesClaimViolation(nextSummary, nextExperience, trialSummary, trialExperience, claims)) {
+      out.push({ ...line, kept: false, polished: line.original, reason: "claims check" });
+      return;
+    }
+    nextSummary = trialSummary;
+    nextExperience = trialExperience;
+    out.push(line);
   });
-  return { summary: nextSummary, experience: nextExperience };
+  return { summary: nextSummary, experience: nextExperience, lines: out };
 }
