@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<!--
+  Minimal Greenhouse-shaped application form for e2e testing.
+  Mirrors the DOM shape real Greenhouse boards produce:
+  - <label for="…"> paired with <input id="…"> or <input type="file">
+  - Standard field ids: first_name, last_name, email, phone, resume, cover_letter
+  - A LinkedIn custom question that uses a wrapper div with a label text node
+  Excludes sensitive questions so the test can run without pausing.
+-->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Greenhouse test form fixture</title>
+</head>
+<body>
+  <form id="application_form" action="#" method="post" enctype="multipart/form-data">
+    <h2>Apply for Software Engineer — Jobhuntz (TEST FIXTURE)</h2>
+
+    <div class="field">
+      <label for="first_name">First Name <span class="required">*</span></label>
+      <input id="first_name" name="first_name" type="text" autocomplete="given-name" required>
+    </div>
+
+    <div class="field">
+      <label for="last_name">Last Name <span class="required">*</span></label>
+      <input id="last_name" name="last_name" type="text" autocomplete="family-name" required>
+    </div>
+
+    <div class="field">
+      <label for="email">Email Address <span class="required">*</span></label>
+      <input id="email" name="email" type="email" autocomplete="email" required>
+    </div>
+
+    <div class="field">
+      <label for="phone">Phone Number</label>
+      <input id="phone" name="phone" type="tel" autocomplete="tel">
+    </div>
+
+    <div class="field">
+      <label for="resume">Upload Resume <span class="required">*</span></label>
+      <input id="resume" name="resume" type="file" accept=".pdf,.doc,.docx" required>
+    </div>
+
+    <div class="field">
+      <label for="cover_letter">Cover Letter</label>
+      <input id="cover_letter" name="cover_letter" type="file" accept=".pdf,.doc,.docx">
+    </div>
+
+    <!-- Custom question — LinkedIn profile URL -->
+    <div class="field" id="question_linkedin">
+      <label for="answer_linkedin">LinkedIn Profile URL</label>
+      <input id="answer_linkedin" name="answers[][text_value]" type="url" placeholder="https://linkedin.com/in/…">
+    </div>
+
+    <!-- Custom question — Website / Portfolio -->
+    <div class="field" id="question_website">
+      <label for="answer_website">Website</label>
+      <input id="answer_website" name="answers[][text_value]" type="url" placeholder="https://…">
+    </div>
+
+    <button type="submit" class="btn btn--submit" id="submit_app">Submit Application</button>
+  </form>
+</body>
+</html>
