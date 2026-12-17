@@ -715,7 +715,43 @@ const IMPLIED: [RegExp, string[]][] = [
   [/^(?:quality\s+assurance|qa|software\s+testing|test\s+automation)$/i, ["unit tests", "integration tests", "Jest", "pytest", "Playwright", "Cypress", "React Testing Library", "E2E tests"]],
   [/^(?:(?:a\s+)?(?:computer\s+science|cs|stem|technical|relevant|related)\s+degree|degree(?:\s+in\s+[\w\s]{2,40})?|bachelor'?s(?:\s+degree)?|university\s+degree)$/i, ["BSc", "MSc", "Bachelor", "Master", "BEng", "MEng", "PhD", "BA", "MA"]],
 ];
+// Evaluate each occurrence locally so an unrelated skills line cannot
+// turn prose elsewhere in the CV into tool evidence.
+function namesTool(text: string, term: string): boolean {
+  const name = term.toLowerCase();
+  const office = /^(word|excel|teams|outlook)$/.test(name);
+  if (name === "git" && /\b(?:github|gitlab|bitbucket)\b/i.test(text)) return true;
+  if (name === "rest" && /\bRESTful\b/i.test(text)) return true;
+  const pattern = new RegExp("\\b"+name+"\\b","gi");
+  for (const line of text.replace(/\*\*/g,"").split(/[\n;]|[.!?]\s+/)) {
+    for (const m of line.matchAll(pattern)) {
+      const before = line.slice(0,m.index).trimEnd();
+      const after = line.slice(m.index!+m[0].length).trimStart();
+      const item = before.replace(/^\s*[-•*]\s+/, "").trim();
+      const listed = (!item || /[:,|•/]\s*$/.test(item) || /\band$/i.test(item)) &&
+        (!after || /^(?:[,|•/]|and\b|\()/i.test(after));
+      const using = /\b(?:using|in|with)$/i.test(before);
+      if (office) {
+        if (!/^[A-Z]/.test(m[0])) continue;
+        if (/^(?:at|of|across|from|throughout|around|within|between|on life)\b/i.test(after)) continue;
+        const hint = "(?:Microsoft|Office|365|spreadsheets?|macros?|pivots?|VBA)";
+        if (listed || using || new RegExp("\\b"+hint+"[ :(-]*$","i").test(before) ||
+          new RegExp("^[ :(-]*"+hint+"\\b","i").test(after)) return true;
+        continue;
+      }
+      if (listed) return true;
+      if (name === "rest" && (m[0] === "REST" || /^(?:apis?|endpoints?|services?)\b/i.test(after))) return true;
+      if (name === "git" && (m[0] === "Git" || using || /^(?:commit|push|pull|merge|rebase|clone|branches|repos?)\b/i.test(after))) return true;
+      if (name === "agile" && /\b(?:sprints?|scrum|kanban|delivery|teams?|methods?|methodologies|methodology|development|practices|ceremonies|workflows?|process(?:es)?|software|environment)\b/i.test(line)) return true;
+      if (name === "containers" && !/\b(?:shipping|cargo|freight|storage|food)\s*$/i.test(before) &&
+        /\b(?:docker|linux|kubernetes|k8s|podman|oci|deploy(?:ed|ing)?|orchestrat(?:ed|ion)|cloud|ecs|images?|runtime)\b/i.test(line)) return true;
+    }
+  }
+  return false;
+}
+
 function namesPart(text: string, t: string): boolean {
+  if (/^(?:word|excel|teams|outlook|rest|git|agile|containers)$/i.test(t)) return namesTool(text,t);
   if (ENGLISH_WORD_LANGS.has(t.toLowerCase())) {
     const cap = t.charAt(0).toUpperCase() + t.slice(1).toLowerCase();
     // A list item that is exactly the name ("Go" on a tools line) is the

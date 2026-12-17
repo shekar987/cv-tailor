@@ -81,7 +81,7 @@ export function suggestedBasics(cv: string) {
   const suggestions = supported(cv,null,Object.values(basicGroups).flat());
   if (/\b(?:MSc|BSc|degree).*(?:computing|computer science|software)/i.test(cv))
     suggestions.push("data structures","algorithms","OOP");
-  if (/\bprojects?\b/i.test(cv)) suggestions.push("Git","debugging","documentation");
+  if (/\bprojects?\b/i.test(cv)) suggestions.push("debugging","documentation");
   return new Set(suggestions);
 }
 
@@ -92,7 +92,7 @@ const closeTerms = [
   [["LLM","LLMs","RAG"],["Generative AI"]],
   [["GitHub Actions"],["CI/CD"]],
   [["Docker"],["containers"]],
-  [["Word","Excel","Teams"],["Microsoft 365"]]
+  [["Word","Excel","Teams","Outlook"],["Microsoft 365"]]
 ] as const;
 
 export function signalsFor(term: string): readonly string[] {
@@ -101,9 +101,7 @@ export function signalsFor(term: string): readonly string[] {
 
 export function broaderTerms(source: string) {
   return closeTerms.flatMap(([signals,terms]) => signals.some(s =>
-    ["Word","Excel","Teams"].includes(s)
-      ? new RegExp("\\b"+s+"\\b").test(source) || namesRequirement(source,"Microsoft "+s)
-      : namesRequirement(source,s)) ? [...terms] : []);
+    namesRequirement(source,s)) ? [...terms] : []);
 }
 
 const key = (s:string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,"");

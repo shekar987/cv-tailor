@@ -97,3 +97,19 @@ test("unmatched headers fall back within the section and formatted project names
   assert.equal(r.experience,out);
   assert.deepEqual(r.projects,{0:["Used SQL."],2:["Used Rust."]});
 });
+
+import { namesRequirement } from "../src/lib/claims.ts";
+test("ordinary words do not establish technical skills or Microsoft 365",()=>{
+  const terms = ["Word","Excel","Teams","Outlook","Microsoft 365","REST","Git","Agile","containers"];
+  for (const line of ["Gave a word of advice; excel at communication.","Excel at communication","Worked with Teams across three offices","shipping containers","A positive Outlook on life","the rest of the agile athletes","a silly git","Skills: word, excel, teams, outlook"]) {
+    assert.deepEqual(terms.filter(t=>namesRequirement(line,t)),[],line);
+    assert.deepEqual(support.supported(line,null,terms),[],line);
+    assert.deepEqual([...support.suggestedBasics(line)],[],line);
+  }
+});
+test("capitalised office tools and technical contexts count",()=>{
+  for (const [line,t] of [["Built reports in Excel","Excel"],["Skills: Word, Excel","Word"],["Microsoft Teams","Teams"],["using Outlook","Outlook"],["REST APIs","REST"],["Git commits","Git"],["Agile sprints","Agile"],["Docker containers","containers"]]) {
+    assert.ok(namesRequirement(line,t),line);
+    assert.deepEqual(support.supported(line,null,[t]),[t]);
+  }
+});
