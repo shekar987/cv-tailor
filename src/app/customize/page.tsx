@@ -47,7 +47,7 @@ import {
   type ClaimLevel,
 } from "@/lib/claims";
 
-const NEXT_LEVEL: Record<ClaimLevel, ClaimLevel> = { production: "project", project: "learning", learning: "production" };
+const NEXT_LEVEL: Record<ClaimLevel, ClaimLevel> = { production: "project", project: "familiar", familiar: "learning", learning: "production" };
 
 import { splitTrailingDate } from "@/lib/projectDate";
 import { stripMarkdown } from "@/lib/markdownText";
@@ -1925,7 +1925,8 @@ export default function CustomizePage() {
             <p className="cvHelp">
               Tailoring may describe a skill only at the level you set here. <strong>Production</strong> = used in
               paid work; <strong>project</strong> = personal projects only (written as &quot;built X with it&quot;, never
-              &quot;proficient in it&quot;); <strong>learning</strong> = never appears in any CV, letter or email. Click a skill to change its level. Figures in generated text are checked against your main CV automatically.
+              &quot;proficient in it&quot;); <strong>familiar</strong> = the CV says &quot;familiar with&quot; (listed in skills, not as years of
+              production use); <strong>learning</strong> = currently studying, and it never appears. Click a skill to change its level. Figures in generated text are checked against your main CV automatically.
             </p>
             {!claims || claims.skills.length === 0 ? (
               <p className="cvHelp cvHelpTight">
@@ -1941,6 +1942,7 @@ export default function CustomizePage() {
                 <div className="claimLegend" aria-hidden="true">
                   <span className="claimChip production">production</span>
                   <span className="claimChip project">project</span>
+                  <span className="claimChip familiar">familiar</span>
                   <span className="claimChip learning">learning</span>
                   <span className="claimChip project unconfirmed">not confirmed yet</span>
                 </div>

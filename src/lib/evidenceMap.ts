@@ -308,7 +308,7 @@ export function buildEvidenceMap(
     if (level === "learning") {
       status = "learning";
       line = null;
-    } else if (e && level !== "project") {
+    } else if (e && level !== "project" && level !== "familiar") {
       status = "experience";
       line = e;
     } else if (level === "production" && reg?.exact) {
