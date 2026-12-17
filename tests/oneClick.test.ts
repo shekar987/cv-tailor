@@ -70,3 +70,10 @@ test("a partial or expired credential never pairs", async () => {
   assert.ok(!paired({...cred,deviceId:""}));
   assert.ok(!paired({...cred,expiresAt:0}));
 });
+
+test("production origins match exactly", async () => {
+  const { allowedSite } = await import("../src/lib/agent/oneClick.ts");
+  assert.ok(allowedSite(site) && allowedSite("https://www.jobhuntz.app"));
+  for(const other of [site+".evil.com",site+":8000","http://localhost:3000"]) assert.ok(!allowedSite(other));
+  assert.doesNotMatch(readFileSync("extension/manifest.json","utf8"), /localhost|127\.0\.0\.1/);
+});

@@ -247,8 +247,8 @@ export default function AgentPage() {
   // loadJobsRef is already defined + kept current above, so this is safe.
   useEffect(() => {
     function handleExtMessage(e: MessageEvent) {
-      if (e.source !== window) return;
-      if (e.data?.type === "JH_EXT_HELLO" && typeof e.data.extId === "string") {
+      if (e.source !== window || e.origin!==location.origin) return;
+      if (e.data?.type === "JH_EXT_HELLO" && typeof e.data.extId === "string" && /^[a-p]{32}$/.test(e.data.extId)) {
         setExtId(e.data.extId as string);
       }
       if (e.data?.type === "JH_STATUS") {

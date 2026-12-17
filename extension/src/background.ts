@@ -1,9 +1,10 @@
-import {validPdf,boardOf,confirmation,formFrame,boards} from "../../src/lib/agent/oneClick.ts";
+import {allowedSite,validPdf,boardOf,confirmation,formFrame,boards} from "../../src/lib/agent/oneClick.ts";
 import {paired,loadCredential,saveCredential,clearCredential,submitEnabled} from "./lib/storage.ts";
 import {request,report,flush} from "./lib/transport.ts";
 import type {JobApplyRequest,ApplyStatus,ExtCredential,SiteMessage} from "./lib/types.ts";
 
 const pause=(ms:number)=>new Promise(resolve=>setTimeout(resolve,ms));
+void chrome.storage.local.setAccessLevel({accessLevel:"TRUSTED_CONTEXTS"});
 let busy=false;
 
 async function grant(url:string){
@@ -138,7 +139,7 @@ async function external(msg:SiteMessage,origin:string){
 }
 chrome.runtime.onMessageExternal.addListener((msg:SiteMessage,sender,send)=>{
   const origin=sender.origin??"";
-  if(origin!=="https://jobhuntz.app" || sender.frameId!==0) return false;
+  if(!allowedSite(origin) || sender.frameId!==0 || !sender.url || new URL(sender.url).pathname!=="/agent") return false;
   external(msg,origin).then(send,e=>send({ok:false,error:e.message}));
   return true;
 });

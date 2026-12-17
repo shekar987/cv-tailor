@@ -45,3 +45,6 @@ export function validPdf(bytes:Uint8Array,mime:string){
     new TextDecoder().decode(bytes.slice(0,5))==="%PDF-" &&
     new TextDecoder().decode(bytes.slice(-1024)).includes("%%EOF");
 }
+export function allowedSite(origin:string){
+  return origin==="https://jobhuntz.app" || origin==="https://www.jobhuntz.app";
+}
