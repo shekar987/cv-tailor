@@ -66,3 +66,9 @@ test("broader wording is searchable both ways without licensing sibling tools",(
   }
   assert.deepEqual(support.supported("AI agents and Microsoft 365",null,["n8n","Excel"]),[]);
 });
+
+test("a new saved registry changes the next check with identical CV text",()=>{
+  const saved = support.confirmSkill(registry,"Microsoft 365","familiar");
+  assert.deepEqual(support.supported(cv,registry,["Microsoft 365"]),[]);
+  assert.deepEqual(support.supported(cv,saved,["Microsoft 365"]),["Microsoft 365"]);
+});
