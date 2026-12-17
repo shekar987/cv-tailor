@@ -17,12 +17,7 @@ import { workerPresence } from "@/lib/agent/deviceStatus";
 import { formatDate } from "@/lib/formatDate";
 import { FieldsDrawer, type ObserverData } from "./FieldsDrawer";
 
-// /agent — "Auto-apply" (Chunk 33). Queue job links here; a free worker on your
-// own PC (Chunk 34) applies to them and reports back live. This chunk is the
-// bridge only: the queue, the device token and the live table. No browser
-// automation yet — the empty state says so.
-
-const PAGE_TAGLINE = "Choose jobs to fill in Chrome. Check the form before sending.";
+const PAGE_TAGLINE = "Ready jobs have a tailored CV. Review anything that needs your answer here.";
 
 type JobEvent = { ts: string; level: string; step: string | null; message: string | null } | null;
 
@@ -110,8 +105,9 @@ const STATUS_TONE: Record<string, "neutral" | "amber" | "success" | "danger"> = 
 function statusLabel(j: Job): string {
   if (j.cv_hold?.kind === "needs_check") return "Needs your check";
   if (j.cv_hold?.kind === "waiting") return "Waiting for tomorrow's free CVs";
-  if(j.status==="processing") return "Filling";
-  if(j.extension && ["needs_human","dry_run_done"].includes(j.status)) return STATUS_LABELS[j.extension.status] ?? j.extension.status;
+  if (j.status === "processing") return "Filling";
+  if (j.extension && ["needs_human", "dry_run_done"].includes(j.status))
+    return STATUS_LABELS[j.extension.status] ?? j.extension.status;
   return STATUS_LABELS[j.status] ?? j.status;
 }
 
@@ -141,9 +137,11 @@ export default function AgentPage() {
   const [urls, setUrls] = useState("");
   const [mode, setMode] = useState<"dry_run" | "submit">("dry_run");
   const [queuing, setQueuing] = useState(false);
-  const [queueResult, setQueueResult] = useState<
-    { queuedCount: number; duplicates: string[]; rejected: Array<{ url: string; reason: string }> } | null
-  >(null);
+  const [queueResult, setQueueResult] = useState<{
+    queuedCount: number;
+    duplicates: string[];
+    rejected: Array<{ url: string; reason: string }>;
+  } | null>(null);
 
   // Which job rows have their "Fields" drawer open.
   const [openFields, setOpenFields] = useState<Set<string>>(() => new Set());
@@ -164,12 +162,15 @@ export default function AgentPage() {
   // Chrome extension detection (content-site.ts posts JH_EXT_HELLO on load).
   const [extId, setExtId] = useState<string | null>(null);
   const [extConnecting, setExtConnecting] = useState(false);
-  const [pairedId,setPairedId]=useState<string|null>(null);
-  const extConnected=!!pairedId && !!devices?.some(d=>d.id===pairedId && !d.revoked);
-  useEffect(()=>{
-    if(!extId) return;
-    void chrome.runtime.sendMessage(extId,{type:"JH_PAIRED"}).then(r=>setPairedId(r?.ok?r.deviceId:null)).catch(()=>setPairedId(null));
-  },[extId]);
+  const [pairedId, setPairedId] = useState<string | null>(null);
+  const extConnected = !!pairedId && !!devices?.some((d) => d.id === pairedId && !d.revoked);
+  useEffect(() => {
+    if (!extId) return;
+    void chrome.runtime
+      .sendMessage(extId, { type: "JH_PAIRED" })
+      .then((r) => setPairedId(r?.ok ? r.deviceId : null))
+      .catch(() => setPairedId(null));
+  }, [extId]);
 
   const loadJobs = useCallback(async () => {
     try {
@@ -220,8 +221,16 @@ export default function AgentPage() {
       if (!active || !uid) return;
       channel = supabase
         .channel("agent-queue")
-        .on("postgres_changes", { event: "*", schema: "public", table: "apply_jobs", filter: `user_id=eq.${uid}` }, () => loadJobsRef.current())
-        .on("postgres_changes", { event: "*", schema: "public", table: "apply_events", filter: `user_id=eq.${uid}` }, () => loadJobsRef.current())
+        .on(
+          "postgres_changes",
+          { event: "*", schema: "public", table: "apply_jobs", filter: `user_id=eq.${uid}` },
+          () => loadJobsRef.current(),
+        )
+        .on(
+          "postgres_changes",
+          { event: "*", schema: "public", table: "apply_events", filter: `user_id=eq.${uid}` },
+          () => loadJobsRef.current(),
+        )
         .subscribe();
     });
     return () => {
@@ -247,8 +256,12 @@ export default function AgentPage() {
   // loadJobsRef is already defined + kept current above, so this is safe.
   useEffect(() => {
     function handleExtMessage(e: MessageEvent) {
-      if (e.source !== window || e.origin!==location.origin) return;
-      if (e.data?.type === "JH_EXT_HELLO" && typeof e.data.extId === "string" && /^[a-p]{32}$/.test(e.data.extId)) {
+      if (e.source !== window || e.origin !== location.origin) return;
+      if (
+        e.data?.type === "JH_EXT_HELLO" &&
+        typeof e.data.extId === "string" &&
+        /^[a-p]{32}$/.test(e.data.extId)
+      ) {
         setExtId(e.data.extId as string);
       }
       if (e.data?.type === "JH_STATUS") {
@@ -256,17 +269,17 @@ export default function AgentPage() {
       }
     }
     window.addEventListener("message", handleExtMessage);
-    window.postMessage({type:"JH_DISCOVER"},location.origin);
+    window.postMessage({ type: "JH_DISCOVER" }, location.origin);
     return () => window.removeEventListener("message", handleExtMessage);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   async function connectExtension() {
     if (!extId) return;
     setExtConnecting(true);
     try {
-      const res=await chrome.runtime.sendMessage(extId,{type:"JH_CONNECT"});
-      if(!res?.ok || !res.deviceId) throw Error();
+      const res = await chrome.runtime.sendMessage(extId, { type: "JH_CONNECT" });
+      if (!res?.ok || !res.deviceId) throw Error();
       setPairedId(res.deviceId);
       await loadDevices();
     } catch {
@@ -376,11 +389,11 @@ export default function AgentPage() {
     });
     if (!ok) return;
     try {
-      const res=await fetch("/api/agent/devices?id="+encodeURIComponent(id),{method:"DELETE"});
-      if(!res.ok) throw Error();
-      if(extId && id===pairedId){
+      const res = await fetch("/api/agent/devices?id=" + encodeURIComponent(id), { method: "DELETE" });
+      if (!res.ok) throw Error();
+      if (extId && id === pairedId) {
         setPairedId(null);
-        await chrome.runtime.sendMessage(extId,{type:"JH_DISCONNECT",deviceId:id}).catch(()=>{});
+        await chrome.runtime.sendMessage(extId, { type: "JH_DISCONNECT", deviceId: id }).catch(() => {});
       }
       await loadDevices();
     } catch {
@@ -399,49 +412,76 @@ export default function AgentPage() {
   }
 
   const loading = jobs === null && !error;
-  async function continueJob(row:Job,form:FormData){
-    const question=row.extension?.questions?.[0];
-    if(!row.extension?.manual){
-      const res=await fetch("/api/agent/extension",{method:"POST",headers:{"content-type":"application/json"},
-        body:JSON.stringify({action:"answer",jobId:row.id,question,value:form.get("answer"),prefer:form.has("prefer")})});
-      if(!res.ok){ setError("Could not save your answer. Check the question and try again."); return; }
+  async function continueJob(row: Job, form: FormData) {
+    const question = row.extension?.questions?.[0];
+    if (!row.extension?.manual) {
+      const res = await fetch("/api/agent/extension", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          action: "answer",
+          jobId: row.id,
+          question,
+          value: form.get("answer"),
+          prefer: form.has("prefer"),
+        }),
+      });
+      if (!res.ok) {
+        setError("Could not save your answer. Check the question and try again.");
+        return;
+      }
     }
     await applyJobs([row]);
   }
 
-  const [applying,setApplying] = useState(false);
+  const [applying, setApplying] = useState(false);
   const ready = readyJobs(jobs ?? []);
+  const priority = (j: Job) => (readyJobs([j]).length ? 0 : j.status === "needs_human" ? 1 : 2);
+  const boardRows = [...(jobs ?? [])].sort((a, b) => priority(a) - priority(b));
+  const readyCount = boardRows.filter((j) => priority(j) === 0).length;
+  const questionsCount = boardRows.filter(
+    (j) => j.status === "needs_human" && j.extension?.status === "needs_you",
+  ).length;
   async function applyJobs(batch: Job[]) {
     if (!extId || !extConnected || applying) return;
     setApplying(true);
     setError("");
     try {
-      for (const row of batch.slice(0,10)) {
+      for (const row of batch.slice(0, 10)) {
         const response = await fetch("/api/agent/extension", {
-          method:"POST",headers:{"Content-Type":"application/json"},
-          body:JSON.stringify({action:"prepare",jobId:row.id})
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "prepare", jobId: row.id }),
         });
         const job = await response.json();
         if (!response.ok) throw new Error(job.error);
-        job.resume = row.status==="needs_human";
-        const result = await chrome.runtime.sendMessage(extId,{type:"JH_APPLY",job});
+        job.resume = row.status === "needs_human";
+        const result = await chrome.runtime.sendMessage(extId, { type: "JH_APPLY", job });
         if (!result?.ok) throw new Error(result?.error || "Reconnect the extension.");
         await loadJobs();
       }
-    } catch(e) { setError(e instanceof Error ? e.message : "Could not fill the form."); }
-    finally { setApplying(false); await loadJobs(); }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not fill the form.");
+    } finally {
+      setApplying(false);
+      await loadJobs();
+    }
   }
 
   const activeDevices = (devices ?? []).filter((d) => !d.revoked);
 
   return (
-    <main className="page">
+    <main className="page applyBoard">
       <div className="container container--narrow">
-        <AppHeader title="Auto-apply" tagline={PAGE_TAGLINE} />
+        <AppHeader title="Applies only where you can win" tagline={PAGE_TAGLINE} />
         {confirmDialog}
 
         {error && <StatusText role="alert">{error}</StatusText>}
-        {notice && <div className="limitNotice" role="status">{notice}</div>}
+        {notice && (
+          <div className="limitNotice" role="status">
+            {notice}
+          </div>
+        )}
         {needsMigration && (
           <div className="limitNotice" role="status">
             Auto-apply isn&apos;t switched on yet for this account — the database update is still to be applied.
@@ -449,57 +489,350 @@ export default function AgentPage() {
         )}
 
         <Card variant="ruled" data-ext-card>
-          <SectionHeading folio={1}>One-click apply</SectionHeading>
-          <p className="cvHelp">Free, works in your own Chrome. Greenhouse forms fill without sending unless you turn on “Submit for real” in the extension.</p>
-          {extConnected ? <span className="agentStatus" data-tone="success" data-ext-connected>Connected</span> :
-            extId ? <Button type="button" onClick={()=>void connectExtension()} disabled={extConnecting}>
-              {extConnecting?"Connecting…":"Connect"}
-            </Button> : <div className="agentInstall" data-ext-not-found>
-              <ol>
-                <li><a className="inlineLink" href="/jobhuntz-extension.zip" download>Download the extension</a> and unzip it.</li>
-                <li>Open <strong>chrome://extensions</strong> and switch on Developer mode.</li>
-                <li>Choose <strong>Load unpacked</strong>, select the unzipped folder, then reload this page and press Connect.</li>
-              </ol>
-              <svg viewBox="0 0 320 104" role="img" aria-label="Chrome Extensions with Developer mode on and Load unpacked highlighted" style={{maxWidth:320,width:"100%"}}>
-                <rect width="320" height="104" rx="10" fill="#faf9f6"/>
-                <g fontSize="13" fontFamily="system-ui" fill="#222"><text x="15" y="28">Extensions</text><text x="147" y="28">Developer mode</text>
-                  <rect x="264" y="14" width="37" height="19" rx="10" fill="#1967d2"/><circle cx="291" cy="23.5" r="7" fill="white"/>
-                  <rect x="15" y="52" width="136" height="35" rx="18" fill="white" stroke="#1967d2"/>
-                  <text x="34" y="74" fill="#174ea6">Load unpacked</text></g>
-                <path d="M218 69H164l12-10m-12 10 12 10" fill="none" stroke="#e8552b" strokeWidth="3"/>
-              </svg>
-            </div>}
+          <SectionHeading folio={1}>Apply in Chrome</SectionHeading>
+          <div className="boardConnection">
+            <p className="cvHelp">
+              Free, works in your own Chrome. Forms fill without sending unless you switch on “Submit for real” in
+              the extension.
+            </p>
+            {extConnected ? (
+              <div className="agentDeviceRow">
+                <span className="agentStatus" data-tone="success" data-ext-connected>
+                  Connected
+                </span>
+                <button type="button" className="inlineLink" onClick={() => pairedId && revokeDevice(pairedId)}>
+                  Revoke
+                </button>
+              </div>
+            ) : extId ? (
+              <Button type="button" onClick={() => void connectExtension()} disabled={extConnecting}>
+                {extConnecting ? "Connecting…" : "Connect"}
+              </Button>
+            ) : (
+              <div className="agentInstall" data-ext-not-found>
+                <ol>
+                  <li>
+                    <a className="inlineLink" href="/jobhuntz-extension.zip" download>
+                      Download the extension
+                    </a>{" "}
+                    and unzip it.
+                  </li>
+                  <li>
+                    Open <strong>chrome://extensions</strong> and switch on Developer mode.
+                  </li>
+                  <li>
+                    Choose <strong>Load unpacked</strong>, select the unzipped folder, then reload this page and
+                    press Connect.
+                  </li>
+                </ol>
+                <svg
+                  viewBox="0 0 320 104"
+                  role="img"
+                  aria-label="Chrome Extensions with Developer mode on and Load unpacked highlighted"
+                  style={{ maxWidth: 320, width: "100%" }}
+                >
+                  <rect width="320" height="104" rx="10" fill="#faf9f6" />
+                  <g fontSize="13" fontFamily="system-ui" fill="#222">
+                    <text x="15" y="28">
+                      Extensions
+                    </text>
+                    <text x="147" y="28">
+                      Developer mode
+                    </text>
+                    <rect x="264" y="14" width="37" height="19" rx="10" fill="#1967d2" />
+                    <circle cx="291" cy="23.5" r="7" fill="white" />
+                    <rect x="15" y="52" width="136" height="35" rx="18" fill="white" stroke="#1967d2" />
+                    <text x="34" y="74" fill="#174ea6">
+                      Load unpacked
+                    </text>
+                  </g>
+                  <path d="M218 69H164l12-10m-12 10 12 10" fill="none" stroke="#e8552b" strokeWidth="3" />
+                </svg>
+              </div>
+            )}
+          </div>
+        </Card>
+
+        {/* The live queue */}
+        <Card variant="ruled" data-queue-table>
+          <div className="boardHeading">
+            <div>
+              <SectionHeading folio={2}>Your jobs</SectionHeading>
+              <p className="cvHelp" aria-live="polite">
+                {readyCount} ready · {questionsCount} {questionsCount === 1 ? "needs" : "need"} you · Up to 10 a day
+              </p>
+            </div>
+            <Button
+              type="button"
+              disabled={!extConnected || applying || !ready.length}
+              onClick={() => void applyJobs(ready)}
+            >
+              {applying ? "Filling…" : "Apply to all ready"}
+            </Button>
+          </div>
+          {loading ? (
+            <Skeleton lines={3} label="Loading your queue" />
+          ) : !jobs || jobs.length === 0 ? (
+            <EmptyState title="Nothing queued yet">
+              Paste a job link below. Apply appears when the tailored CV is ready.
+            </EmptyState>
+          ) : (
+            <div className="agentTableWrap">
+              <table className="agentTable" data-agent-jobs>
+                <thead>
+                  <tr>
+                    <th>Job</th>
+                    <th>Status</th>
+                    <th>Last update</th>
+                    <th aria-label="Actions" />
+                  </tr>
+                </thead>
+                <tbody>
+                  {boardRows.map((j) => {
+                    const fieldsOpen = openFields.has(j.id);
+                    const fieldCount = j.observer?.field_count ?? j.observer?.elements?.length ?? null;
+                    return (
+                      <Fragment key={j.id}>
+                        <tr data-job-row data-status={j.status}>
+                          <td className="agentTable__job">
+                            <span className="agentAts">{ATS_LABELS[j.ats] ?? j.ats}</span>
+                            {j.status === "needs_human" && j.extension?.status === "needs_you" && (
+                              <form
+                                key={j.extension.questions?.[0]}
+                                className="agentQuestions"
+                                onSubmit={(e) => {
+                                  e.preventDefault();
+                                  void continueJob(j, new FormData(e.currentTarget));
+                                }}
+                              >
+                                <strong>Answer the first question to continue</strong>
+                                <ol>
+                                  {j.extension.questions?.map((q) => (
+                                    <li key={q}>{q}</li>
+                                  ))}
+                                </ol>
+                                {!j.extension.manual && (
+                                  <>
+                                    {j.extension.draft && (
+                                      <p>Draft from your CV and answers. Check it before approving.</p>
+                                    )}
+                                    <textarea
+                                      name="answer"
+                                      className="textInput"
+                                      aria-label="Answer the first question"
+                                      required
+                                      maxLength={4000}
+                                      defaultValue={j.extension.draft}
+                                    />
+                                    {diversity(j.extension.questions?.[0] ?? "") && (
+                                      <label>
+                                        <input type="checkbox" name="prefer" /> Default to “Prefer not to say” for
+                                        other diversity questions
+                                      </label>
+                                    )}
+                                  </>
+                                )}
+                                <Button type="submit" disabled={!extConnected || applying}>
+                                  {j.extension.manual
+                                    ? "Continue after checking the tab"
+                                    : "Approve, save and continue"}
+                                </Button>
+                              </form>
+                            )}
+                            <div className="agentTable__jobTop">
+                              {j.screenshot_url && (
+                                <button
+                                  type="button"
+                                  className="agentShotThumb"
+                                  onClick={() => toggleFields(j.id)}
+                                  title="Show the fields and screenshot"
+                                >
+                                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                                  <img src={j.screenshot_url} alt="Page screenshot" data-shot-thumb />
+                                </button>
+                              )}
+                              <a
+                                href={j.job_url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inlineLink"
+                                title={j.job_url}
+                              >
+                                {jobTitle(j)}
+                              </a>
+                            </div>
+                            {j.fit_gate && j.fit_gate.verdict !== "strong" && (
+                              <div className="agentFitGate" data-fit-verdict={j.fit_gate.verdict}>
+                                <span className="agentFitBadge">
+                                  {j.fit_gate.verdict === "skip" ? "Skipped" : "Needs review"}
+                                </span>
+                                {j.fit_gate.reasons.length > 0 && (
+                                  <span className="agentFitReason">{j.fit_gate.reasons[0]}</span>
+                                )}
+                              </div>
+                            )}
+                            {j.cv_hold?.kind === "needs_check" && j.cv_hold.flaggedLines.length > 0 && (
+                              <ul className="cvHelp" data-flagged-lines>
+                                {j.cv_hold.flaggedLines.map((line) => (
+                                  <li key={line}>{line}</li>
+                                ))}
+                              </ul>
+                            )}
+                            {j.tailored_cv?.cvFileName && (
+                              <span className="cvHelp" data-tailored-cv>
+                                {j.tailored_cv.cvFileName}
+                                {j.tailored_cv.letterFileName ? ` · ${j.tailored_cv.letterFileName}` : ""}
+                              </span>
+                            )}
+                            {j.last_error && (
+                              <span className="agentErr" title={j.last_error}>
+                                {j.last_error}
+                              </span>
+                            )}
+                            {j.status === "submitted" && j.confirmation_url && (
+                              <a
+                                href={j.confirmation_url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inlineLink agentConfirmLink"
+                                data-confirm-link
+                              >
+                                View confirmation ↗
+                              </a>
+                            )}
+                            {j.status === "needs_human" &&
+                              (j.last_event?.step === "submit_unconfirmed" ||
+                                j.last_event?.step === "captcha_after_submit") && (
+                                <span className="agentUnconfirmed" data-unconfirmed>
+                                  Submission unconfirmed — check your email
+                                </span>
+                              )}
+                          </td>
+                          <td className="jobChip">
+                            <span
+                              className="agentStatus"
+                              data-tone={STATUS_TONE[j.status] ?? "neutral"}
+                              data-cv-hold={j.cv_hold?.kind ?? ""}
+                            >
+                              {priority(j) === 0 ? "Ready" : statusLabel(j)}
+                            </span>
+                          </td>
+                          <td className="agentTable__event">
+                            {j.last_event?.message &&
+                            j.extension?.status !== "needs_you" &&
+                            !["check_needed", "filled_dry_run"].includes(j.extension?.status ?? "") ? (
+                              <span title={`${formatDate(j.last_event.ts)} · ${j.last_event.step ?? ""}`}>
+                                {j.last_event.message}
+                              </span>
+                            ) : null}
+                          </td>
+                          <td className="agentTable__actions">
+                            {!!readyJobs([j]).length && (
+                              <Button
+                                type="button"
+                                variant="secondary"
+                                disabled={!extConnected || applying}
+                                onClick={() => void applyJobs([j])}
+                              >
+                                Apply
+                              </Button>
+                            )}
+                            {(j.observer || j.screenshot_url) && (
+                              <button
+                                type="button"
+                                className="inlineLink"
+                                aria-expanded={fieldsOpen}
+                                data-fields-toggle
+                                onClick={() => toggleFields(j.id)}
+                              >
+                                {fieldsOpen
+                                  ? "Hide fields"
+                                  : fieldCount != null
+                                    ? `Fields (${fieldCount})`
+                                    : "Fields"}
+                              </button>
+                            )}
+                            {j.status === "submitted" && j.application_id && (
+                              <a
+                                href={`/applications?saved=${j.application_id}`}
+                                className="inlineLink"
+                                data-mark-applied
+                              >
+                                View in tracker
+                              </a>
+                            )}
+                            {j.status === "needs_review" &&
+                              (j.fit_gate?.verdict === "stretch" || j.cv_hold?.kind === "needs_check") && (
+                                <button
+                                  type="button"
+                                  className="inlineLink"
+                                  data-queue-job
+                                  onClick={() => patchJob(j.id, "confirm")}
+                                >
+                                  Queue it
+                                </button>
+                              )}
+                            {!["cancelled", "submitted", "processing", "claimed"].includes(j.status) &&
+                              j.extension?.status !== "check_needed" && (
+                                <button
+                                  type="button"
+                                  className="inlineLink"
+                                  onClick={() => patchJob(j.id, "cancel")}
+                                >
+                                  Cancel
+                                </button>
+                              )}
+                            {j.extension?.status !== "check_needed" &&
+                              j.extension?.status !== "needs_you" &&
+                              j.cv_hold?.kind !== "waiting" &&
+                              (j.status === "failed" ||
+                                j.status === "cancelled" ||
+                                j.status === "dry_run_done" ||
+                                j.status === "needs_review" ||
+                                j.status === "needs_human") && (
+                                <button
+                                  type="button"
+                                  className="inlineLink"
+                                  onClick={() => patchJob(j.id, "retry")}
+                                >
+                                  Retry
+                                </button>
+                              )}
+                          </td>
+                        </tr>
+                        {fieldsOpen && (
+                          <tr className="agentTable__fieldsRow" data-fields-row>
+                            <td colSpan={4}>
+                              <FieldsDrawer observer={j.observer ?? null} screenshotUrl={j.screenshot_url} />
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
         </Card>
 
         {/* Paste & queue */}
         <Card variant="ruled" data-queue-form>
-          <SectionHeading folio={2}>Queue job links</SectionHeading>
+          <SectionHeading folio={3}>Add jobs</SectionHeading>
           <form onSubmit={handleQueue}>
             <label className="cvHelp" htmlFor="agent-urls">
-              One job link per line. We read Greenhouse, Lever, Ashby, Workday, Pinpoint and Workable. LinkedIn isn&apos;t
-              supported.
+              Paste one link per line from Greenhouse, Lever, Ashby or Workable.
             </label>
             <textarea
               id="agent-urls"
               className="textInput agentUrls"
-              rows={5}
+              rows={2}
               placeholder={"https://boards.greenhouse.io/acme/jobs/1234567\nhttps://jobs.lever.co/acme/…"}
               value={urls}
               onChange={(e) => setUrls(e.target.value)}
               spellCheck={false}
             />
             <div className="agentQueueRow">
-              <fieldset className="agentMode">
-                <legend className="cvHelp">PC worker only. Chrome uses the extension toggle.</legend>
-                <label>
-                  <input type="radio" name="mode" checked={mode === "dry_run"} onChange={() => setMode("dry_run")} /> Dry run —
-                  fill in, stop before submit
-                </label>
-                <label>
-                  <input type="radio" name="mode" checked={mode === "submit"} onChange={() => setMode("submit")} /> Submit for
-                  real
-                </label>
-              </fieldset>
               <Button type="submit" disabled={queuing || !urls.trim()}>
                 {queuing ? "Queuing…" : "Add to queue"}
               </Button>
@@ -514,9 +847,7 @@ export default function AgentPage() {
                 </p>
               )}
               {queueResult.duplicates.length > 0 && (
-                <p className="cvHelp">
-                  Already queued (skipped): {queueResult.duplicates.length}.
-                </p>
+                <p className="cvHelp">Already queued (skipped): {queueResult.duplicates.length}.</p>
               )}
               {queueResult.rejected.length > 0 && (
                 <ul className="agentRejected">
@@ -532,262 +863,125 @@ export default function AgentPage() {
           )}
         </Card>
 
-        {/* The live queue */}
-        <Card variant="ruled" data-queue-table>
-          <SectionHeading folio={3}>Your queue</SectionHeading>
-          <Button type="button" disabled={!extConnected || applying || !ready.length} onClick={()=>void applyJobs(ready)}>
-            {applying ? "Filling…" : "Apply to all ready"}
-          </Button>
-          {loading ? (
-            <Skeleton lines={3} label="Loading your queue" />
-          ) : !jobs || jobs.length === 0 ? (
-            <EmptyState title="Nothing queued yet">
-              Paste a job link above. Apply appears when the tailored CV is ready.
-            </EmptyState>
-          ) : (
-            <div className="agentTableWrap">
-              <table className="agentTable" data-agent-jobs>
-                <thead>
-                  <tr>
-                    <th>Job</th>
-                    <th>Site</th>
-                    <th>Status</th>
-                    <th>PC mode</th>
-                    <th>Tries</th>
-                    <th>Last update</th>
-                    <th aria-label="Actions" />
-                  </tr>
-                </thead>
-                <tbody>
-                  {jobs.map((j) => {
-                    const fieldsOpen = openFields.has(j.id);
-                    const fieldCount = j.observer?.field_count ?? j.observer?.elements?.length ?? null;
+        <details className="boardMore">
+          <summary>More</summary>
+          <details>
+            <summary>Advanced</summary>
+            <p className="cvHelp">
+              These settings only affect the PC worker. Chrome uses the switch in the extension.
+            </p>
+            <fieldset className="agentMode">
+              <legend className="cvHelp">PC worker only. Chrome uses the extension toggle.</legend>
+              <label>
+                <input type="radio" name="mode" checked={mode === "dry_run"} onChange={() => setMode("dry_run")} />{" "}
+                Dry run — fill in, stop before submit
+              </label>
+              <label>
+                <input type="radio" name="mode" checked={mode === "submit"} onChange={() => setMode("submit")} />{" "}
+                Submit for real
+              </label>
+            </fieldset>
+            {(jobs ?? [])
+              .filter((j) => !["submitted", "cancelled", "processing", "claimed"].includes(j.status))
+              .map((j) => (
+                <div className="agentDeviceRow" key={j.id}>
+                  <span>
+                    {jobTitle(j)} · {j.mode === "submit" ? "Submit" : "Dry run"}
+                  </span>{" "}
+                  {j.mode === "dry_run" ? (
+                    <button type="button" className="inlineLink" onClick={() => switchToSubmit(j)}>
+                      Switch PC to submit
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="inlineLink"
+                      onClick={() => patchJob(j.id, "set_mode", { mode: "dry_run" })}
+                    >
+                      Back to dry run
+                    </button>
+                  )}
+                </div>
+              ))}
+            {/* Connect a device */}
+            <Card variant="ruled" data-devices>
+              <SectionHeading folio={4}>Connect a device</SectionHeading>
+              <p className="cvHelp">
+                The PC worker signs in with a one-time token, so it never needs your password. Create one here,
+                paste it into the worker on your computer, and it starts claiming jobs from this queue.
+              </p>
+
+              {newToken && (
+                <div className="agentToken" role="status" data-new-token>
+                  <p className="agentToken__label">
+                    Your device token — copy it now. You won&apos;t see it again.
+                  </p>
+                  <code className="agentToken__value">{newToken}</code>
+                  <div className="agentToken__row">
+                    <Button type="button" onClick={copyToken}>
+                      {copied ? "Copied ✓" : "Copy token"}
+                    </Button>
+                    <span className="cvHelp">
+                      Paste it into the Jobhuntz worker when you set it up (set up on the Auto-apply page).
+                    </span>
+                  </div>
+                </div>
+              )}
+
+              <div className="agentDeviceRow">
+                <Button type="button" onClick={createDevice} disabled={creatingDevice}>
+                  {creatingDevice ? "Creating…" : "Connect a device"}
+                </Button>
+              </div>
+
+              {devices && devices.length > 0 && (
+                <ul className="agentDevices" data-device-rows>
+                  {devices.map((d) => {
+                    const presence = workerPresence(d.last_seen_at, now);
+                    const lastSeen =
+                      presence.state === "never"
+                        ? "Never connected"
+                        : `Worker last seen: ${presence.relative ?? formatDate(d.last_seen_at)}`;
                     return (
-                    <Fragment key={j.id}>
-                    <tr data-job-row data-status={j.status}>
-                      <td className="agentTable__job">
-                        {j.status==="needs_human" && j.extension?.status==="needs_you" && (
-                          <form key={j.extension.questions?.[0]} className="agentQuestions" onSubmit={e=>{e.preventDefault();void continueJob(j,new FormData(e.currentTarget));}}>
-                            <strong>Needs you</strong>
-                            <ol>{j.extension.questions?.map(q=><li key={q}>{q}</li>)}</ol>
-                            {!j.extension.manual && <>
-                              {j.extension.draft && <p>Draft from your CV and answers. Check it before approving.</p>}
-                              <textarea name="answer" className="textInput" aria-label="Answer the first question" required maxLength={4000} defaultValue={j.extension.draft}/>
-                              {diversity(j.extension.questions?.[0]??"") && <label><input type="checkbox" name="prefer"/> Default to “Prefer not to say” for other diversity questions</label>}
-                            </>}
-                            <Button type="submit" disabled={!extConnected || applying}>{j.extension.manual?"Continue after checking the tab":"Approve, save and continue"}</Button>
-                          </form>
-                        )}
-                        <div className="agentTable__jobTop">
-                          {j.screenshot_url && (
-                            <button
-                              type="button"
-                              className="agentShotThumb"
-                              onClick={() => toggleFields(j.id)}
-                              title="Show the fields and screenshot"
-                            >
-                              {/* eslint-disable-next-line @next/next/no-img-element */}
-                              <img src={j.screenshot_url} alt="Page screenshot" data-shot-thumb />
-                            </button>
-                          )}
-                          <a href={j.job_url} target="_blank" rel="noopener noreferrer" className="inlineLink" title={j.job_url}>
-                            {jobTitle(j)}
-                          </a>
-                        </div>
-                        {j.fit_gate && j.fit_gate.verdict !== "strong" && (
-                          <div className="agentFitGate" data-fit-verdict={j.fit_gate.verdict}>
-                            <span className="agentFitBadge">
-                              {j.fit_gate.verdict === "skip" ? "Skipped" : "Needs review"}
+                      <li key={d.id} data-device-row data-worker-state={d.revoked ? "revoked" : presence.state}>
+                        <span>
+                          <strong>{d.name}</strong>
+                          {d.revoked ? (
+                            <span className="agentStatus" data-tone="neutral">
+                              {" "}
+                              Revoked
                             </span>
-                            {j.fit_gate.reasons.length > 0 && (
-                              <span className="agentFitReason">{j.fit_gate.reasons[0]}</span>
-                            )}
-                          </div>
-                        )}
-                        {j.cv_hold?.kind === "needs_check" && j.cv_hold.flaggedLines.length > 0 && (
-                          <ul className="cvHelp" data-flagged-lines>
-                            {j.cv_hold.flaggedLines.map((line) => (
-                              <li key={line}>{line}</li>
-                            ))}
-                          </ul>
-                        )}
-                        {j.tailored_cv?.cvFileName && (
-                          <span className="cvHelp" data-tailored-cv>
-                            {j.tailored_cv.cvFileName}
-                            {j.tailored_cv.letterFileName ? ` · ${j.tailored_cv.letterFileName}` : ""}
-                          </span>
-                        )}
-                        {j.last_error && <span className="agentErr" title={j.last_error}>{j.last_error}</span>}
-                        {j.status === "submitted" && j.confirmation_url && (
-                          <a
-                            href={j.confirmation_url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inlineLink agentConfirmLink"
-                            data-confirm-link
-                          >
-                            View confirmation ↗
-                          </a>
-                        )}
-                        {j.status === "needs_human" &&
-                          (j.last_event?.step === "submit_unconfirmed" ||
-                            j.last_event?.step === "captcha_after_submit") && (
-                          <span className="agentUnconfirmed" data-unconfirmed>
-                            Submission unconfirmed — check your email
-                          </span>
-                        )}
-                      </td>
-                      <td>
-                        <span className="agentAts">{ATS_LABELS[j.ats] ?? j.ats}</span>
-                      </td>
-                      <td>
-                        <span className="agentStatus" data-tone={STATUS_TONE[j.status] ?? "neutral"} data-cv-hold={j.cv_hold?.kind ?? ""}>
-                          {statusLabel(j)}
+                          ) : presence.state === "never" ? null : presence.online ? (
+                            <span className="agentStatus" data-tone="success" data-worker-pill>
+                              {" "}
+                              Worker online
+                            </span>
+                          ) : (
+                            <span className="agentStatus" data-tone="neutral" data-worker-pill>
+                              {" "}
+                              Worker offline
+                            </span>
+                          )}
                         </span>
-                      </td>
-                      <td>
-                        <span className={j.mode === "submit" ? "agentMode agentMode--submit" : "agentMode"}>
-                          {j.mode === "submit" ? "Submit" : "Dry run"}
+                        <span className="cvHelp" data-worker-lastseen>
+                          {lastSeen}
                         </span>
-                      </td>
-                      <td>{j.attempts}</td>
-                      <td className="agentTable__event">
-                        {j.last_event?.message ? (
-                          <span title={`${formatDate(j.last_event.ts)} · ${j.last_event.step ?? ""}`}>{j.last_event.message}</span>
-                        ) : (
-                          <span className="cvHelp">—</span>
-                        )}
-                      </td>
-                      <td className="agentTable__actions">
-                        {!!readyJobs([j]).length && <Button type="button" disabled={!extConnected || applying} onClick={()=>void applyJobs([j])}>Apply</Button>}
-                        {(j.observer || j.screenshot_url) && (
-                          <button
-                            type="button"
-                            className="inlineLink"
-                            aria-expanded={fieldsOpen}
-                            data-fields-toggle
-                            onClick={() => toggleFields(j.id)}
-                          >
-                            {fieldsOpen ? "Hide fields" : fieldCount != null ? `Fields (${fieldCount})` : "Fields"}
+                        {!d.revoked && (
+                          <button type="button" className="inlineLink" onClick={() => revokeDevice(d.id)}>
+                            Revoke
                           </button>
                         )}
-                        {j.status === "submitted" && j.application_id && (
-                          <a
-                            href={`/applications?saved=${j.application_id}`}
-                            className="inlineLink"
-                            data-mark-applied
-                          >
-                            View in tracker
-                          </a>
-                        )}
-                        {j.status === "needs_review" && (j.fit_gate?.verdict === "stretch" || j.cv_hold?.kind === "needs_check") && (
-                          <button type="button" className="inlineLink" data-queue-job onClick={() => patchJob(j.id, "confirm")}>
-                            Queue it
-                          </button>
-                        )}
-                        {!["cancelled","submitted","processing","claimed"].includes(j.status) && (
-                          <button type="button" className="inlineLink" onClick={() => patchJob(j.id, "cancel")}>
-                            Cancel
-                          </button>
-                        )}
-                        {j.extension?.status !== "check_needed" && j.extension?.status !== "needs_you" && j.cv_hold?.kind !== "waiting" && (j.status === "failed" || j.status === "cancelled" || j.status === "dry_run_done" || j.status === "needs_review" || j.status === "needs_human") && (
-                          <button type="button" className="inlineLink" onClick={() => patchJob(j.id, "retry")}>
-                            Retry
-                          </button>
-                        )}
-                        {j.mode === "dry_run" ? (
-                          <button type="button" className="inlineLink" onClick={() => switchToSubmit(j)}>
-                            Switch PC to submit
-                          </button>
-                        ) : (
-                          <button type="button" className="inlineLink" onClick={() => patchJob(j.id, "set_mode", { mode: "dry_run" })}>
-                            Back to dry run
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                    {fieldsOpen && (
-                      <tr className="agentTable__fieldsRow" data-fields-row>
-                        <td colSpan={7}>
-                          <FieldsDrawer observer={j.observer ?? null} screenshotUrl={j.screenshot_url} />
-                        </td>
-                      </tr>
-                    )}
-                    </Fragment>
+                      </li>
                     );
                   })}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </Card>
-
-        {/* Connect a device */}
-        <Card variant="ruled" data-devices>
-          <SectionHeading folio={4}>Connect a device</SectionHeading>
-          <p className="cvHelp">
-            The PC worker signs in with a one-time token, so it never needs your password. Create one here, paste it into the
-            worker on your computer, and it starts claiming jobs from this queue.
-          </p>
-
-          {newToken && (
-            <div className="agentToken" role="status" data-new-token>
-              <p className="agentToken__label">Your device token — copy it now. You won&apos;t see it again.</p>
-              <code className="agentToken__value">{newToken}</code>
-              <div className="agentToken__row">
-                <Button type="button" onClick={copyToken}>
-                  {copied ? "Copied ✓" : "Copy token"}
-                </Button>
-                <span className="cvHelp">Paste it into the Jobhuntz worker when you set it up (set up on the Auto-apply page).</span>
-              </div>
-            </div>
-          )}
-
-          <div className="agentDeviceRow">
-            <Button type="button" onClick={createDevice} disabled={creatingDevice}>
-              {creatingDevice ? "Creating…" : "Connect a device"}
-            </Button>
-          </div>
-
-          {devices && devices.length > 0 && (
-            <ul className="agentDevices" data-device-rows>
-              {devices.map((d) => {
-                const presence = workerPresence(d.last_seen_at, now);
-                const lastSeen =
-                  presence.state === "never"
-                    ? "Never connected"
-                    : `Worker last seen: ${presence.relative ?? formatDate(d.last_seen_at)}`;
-                return (
-                  <li key={d.id} data-device-row data-worker-state={d.revoked ? "revoked" : presence.state}>
-                    <span>
-                      <strong>{d.name}</strong>
-                      {d.revoked ? (
-                        <span className="agentStatus" data-tone="neutral"> Revoked</span>
-                      ) : presence.state === "never" ? null : presence.online ? (
-                        <span className="agentStatus" data-tone="success" data-worker-pill> Worker online</span>
-                      ) : (
-                        <span className="agentStatus" data-tone="neutral" data-worker-pill> Worker offline</span>
-                      )}
-                    </span>
-                    <span className="cvHelp" data-worker-lastseen>
-                      {lastSeen}
-                    </span>
-                    {!d.revoked && (
-                      <button type="button" className="inlineLink" onClick={() => revokeDevice(d.id)}>
-                        Revoke
-                      </button>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-          {devices && activeDevices.length === 0 && !newToken && (
-            <p className="cvHelp">No device connected yet.</p>
-          )}
-        </Card>
-
-
+                </ul>
+              )}
+              {devices && activeDevices.length === 0 && !newToken && (
+                <p className="cvHelp">No device connected yet.</p>
+              )}
+            </Card>
+          </details>
+        </details>
       </div>
     </main>
   );

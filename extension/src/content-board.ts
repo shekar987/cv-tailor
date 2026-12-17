@@ -123,11 +123,21 @@ async function fill(job: JobApplyRequest) {
   for (const el of all) {
     const { label, group, empty } = field(el, all);
     if (group[0] !== el || !empty || manual(label)) continue;
-    const provider=boardOf(location.href);
-    const hint=(el.getAttribute("data-ui")||el.name||el.id).replace(/_systemfield_|_/g," ");
-    const leverLetter=provider==="lever" && el instanceof HTMLTextAreaElement && el.name==="comments" && /cover letter/i.test(el.placeholder);
-    const key=leverLetter ? "cover_letter" :
-      matchFieldLabel((label+" "+(el.type==="file"?hint:"")).trim().normalize("NFD").replace(/[\u0300-\u036f]/g,"")).key;
+    const provider = boardOf(location.href);
+    const hint = (el.getAttribute("data-ui") || el.name || el.id).replace(/_systemfield_|_/g, " ");
+    const leverLetter =
+      provider === "lever" &&
+      el instanceof HTMLTextAreaElement &&
+      el.name === "comments" &&
+      /cover letter/i.test(el.placeholder);
+    const key = leverLetter
+      ? "cover_letter"
+      : matchFieldLabel(
+          (label + " " + (el.type === "file" ? hint : ""))
+            .trim()
+            .normalize("NFD")
+            .replace(/[\u0300-\u036f]/g, ""),
+        ).key;
     if (el.type === "file") {
       if (key === "resume" || key === "cover_letter") {
         if (!(await upload(el as HTMLInputElement, job, key === "cover_letter"))) failed.push(label);

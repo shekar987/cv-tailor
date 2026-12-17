@@ -1,8 +1,8 @@
 export const boards = {
-  "jobs.lever.co":"lever",
-  "jobs.eu.lever.co":"lever",
-  "jobs.ashbyhq.com":"ashby",
-  "apply.workable.com":"workable",
+  "jobs.lever.co": "lever",
+  "jobs.eu.lever.co": "lever",
+  "jobs.ashbyhq.com": "ashby",
+  "apply.workable.com": "workable",
   "boards.greenhouse.io": "greenhouse",
   "job-boards.greenhouse.io": "greenhouse",
 } as const;
@@ -18,16 +18,15 @@ export function boardOf(raw: string) {
   }
 }
 
-
 /** Open the application itself, leaving source and referral query parameters intact. */
-export function formUrl(raw:string) {
-  const provider=boardOf(raw);
-  if(!provider) return null;
-  const url=new URL(raw);
-  const path=url.pathname.replace(/\/+$/,"");
-  if(provider==="lever" && /^\/[^/]+\/[^/]+$/.test(path)) url.pathname=path+"/apply";
-  if(provider==="ashby" && /^\/[^/]+\/[^/]+$/.test(path)) url.pathname=path+"/application";
-  if(provider==="workable" && /^\/[^/]+\/j\/[^/]+$/.test(path)) url.pathname=path+"/apply/";
+export function formUrl(raw: string) {
+  const provider = boardOf(raw);
+  if (!provider) return null;
+  const url = new URL(raw);
+  const path = url.pathname.replace(/\/+$/, "");
+  if (provider === "lever" && /^\/[^/]+\/[^/]+$/.test(path)) url.pathname = path + "/apply";
+  if (provider === "ashby" && /^\/[^/]+\/[^/]+$/.test(path)) url.pathname = path + "/application";
+  if (provider === "workable" && /^\/[^/]+\/j\/[^/]+$/.test(path)) url.pathname = path + "/apply/";
   return url.href;
 }
 

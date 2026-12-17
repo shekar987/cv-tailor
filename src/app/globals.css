@@ -5935,3 +5935,49 @@ button.inlineLink { margin-block: -8px; }
     max-width: 100%;
   }
 }
+/* Apply board */
+.applyBoard .appBar + * { min-width:0; }
+.applyBoard [data-ext-card] { padding-block:18px; }
+.applyBoard [data-ext-card] .cvHelp { max-width:68ch; line-height:1.55; }
+.applyBoard .boardHeading, .applyBoard .boardConnection {
+  display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px;
+}
+.applyBoard .agentDeviceRow {display:flex; align-items:center; flex-wrap:wrap; gap:14px; margin:0;}
+.applyBoard .boardConnection > p { margin:0; flex:1 1 370px; }
+.applyBoard .boardHeading {margin-bottom:16px;}
+.applyBoard .boardHeading h2 {margin-bottom:4px;}
+.applyBoard .agentStatus {font-size:13px; padding:4px 10px; line-height:1.35; white-space:normal;}
+.applyBoard .agentTableWrap {overflow:visible;}
+.applyBoard .agentTable,.applyBoard .agentTable tbody {display:block;width:100%;}
+.applyBoard .agentTable thead {display:none;}
+.applyBoard .agentTable [data-job-row] {
+  display:grid; grid-template-columns:minmax(0,1fr) auto auto;
+  align-items:center; column-gap:18px; row-gap:5px; padding:20px 0;
+  border-top:1px solid var(--border);
+}
+.applyBoard .agentTable tbody td {border:none; max-width:none; min-width:0; padding:0; overflow-wrap:anywhere;}
+.applyBoard .agentTable__job {grid-column:1; grid-row:1; gap:5px;}
+.applyBoard .agentTable__jobTop a {font-size:16px; font-weight:600; text-decoration:none; color:var(--text);}
+.applyBoard .agentTable__jobTop a:hover {text-decoration:underline;}
+.applyBoard .agentTable .agentTable__event {grid-column:1; grid-row:2; color:var(--muted);}
+.applyBoard .agentTable .agentTable__actions {grid-column:3; grid-row:1; align-items:center; flex-direction:row; justify-content:flex-end;}
+.applyBoard .agentTable .jobChip {grid-column:2; grid-row:1;}
+.applyBoard .agentTable td:nth-child(5)::before {content:none;}
+.applyBoard .agentTable .agentTable__job .cvHelp {font-size:12px;}
+.applyBoard .agentQuestions {order:5; border-left:3px solid var(--amber); background:var(--surface-2); padding:16px; border-radius:4px 12px 12px 4px;}
+.applyBoard .agentQuestions ol {margin:0;}
+.applyBoard .agentQuestions textarea {resize:vertical;}
+.applyBoard .agentQuestions button {justify-self:start;}
+.applyBoard .agentQuestions label {line-height:1.5;}
+.applyBoard details > summary {cursor:pointer;font-weight:500; padding-block:12px;}
+.applyBoard details details {padding-left:16px;}
+.applyBoard .agentUrls {min-height:90px;}
+.applyBoard .agentTable__fieldsRow, .applyBoard .agentTable__fieldsRow td {display:block;width:100%;}
+@media(max-width:720px) {
+  .applyBoard .agentTable [data-job-row] {grid-template-columns:minmax(0,1fr); gap:10px;}
+  .applyBoard .agentTable [data-job-row] td {grid-column:1; grid-row:auto;}
+  .applyBoard .agentTable .agentTable__actions {justify-content:flex-start;}
+  .applyBoard .agentTable .agentTable__event:empty {display:none;}
+  .applyBoard .boardHeading > button {width:100%;}
+  .applyBoard .agentQuestions button {white-space:normal;}
+}

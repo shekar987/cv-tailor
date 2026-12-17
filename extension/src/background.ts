@@ -1,4 +1,12 @@
-import { formUrl, allowedSite, validPdf, boardOf, confirmation, formFrame, boards } from "../../src/lib/agent/oneClick.ts";
+import {
+  formUrl,
+  allowedSite,
+  validPdf,
+  boardOf,
+  confirmation,
+  formFrame,
+  boards,
+} from "../../src/lib/agent/oneClick.ts";
 import { paired, loadCredential, saveCredential, clearCredential, submitEnabled } from "./lib/storage.ts";
 import { request, report, flush } from "./lib/transport.ts";
 import type { JobApplyRequest, ApplyStatus, ExtCredential, SiteMessage } from "./lib/types.ts";
@@ -88,9 +96,9 @@ async function run(job: JobApplyRequest, cred: ExtCredential): Promise<ApplyStat
   const tabKey = "tab:" + jobId;
   const prior = job.resume && ((await chrome.storage.session.get(tabKey))[tabKey] as number);
   const tab = prior ? await chrome.tabs.get(prior).catch(() => null) : null;
-  const destination=formUrl(jobUrl);
-  if(!destination) return needs("Unsupported board");
-  let tabId=tab?.url && formUrl(tab.url)===destination ? tab.id : undefined;
+  const destination = formUrl(jobUrl);
+  if (!destination) return needs("Unsupported board");
+  let tabId = tab?.url && formUrl(tab.url) === destination ? tab.id : undefined;
   if (!tabId) {
     tabId = (await chrome.tabs.create({ url: "about:blank", active: false })).id;
     if (tabId) {
