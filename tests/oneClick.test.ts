@@ -30,3 +30,11 @@ test("only an explicit boolean in extension storage enables submit", async () =>
   const { submitEnabled } = await import("../extension/src/lib/storage.ts");
   for (const value of [undefined,false,"true",true]) assert.equal(await submitEnabled(async () => ({jh_submit_real:value})),value===true);
 });
+
+test("declarations are manual and choice matching never guesses", async () => {
+  const { manual, choice } = await import("../extension/src/lib/questions.ts");
+  assert.ok(manual("I certify that this is true"));
+  assert.ok(manual("Consent to privacy policy"));
+  assert.equal(choice(["No","Yes"], " yes "),1);
+  assert.equal(choice(["No","Yes"], "Maybe"),-1);
+});

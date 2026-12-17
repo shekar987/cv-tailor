@@ -1,267 +1,126 @@
-// Content script for Greenhouse job application forms.
-// Runs on: job-boards.greenhouse.io, boards.greenhouse.io, and embedded iframes.
-//
-// Security: dry run by default. Submit only when job.dryRun === false AND the
-// user has explicitly enabled "Submit for real" in the popup.
-
+import { buildAnswerMap } from "./lib/answerBank.ts";
 import { matchFieldLabel } from "./lib/fieldMatcher.ts";
-import { buildAnswerMap, getAnswer } from "./lib/answerBank.ts";
-import { matchSensitiveQuestion } from "../../src/lib/agent/guardrails.ts";
-import { checkAvailability, mapLabelToFieldKey, draftFreeTextAnswer } from "./lib/promptApi.ts";
-import type { JobApplyRequest, ApplyStatus, PauseReason } from "./lib/types.ts";
+import { answer, choice, manual, normal, sensitive } from "./lib/questions.ts";
+import type {JobApplyRequest} from "./lib/types.ts";
 
-const KNOWN_FIELD_KEYS = [
-  "first_name", "last_name", "email", "phone", "location",
-  "linkedin", "website", "github", "portfolio",
-  "resume", "cover_letter", "pronouns", "notice_period",
-];
-
-function sendStatus(status: ApplyStatus): void {
-  chrome.runtime.sendMessage({ type: "JH_APPLY_STATUS", status });
+type Control = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
+const wait=(ms:number)=>new Promise(resolve=>setTimeout(resolve,ms));
+const text=(node?:Element|null)=>node?.textContent?.trim()||"";
+const labelOf=(el:Control)=>text(el.labels?.[0]) || el.getAttribute("aria-label") ||
+  text(document.getElementById(el.getAttribute("aria-labelledby")||"")) ||
+  text(el.closest(".field,.application-question,.question")?.querySelector("label")) ||
+  el.getAttribute("placeholder") || (el.id||el.name).replace(/_/g," ");
+function controls(root:Element){
+  return [...root.querySelectorAll<Control>("input,textarea,select")].filter(el=>
+    !el.matches(":disabled,[readonly],[type=hidden],[type=button],[type=submit],[type=reset],[type=image]") &&
+    !el.closest("[hidden],[aria-hidden=true]"));
 }
-
-function pause(
-  jobId: string,
-  reason: PauseReason,
-  label: string,
-  fieldHtml?: string
-): void {
-  const status: ApplyStatus = {
-    jobId,
-    status: "needs_you",
-    pauseReason: reason,
-    pauseLabel: label,
-    pausedField: fieldHtml,
-  };
-  sendStatus(status);
+function application(){
+  return [...document.forms].sort((a,b)=>score(b)-score(a))[0] ?? document.body;
 }
-
-/** Greenhouse uses <label for="X"> + <input id="X"> or similar structures. */
-function collectFields(): Array<{
-  labelText: string;
-  el: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
-}> {
-  const results: Array<{
-    labelText: string;
-    el: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
-  }> = [];
-
-  const labels = document.querySelectorAll<HTMLLabelElement>("label");
-  for (const label of labels) {
-    const forId = label.getAttribute("for");
-    let el: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement | null = null;
-    if (forId) {
-      el = document.getElementById(forId) as HTMLInputElement | null;
-    }
-    if (!el) {
-      el = label.querySelector("input, select, textarea");
-    }
-    if (el && !el.closest('[aria-hidden="true"]')) {
-      results.push({ labelText: label.innerText.trim(), el });
-    }
-  }
-
-  // Also pick up inputs without labels (placeholder as label)
-  const inputs = document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>(
-    "input:not([type=hidden]):not([type=submit]):not([type=button]):not([type=file]), textarea"
-  );
-  for (const inp of inputs) {
-    const alreadyFound = results.some((r) => r.el === inp);
-    if (!alreadyFound) {
-      const ph = inp.getAttribute("placeholder") || inp.getAttribute("aria-label") || "";
-      if (ph) results.push({ labelText: ph, el: inp });
-    }
-  }
-
-  return results;
+function score(form:Element){
+  return controls(form).length+(form.querySelector("input[type=file]")?50:0);
 }
-
-async function fillTextField(
-  el: HTMLInputElement | HTMLTextAreaElement,
-  value: string
-): Promise<void> {
-  el.focus();
-  // React-compatible value setter
-  const nativeInputValueSetter = Object.getOwnPropertyDescriptor(
-    window.HTMLInputElement.prototype, "value"
-  )?.set;
-  const nativeTextareaSetter = Object.getOwnPropertyDescriptor(
-    window.HTMLTextAreaElement.prototype, "value"
-  )?.set;
-
-  if (el instanceof HTMLInputElement && nativeInputValueSetter) {
-    nativeInputValueSetter.call(el, value);
-  } else if (el instanceof HTMLTextAreaElement && nativeTextareaSetter) {
-    nativeTextareaSetter.call(el, value);
-  } else {
-    el.value = value;
-  }
-
-  el.dispatchEvent(new Event("input", { bubbles: true }));
-  el.dispatchEvent(new Event("change", { bubbles: true }));
+function wall(){
+  if(document.querySelector('input[type=password]') || /sign in to (?:continue|apply)/i.test(document.body.innerText)) return "Sign in on the job tab";
+  if([...document.querySelectorAll('iframe[src*="captcha"],.g-recaptcha,.h-captcha,[data-sitekey]')].some(e=>e.getBoundingClientRect().height>10) &&
+     !document.querySelector<HTMLTextAreaElement>('[name$="captcha-response"]')?.value) return "Complete the CAPTCHA on the job tab";
+  return null;
+}
+function field(el:Control,all:Control[]){
+  const radio=el.type==="radio";
+  const group=radio && el.name?all.filter(x=>x.type==="radio" && x.name===el.name):[el];
+  const parent=el.closest('fieldset,[role=radiogroup],.field,.application-question,.question');
+  const raw=(radio && (text(parent?.querySelector("legend,.label,[data-label]")) || parent?.getAttribute("aria-label") || el.name)) || labelOf(el);
+  const label=raw.replace(/\s*\*\s*$/,"").slice(0,500).trim() || "Unnamed field";
+  const required=group.some(x=>x.required || x.getAttribute("aria-required")==="true") || /\*|\(required\)/i.test(raw) ||
+    !!parent?.matches('.required,[aria-required=true]');
+  const tick=radio || el.type==="checkbox";
+  const empty=tick ? !group.some(x=>(x as HTMLInputElement).checked) : !el.value.trim();
+  return {label,group,required,empty,tick};
+}
+function setValue(el:Control,value:string){
+  const proto=el instanceof HTMLSelectElement ? HTMLSelectElement.prototype :
+    el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+  Object.getOwnPropertyDescriptor(proto,"value")?.set?.call(el,value);
+  el.dispatchEvent(new Event("input",{bubbles:true}));
+  el.dispatchEvent(new Event("change",{bubbles:true}));
   el.blur();
 }
+function review(root:Element,job:JobApplyRequest){
+  const missing:string[]=[];
+  const all=controls(root);
+  for(const el of all){
+    const {label,required,empty,group}=field(el,all);
+    if(group[0]!==el) continue;
+    const explicitNo=el.type==="checkbox" && !required && normal(answer(label,job.answers,job.facts)??"")==="no";
+    if((empty && (required || (sensitive(label) && !manual(label) && !explicitNo))) || !el.validity.valid) missing.push(label);
+  }
+  for(const el of root.querySelectorAll('[aria-required=true]:not(input,textarea,select)')){
+    if(!el.querySelector('input:checked,[aria-checked=true],[aria-selected=true]') && !el.getAttribute("aria-valuetext")) missing.push(el.getAttribute("aria-label")||"Required selection");
+  }
+  const block=wall();
+  if(block) missing.unshift(block);
+  return [...new Set(missing)];
+}
 
-async function uploadFile(
-  inputEl: HTMLInputElement,
-  fileUrl: string,
-  filename: string
-): Promise<boolean> {
-  try {
-    const response = await fetch(fileUrl);
-    const blob = await response.blob();
-    const file = new File([blob], filename, { type: blob.type || "application/pdf" });
-    const dataTransfer = new DataTransfer();
-    dataTransfer.items.add(file);
-    inputEl.files = dataTransfer.files;
-    inputEl.dispatchEvent(new Event("change", { bubbles: true }));
-    return true;
-  } catch {
+async function fill(job:JobApplyRequest){
+  const root=application();
+  if(wall()) return {questions:[wall()],manual:true};
+  const map=buildAnswerMap(job.profile);
+  const all=controls(root);
+  const failed:string[]=[];
+  for(const el of all){
+    const {label,group,empty}=field(el,all);
+    if(group[0]!==el || !empty || manual(label)) continue;
+    const key=matchFieldLabel(label).key;
+    if(el.type==="file"){
+      if(key==="resume" || key==="cover_letter"){
+        if(!await upload(el as HTMLInputElement,job,key==="cover_letter")) failed.push(label);
+      }
+      continue;
+    }
+    const saved=answer(label,job.answers,job.facts);
+    const value=saved || (key==="cover_letter" && !/own words/i.test(label) ? job.coverLetterText :
+      sensitive(label) ? null : /^(full |your )?name$/i.test(label) ?
+      [job.profile.firstName,job.profile.lastName].join(" ").trim() : map[key]);
+    if(!value) continue;
+    if(el instanceof HTMLSelectElement){
+      const option=[...el.options].find(x=>!x.disabled && x.value && [normal(x.text),normal(x.value)].includes(normal(value)));
+      if(option) setValue(el,option.value);
+    }else if(el.type==="radio"){
+      const index=choice(group.map(labelOf),value);
+      const target=group[index] || group[choice(group.map(x=>x.value),value)];
+      target?.click();
+    }else if(el.type==="checkbox"){
+      if(saved && /^(yes|true|checked)$/i.test(saved)) el.click();
+    }else setValue(el,value);
+  }
+  await wait(350);
+  const questions=[...new Set([...failed,...review(application(),job)])];
+  return {questions,manual:failed.length>0 || (!!questions[0] && manual(questions[0]))};
+}
+
+async function upload(_el:HTMLInputElement,_job:JobApplyRequest,_letter:boolean){return false;}
+
+const context=globalThis as typeof globalThis & {jhInstalled?:boolean};
+if(!context.jhInstalled){
+  context.jhInstalled=true;
+  chrome.runtime.onMessage.addListener((msg,sender,send)=>{
+    if(sender.id!==chrome.runtime.id) return false;
+    if(msg.type==="JH_FILL"){
+      fill(msg.job).then(send,()=>send({questions:["Check the form in the job tab"],manual:true}));
+      return true;
+    }
+    if(msg.type==="JH_CLICK"){
+      const root=application();
+      const questions=review(root,msg.job);
+      const btn=[...root.querySelectorAll<HTMLElement>('button,input[type=submit]')].find(b=>
+        !b.matches(':disabled,[aria-disabled=true]') && b.getClientRects().length &&
+        /^(?:submit(?: (?:my |your )?application)?|send application|apply now)$/i.test((b.innerText || b.getAttribute("value")||"").trim()));
+      if(questions.length || !btn || root===document.body) send({questions:questions.length?questions:["Check Submit in the job tab"],manual:true});
+      else { send({clicked:true}); btn.click(); }
+    }
     return false;
-  }
+  });
 }
-
-async function runApply(job: JobApplyRequest): Promise<void> {
-  const { jobId, tailoredPdfUrl, coverLetterText, profile, dryRun } = job;
-
-  sendStatus({ jobId, status: "filling" });
-
-  const answerMap = buildAnswerMap(profile);
-  const aiAvailable = (await checkAvailability()) === "available";
-  const fields = collectFields();
-
-  for (const { labelText, el } of fields) {
-    const sensitive = matchSensitiveQuestion(labelText);
-    if (sensitive) {
-      pause(jobId, "sensitive_question", `${sensitive.label}: "${labelText}"`, el.outerHTML);
-      return;
-    }
-
-    const match = matchFieldLabel(labelText);
-    let fieldKey = match.key;
-
-    // For unknown labels, try the Prompt API
-    if (fieldKey === "unknown" && aiAvailable) {
-      const aiKey = await mapLabelToFieldKey(labelText, KNOWN_FIELD_KEYS);
-      if (aiKey) fieldKey = aiKey as typeof fieldKey;
-    }
-
-    if (fieldKey === "unknown") {
-      // Check if it looks like a free-text question that needs an AI draft
-      const looksLikeQuestion =
-        labelText.endsWith("?") ||
-        /\b(describe|tell|explain|why|what|how)\b/i.test(labelText);
-
-      if (looksLikeQuestion && el instanceof HTMLTextAreaElement) {
-        let draft: string | null = null;
-        if (aiAvailable) {
-          const cvLines = [
-            profile.firstName + " " + profile.lastName,
-            profile.location,
-            profile.noticePeriod ?? "",
-          ].filter(Boolean);
-          draft = await draftFreeTextAnswer(labelText, cvLines);
-        }
-        pause(
-          jobId,
-          draft ? "free_text_question" : "unknown_field",
-          draft
-            ? `Review AI draft for: "${labelText}"`
-            : `New question needs your answer: "${labelText}"`,
-          el.outerHTML
-        );
-        return;
-      }
-      // Skip silently — Greenhouse often has hidden or non-required decorative fields
-      continue;
-    }
-
-    // File inputs
-    if (el instanceof HTMLInputElement && el.type === "file") {
-      if (fieldKey === "resume") {
-        const ok = await uploadFile(el, tailoredPdfUrl, "CV.pdf");
-        if (!ok) {
-          pause(jobId, "file_upload_error", "Could not upload your CV — check your connection");
-          return;
-        }
-        continue;
-      }
-      if (fieldKey === "cover_letter" && coverLetterText) {
-        // Some boards accept a file; others a textarea. If it's a file input,
-        // create a text file from the cover letter.
-        const blob = new Blob([coverLetterText], { type: "text/plain" });
-        const dataTransfer = new DataTransfer();
-        dataTransfer.items.add(new File([blob], "Cover Letter.txt", { type: "text/plain" }));
-        el.files = dataTransfer.files;
-        el.dispatchEvent(new Event("change", { bubbles: true }));
-        continue;
-      }
-      continue;
-    }
-
-    // Text / textarea inputs
-    if (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) {
-      const answer = getAnswer(answerMap, fieldKey);
-
-      // Cover letter textarea
-      if (fieldKey === "cover_letter") {
-        if (coverLetterText) {
-          await fillTextField(el, coverLetterText);
-        }
-        continue;
-      }
-
-      if (answer !== null) {
-        await fillTextField(el, answer);
-      }
-    }
-  }
-
-  if (dryRun) {
-    sendStatus({
-      jobId,
-      status: "submitted",
-      proofText: "Dry run complete — form filled but not submitted",
-      proofUrl: location.href,
-    });
-    return;
-  }
-
-  // "Submit for real" mode: click the form's submit button
-  const submitBtn = document.querySelector<HTMLButtonElement | HTMLInputElement>(
-    'button[type="submit"], input[type="submit"], button[data-testid*="submit"], button.btn--submit'
-  );
-  if (submitBtn) {
-    submitBtn.click();
-    // Wait briefly for a confirmation element
-    await new Promise((r) => setTimeout(r, 2500));
-    const confirmText =
-      document.querySelector(".confirmation, .success, [data-testid='confirmation']")
-        ?.textContent?.trim() ?? "Submitted";
-
-    sendStatus({
-      jobId,
-      status: "submitted",
-      proofText: confirmText,
-      proofUrl: location.href,
-    });
-  } else {
-    pause(jobId, "unknown_field", "Could not find the Submit button — please submit manually");
-  }
-}
-
-// Listen for the background telling us to fill a form
-chrome.runtime.onMessage.addListener((message: { type: string; job?: JobApplyRequest }) => {
-  if (message.type === "JH_DO_APPLY" && message.job) {
-    runApply(message.job).catch((err) => {
-      chrome.runtime.sendMessage({
-        type: "JH_APPLY_STATUS",
-        status: {
-          jobId: message.job!.jobId,
-          status: "skipped",
-          error: String(err),
-        } satisfies ApplyStatus,
-      });
-    });
-  }
-});
