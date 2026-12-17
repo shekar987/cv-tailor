@@ -1,5 +1,5 @@
 import {validPdf,boardOf,confirmation,formFrame,boards} from "../../src/lib/agent/oneClick.ts";
-import {loadCredential,saveCredential,clearCredential,submitEnabled} from "./lib/storage.ts";
+import {paired,loadCredential,saveCredential,clearCredential,submitEnabled} from "./lib/storage.ts";
 import {request,report,flush} from "./lib/transport.ts";
 import type {JobApplyRequest,ApplyStatus,ExtCredential,SiteMessage} from "./lib/types.ts";
 
@@ -114,10 +114,25 @@ async function apply(job:JobApplyRequest,origin:string){
 
 async function external(msg:SiteMessage,origin:string){
   if(msg.type==="JH_CONNECT"){
-    await saveCredential({...msg,origin,expiresAt:Date.now()+86400000});
-    return {ok:true,deviceId:msg.deviceId};
+    const res=await fetch(origin+"/api/agent/devices",{method:"POST",credentials:"include",redirect:"error",
+      headers:{"content-type":"application/json"},body:JSON.stringify({name:"Jobhuntz Chrome",extensionPairing:true})});
+    if(!res.ok) return {ok:false};
+    const {token,userId,deviceId}=await res.json();
+    const credential={token,userId,deviceId,origin,expiresAt:Date.now()+86400000};
+    if(!paired(credential)) return {ok:false};
+    await saveCredential(credential);
+    return {ok:true,deviceId};
   }
-  if(msg.type==="JH_DISCONNECT"){await clearCredential();return {ok:true};}
+  if(msg.type==="JH_PAIRED"){
+    const cred=await loadCredential();
+    if(!cred || cred.origin!==origin) return {ok:false};
+    await flush();
+    return {ok:true,deviceId:cred.deviceId};
+  }
+  if(msg.type==="JH_DISCONNECT"){
+    if((await loadCredential())?.deviceId===msg.deviceId) await clearCredential();
+    return {ok:true};
+  }
   if(msg.type==="JH_APPLY") return apply(msg.job,origin);
   return {ok:false};
 }

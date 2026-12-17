@@ -82,20 +82,8 @@ export interface ApplyStatus {
 
 // Messages from site page → extension background (via externally_connectable)
 export type SiteMessage =
-  | { type: "JH_CONNECT"; token: string; userId: string; deviceId: string }
+  | { type:"JH_CONNECT" } | { type:"JH_PAIRED" }
   | { type: "JH_APPLY"; job: JobApplyRequest }
   | { type: "JH_STATUS_REQUEST"; jobId: string }
-  | { type: "JH_DISCONNECT" };
+  | { type: "JH_DISCONNECT"; deviceId:string };
 
-// Messages from extension → site page (via chrome.tabs.sendMessage)
-export type ExtMessage =
-  | { type: "JH_CONNECTED"; deviceId: string }
-  | { type: "JH_STATUS"; status: ApplyStatus }
-  | { type: "JH_ERROR"; error: string };
-
-// Messages within extension (background ↔ content script)
-export type InternalMessage =
-  | { type: "JH_DO_APPLY"; job: JobApplyRequest }
-  | { type: "JH_APPLY_STATUS"; status: ApplyStatus }
-  | { type: "JH_PAUSE"; jobId: string; reason: PauseReason; label: string; fieldHtml?: string }
-  | { type: "JH_SUBMIT_REAL"; jobId: string };

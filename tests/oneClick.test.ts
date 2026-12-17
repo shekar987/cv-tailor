@@ -62,3 +62,11 @@ test("empty, HTML and wrong MIME downloads cannot be uploaded", async () => {
   assert.equal(validPdf(new Uint8Array(),"application/pdf"),false);
   assert.equal(validPdf(new TextEncoder().encode("<html>"),"application/pdf"),false);
 });
+
+test("a partial or expired credential never pairs", async () => {
+  const { paired } = await import("../extension/src/lib/storage.ts");
+  const cred = {token:"token",deviceId:"dev",userId:"user",expiresAt:Date.now()+60000};
+  assert.ok(paired(cred));
+  assert.ok(!paired({...cred,deviceId:""}));
+  assert.ok(!paired({...cred,expiresAt:0}));
+});

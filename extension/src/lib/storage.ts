@@ -7,7 +7,7 @@ const CRED_KEY = "jh_credential";
 const STATUS_PREFIX = "jh_status_";
 
 export async function saveCredential(cred: ExtCredential): Promise<void> {
-  await chrome.storage.local.set({ [CRED_KEY]: cred });
+  await chrome.storage.local.set({ [CRED_KEY]: cred, jh_submit_real:false });
 }
 
 export async function loadCredential(): Promise<ExtCredential | null> {
@@ -15,7 +15,7 @@ export async function loadCredential(): Promise<ExtCredential | null> {
   const cred = result[CRED_KEY] as ExtCredential | undefined;
   if (!cred) return null;
   // Treat expired credentials as absent
-  if (cred.expiresAt < Date.now()) {
+  if (!paired(cred)) {
     await chrome.storage.local.remove(CRED_KEY);
     return null;
   }
@@ -23,7 +23,11 @@ export async function loadCredential(): Promise<ExtCredential | null> {
 }
 
 export async function clearCredential(): Promise<void> {
-  await chrome.storage.local.remove(CRED_KEY);
+  await chrome.storage.local.remove([CRED_KEY,"jh_submit_real"]);
+}
+
+export function paired(c:Partial<ExtCredential>){
+  return !!(c.deviceId && c.userId && c.token && c.expiresAt && c.expiresAt>Date.now());
 }
 
 export async function saveJobStatus(status: ApplyStatus): Promise<void> {

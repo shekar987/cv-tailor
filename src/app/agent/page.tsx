@@ -164,7 +164,12 @@ export default function AgentPage() {
   // Chrome extension detection (content-site.ts posts JH_EXT_HELLO on load).
   const [extId, setExtId] = useState<string | null>(null);
   const [extConnecting, setExtConnecting] = useState(false);
-  const [extConnected, setExtConnected] = useState(false);
+  const [pairedId,setPairedId]=useState<string|null>(null);
+  const extConnected=!!pairedId && !!devices?.some(d=>d.id===pairedId && !d.revoked);
+  useEffect(()=>{
+    if(!extId) return;
+    void chrome.runtime.sendMessage(extId,{type:"JH_PAIRED"}).then(r=>setPairedId(r?.ok?r.deviceId:null)).catch(()=>setPairedId(null));
+  },[extId]);
 
   const loadJobs = useCallback(async () => {
     try {
@@ -251,6 +256,7 @@ export default function AgentPage() {
       }
     }
     window.addEventListener("message", handleExtMessage);
+    window.postMessage({type:"JH_DISCOVER"},location.origin);
     return () => window.removeEventListener("message", handleExtMessage);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -259,21 +265,10 @@ export default function AgentPage() {
     if (!extId) return;
     setExtConnecting(true);
     try {
-      const res = await fetch("/api/agent/devices", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ extensionPairing: true }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || !data.token) {
-        setError(data.error || "Could not create a pairing token.");
-        return;
-      }
-      // Send the token to the extension via externally_connectable messaging.
-      // eslint-disable-next-line @typescript-eslint/no-unsafe-call
-      chrome.runtime.sendMessage(extId, { type: "JH_CONNECT", token: data.token as string }, () => {
-        setExtConnected(true);
-      });
+      const res=await chrome.runtime.sendMessage(extId,{type:"JH_CONNECT"});
+      if(!res?.ok || !res.deviceId) throw Error();
+      setPairedId(res.deviceId);
+      await loadDevices();
     } catch {
       setError("Could not reach the extension. Make sure it is installed and enabled.");
     } finally {
@@ -381,7 +376,12 @@ export default function AgentPage() {
     });
     if (!ok) return;
     try {
-      await fetch(`/api/agent/devices?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+      const res=await fetch("/api/agent/devices?id="+encodeURIComponent(id),{method:"DELETE"});
+      if(!res.ok) throw Error();
+      if(extId && id===pairedId){
+        setPairedId(null);
+        await chrome.runtime.sendMessage(extId,{type:"JH_DISCONNECT",deviceId:id}).catch(()=>{});
+      }
       await loadDevices();
     } catch {
       /* ignore */
@@ -784,7 +784,7 @@ export default function AgentPage() {
           ) : extId ? (
             <div className="agentDeviceRow">
               <Button type="button" onClick={() => void connectExtension()} disabled={extConnecting}>
-                {extConnecting ? "Connecting…" : "Connect extension"}
+                {extConnecting ? "Connecting…" : "Connect"}
               </Button>
               <span className="cvHelp">Extension detected. Click to pair it with this account.</span>
             </div>
