@@ -149,6 +149,11 @@ try {
         return json({ devices });
       }
       if (path === "/api/agent/jobs") {
+        if (u.searchParams.has("timeline")) return json({ events: [
+          { ts: "2026-12-17T08:00:00Z", step: "fit_gate", message: "Strong match" },
+          { ts: "2026-12-17T08:01:00Z", step: "tailored_cv" },
+          { ts: "2026-12-17T08:02:00Z", step: "extension_start" },
+        ] });
         if (req.method() === "PATCH") paused = req.postDataJSON().paused;
         return json({ jobs: row ? [row] : [], controls: { paused, blocked: paused, cap: 10, sent: 0 } });
       }
@@ -248,6 +253,8 @@ try {
   assert.equal(row.extension?.status, "needs_you");
   await page.getByRole("button", { name: "Pause all" }).click();
   await page.getByText("Chrome applications paused").waitFor();
+  await page.getByText("Timeline", { exact: true }).click();
+  await page.getByText("Started filling the form").waitFor();
   await screenshot("paused");
   await page.getByRole("button", { name: "Resume" }).click();
   await page.getByRole("button", { name: "Pause all" }).waitFor();

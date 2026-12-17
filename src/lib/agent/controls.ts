@@ -32,3 +32,15 @@ export async function readControls(db: RouteSupabase, userId: string) {
     today.format(new Date(row.heartbeat_at)) === today.format()).length;
   return capacity(controls(data?.preferences ?? {}), sent, rows.filter(row => row.status !== "submitted").length);
 }
+
+const steps: Record<string, string> = {
+  extension_start: "Started filling the form", extension: "Form update",
+  fit_gate: "Checked job fit", tailored_cv: "Tailored CV ready",
+  cv_wait: "Waiting for a CV", honesty_hold: "Check your CV",
+  approved_answer: "Answer approved", retry_checked: "Retry approved",
+  observed: "Checked the form", submit_unconfirmed: "No confirmation received",
+  captcha_after_submit: "Check the security challenge",
+};
+export function eventLabel(step: string) {
+  return Object.hasOwn(steps, step) ? steps[step] : step.replaceAll("_", " ");
+}

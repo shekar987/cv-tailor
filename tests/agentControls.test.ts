@@ -23,3 +23,9 @@ test("cap defaults to ten, reserves pending claims and permits the last active s
   assert.equal(capacity(policy,2,2).active,false);
   assert.equal(capacity(policy,3,0).active,false);
 });
+
+test("timeline explains extension steps in plain words", async () => {
+  const { eventLabel } = await import("../src/lib/agent/controls.ts");
+  assert.equal(eventLabel("extension_start"),"Started filling the form");
+  assert.equal(eventLabel("tailored_cv"),"Tailored CV ready");
+});

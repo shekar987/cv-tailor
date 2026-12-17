@@ -182,12 +182,24 @@ export async function POST(req: NextRequest) {
 }
 
 // ─── GET /api/agent/jobs — the user's queue with each job's latest event ──────
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
     const caller = await signedIn();
     if (!caller) return unauthorized();
     const { supabase, userId } = caller;
 
+    const timeline = request.nextUrl.searchParams.get("timeline");
+    if (timeline) {
+      const events = [];
+      for (let offset = 0; ; offset += 200) {
+        const { data } = await supabase.from("apply_events").select("ts,step,message")
+          .eq("user_id", userId).eq("job_id", timeline).order("ts").order("id")
+          .range(offset, offset + 199).throwOnError();
+        events.push(...data);
+        if (data.length < 200) break;
+      }
+      return NextResponse.json({ events }, { headers: { "Cache-Control": "private, no-store" } });
+    }
     try {
       await releaseExpiredCvWaits(supabase, userId);
     } catch (err) {

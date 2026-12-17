@@ -17,7 +17,7 @@ import { workerPresence } from "@/lib/agent/deviceStatus";
 import { formatDate } from "@/lib/formatDate";
 import { FieldsDrawer, type ObserverData } from "./FieldsDrawer";
 
-import { needsCheck } from "@/lib/agent/controls";
+import { eventLabel, needsCheck } from "@/lib/agent/controls";
 
 const PAGE_TAGLINE = "Ready jobs have a tailored CV. Review anything that needs your answer here.";
 
@@ -122,6 +122,34 @@ function jobTitle(j: Job): string {
   } catch {
     return j.job_url;
   }
+}
+
+function Timeline({ job }: { job: Job }) {
+  const [events, setEvents] = useState<NonNullable<JobEvent>[] | null>(null);
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const controller = new AbortController();
+    setEvents(null);
+    fetch("/api/agent/jobs?timeline=" + encodeURIComponent(job.id), { signal: controller.signal })
+      .then(response => response.json())
+      .then(data => setEvents(data.events ?? []))
+      .catch(() => { if (!controller.signal.aborted) setEvents([]); });
+    return () => controller.abort();
+  }, [open, job.id, job.last_event?.ts, job.status]);
+  return (
+    <details onToggle={e => setOpen(e.currentTarget.open)}>
+      <summary>Timeline</summary>
+      {events === null ? "Loading…" : !events.length ? "No updates available." : events.map((event, index) => (
+        <p key={index} style={{ overflowWrap: "anywhere" }}>
+          <time dateTime={event.ts}>{new Date(event.ts).toLocaleString("en-GB")}</time>
+          <br />{eventLabel(event.step || "Update")}{event.message && " · " + event.message}
+        </p>
+      ))}
+      {job.status === "submitted" && job.confirmation_url && /^https:\/\//i.test(job.confirmation_url) &&
+        <a href={job.confirmation_url} target="_blank" rel="noopener noreferrer">View confirmation ↗</a>}
+    </details>
+  );
 }
 
 export default function AgentPage() {
@@ -717,7 +745,8 @@ export default function AgentPage() {
                                 {j.last_error}
                               </span>
                             )}
-                            {j.status === "submitted" && j.confirmation_url && (
+                            <Timeline job={j} />
+                            {j.status === "submitted" && j.confirmation_url && /^https:\/\//i.test(j.confirmation_url) && (
                               <a
                                 href={j.confirmation_url}
                                 target="_blank"
