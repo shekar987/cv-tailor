@@ -72,3 +72,28 @@ test("a new saved registry changes the next check with identical CV text",()=>{
   assert.deepEqual(support.supported(cv,registry,["Microsoft 365"]),[]);
   assert.deepEqual(support.supported(cv,saved,["Microsoft 365"]),["Microsoft 365"]);
 });
+
+const body = "\n- Built Python services.\n- Wrote SQL queries.\n- Reviewed changes.";
+function anchored(master:string, experience:string, projects:Record<string,string[]>={}) {
+  return support.anchor("Experience\n"+master,null,["Python","SQL","Rust"],["Data Lab","Beacon","Unknown"],{
+    summary:"", skills:"", coverLetter:"", experience, projects
+  });
+}
+test("split role headers preserve all three bullets",()=>{
+  for(const header of ["Backend Engineer, Acme Ltd, London\nJan 2022 – Mar 2024","Acme Ltd\nBackend Engineer\t2022 – 2024"]) {
+    const out = "Backend Engineer | Acme Ltd | "+header.split(/[\n\t]/).pop()+body;
+    assert.equal(anchored(header+body,out).experience,out);
+  }
+});
+test("three-line and reordered roles keep their own evidence",()=>{
+  const master = "**Acme Ltd**\nBackend Engineer\n2022 – 2024"+body+"\nBeta\nBackend Engineer, 2022 – 2024\n- Used Rust.";
+  const out = "2022-2024 | Acme Ltd | Developer"+body+"\n- Used Rust.\nBackend Engineer | Beta\n- Used Rust.\n- Used SQL.";
+  assert.equal(anchored(master,out).experience,"2022-2024 | Acme Ltd | Developer"+body+"\nBackend Engineer | Beta\n- Used Rust.");
+});
+test("unmatched headers fall back within the section and formatted project names stay isolated",()=>{
+  const master = "Acme 2024"+body+"\nProjects\n**Data-Lab**\n- Used SQL.\nBeacon\n- Used Rust.";
+  const out = "Unknown role"+body;
+  const r = anchored(master,out,{0:["Used SQL.","Built Rust code."],2:["Used Rust."]});
+  assert.equal(r.experience,out);
+  assert.deepEqual(r.projects,{0:["Used SQL."],2:["Used Rust."]});
+});

@@ -106,46 +106,96 @@ export function broaderTerms(source: string) {
       : namesRequirement(source,s)) ? [...terms] : []);
 }
 
+const key = (s:string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu,"");
+const bullet = /^\s*[-•*]\s+/;
+
+// Keep adjacent header lines together even when the dates come first.
+function jobBlocks(text:string) {
+  const blocks: {header:string[], lines:string[]}[] = [];
+  for (const line of text.split("\n")) {
+    let current = blocks.at(-1);
+    if (!current || (current.lines.length && line.trim() && !bullet.test(line))) {
+      current = {header:[],lines:[]};
+      blocks.push(current);
+    }
+    (bullet.test(line) || current.lines.length ? current.lines : current.header).push(line);
+  }
+  return blocks;
+}
+
+function roleScore(header:string, master:string) {
+  if (key(header) === key(master)) return 4;
+  const dates = (s:string) => s.match(/\b(?:19|20)\d\d\b|present/gi)?.join("").toLowerCase();
+  const parts = header.replace(/\*\*/g,"").replace(/\b(?:(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+)?(?:19|20)\d\d\b|\bpresent\b/gi,"|").split(/[|,\t\n]|\s+[-–—]\s+|\s+at\s+/i)
+    .map(p=>p.trim()).filter(p=>key(p));
+  const words = (s:string) => " "+s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu," ").trim()+" ";
+  const shared = parts.filter(p=>words(master).includes(words(p)));
+  const sameDates = dates(header) && dates(header) === dates(master);
+  // A shared title and dates alone cannot identify an employer.
+  const title = /\b(engineer|developer|manager|analyst|consultant|designer|intern|lead|assistant|architect|scientist|director|officer|specialist)\b/i;
+  if (!shared.some(p=>!title.test(p))) return 0;
+  return shared.length >= 2 || sameDates ? shared.length + Number(!!sameDates) : 0;
+}
+
 export function anchor(cv:string, registry:ClaimsRegistry|null, terms:string[], names:string[], sections:RepairSections, pool=""):RepairSections {
   const normalized = cv.split(/\r?\n/).map(line=>{
-    if (/^(?:(?:personal|selected|key|side) )?projects:?$/i.test(line.trim())) return "PROJECTS";
-    return names.some(n=>skillKey(n)===skillKey(line)) ? "\n"+line : line;
+    if (/^(?:(?:personal|selected|key|side) )?projects:?$/i.test(line.replace(/\*\*/g,"").trim())) return "PROJECTS";
+    return names.some(n=>key(n)===key(line)) ? "\n"+line : line;
   }).join("\n");
   const facts = projectFacts(normalized,pool);
   // Short unadorned titles can look like section headings to the general parser.
   const projectLines = normalized.split(/^PROJECTS$/m)[1]?.split("\n") ?? [];
   let owner = "";
   for (const line of projectLines) {
-    const title = names.find(n=>n && skillKey(n)===skillKey(line));
+    const title = names.find(n=>n && key(n)===key(line));
     if (title) { owner=title; continue; }
-    if (!owner || !/^\s*[-•*]/.test(line)) continue;
-    let entry = facts.projects.find(p=>skillKey(p.name)===skillKey(owner));
+    if (!line.trim()) continue;
+    if (!bullet.test(line)) { owner=""; continue; }
+    if (!owner) continue;
+    let entry = facts.projects.find(p=>key(p.name)===key(owner));
     if (!entry) { entry={name:owner,text:""}; facts.projects.push(entry); }
     entry.text+="\n"+line;
   }
-  const roles = parseMasterExperience(normalized.split(/^PROJECTS$/m)[0]);
+  const work = normalized.replace(/\*\*/g,"").split(/^\s*(?:work |professional |employment )?(?:experience|employment history|work history):?\s*$/im)[1]
+    ?.split(/^\s*(?:PROJECTS|education|(?:technical )?skills|certifications|interests):?\s*$/im)[0] ?? "";
+  const marked = jobBlocks(work).filter(b=>b.lines.length).map(b=>({
+    header:b.header.filter(l=>l.trim()).slice(-3).join("\n"),
+    lines:b.lines.filter(l=>bullet.test(l))
+  }));
+  const roles = marked.length ? marked : parseMasterExperience(normalized).map(r=>({
+    header:r.header, lines:r.bullets.map(b=>"- "+b.text)
+  }));
+  const paid = roles.map(r=>r.lines.join("\n")).join("\n") || facts.paidWork;
+  const allProjects = facts.projects.map(p=>p.text).join("\n");
   const manual = registry?.skills.filter(s=>s.manual || s.level==="familiar").map(s=>s.name) ?? [];
   const watched = [...new Set([...terms,...manual])];
   const supportedBy = (source:string) => {
     const allowed = new Set(supported(source,null,watched));
     return (line:string) => watched.every(t=>allowed.has(t) || !namesRequirement(line,t));
   };
-  const summary = sections.summary.split(/(?<=[.!?])\s+/).filter(supportedBy(facts.paidWork+"\n"+facts.projects.map(p=>p.text).join("\n"))).join(" ");
-  let accepts = supportedBy("");
-  const experience = sections.experience.split("\n").filter(line=>{
-    if (!/^\s*[-•*]\s+/.test(line)) {
-      const role = roles.find(r=>skillKey(r.header)===skillKey(line.replace(/\*\*/g,"")));
-      if (line.trim()) accepts = supportedBy(role?.bullets.map(b=>b.text).join("\n") ?? "");
-      return true;
-    }
-    return accepts(line);
+  const summary = sections.summary.split(/(?<=[.!?])\s+/).filter(supportedBy(paid+"\n"+allProjects)).join(" ");
+  const experience = jobBlocks(sections.experience).flatMap(({header,lines})=>{
+    const label = header.filter(l=>l.trim()).slice(-3).join("\n");
+    const scores = roles.map(r=>roleScore(label,r.header));
+    const best = Math.max(0,...scores);
+    const matches = roles.filter((_,i)=>best && scores[i]===best);
+    const own = matches.length===1 ? matches[0].lines : undefined;
+    const source = own?.join("\n") || paid;
+    if (!source) return [...header,...lines];
+    const accepts = supportedBy(source);
+    const kept = lines.filter(l=>!bullet.test(l) || accepts(l));
+    // Replace rejected transfers with unused original bullets before claimRepair.
+    const originals = own?.filter(l=>!kept.some(k=>key(k)===key(l))) ?? [];
+    return [...header,...kept,...originals.slice(0,lines.length-kept.length)];
   }).join("\n");
   const projects: Record<string,string[]> = {};
   for (const [id,bullets] of Object.entries(sections.projects)) {
     const name = names[Number(id)];
-    const own = facts.projects.find(p=>name && skillKey(p.name)===skillKey(name));
+    const matches = facts.projects.filter(p=>name && key(p.name)===key(name));
+    const own = matches.length===1 ? matches[0] : undefined;
     const other = facts.projects.filter(p=>p!==own); // Never borrow another project's bullet.
-    const allowed = supportedBy(own?.text ?? "");
+    if (!own) { projects[id] = allProjects ? bullets.filter(supportedBy(allProjects)) : bullets; continue; }
+    const allowed = supportedBy(own.text);
     projects[id] = bullets.filter(b=>allowed(b) && !other.some(p=>p.text.toLowerCase().includes(b.toLowerCase()) && !own?.text.toLowerCase().includes(b.toLowerCase())));
   }
   return {...sections,summary,experience,projects};
