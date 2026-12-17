@@ -19,7 +19,7 @@ const MAX_URLS_PER_REQUEST = 50;
 import { availableFeed, feedSlots, selectBatch } from "@/lib/agent/feedStore";
 import type { SignedIn } from "@/lib/routeAuth";
 import { readOutcomes } from "@/lib/agent/outcomes";
-import { needsCheck, readControls, updateControls } from "@/lib/agent/controls";
+import { claimRetry, needsCheck, readControls, updateControls } from "@/lib/agent/controls";
 
 async function dailyFeed({ supabase, userId }: SignedIn) {
   const policy = await readControls(supabase, userId);
@@ -346,6 +346,7 @@ export async function PATCH(req: NextRequest) {
     }
     if (!id) return NextResponse.json({ error: "Missing job id" }, { status: 400 });
     let retryStatus: string | undefined;
+    let stale: { claimed_at: string | null; heartbeat_at: string | null } | undefined;
     let patch: Record<string, unknown>;
     if (action === "cancel") {
       patch = { status: "cancelled" };
@@ -354,19 +355,24 @@ export async function PATCH(req: NextRequest) {
       // put back on the queue by a plain retry — that would send the master CV.
       const { data: held } = await supabase
         .from("apply_jobs")
-        .select("id, job_url, ats, status, company, role")
+        .select("id, job_url, ats, status, company, role, claimed_at, heartbeat_at, confirmation_url")
         .eq("id", id)
         .eq("user_id", userId)
         .maybeSingle();
-      if (!held || !["failed","needs_human","needs_review","cancelled","dry_run_done"].includes(held.status))
+      const decision = held && claimRetry(held, body.checked === true);
+      if (!held || held.confirmation_url || decision === "live" ||
+          (!decision && !["failed","needs_human","needs_review","cancelled","dry_run_done"].includes(held.status)))
         return NextResponse.json({ error: "Cannot retry this job." }, { status: 409 });
+      if (decision === "check")
+        return NextResponse.json({ error: "Check your email before retrying" }, { status: 409 });
+      if (decision === "retry") stale = held;
       retryStatus = held.status;
       const { data: prior } = await supabase.from("apply_events").select("step,data")
         .eq("user_id", userId).eq("job_id", id)
         .in("step", ["extension", "submit_unconfirmed", "captcha_after_submit"])
         .order("ts", { ascending: false }).limit(1).maybeSingle().throwOnError();
       if (prior?.data?.status === "submitted") return invalidBody();
-      if (needsCheck(prior?.step, prior?.data?.status)) {
+      if (!stale && needsCheck(prior?.step, prior?.data?.status)) {
         if (body.checked !== true)
           return NextResponse.json({ error: "Check your email before retrying" }, { status: 409 });
         await supabase.from("apply_events").insert({ user_id: userId, job_id: id,
@@ -430,14 +436,29 @@ export async function PATCH(req: NextRequest) {
     const update = supabase
       .from("apply_jobs")
       .update(patch)
-      .not("status","in","(submitted,processing,claimed)")
       .eq("id", id)
       .eq("user_id", userId);
     if (retryStatus) update.eq("status", retryStatus);
+    if (stale) {
+      // Compare both timestamps atomically with the status. Never clear a refreshed lease.
+      for (const column of ["claimed_at", "heartbeat_at"] as const) {
+        const value = stale[column];
+        if (value === null) update.is(column, null);
+        else update.eq(column, value);
+      }
+      update.is("confirmation_url", null);
+    } else {
+      update.not("status", "in", "(submitted,processing,claimed)");
+    }
     const { data, error } = await update.select().maybeSingle();
     if (error) {
       console.error("agent jobs patch error:", error.message);
       return NextResponse.json({ error: "Failed to update job" }, { status: 500 });
+    }
+    if (stale) {
+      if (!data) return NextResponse.json({ error: "Job activity changed. Refresh the queue." }, { status: 409 });
+      await supabase.from("apply_events").insert({ user_id: userId, job_id: id,
+        step: "retry_checked", message: "Email checked before retrying an inactive job" }).throwOnError();
     }
     if (!data) return NextResponse.json({ error: "Job not found" }, { status: 404 });
     return NextResponse.json({ job: data });
