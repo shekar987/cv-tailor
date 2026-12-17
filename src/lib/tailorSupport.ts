@@ -135,11 +135,58 @@ function roleScore(header:string, master:string) {
   return shared.length >= 2 || sameDates ? shared.length + Number(!!sameDates) : 0;
 }
 
+// Keep unknown layouts available as a last resort without treating a
+// skills list, qualification or personal statement as work evidence.
+function anchorSources(cv:string, names:string[]) {
+  const parts = { work:[] as string[], projects:[] as string[], profile:[] as string[], other:[] as string[] };
+  let section: keyof typeof parts | "skip" = "other";
+  for (const raw of cv.split(/\r?\n/)) {
+    const line = raw.replace(/\*\*/g,"").trim();
+    const heading = line.replace(/:$/,"").trim();
+    if (/^(?:(?:work|professional|employment|relevant) )?experience$|^(?:work|employment|employment history|work history|career(?: history)?|professional background|roles|placements?(?: and work)?|internships?)$/i.test(heading)) {
+      section="work";
+      continue;
+    }
+    if (/^(?:(?:personal|selected|key|side) )?projects?$|^(?:side builds|portfolio)$/i.test(heading)) {
+      section="projects";
+      continue;
+    }
+    const profile = /^(?:(?:professional|career|personal) )?(?:summary|profile|objective|about me)(?:\s*:\s*(.*)|$)/i.exec(line);
+    if (profile) {
+      section="profile";
+      if (profile[1]) parts.profile.push(profile[1]);
+      continue;
+    }
+    if (/^(?:(?:technical|key|core|professional|soft|hard) )?(?:skills|technologies|tools|competencies|technical stack|tech stack|education|academic background|qualifications|certifications?|interests|(?:currently )?(?:learning|studying))\s*(?::|$)/i.test(line)) {
+      section="skip";
+      continue;
+    }
+    // A dated job can follow a profile or skills list with no work heading.
+    if (section!=="projects" && !bullet.test(line) && /\b(?:19|20)\d\d\b/.test(line) &&
+        (/\|.*\|/.test(line) || /\b(?:engineer|developer|analyst|manager|intern|consultant)\b/i.test(line)) &&
+        !/\b(?:degree|university|bsc|msc|phd)\b/i.test(line)) section="work";
+    if (section==="skip" || learningText(line)) continue;
+    if (section==="projects") {
+      const [label] = line.split(/:\s+/);
+      const name = names.find(n=>n && key(n)===key(label));
+      if (name) {
+        parts.projects.push("",line);
+        continue;
+      }
+    }
+    parts[section].push(raw);
+  }
+  return {
+    work:parts.work.join("\n").replace(/\*\*/g,""),
+    projects:parts.projects.join("\n"),
+    profile:parts.profile.map(l=>l.replace(bullet,"").trim()).filter(Boolean).join(" "),
+    other:parts.other.join("\n")
+  };
+}
+
 export function anchor(cv:string, registry:ClaimsRegistry|null, terms:string[], names:string[], sections:RepairSections, pool=""):RepairSections {
-  const normalized = cv.split(/\r?\n/).map(line=>{
-    if (/^(?:(?:personal|selected|key|side) )?projects:?$/i.test(line.replace(/\*\*/g,"").trim())) return "PROJECTS";
-    return names.some(n=>key(n)===key(line)) ? "\n"+line : line;
-  }).join("\n");
+  const sources = anchorSources(cv,names);
+  const normalized = "EXPERIENCE\n"+sources.work+"\nPROJECTS\n"+sources.projects;
   const facts = projectFacts(normalized,pool);
   // Short unadorned titles can look like section headings to the general parser.
   const projectLines = normalized.split(/^PROJECTS$/m)[1]?.split("\n") ?? [];
@@ -149,10 +196,21 @@ export function anchor(cv:string, registry:ClaimsRegistry|null, terms:string[], 
   let owner = "";
   for (const line of projectLines) {
     const heading = line.replace(/\*\*/g,"").trim();
-    const label = heading.split(/\s[—–|·]\s|\s\(|\s{2,}/)[0];
+    const [prefix,...detail] = heading.split(/:\s+/);
+    const label = prefix.split(/\s[—–|·]\s|\s\(|\s{2,}/)[0];
     const title = names.find(n=>n && key(n)===key(heading))
       ?? names.find(n=>n && key(n)===key(label));
-    if (title) { owner=title; continue; }
+    if (title) {
+      owner=title;
+      // Inline descriptions support claims but are not original bullets.
+      if (detail.length) {
+        const entry = facts.projects.find(p=>key(p.name)===key(owner));
+        const text = detail.join(": ");
+        if (entry) entry.text+="\n"+text;
+        else facts.projects.push({name:owner,text});
+      }
+      continue;
+    }
     if (!line.trim()) continue;
     if (!BULLET_RE.test(heading)) { owner=""; continue; }
     if (!owner) continue;
@@ -165,8 +223,7 @@ export function anchor(cv:string, registry:ClaimsRegistry|null, terms:string[], 
     if (!entry) { entry={name:owner,text:""}; facts.projects.push(entry); }
     entry.text+="\n"+line;
   }
-  const work = normalized.replace(/\*\*/g,"").split(/^\s*(?:work |professional |employment )?(?:experience|employment history|work history):?\s*$/im)[1]
-    ?.split(/^\s*(?:PROJECTS|education|(?:technical )?skills|certifications|interests):?\s*$/im)[0] ?? "";
+  const work = sources.work;
   const marked = jobBlocks(work).filter(b=>b.lines.length).map(b=>({
     header:b.header.filter(l=>l.trim()).slice(-3).join("\n"),
     lines:b.lines.filter(l=>bullet.test(l))
@@ -176,20 +233,42 @@ export function anchor(cv:string, registry:ClaimsRegistry|null, terms:string[], 
   }));
   const paid = roles.map(r=>r.lines.join("\n")).join("\n") || facts.paidWork;
   const allProjects = facts.projects.map(p=>p.text).join("\n");
+  const fallback = paid.trim() || allProjects.trim() ? "" : [sources.other,work,sources.projects].join("\n");
   const manual = registry?.skills.filter(s=>s.manual || s.level==="familiar").map(s=>s.name) ?? [];
   const watched = [...new Set([...terms,...manual])];
   const supportedBy = (source:string) => {
     const allowed = new Set(source.trim() ? supported(source,null,watched) : []);
     return (line:string) => watched.every(t=>allowed.has(t) || !namesRequirement(line,t));
   };
-  const summary = sections.summary.split(/(?<=[.!?])\s+/).filter(supportedBy(paid+"\n"+allProjects)).join(" ");
+  const evidence = [paid,allProjects,fallback].join("\n");
+  const acceptsSummary = supportedBy(evidence);
+  const sentences = sections.summary.trim().split(/(?<=[.!?])\s+/).filter(Boolean);
+  let summary = sentences.filter(acceptsSummary).join(" ");
+  if (!summary) {
+    summary = sources.profile;
+    // A rejected qualifier can leave a complete role description.
+    for (const sentence of sentences) {
+      if (summary) break;
+      const role = sentence.match(/^(.+?\b(?:engineer|developer|analyst|manager|consultant|designer|graduate|specialist))\s+(?:with|using|experienced in|specialising in)\b/i)?.[1];
+      if (role && acceptsSummary(role)) summary = role+".";
+    }
+    if (!summary) {
+      const original = evidence.split("\n").find(l=>bullet.test(l) && acceptsSummary(l));
+      const prose = evidence.split("\n").find(l=>/\w+\s+\w+/.test(l) &&
+        !/@|https?:|www\.|\d[\d ()+-]{7,}/i.test(l) && acceptsSummary(l));
+      const line = original || prose || roles[0]?.header.split(/[|,\n]/)[0];
+      if (line) summary = line.replace(bullet,"").trim().replace(/([^.!?])$/,"$1.");
+      // With no usable prose, refer to the CV without asserting a skill.
+      if (!summary) summary = "Please see my CV for details.";
+    }
+  }
   const experience = jobBlocks(sections.experience).flatMap(({header,lines})=>{
     const label = header.filter(l=>l.trim()).slice(-3).join("\n");
     const scores = roles.map(r=>roleScore(label,r.header));
     const best = Math.max(0,...scores);
     const matches = roles.filter((_,i)=>best && scores[i]===best);
     const own = matches.length===1 ? matches[0].lines : undefined;
-    const source = own?.join("\n") || paid;
+    const source = own?.join("\n") || paid || fallback;
     const accepts = supportedBy(source);
     const kept = lines.filter(l=>!bullet.test(l) || accepts(l));
     // Replace rejected transfers with unused original bullets before claimRepair.
@@ -202,7 +281,7 @@ export function anchor(cv:string, registry:ClaimsRegistry|null, terms:string[], 
     const matches = facts.projects.filter(p=>name && key(p.name)===key(name));
     const own = matches.length===1 ? matches[0] : undefined;
     const other = facts.projects.filter(p=>p!==own); // Never borrow another project's bullet.
-    const allowed = supportedBy(own?.text ?? allProjects);
+    const allowed = supportedBy(own?.text ?? (allProjects || fallback));
     const kept = bullets.filter(b=>allowed(b) && (!own || !other.some(p=>
       p.text.toLowerCase().includes(b.toLowerCase()) && !own.text.toLowerCase().includes(b.toLowerCase()))));
     projects[id] = bullets.length && !kept.length && name

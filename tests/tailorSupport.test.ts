@@ -143,3 +143,55 @@ test("a job without source bullets cannot restore rejected claims",()=>{
   const r = support.anchor("Experience\n"+header,null,["React"],[],{...draft,experience:header+"\n- Used React."});
   assert.equal(r.experience,header);
 });
+
+const roleHeader = "Backend Engineer | Acme | 2022 – 2024";
+const historyText = roleHeader+"\n- Built 12 REST APIs in Python\n- Tuned SQL queries\n- Mentored juniors";
+const evidenceTerms = ["Python","SQL","REST","mentored juniors","React","Kubernetes"];
+const intro = "Backend engineer with Python.";
+for (const heading of ["Relevant Experience","Career History","Professional Background","Roles","**Career**","Placements and work","","Recent highlights"]) {
+  test("work and summary survive under "+(heading || "no heading"),()=>{
+    const master = [heading,historyText].filter(Boolean).join("\n");
+    const result = support.anchor(master,null,evidenceTerms,[],{
+      ...draft,experience:historyText+"\n- Used Kubernetes.",summary:intro+" Used Kubernetes."
+    });
+    assert.equal(result.experience,historyText);
+    assert.equal(result.summary,intro);
+  });
+}
+test("Work and Side builds retain separate job and inline project evidence",()=>{
+  const master = "Work\nAcme — Engineer, 2022 to 2024\n• Built Python APIs\nSide builds\nJobhuntz: Next.js app with React";
+  const experience = "Engineer | Acme | 2022 – 2024\n- Built Python APIs.";
+  const r = support.anchor(master,null,evidenceTerms,["Jobhuntz"],{
+    ...draft,experience:experience+"\n- Built a React app.",projects:{0:["Built a React app.","Used Kubernetes."]}
+  });
+  assert.equal(r.experience,experience);
+  assert.deepEqual(r.projects[0],["Built a React app."]);
+});
+for (const excluded of ["Summary","Technical Skills","Education","Currently learning"]) {
+  test("fallback excludes "+excluded,()=>{
+    const master = "Highlights\n- Built Python APIs.\n"+excluded+"\n- Used React.";
+    const r = support.anchor(master,null,evidenceTerms,[],{...draft,summary:intro+" Used React.",experience:"- Used Python.\n- Used React."});
+    assert.equal(r.summary,intro);
+    assert.equal(r.experience,"- Used Python.");
+  });
+}
+for (const [master,summary,expected] of [
+  ["Profile\nSoftware engineer based in Leeds.\nRoles\n"+historyText,"Used Kubernetes.","Software engineer based in Leeds."],
+  [historyText,"Backend engineer with Kubernetes.","Backend engineer."],
+  [historyText,"Used Kubernetes.","Built 12 REST APIs in Python."]
+]) {
+  test("rebuild rejected summary as "+expected,()=>{
+    const r = support.anchor(master,null,evidenceTerms,[],{...draft,summary});
+    assert.equal(r.summary,expected);
+  });
+}
+
+test("an unsupported summary cannot leave a skills-only CV blank or invent experience",()=>{
+  const r = support.anchor("Skills: SQL",null,evidenceTerms,[],{...draft,summary:"Used Kubernetes."});
+  assert.ok(r.summary.trim());
+  assert.doesNotMatch(r.summary,/Kubernetes|Used SQL/i);
+});
+test("unlabelled work prose supports a summary without copying contact details",()=>{
+  const r = support.anchor("alex@example.org\nBuilt APIs in Python.",null,evidenceTerms,[],{...draft,summary:"Used Kubernetes."});
+  assert.equal(r.summary,"Built APIs in Python.");
+});
