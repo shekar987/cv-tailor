@@ -215,6 +215,7 @@ export async function GET() {
       .eq("user_id", userId)
       .order("ts", { ascending: false })
       .limit(1000);
+    const results = new Map<string,unknown>();
     const lastEvent = new Map<string, unknown>();
     const observer = new Map<string, unknown>();
     const fitGate = new Map<string, unknown>();
@@ -222,6 +223,7 @@ export async function GET() {
     const tailoredCv = new Map<string, unknown>();
     for (const e of events ?? []) {
       const jid = e.job_id as string;
+      if(e.step==="extension" && !results.has(jid)) results.set(jid,e.data);
       if (!lastEvent.has(jid)) {
         // The "last event" column shouldn't carry the big observer payload.
         lastEvent.set(jid, { ts: e.ts, level: e.level, step: e.step, message: e.message });
@@ -265,6 +267,7 @@ export async function GET() {
 
     const withEvents = (jobs ?? []).map((j) => ({
       ...j,
+      extension: results.get(j.id) ?? null,
       last_event: lastEvent.get(j.id as string) ?? null,
       observer: observer.get(j.id as string) ?? null,
       fit_gate: fitGate.get(j.id as string) ?? null,
@@ -362,6 +365,7 @@ export async function PATCH(req: NextRequest) {
     const { data, error } = await supabase
       .from("apply_jobs")
       .update(patch)
+      .not("status","in","(submitted,processing,claimed)")
       .eq("id", id)
       .eq("user_id", userId)
       .select()

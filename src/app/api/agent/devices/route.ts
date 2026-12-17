@@ -77,7 +77,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Failed to create device" }, { status: 500 });
     }
     // The ONE time the plaintext token leaves the server.
-    return NextResponse.json({ device: data, token });
+    return NextResponse.json({ device: data, deviceId:data.id, userId, token }, {headers:{"Cache-Control":"no-store"}});
   } catch (err) {
     console.error("POST /api/agent/devices error:", err instanceof Error ? err.message : "unknown");
     return NextResponse.json({ error: "Internal error" }, { status: 500 });
