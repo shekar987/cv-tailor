@@ -1,6 +1,9 @@
 import { learningText, namesRequirement, skillKey, type ClaimsRegistry } from "./claims.ts";
 import { impliedSkills } from "./defensibleSkills.ts";
-import { addToolItem, parseSkillsBlock, toolItems } from "./skillsLines.ts";
+import { projectFacts } from "./evidenceMap.ts";
+import { parseMasterExperience } from "./bulletIds.ts";
+import type { RepairSections } from "./claimRepair.ts";
+import { keepToolItems, addToolItem, parseSkillsBlock, toolItems } from "./skillsLines.ts";
 import { SKILLS_SHAPE } from "./formatStyles/ids.ts";
 
 export function jobTerms(input: unknown): string[] {
@@ -28,6 +31,11 @@ export function supported(cv: string, registry: ClaimsRegistry | null, terms: st
 export function placeSkills(text: string, terms: string[], grouped: boolean) {
   const shape = grouped ? SKILLS_SHAPE.careerset : SKILLS_SHAPE.ukji;
   let out = text;
+  const original = parseSkillsBlock(text,shape);
+  if (grouped && toolItems(original).some(i=>/^sql$/i.test(i))) {
+    out = keepToolItems(original,new Set(toolItems(original).filter(i=>!/^sql$/i.test(i))));
+    terms = ["SQL",...terms.filter(t=>!/^sql$/i.test(t))];
+  }
   if (terms.length && !parseSkillsBlock(out,shape).header) out = (out.trimEnd()+"\nTechnical Tools: ").trimStart();
   for (const t of terms) {
     const block = parseSkillsBlock(out,shape);
@@ -96,4 +104,49 @@ export function broaderTerms(source: string) {
     ["Word","Excel","Teams"].includes(s)
       ? new RegExp("\\b"+s+"\\b").test(source) || namesRequirement(source,"Microsoft "+s)
       : namesRequirement(source,s)) ? [...terms] : []);
+}
+
+export function anchor(cv:string, registry:ClaimsRegistry|null, terms:string[], names:string[], sections:RepairSections, pool=""):RepairSections {
+  const normalized = cv.split(/\r?\n/).map(line=>{
+    if (/^(?:(?:personal|selected|key|side) )?projects:?$/i.test(line.trim())) return "PROJECTS";
+    return names.some(n=>skillKey(n)===skillKey(line)) ? "\n"+line : line;
+  }).join("\n");
+  const facts = projectFacts(normalized,pool);
+  // Short unadorned titles can look like section headings to the general parser.
+  const projectLines = normalized.split(/^PROJECTS$/m)[1]?.split("\n") ?? [];
+  let owner = "";
+  for (const line of projectLines) {
+    const title = names.find(n=>n && skillKey(n)===skillKey(line));
+    if (title) { owner=title; continue; }
+    if (!owner || !/^\s*[-•*]/.test(line)) continue;
+    let entry = facts.projects.find(p=>skillKey(p.name)===skillKey(owner));
+    if (!entry) { entry={name:owner,text:""}; facts.projects.push(entry); }
+    entry.text+="\n"+line;
+  }
+  const roles = parseMasterExperience(normalized.split(/^PROJECTS$/m)[0]);
+  const manual = registry?.skills.filter(s=>s.manual || s.level==="familiar").map(s=>s.name) ?? [];
+  const watched = [...new Set([...terms,...manual])];
+  const supportedBy = (source:string) => {
+    const allowed = new Set(supported(source,null,watched));
+    return (line:string) => watched.every(t=>allowed.has(t) || !namesRequirement(line,t));
+  };
+  const summary = sections.summary.split(/(?<=[.!?])\s+/).filter(supportedBy(facts.paidWork+"\n"+facts.projects.map(p=>p.text).join("\n"))).join(" ");
+  let accepts = supportedBy("");
+  const experience = sections.experience.split("\n").filter(line=>{
+    if (!/^\s*[-•*]\s+/.test(line)) {
+      const role = roles.find(r=>skillKey(r.header)===skillKey(line.replace(/\*\*/g,"")));
+      if (line.trim()) accepts = supportedBy(role?.bullets.map(b=>b.text).join("\n") ?? "");
+      return true;
+    }
+    return accepts(line);
+  }).join("\n");
+  const projects: Record<string,string[]> = {};
+  for (const [id,bullets] of Object.entries(sections.projects)) {
+    const name = names[Number(id)];
+    const own = facts.projects.find(p=>name && skillKey(p.name)===skillKey(name));
+    const other = facts.projects.filter(p=>p!==own); // Never borrow another project's bullet.
+    const allowed = supportedBy(own?.text ?? "");
+    projects[id] = bullets.filter(b=>allowed(b) && !other.some(p=>p.text.toLowerCase().includes(b.toLowerCase()) && !own?.text.toLowerCase().includes(b.toLowerCase())));
+  }
+  return {...sections,summary,experience,projects};
 }

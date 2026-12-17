@@ -1476,7 +1476,7 @@ export default function Home() {
             originalBullets: p.originalBullets ?? [],
             label: (p as { label?: string }).label,
           })),
-          keywords: (gateAnalysis as { top_15_ats_keywords?: string[] } | null)?.top_15_ats_keywords ?? [],
+          claims, keywords: jobTerms(gateAnalysis),
         }),
       });
       const data = await res.json().catch(() => ({}));

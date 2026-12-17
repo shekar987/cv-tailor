@@ -250,8 +250,8 @@ function rankProjects(projects: Project[], kw: JdKeywords, maxProjects = 2): Pro
 function formatProjects(projects: Project[], kw: JdKeywords): Record<string, string[]> {
   const ranked = rankProjects(projects, kw);
   const result: Record<string, string[]> = {};
-  ranked.forEach((p, i) => {
-    result[String(i)] = (p.originalBullets ?? []).slice(0, 4);
+  ranked.forEach((p) => {
+    result[String(projects.indexOf(p))] = (p.originalBullets ?? []).slice(0, 4);
   });
   return result;
 }
