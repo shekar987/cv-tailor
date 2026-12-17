@@ -61,3 +61,18 @@ export function plainLetter(text: string, known: string[], selected: string[]) {
     .map(line=>line.replace(/^\s*\d+[.)]\s+(?:[^:]{1,65}:\s*)?/,""))
     .join("\n").replace(/\n{3,}/g,"\n\n").trim();
 }
+
+export const basicGroups = {
+  Office: ["Microsoft 365","Word","Excel","PowerPoint","Teams","Outlook","SharePoint"],
+  Engineering: ["Git","Linux","unit testing","debugging","code review","REST","SQL","HTML","CSS","OOP","data structures","algorithms","system design"],
+  "Ways of working": ["Agile","Scrum","documentation","stakeholder communication"],
+  AI: ["prompt engineering","AI agents","tool calling","MCP","AI coding tools"]
+};
+
+export function suggestedBasics(cv: string) {
+  const suggestions = supported(cv,null,Object.values(basicGroups).flat());
+  if (/\b(?:MSc|BSc|degree).*(?:computing|computer science|software)/i.test(cv))
+    suggestions.push("data structures","algorithms","OOP");
+  if (/\bprojects?\b/i.test(cv)) suggestions.push("Git","debugging","documentation");
+  return new Set(suggestions);
+}

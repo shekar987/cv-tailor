@@ -53,3 +53,8 @@ test("letter only names selected CV projects",()=>{
   const letter = support.plainLetter("Having read the job description, these are the four areas:\nI built Atlas.\nI built Beacon.",["Atlas","Beacon"],["Atlas"]);
   assert.equal(letter,"I built Atlas.");
 });
+
+test("MSc suggestions are opt-in",()=>{
+  assert.ok(support.suggestedBasics(cv).has("algorithms"));
+  assert.deepEqual(support.supported(cv,null,["algorithms"]),[]);
+});
