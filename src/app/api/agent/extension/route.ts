@@ -10,7 +10,7 @@ import { createHash } from "node:crypto";
 import type { ApplyStatus } from "../../../../../extension/src/lib/types";
 import { boardOf, queueState } from "@/lib/agent/oneClick";
 
-import { readControls } from "@/lib/agent/controls";
+import { claimRetry, readControls } from "@/lib/agent/controls";
 
 const reply = NextResponse.json;
 const conflict = (error: string) => reply({ error }, { status: 409 });
@@ -113,6 +113,7 @@ export async function POST(req: NextRequest) {
           status: "processing",
           claimed_by: device.id,
           claimed_at: new Date().toISOString(),
+          heartbeat_at: null,
           attempts: job.attempts + 1,
           last_error: null,
         })
@@ -132,7 +133,7 @@ export async function POST(req: NextRequest) {
     if (job.claimed_by !== device.id) return conflict("This device no longer holds the job.");
     if (action === "active") {
       const policy = await readControls(db, userId);
-      return reply({ ok: job.status === "processing" && policy.active });
+      return reply({ ok: job.status === "processing" && claimRetry(job, false) === "live" && policy.active });
     }
     if (action === "file" && job.status === "processing") {
       const file = await download(body.letter ? cv.letterPath : cv.cvPath);

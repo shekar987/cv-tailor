@@ -17,7 +17,7 @@ import { workerPresence } from "@/lib/agent/deviceStatus";
 import { formatDate } from "@/lib/formatDate";
 import { FieldsDrawer, type ObserverData } from "./FieldsDrawer";
 
-import { eventLabel, needsCheck } from "@/lib/agent/controls";
+import { claimExpiry, claimRetry, eventLabel, needsCheck } from "@/lib/agent/controls";
 
 const PAGE_TAGLINE = "Ready jobs have a tailored CV. Review anything that needs your answer here.";
 
@@ -53,6 +53,8 @@ type Job = {
   status: string;
   mode: "dry_run" | "submit";
   attempts: number;
+  claimed_at?: string | null;
+  heartbeat_at?: string | null;
   last_error: string | null;
   confirmation_url: string | null;
   application_id?: string | null;
@@ -271,6 +273,15 @@ export default function AgentPage() {
     };
   }, []);
 
+  // Refresh capacity when the next inactive claim expires, even without a realtime event.
+  useEffect(() => {
+    const now = Date.now();
+    const next = Math.min(...(jobs ?? []).map(job => claimExpiry(job) ?? 0).filter(expiry => expiry > now));
+    if (!Number.isFinite(next)) return;
+    const timer = setTimeout(() => void loadJobsRef.current(), next - now + 1000);
+    return () => clearTimeout(timer);
+  }, [jobs]);
+
   // Tick the clock and re-read devices every 15s. last_seen_at is only written
   // while the worker is running (it bumps it on every poll), so nothing pushes
   // an update when it stops — this timer is what flips the pill to "offline".
@@ -371,7 +382,7 @@ export default function AgentPage() {
   }
 
   async function retry(job: Job) {
-    const checked = needsCheck(job.last_event?.step, job.extension?.status);
+    const checked = claimRetry(job, false) === "check" || needsCheck(job.last_event?.step, job.extension?.status);
     if (checked && !(await confirm({
       title: "Check your email before retrying",
       message: "The employer may already have your application. Only retry if you have checked.",
@@ -645,6 +656,7 @@ export default function AgentPage() {
                 </thead>
                 <tbody>
                   {boardRows.map((j) => {
+                    const stale = !j.confirmation_url && claimRetry(j, false, now) === "check";
                     const fieldsOpen = openFields.has(j.id);
                     const fieldCount = j.observer?.field_count ?? j.observer?.elements?.length ?? null;
                     return (
@@ -839,13 +851,13 @@ export default function AgentPage() {
                                   Cancel
                                 </button>
                               )}
-                            {j.extension?.status !== "needs_you" &&
+                            {(stale || (j.extension?.status !== "needs_you" &&
                               j.cv_hold?.kind !== "waiting" &&
                               (j.status === "failed" ||
                                 j.status === "cancelled" ||
                                 j.status === "dry_run_done" ||
                                 j.status === "needs_review" ||
-                                j.status === "needs_human") && (
+                                j.status === "needs_human"))) && (
                                 <button
                                   type="button"
                                   className="inlineLink"

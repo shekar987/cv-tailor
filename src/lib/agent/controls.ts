@@ -18,19 +18,36 @@ export function capacity(policy: ReturnType<typeof controls>, sent: number, pend
   };
 }
 
-export async function readControls(db: RouteSupabase, userId: string) {
+type Claim = { status: string; heartbeat_at?: string | null; claimed_at?: string | null };
+
+export function claimExpiry(job: Claim) {
+  if (job.status !== "claimed" && job.status !== "processing") return null;
+  // A resumed claim may still carry the previous attempt's heartbeat.
+  const last = Math.max(...[job.heartbeat_at, job.claimed_at]
+    .map(value => Date.parse(value ?? "")).filter(Number.isFinite));
+  return Number.isFinite(last) ? last + 2 * 3600000 : null;
+}
+
+export function claimRetry(job: Claim, checked: boolean, now = Date.now()) {
+  const expiry = claimExpiry(job);
+  if (expiry === null) return null;
+  if (expiry > now) return "live";
+  return checked ? "retry" : "check";
+}
+
+export async function readControls(db: RouteSupabase, userId: string, now = Date.now()) {
   const { data } = await db.from("user_settings").select("preferences")
     .eq("user_id", userId).maybeSingle().throwOnError();
   // heartbeat_at is stamped by update_job_status. Tracker edits can change updated_at.
   const today = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London" });
-  const since = new Date(Date.now() - 26 * 3600000).toISOString();
-  const { data: rows } = await db.from("apply_jobs").select("status,confirmation_url,heartbeat_at")
+  const since = new Date(now - 26 * 3600000).toISOString();
+  const { data: rows } = await db.from("apply_jobs").select("status,confirmation_url,heartbeat_at,claimed_at")
     .eq("user_id", userId)
     .or("status.in.(claimed,processing),and(status.eq.submitted,heartbeat_at.gte." + since + ")")
     .throwOnError();
   const sent = rows.filter(row => row.status === "submitted" && row.confirmation_url &&
-    today.format(new Date(row.heartbeat_at)) === today.format()).length;
-  return capacity(controls(data?.preferences ?? {}), sent, rows.filter(row => row.status !== "submitted").length);
+    today.format(new Date(row.heartbeat_at)) === today.format(now)).length;
+  return capacity(controls(data?.preferences ?? {}), sent, rows.filter(row => claimRetry(row, false, now) === "live").length);
 }
 
 const steps: Record<string, string> = {
