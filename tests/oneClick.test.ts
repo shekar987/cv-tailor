@@ -53,3 +53,12 @@ test("pick one form frame, never a shell or a second frame", async () => {
   assert.equal(formFrame([{frameId:0,result:0},{frameId:4,result:3},{frameId:6,result:2}]),4);
   assert.equal(formFrame([{frameId:0,result:0}]),undefined);
 });
+
+test("empty, HTML and wrong MIME downloads cannot be uploaded", async () => {
+  const { validPdf } = await import("../src/lib/agent/oneClick.ts");
+  const pdf = new TextEncoder().encode("%PDF-1.7\nbody\n%%EOF");
+  assert.equal(validPdf(pdf,"application/pdf"),true);
+  assert.equal(validPdf(pdf,"text/html"),false);
+  assert.equal(validPdf(new Uint8Array(),"application/pdf"),false);
+  assert.equal(validPdf(new TextEncoder().encode("<html>"),"application/pdf"),false);
+});

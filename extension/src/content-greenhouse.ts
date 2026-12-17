@@ -101,7 +101,22 @@ async function fill(job:JobApplyRequest){
   return {questions,manual:failed.length>0 || (!!questions[0] && manual(questions[0]))};
 }
 
-async function upload(_el:HTMLInputElement,_job:JobApplyRequest,_letter:boolean){return false;}
+async function upload(el:HTMLInputElement,job:JobApplyRequest,letter:boolean){
+  const name=letter?job.letterName:job.cvName;
+  const raw=letter?job.files?.letter:job.files?.cv;
+  if(!name || !raw) return false;
+  const file=new File([Uint8Array.from(atob(raw),c=>c.charCodeAt(0))],name,{type:"application/pdf"});
+  const data=new DataTransfer();
+  data.items.add(file);
+  el.files=data.files;
+  el.dispatchEvent(new Event("input",{bubbles:true}));
+  el.dispatchEvent(new Event("change",{bubbles:true}));
+  await wait(400);
+  const wrapper=el.closest(".field,.application-question,.question")??el.parentElement;
+  if(wrapper?.querySelector('[aria-invalid=true],.upload-error')) return false;
+  return (el.isConnected && el.files?.[0]?.name===name && el.files[0].size===file.size) ||
+    document.body.innerText.includes(name);
+}
 
 const context=globalThis as typeof globalThis & {jhInstalled?:boolean};
 if(!context.jhInstalled){

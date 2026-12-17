@@ -1,4 +1,4 @@
-import {boardOf,confirmation,formFrame,boards} from "../../src/lib/agent/oneClick.ts";
+import {validPdf,boardOf,confirmation,formFrame,boards} from "../../src/lib/agent/oneClick.ts";
 import {loadCredential,saveCredential,clearCredential,submitEnabled} from "./lib/storage.ts";
 import {request,report,flush} from "./lib/transport.ts";
 import type {JobApplyRequest,ApplyStatus,ExtCredential,SiteMessage} from "./lib/types.ts";
@@ -65,6 +65,17 @@ async function run(job:JobApplyRequest,cred:ExtCredential):Promise<ApplyStatus>{
   const frameId=await selectForm(tabId,jobUrl);
   if(frameId===undefined) return needs("Open the application form or sign in on the job tab");
   await chrome.scripting.executeScript({target:{tabId,frameIds:[frameId]},files:["content-greenhouse.js"]});
+  async function pdf(letter:boolean){
+    const res=await request(cred,jobId,"file",{letter});
+    const bytes=new Uint8Array(await res.arrayBuffer());
+    if(!validPdf(bytes,res.headers.get("content-type")??"")) throw Error("Invalid PDF");
+    let raw="";
+    for(let i=0;i<bytes.length;i+=8192) raw+=String.fromCharCode(...bytes.subarray(i,i+8192));
+    return btoa(raw);
+  }
+  try{
+    job.files={cv:await pdf(false),letter:job.letterName?await pdf(true):undefined};
+  }catch{return needs("Check the tailored PDF. It could not be downloaded.");}
   const send=(type:string)=>chrome.tabs.sendMessage(tabId,{type,job},{frameId});
   const filled=await send("JH_FILL");
   if(!filled?.questions) return needs("Check the form in the job tab");

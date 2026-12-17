@@ -55,6 +55,7 @@ export interface JobApplyRequest {
   jobId: string;
   jobUrl: string;
   userId: string;
+  files?: {cv:string;letter?:string};
   cvName: string;
   letterName?: string;
   cvLines: string[];

@@ -40,3 +40,8 @@ export function queueState(result:ApplyStatus, url:string) {
 export function formFrame(frames:{frameId:number;result:number}[]){
   return frames.filter(f=>f.result>0).sort((a,b)=>b.result-a.result)[0]?.frameId;
 }
+export function validPdf(bytes:Uint8Array,mime:string){
+  return /^application\/pdf(?:;|$)/i.test(mime) && bytes.length>10 &&
+    new TextDecoder().decode(bytes.slice(0,5))==="%PDF-" &&
+    new TextDecoder().decode(bytes.slice(-1024)).includes("%%EOF");
+}
