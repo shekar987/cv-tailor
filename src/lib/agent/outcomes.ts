@@ -1,3 +1,4 @@
+import { autoApplyStats } from "../autoApplyStats.ts";
 import { addDays, dayKey, DEFAULT_TIMEZONE } from "../planTime.ts";
 import { isFollowupDue } from "../tracker.ts";
 import type { RouteSupabase } from "../routeAuth";
@@ -35,5 +36,5 @@ export async function readOutcomes(db: RouteSupabase, userId: string) {
   const recent = confirmed.filter(row => onToday(row, today))
     .map(({ id, company_name, role, followup_date, date_applied }) =>
       ({ id, company_name, role, followup_date, due: date_applied !== today }));
-  return { recent };
+  return { recent, stats: autoApplyStats(confirmed, today) };
 }

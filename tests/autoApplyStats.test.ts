@@ -12,3 +12,15 @@ test("confirmed applications use the UK date and follow up seven days later", ()
   assert.ok(onToday({...row,status:"applied"},"2026-07-08"));
   assert.ok(!onToday({...row,status:"rejected"},"2026-07-08"));
 });
+
+const entry = {id:"1",status:"interview",role:"Junior Backend Developer",notes:"Auto-apply · strong · lever",date_applied:"2026-11-18"};
+test("30 UK calendar days, unique sends, rates per ten and separate groups", async () => {
+  const { autoApplyStats } = await import("../src/lib/autoApplyStats.ts");
+  const s = autoApplyStats([entry,entry,{...entry,id:"2",status:"rejected"},{...entry,id:"3",date_applied:"2026-11-17"},
+    {...entry,id:"4",date_applied:"2026-12-18"},{...entry,id:"5",status:"applied",notes:"Auto-apply · stretch · ashby"}],"2026-12-17");
+  assert.equal(s.total.sent,3);
+  assert.equal(s.byFit.strong.perTen.interviews,5);
+  assert.equal(s.byBoard.lever.perTen.rejections,5);
+  assert.equal(s.byFamily.backend.replies,2);
+  assert.equal(s.byFit.stretch.perTen.replies,0);
+});
