@@ -1,6 +1,7 @@
 "use client";
 
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { readyJobs } from "@/lib/agent/oneClick";
 import AppHeader from "@/components/ui/AppHeader";
 import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
@@ -390,6 +391,28 @@ export default function AgentPage() {
   }
 
   const loading = jobs === null && !error;
+  const [applying,setApplying] = useState(false);
+  const ready = readyJobs(jobs ?? []);
+  async function applyJobs(batch: Job[]) {
+    if (!extId || !extConnected || applying) return;
+    setApplying(true);
+    setError(null);
+    try {
+      for (const row of batch.slice(0,10)) {
+        const response = await fetch("/api/agent/extension", {
+          method:"POST",headers:{"Content-Type":"application/json"},
+          body:JSON.stringify({action:"prepare",jobId:row.id})
+        });
+        const job = await response.json();
+        if (!response.ok) throw new Error(job.error);
+        const result = await chrome.runtime.sendMessage(extId,{type:"JH_APPLY",job});
+        if (!result?.ok) throw new Error(result?.error || "Reconnect the extension.");
+        await loadJobs();
+      }
+    } catch(e) { setError(e instanceof Error ? e.message : "Could not fill the form."); }
+    finally { setApplying(false); await loadJobs(); }
+  }
+
   const activeDevices = (devices ?? []).filter((d) => !d.revoked);
 
   return (
@@ -476,6 +499,9 @@ export default function AgentPage() {
         {/* The live queue */}
         <Card variant="ruled" data-queue-table>
           <SectionHeading folio={2}>Your queue</SectionHeading>
+          <Button type="button" disabled={!extConnected || applying || !ready.length} onClick={()=>void applyJobs(ready)}>
+            {applying ? "Filling…" : "Apply to all ready"}
+          </Button>
           {loading ? (
             <Skeleton lines={3} label="Loading your queue" />
           ) : !jobs || jobs.length === 0 ? (
@@ -587,6 +613,7 @@ export default function AgentPage() {
                         )}
                       </td>
                       <td className="agentTable__actions">
+                        {!!readyJobs([j]).length && <Button type="button" disabled={!extConnected || applying} onClick={()=>void applyJobs([j])}>Apply</Button>}
                         {(j.observer || j.screenshot_url) && (
                           <button
                             type="button"
