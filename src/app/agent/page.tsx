@@ -154,7 +154,7 @@ function Timeline({ job }: { job: Job }) {
 
 export default function AgentPage() {
   const [confirm, confirmDialog] = useConfirm();
-  const [outcomes, setOutcomes] = useState<{ summary: string } | null>(null);
+  const [outcomes, setOutcomes] = useState<{ summary: string; holdStretch: boolean } | null>(null);
   const [policy, setPolicy] = useState({ paused: false, cap: 10, sent: 0, blocked: false });
   const [jobs, setJobs] = useState<Job[] | null>(null);
   const [devices, setDevices] = useState<Device[] | null>(null);
@@ -535,6 +535,10 @@ export default function AgentPage() {
         )}
 
         {outcomes && <p className="cvHelp">Last 30 days · {outcomes.summary}</p>}
+        {outcomes?.holdStretch && (
+          <p className="limitNotice">No replies from at least 10 stretch applications in the last 30 days.
+            New stretch jobs are held until you confirm them individually.</p>
+        )}
         {error && <StatusText role="alert">{error}</StatusText>}
         {notice && (
           <div className="limitNotice" role="status">
@@ -843,6 +847,7 @@ export default function AgentPage() {
                                 </button>
                               )}
                             {j.extension?.status !== "needs_you" &&
+                              !(outcomes?.holdStretch && j.fit_gate?.verdict === "stretch" && j.status === "needs_review") &&
                               j.cv_hold?.kind !== "waiting" &&
                               (j.status === "failed" ||
                                 j.status === "cancelled" ||

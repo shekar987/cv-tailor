@@ -55,3 +55,7 @@ export function summary({ sent, replies }: { sent: number; replies: number }) {
   if (sent < 10) return "Not enough sent yet";
   return replies + (replies === 1 ? " reply" : " replies") + " from " + sent + " sent";
 }
+
+export function stretchHold(group?: { sent: number; replies: number }) {
+  return !!group && group.sent >= 10 && group.replies === 0;
+}

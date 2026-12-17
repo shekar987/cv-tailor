@@ -1,4 +1,4 @@
-import { autoApplyStats, summary } from "../autoApplyStats.ts";
+import { autoApplyStats, summary, stretchHold } from "../autoApplyStats.ts";
 import { addDays, dayKey, DEFAULT_TIMEZONE } from "../planTime.ts";
 import { isFollowupDue } from "../tracker.ts";
 import type { RouteSupabase } from "../routeAuth";
@@ -37,5 +37,5 @@ export async function readOutcomes(db: RouteSupabase, userId: string) {
     .map(({ id, company_name, role, followup_date, date_applied }) =>
       ({ id, company_name, role, followup_date, due: date_applied !== today }));
   const stats = autoApplyStats(confirmed, today);
-  return { recent, stats, summary: summary(stats.total) };
+  return { recent, stats, summary: summary(stats.total), holdStretch: stretchHold(stats.byFit.stretch) };
 }

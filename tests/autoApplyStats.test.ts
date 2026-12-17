@@ -30,3 +30,11 @@ test("the summary is withheld until ten confirmed sends", async () => {
   assert.equal(summary({sent:9,replies:4}),"Not enough sent yet");
   assert.equal(summary({sent:14,replies:4}),"4 replies from 14 sent");
 });
+
+test("hold new stretch roles at ten without replies, lift on a response", async () => {
+  const { stretchHold } = await import("../src/lib/autoApplyStats.ts");
+  assert.ok(!stretchHold({sent:9,replies:0}));
+  assert.ok(stretchHold({sent:10,replies:0}));
+  assert.ok(!stretchHold({sent:11,replies:1}));
+  assert.ok(!stretchHold(undefined));
+});

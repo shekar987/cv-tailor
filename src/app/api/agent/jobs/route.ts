@@ -359,6 +359,9 @@ export async function PATCH(req: NextRequest) {
           .order("ts", { ascending: false })
           .limit(40);
         const kind = holdKind(ev ?? []);
+        // AA-3 already holds every new stretch. A retry must not silently override this hold.
+        if (kind === "stretch" && (await readOutcomes(supabase, userId)).holdStretch)
+          return NextResponse.json({ error: "Review this stretch job and confirm it explicitly." }, { status: 409 });
         if (kind === "waiting" || kind === "stretch" || kind === "needs_check") {
           try {
             await confirmHeldJob(supabase, userId, held as QueueJob);
