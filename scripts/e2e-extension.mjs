@@ -154,7 +154,13 @@ try {
           { ts: "2026-12-17T08:01:00Z", step: "tailored_cv" },
           { ts: "2026-12-17T08:02:00Z", step: "extension_start" },
         ] });
-        if (req.method() === "PATCH") paused = req.postDataJSON().paused;
+        if (req.method() === "PATCH") {
+          const patch = req.postDataJSON();
+          if (patch.action === "retry") {
+            assert.equal(patch.checked, true);
+            row.status = "queued";
+          } else paused = patch.paused;
+        }
         return json({ jobs: row ? [row] : [], outcomes: { summary: "4 replies from 14 sent", holdStretch: true }, controls: { paused, blocked: paused, cap: 10, sent: 0 } });
       }
       if (path === "/api/agent/extension") {
@@ -268,6 +274,19 @@ try {
   await screenshot("paused");
   await page.getByRole("button", { name: "Resume" }).click();
   await page.getByRole("button", { name: "Pause all" }).waitFor();
+  const hoursAgo = hours => new Date(Date.now() - hours * 3600000).toISOString();
+  row = { ...row, extension: null, status: "processing", claimed_at: hoursAgo(72), heartbeat_at: hoursAgo(1) };
+  await reload();
+  await page.locator("[data-status=processing]").waitFor();
+  const retry = page.getByRole("button", { name: "Retry", exact: true });
+  assert.equal(await retry.count(), 0);
+  row.heartbeat_at = hoursAgo(72);
+  await reload();
+  await retry.click();
+  await page.getByText("Check your email before retrying", { exact: true }).waitFor();
+  assert.equal(row.status, "processing");
+  await page.getByRole("button", { name: "I checked, retry" }).click();
+  await page.locator("[data-status=queued]").waitFor();
   for (board of Object.keys(hosts)) {
     const cases = process.argv.includes("--screens") ? ["dry", "question"] :
       ["dry", "question", "proof", "uncertain", "frame"];
