@@ -30,9 +30,10 @@ import type { GameKind } from "@/lib/games/core";
 import { matchAtsKeywords, tailoredSectionsText, type AtsMatchResult } from "@/lib/atsMatch";
 import { checkContact, contactBlockMessage } from "@/lib/contactCheck";
 import { factGuardNotices, factGuardItemKey, normalizeFactGuard, type FactGuardReport } from "@/lib/factGuard";
-import { normalizeClaims, checkClaims, seedClaimsFromCv, SKILL_RULE_TEXT, type ClaimsRegistry, type ClaimCheck, type ClaimWhere } from "@/lib/claims";
+import { normalizeClaims, checkClaims, seedClaimsFromCv, type ClaimsRegistry, type ClaimCheck } from "@/lib/claims";
 import { qualityReport, type QualityReport } from "@/lib/quality";
-import { REPAIR_SECTION_LABEL, type RepairChange } from "@/lib/claimRepair";
+import { type RepairChange, type LeftOutClaim } from "@/lib/claimRepair";
+import { CLAIMS_CHECK_FAILED, claimsDownloadHeld } from "@/lib/claimsHold";
 import { buildEvidenceMap, graftRules, type EvidenceMap, type EvidenceItem } from "@/lib/evidenceMap";
 import { coreGapBanner, gapFor, normalizeGapCheck, type GapCheck } from "@/lib/gapCheck";
 import { checkCompanyRules, mergeCompanyHits, normalizeRule, type CompanyRule } from "@/lib/companyRules";
@@ -159,6 +160,10 @@ type Result = {
   gatesSummary?: GatesSummary;
   // The server's deterministic claim check of this exact output (lib/claims).
   claimCheck?: ClaimCheck;
+  // Invented figures and tools the tailor removed before the preview. Empty when nothing was removed.
+  claimsLeftOut?: LeftOutClaim[];
+  // The final repair threw, or it finished with a check that still blocks.
+  claimsCheckFailed?: boolean;
   // Attached client-side: the positioning variant this run was made with.
   variantName?: string;
   variantReason?: string;
@@ -267,10 +272,6 @@ type Result = {
 
 // Said wherever a claims block holds Download or Applied shut: the way out
 // is an edit, re-checked in the browser — never another paid tailor.
-const FREE_FIX = "Press Fix it and we correct it for you. This is free. Or edit that sentence in the CV preview and click outside the text. The check runs again in your browser and unlocks the download.";
-
-const WHERE_LABEL: Record<ClaimWhere, string> = { cv: "CV", coverLetter: "cover letter", email: "email", extra: "text" };
-
 // The employer name Step 1 read off the JD, for the relevance bolt-on check.
 function companyOf(analysis: unknown): string | undefined {
   const a = analysis as { company_name?: unknown } | null | undefined;
@@ -1184,8 +1185,6 @@ export default function Home() {
   // there is one, else the server's check of the original output. Blocking
   // holds Download and Applied shut until an edit passes a re-check.
   const activeCheck: ClaimCheck | null = liveCheck ?? result?.claimCheck ?? null;
-  const claimIssues = activeCheck ? activeCheck.skillViolations.length + activeCheck.numberViolations.length : 0;
-  const blocked = !!activeCheck?.blocking;
   const retiredNow = liveRetired ?? (result
     ? {
         cv: findRetired(
@@ -1202,29 +1201,17 @@ export default function Home() {
   const retiredLetterReason = retiredNow.letter.length > 0 ? retiredBlockMessage(retiredNow.letter) : undefined;
   // The first thing holding the download shut, as the sentence and the rule
   // it breaks — shown beside the Download button, not only in the notice.
-  const downloadReason: string | undefined = (() => {
-    if (!blocked || !activeCheck) return undefined;
-    const s = activeCheck.skillViolations[0];
-    if (s) return `${s.skill}: ${s.claim || `appears in the ${WHERE_LABEL[s.where]}`} — ${SKILL_RULE_TEXT[s.rule]}. ${FREE_FIX}`;
-    const n = activeCheck.numberViolations.find((x) => x.kind === "absent");
-    if (n) return `${n.figure} isn't on your main CV: "${n.sentence.length > 100 ? `${n.sentence.slice(0, 99)}…` : n.sentence}". ${FREE_FIX}`;
-    return undefined;
-  })();
-
   // The letter's fact check did not run (the call failed or ran out of time,
   // or this result predates the check running on free models): its download
   // is held until the user confirms they have read every sentence, once per
   // run. The CV's downloads are not held for this — the CV's own text is
   // selected from the master bullets and checked by the claims check.
+  const claimsHeld = claimsDownloadHeld(activeCheck, !!result?.claimsCheckFailed);
   const letterUnchecked = !!result?.coverLetter && !!result.supportCheck?.skipped;
   const letterAttested = attestedFor === (tailorSessionId ?? "run");
-  const letterBlocked = blocked || staleRun || !!retiredLetterReason || (letterUnchecked && !letterAttested);
+  const letterBlocked = claimsHeld || staleRun || !!retiredLetterReason || (letterUnchecked && !letterAttested);
   const letterReason: string | undefined =
-    downloadReason ?? (staleRun ? STALE_REASON : undefined) ?? retiredLetterReason ?? (letterUnchecked && !letterAttested ? "The fact check did not run on this letter — read every sentence and tick the box to confirm it is true." : undefined);
-
-  // Something "Fix it" can act on: a skill claimed above its level, or a
-  // figure absent from the master CV (context warnings never block).
-  const fixable = !!activeCheck && (activeCheck.skillViolations.length > 0 || activeCheck.numberViolations.some((n) => n.kind === "absent"));
+    (claimsHeld ? CLAIMS_CHECK_FAILED : undefined) ?? (staleRun ? STALE_REASON : undefined) ?? retiredLetterReason ?? (letterUnchecked && !letterAttested ? "The fact check did not run on this letter — read every sentence and tick the box to confirm it is true." : undefined);
 
   // What the fact guard changed or found (lib/factGuard), said above
   // "Download CV" until each item is OK'd. A flag, never a lock.
@@ -1782,8 +1769,7 @@ export default function Home() {
   // handled here, on the wrapper, so CvPreview gets no callback prop.
   function onPreviewClick(e: React.MouseEvent<HTMLDivElement>) {
     const t = e.target as HTMLElement;
-    if (t.closest("[data-fix-claims]")) fixClaims();
-    else if (t.closest("[data-applied]")) void handleApplied();
+    if (t.closest("[data-applied]")) void handleApplied();
     else if (t.closest("[data-new-job]")) startNewJob();
   }
   // An edit in either preview after the save (the form-question box sits in the same wrapper,
@@ -1811,8 +1797,8 @@ export default function Home() {
       document.head.appendChild(style);
     }
     const needles = [
-      ...(activeCheck?.numberViolations.map((n) => n.figure) ?? []),
-      ...(activeCheck?.skillViolations.map((s) => s.skill) ?? []),
+      ...(activeCheck?.numberViolations.filter((n) => n.kind === "absent" || n.kind === "combined").map((n) => n.figure) ?? []),
+      ...(activeCheck?.skillViolations.filter((s) => s.rule === "not_in_cv").map((s) => s.skill) ?? []),
     ]
       .map((s) => s.toLowerCase().trim())
       .filter((s) => s.length >= 2);
@@ -1968,7 +1954,6 @@ export default function Home() {
   }
 
   async function handleApplied(force = false) {
-    if (blocked) return;
     if (!result) return;
     // First click: anything worth a second look stops here with the reasons;
     // "Save anyway" calls back with force. Nothing blocks, a duplicate lookup
@@ -2295,7 +2280,7 @@ export default function Home() {
   // Focus leaving a preview re-reads both notices when either has something
   // to say. Declared after the memos it reads (React Compiler rule).
   function onPreviewBlur() {
-    if (!result || (claimIssues === 0 && qualityIssues === 0)) return;
+    if (!result) return;
     setTimeout(recheckClaims, 0);
   }
 
@@ -2931,130 +2916,6 @@ export default function Home() {
                 {partialIssues.join(" ")} Tailoring the same job description again retries those steps. It counts as a new tailored CV.
               </div>
             )}
-            {activeCheck && claimIssues > 0 && (
-              <div className="limitNotice" role={blocked ? "alert" : "status"} data-claim-check={blocked ? "blocking" : "warn"}>
-                <div className="limitNotice__title">
-                  {blocked
-                    ? `Claims check: ${claimIssues === 1 ? "1 thing" : `${claimIssues} things`} to fix before you can download`
-                    : `Claims check: ${claimIssues === 1 ? "1 thing" : `${claimIssues} things`} to look at`}
-                </div>
-                <div className="limitNotice__body">
-                  <ul className="atsList">
-                    {activeCheck.skillViolations.map((s, i) => (
-                      <li key={`s${i}`}>
-                        <Badge variant="dot" tone={activeCheck.mode === "enforce" ? "miss" : "rec"}>
-                          {activeCheck.mode === "enforce" ? "✕" : "?"}
-                        </Badge>
-                        <span>
-                          {s.level === "absent" ? (
-                            <>
-                              <strong>{s.skill}</strong>: the job description asks for it, but your main CV never shows it. The text says: {s.claim}. Remove it, or add it to your main CV first if you have really done it.
-                            </>
-                          ) : s.level === "learning" ? (
-                            <>
-                              <strong>{s.skill}</strong> is marked <em>learning</em> in your skill levels list, and it appears in the {WHERE_LABEL[s.where]}
-                              {s.claim ? <>: &ldquo;{s.claim}&rdquo;</> : null}.
-                            </>
-                          ) : (
-                            <>
-                              <strong>{s.skill}</strong> is registered as <em>project-only</em>, but the {WHERE_LABEL[s.where]} claims more — {s.claim}.
-                              Rule: {SKILL_RULE_TEXT[s.rule]}. Raise its level on My CV only if you have used it at work.
-                            </>
-                          )}
-                        </span>
-                      </li>
-                    ))}
-                    {activeCheck.numberViolations.map((n, i) => (
-                      <li key={`n${i}`}>
-                        <Badge variant="dot" tone={activeCheck.mode === "enforce" && n.kind !== "context_mismatch" ? "miss" : "rec"}>
-                          {n.kind !== "context_mismatch" ? "✕" : "?"}
-                        </Badge>
-                        <span>
-                          <strong>{n.figure}</strong>{" "}
-                          {n.kind === "absent"
-                            ? "isn't on your main CV"
-                            : n.kind === "combined"
-                              ? "joins two separate figures into a range your main CV never states"
-                              : "is on your CV in a different context"}{" "}
-                          — in the{" "}
-                          {WHERE_LABEL[n.where]}: &ldquo;{n.sentence.length > 140 ? `${n.sentence.slice(0, 139)}…` : n.sentence}&rdquo;
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                  <p className="fitEvidence">
-                    {blocked
-                      ? "Press Fix it and we correct the marked words for you. This is free. Or edit the highlighted text in the preview below, then click outside it or press Check again. Download and Applied unlock when the check passes."
-                      : activeCheck.mode === "enforce"
-                        ? "Warnings don't block downloads; a figure missing from your CV or a skill claimed above its level would."
-                        : "Save your main CV on My CV. Its skills are then checked on every tailored CV."}
-                  </p>
-                  {claimFixError && <StatusText role="alert">{claimFixError}</StatusText>}
-                </div>
-                <div className="limitNotice__cta">
-                  {fixable && (
-                    <Button onClick={fixClaims} disabled={fixingClaims} aria-busy={fixingClaims || undefined} data-fix-claims-notice>
-                      {fixingClaims ? "Fixing…" : "Fix it"}
-                    </Button>
-                  )}
-                  <Button variant="secondary" onClick={recheckClaims}>Check again</Button>
-                </div>
-              </div>
-            )}
-            {claimFixReport && (
-              <div className="limitNotice" role="status" data-claim-fix={claimFixReport.passed ? "passed" : "partial"}>
-                <div className="limitNotice__title">
-                  {claimFixReport.passed ? "Fixed — the claims check passes" : "Partly fixed — see the claims check above"}
-                </div>
-                <div className="limitNotice__body">
-                  {claimFixReport.changes.length === 0 ? (
-                    <p className="fitEvidence">Nothing needed changing.</p>
-                  ) : (
-                    <ul className="atsList">
-                      {claimFixReport.changes.map((c, i) => (
-                        <li key={i} data-fix-how={c.how}>
-                          <Badge variant="dot" tone={c.how === "removed" ? "miss" : "rec"}>{c.how === "removed" ? "−" : "→"}</Badge>
-                          <span>
-                            <strong>{REPAIR_SECTION_LABEL[c.section] ?? c.section}</strong> —{" "}
-                            {c.how === "trimmed" && Array.isArray(c.removed) && c.removed.length > 0 ? (
-                              // The sentence is clipped for display; the words taken out are the change.
-                              <>
-                                took out &ldquo;{c.removed.join(" ")}&rdquo;: &ldquo;{clip(c.after)}&rdquo;
-                              </>
-                            ) : (
-                              FIX_HOW_LABEL[c.how] ?? c.how
-                            )}
-                            {c.how === "trimmed" && Array.isArray(c.removed) && c.removed.length > 0 ? null : c.how === "reordered" ? (
-                              <>: {c.after}.</>
-                            ) : c.how === "removed" ? (
-                              <>: &ldquo;{clip(c.before)}&rdquo;</>
-                            ) : (
-                              <>
-                                : &ldquo;{clip(c.after)}&rdquo;
-                                <span className="changesView__diff"> (was &ldquo;{clip(c.before)}&rdquo;)</span>
-                              </>
-                            )}
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                  <p className="fitEvidence">
-                    {claimFixReport.model?.error
-                      ? "The AI rewrite wasn't available just now, so the sentences it would have reworded were removed instead. Undo to get them back and edit them by hand."
-                      : claimFixReport.model?.rejected
-                        ? `${claimFixReport.model.rejected === 1 ? "One AI rewrite" : `${claimFixReport.model.rejected} AI rewrites`} still broke a rule, so ${claimFixReport.model.rejected === 1 ? "that sentence was" : "those sentences were"} removed instead.`
-                        : "Only the flagged words were changed; everything else is as it was."}{" "}
-                    This was free. Read the changes, then download.
-                  </p>
-                </div>
-                {preFixResult && (
-                  <div className="limitNotice__cta">
-                    <Button variant="secondary" onClick={undoClaimFix} data-undo-claim-fix>Undo fix</Button>
-                  </div>
-                )}
-              </div>
-            )}
             {result.supportCheck?.skipped && (
               <div className="limitNotice" role="status" data-support-check data-support-skipped={result.supportCheck.skipped}>
                 <div className="limitNotice__title">The fact check did not run</div>
@@ -3236,14 +3097,9 @@ export default function Home() {
             {/* The Applied button itself sits in the preview's toolbar beside
                 Download (plain props; its click is delegated on the wrapper
                 below, like Fix it). This row carries only its messages. */}
-            {(appliedError || (blocked && appliedState === "idle")) && (
+            {appliedError && (
               <div className="actions appliedRow">
-                {appliedError && (
-                  <StatusText as="span" role="alert">{appliedError}</StatusText>
-                )}
-                {blocked && appliedState === "idle" && (
-                  <StatusText as="span" role="status">Fix the marked claims above first. Press Fix it, or edit the preview. This is free.</StatusText>
-                )}
+                <StatusText as="span" role="alert">{appliedError}</StatusText>
               </div>
             )}
             {appliedConfirm && appliedState !== "saving" && appliedState !== "saved" && (
@@ -3315,6 +3171,19 @@ export default function Home() {
               </div>
             )}
             <div onBlur={onPreviewBlur} onClick={onPreviewClick} onInput={onPreviewInput}>
+              {claimsHeld && (
+                <p className="cvReadyNote" data-claims-held>
+                  {CLAIMS_CHECK_FAILED}{" "}
+                  <button
+                    type="button"
+                    className="inlineLink"
+                    data-claims-retry
+                    onClick={() => (resultSource === "outreach" ? void runColdOutreachTailor() : void runFullTailor())}
+                  >
+                    Try again
+                  </button>
+                </p>
+              )}
               <CvPreview
                 appliedLabel={
                   appliedChecking
@@ -3327,8 +3196,7 @@ export default function Home() {
                           ? "Already in Applications"
                           : "I applied. Save to Applications"
                 }
-                appliedDisabled={blocked || appliedChecking || appliedState === "saving" || appliedState === "saved" || appliedState === "already"}
-                appliedTitle={blocked ? "Fix the flagged claims first" : undefined}
+                appliedDisabled={appliedChecking || appliedState === "saving" || appliedState === "saved" || appliedState === "already"}
                 trackerHref={
                   appliedState === "saved" || appliedState === "already"
                     ? appliedId ? `/applications?saved=${encodeURIComponent(appliedId)}` : "/applications"
@@ -3351,12 +3219,11 @@ export default function Home() {
                 rightToWorkForForms={rtwForForms}
                 rightToWorkUnset={!!eligibility && !rtwForForms}
                 targetPages={onePageTarget}
-                downloadsDisabledReason={contactBlock || downloadReason || retiredCvReason || (staleRun ? STALE_REASON : undefined)}
+                downloadsDisabledReason={claimsHeld ? CLAIMS_CHECK_FAILED : contactBlock || retiredCvReason || (staleRun ? STALE_REASON : undefined)}
                 sectionOrder={runSectionOrder}
                 fileBaseName={buildFileBaseName(displayProfile, result.analysis, "CV")}
-                downloadsDisabled={blocked || staleRun || !!contactBlock || !!retiredCvReason}
-                fixClaimsAvailable={blocked && fixable}
-                fixingClaims={fixingClaims}
+                downloadsDisabled={claimsHeld || staleRun || !!contactBlock || !!retiredCvReason}
+                claimsLeftOut={claimsHeld ? undefined : result.claimsLeftOut}
               />
               {/* The answer bank for the application form (lib/answerBank), from the Eligibility answers. */}
               <FormAnswers facts={eligibility} />

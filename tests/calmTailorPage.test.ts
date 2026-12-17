@@ -120,10 +120,12 @@ test("passed checks share one collapsed block; blocking notices stay outside it"
   for (const marker of ["data-format-fixes", "data-support-check", "data-page-fit", "Formatting rules applied", "Checked against your main CV"]) {
     assert.ok(fold.includes(marker), `${marker} belongs in Checks passed`);
   }
-  for (const marker of ["data-stale-jd", "data-claim-check", "data-contact-block", "The fact check did not run", "data-quality-check"]) {
+  for (const marker of ["data-stale-jd", "data-contact-block", "The fact check did not run", "data-quality-check"]) {
     assert.ok(!fold.includes(marker), `${marker} must stay visible, outside the disclosure`);
     assert.ok(page.includes(marker), `${marker} is still on the page`);
   }
+  assert.ok(!page.includes("data-claim-check"), "the claims card no longer blocks the download");
+  assert.ok(!page.includes("data-fix-claims"), "there is no Fix it step");
   const cv = cvAt(page);
   const checks = page.indexOf("<ChecksPassed>");
   const stale = page.indexOf("data-stale-jd");

@@ -1509,6 +1509,7 @@ textarea { resize: vertical; min-height: 96px; }
   transition: transform var(--duration-fast) var(--ease), opacity var(--duration-fast) var(--ease);
 }
 .claimChip.production { color: var(--success); border-color: var(--success-border); background: var(--success-dim); }
+.claimChip.familiar { color: var(--amber); border-color: var(--amber-border); background: var(--amber-dim); }
 .claimChip.learning { color: var(--danger); border-color: var(--danger-border); background: var(--danger-dim); text-decoration: line-through; }
 .claimChip.unconfirmed { border-style: dashed; }
 span.claimChip { cursor: default; }
@@ -1581,6 +1582,19 @@ button.claimChip:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 .cvActions > .dlWrap { flex-shrink: 0; white-space: nowrap; }
 .cvActions > [data-download-blocked-reason] { flex: 1 1 18rem; min-width: 0; }
 /* The page estimate at the toolbar's right, a note not a row. */
+.cvReadyNote { font-size: var(--text-xs); color: var(--muted); }
+.cvReadyNote .inlineLink { font: inherit; font-size: inherit; background: none; border: 0; padding: 0; color: var(--text); cursor: pointer; text-decoration: underline; }
+.leftOutPopover {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  padding: var(--space-3);
+  max-width: min(22rem, calc(100vw - 2rem));
+}
+.leftOutPopover ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-3); }
+.leftOutPopover li { display: flex; flex-direction: column; gap: 2px; font-size: var(--text-sm); }
+.leftOutPopover li span { color: var(--muted); }
 .cvActionsMeta { margin-left: auto; font-size: var(--text-xs); color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .cvActionsMeta[data-warn] { color: var(--danger); }
 

@@ -30,7 +30,7 @@ export const MAX_LEAD_SKILLS = 12;
 // learning skill is skipped (and named), and so is a skill the registry does
 // not know — the registry is the candidate's own statement of what each
 // skill can be called. With no registry there is nothing to check against.
-export type LeadSkillDrop = { skill: string; reason: "project" | "learning" | "unregistered" };
+export type LeadSkillDrop = { skill: string; reason: "project" | "learning" | "familiar" | "unregistered" };
 export function productionLeadSkills(
   leadSkills: string[],
   claims: { skills: { name: string; level: string }[] } | null | undefined
@@ -44,14 +44,19 @@ export function productionLeadSkills(
     );
     if (matches.some((s) => s.level === "production")) kept.push(skill);
     else if (matches.length === 0) dropped.push({ skill, reason: "unregistered" });
-    else dropped.push({ skill, reason: matches.some((s) => s.level === "project") ? "project" : "learning" });
+    else
+      dropped.push({
+        skill,
+        reason: matches.some((s) => s.level === "project") ? "project" : matches.some((s) => s.level === "familiar") ? "familiar" : "learning",
+      });
   }
   return { kept, dropped };
 }
 
 export function leadSkillsNotice(dropped: LeadSkillDrop[]): string {
   if (dropped.length === 0) return "";
-  const word = (r: LeadSkillDrop["reason"]) => (r === "project" ? "project-level" : r === "learning" ? "still being learned" : "not in your skill levels list");
+  const word = (r: LeadSkillDrop["reason"]) =>
+    r === "project" ? "project-level" : r === "familiar" ? "familiar" : r === "learning" ? "still being learned" : "not in your skill levels list";
   return `Only production-level skills can be shown first. Skipped: ${dropped.map((d) => `${d.skill} (${word(d.reason)})`).join(", ")}.`;
 }
 
