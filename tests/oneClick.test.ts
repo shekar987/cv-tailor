@@ -93,3 +93,9 @@ test("smile icons have actual pixel dimensions and artwork", () => {
     assert.ok(png.length>150);
   }
 });
+
+test("production build packages the download and the install guide links it", () => {
+  assert.match(JSON.parse(readFileSync("package.json","utf8")).scripts.prebuild,/build:ext/);
+  assert.match(readFileSync("src/app/agent/page.tsx","utf8"),/jobhuntz-extension.zip/);
+  assert.match(readFileSync("scripts/build-extension.mjs","utf8"),/jobhuntz-extension.zip/);
+});

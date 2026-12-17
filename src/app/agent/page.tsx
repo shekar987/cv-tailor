@@ -22,7 +22,7 @@ import { FieldsDrawer, type ObserverData } from "./FieldsDrawer";
 // bridge only: the queue, the device token and the live table. No browser
 // automation yet — the empty state says so.
 
-const PAGE_TAGLINE = "Queue job links here; a free worker on your own PC fills them in. £0 per application.";
+const PAGE_TAGLINE = "Choose jobs to fill in Chrome. Check the form before sending.";
 
 type JobEvent = { ts: string; level: string; step: string | null; message: string | null } | null;
 
@@ -448,15 +448,32 @@ export default function AgentPage() {
           </div>
         )}
 
-        <p className="agentPitch" data-agent-pitch>
-          <strong>£0 per application, runs on your PC.</strong> Paid tools charge per application and apply from their own
-          servers. Jobhuntz queues the jobs here and a worker on your own computer fills them in — your login, your browser,
-          no monthly fee.
-        </p>
+        <Card variant="ruled" data-ext-card>
+          <SectionHeading folio={1}>One-click apply</SectionHeading>
+          <p className="cvHelp">Free, works in your own Chrome. Greenhouse forms fill without sending unless you turn on “Submit for real” in the extension.</p>
+          {extConnected ? <span className="agentStatus" data-tone="success" data-ext-connected>Connected</span> :
+            extId ? <Button type="button" onClick={()=>void connectExtension()} disabled={extConnecting}>
+              {extConnecting?"Connecting…":"Connect"}
+            </Button> : <div className="agentInstall" data-ext-not-found>
+              <ol>
+                <li><a className="inlineLink" href="/jobhuntz-extension.zip" download>Download the extension</a> and unzip it.</li>
+                <li>Open <strong>chrome://extensions</strong> and switch on Developer mode.</li>
+                <li>Choose <strong>Load unpacked</strong>, select the unzipped folder, then reload this page and press Connect.</li>
+              </ol>
+              <svg viewBox="0 0 320 104" role="img" aria-label="Chrome Extensions with Developer mode on and Load unpacked highlighted" style={{maxWidth:320,width:"100%"}}>
+                <rect width="320" height="104" rx="10" fill="#faf9f6"/>
+                <g fontSize="13" fontFamily="system-ui" fill="#222"><text x="15" y="28">Extensions</text><text x="147" y="28">Developer mode</text>
+                  <rect x="264" y="14" width="37" height="19" rx="10" fill="#1967d2"/><circle cx="291" cy="23.5" r="7" fill="white"/>
+                  <rect x="15" y="52" width="136" height="35" rx="18" fill="white" stroke="#1967d2"/>
+                  <text x="34" y="74" fill="#174ea6">Load unpacked</text></g>
+                <path d="M218 69H164l12-10m-12 10 12 10" fill="none" stroke="#e8552b" strokeWidth="3"/>
+              </svg>
+            </div>}
+        </Card>
 
         {/* Paste & queue */}
         <Card variant="ruled" data-queue-form>
-          <SectionHeading folio={1}>Queue job links</SectionHeading>
+          <SectionHeading folio={2}>Queue job links</SectionHeading>
           <form onSubmit={handleQueue}>
             <label className="cvHelp" htmlFor="agent-urls">
               One job link per line. We read Greenhouse, Lever, Ashby, Workday, Pinpoint and Workable. LinkedIn isn&apos;t
@@ -517,7 +534,7 @@ export default function AgentPage() {
 
         {/* The live queue */}
         <Card variant="ruled" data-queue-table>
-          <SectionHeading folio={2}>Your queue</SectionHeading>
+          <SectionHeading folio={3}>Your queue</SectionHeading>
           <Button type="button" disabled={!extConnected || applying || !ready.length} onClick={()=>void applyJobs(ready)}>
             {applying ? "Filling…" : "Apply to all ready"}
           </Button>
@@ -525,9 +542,7 @@ export default function AgentPage() {
             <Skeleton lines={3} label="Loading your queue" />
           ) : !jobs || jobs.length === 0 ? (
             <EmptyState title="Nothing queued yet">
-              Paste a few job links above. They&apos;ll wait here until the worker on your PC claims them, opens each page, and
-              lists its fields with a screenshot — open &ldquo;Fields&rdquo; on a row to see what it read. Nothing is typed or
-              submitted yet.
+              Paste a job link above. Apply appears when the tailored CV is ready.
             </EmptyState>
           ) : (
             <div className="agentTableWrap">
@@ -709,7 +724,7 @@ export default function AgentPage() {
 
         {/* Connect a device */}
         <Card variant="ruled" data-devices>
-          <SectionHeading folio={3}>Connect a device</SectionHeading>
+          <SectionHeading folio={4}>Connect a device</SectionHeading>
           <p className="cvHelp">
             The PC worker signs in with a one-time token, so it never needs your password. Create one here, paste it into the
             worker on your computer, and it starts claiming jobs from this queue.
@@ -772,29 +787,7 @@ export default function AgentPage() {
           )}
         </Card>
 
-        {/* Chrome extension one-click apply */}
-        <Card variant="ruled" data-ext-card>
-          <SectionHeading folio={4}>One-click apply (Chrome extension)</SectionHeading>
-          <p className="cvHelp">
-            Install the Jobhuntz extension, then connect it here. It fills Greenhouse application forms in one click — no copy-pasting.
-          </p>
-          {extConnected ? (
-            <p className="agentStatus" data-tone="success" data-ext-connected>
-              Extension connected ✓
-            </p>
-          ) : extId ? (
-            <div className="agentDeviceRow">
-              <Button type="button" onClick={() => void connectExtension()} disabled={extConnecting}>
-                {extConnecting ? "Connecting…" : "Connect"}
-              </Button>
-              <span className="cvHelp">Extension detected. Click to pair it with this account.</span>
-            </div>
-          ) : (
-            <p className="cvHelp" data-ext-not-found>
-              Extension not detected. Install it in Chrome, then reload this page.
-            </p>
-          )}
-        </Card>
+
       </div>
     </main>
   );

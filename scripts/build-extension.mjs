@@ -8,7 +8,8 @@
 //   node scripts/build-extension.mjs --dev    # development (source maps)
 
 import { build, context } from "esbuild";
-import { cpSync, mkdirSync, readFileSync } from "fs";
+import JSZip from "jszip";
+import { writeFileSync, cpSync, mkdirSync, readFileSync } from "fs";
 import { join, dirname } from "path";
 import { fileURLToPath } from "url";
 
@@ -73,6 +74,14 @@ if (isWatch) {
       entryPoints: [entryIn],
       outfile: entryOut + ".js",
     });
+  }
+  if (!isDev) {
+    const zip = new JSZip();
+    const names = ["manifest.json","popup.html","popup.js","background.js","content-greenhouse.js","content-site.js",
+      "icons/icon-16.png","icons/icon-48.png","icons/icon-128.png"];
+    for(const name of names) zip.file(name,readFileSync(join(dist,name)));
+    mkdirSync(join(root,"public"),{recursive:true});
+    writeFileSync(join(root,"public","jobhuntz-extension.zip"),await zip.generateAsync({type:"nodebuffer",compression:"DEFLATE"}));
   }
   console.log(`[build-extension] built to ${dist}`);
 }
