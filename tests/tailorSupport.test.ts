@@ -1,0 +1,222 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { repairInvented } from "../src/lib/claimRepair.ts";
+import { seedClaimsFromCv } from "../src/lib/claims.ts";
+import { buildEvidenceMap } from "../src/lib/evidenceMap.ts";
+import * as support from "../src/lib/tailorSupport.ts";
+
+const cv = "MSc Computing\nExperience\nAcme Engineer 2024\n- Built a platform with Python.\nProjects\nAtlas\n- Built a dashboard with SQL.\nBeacon\n- Built a parser with Rust.\nCurrently studying: Kubernetes, Docker";
+const registry = seedClaimsFromCv(cv, [{ name: "Kubernetes", level: "learning" }]);
+const ticked = { ...registry, skills: ["Microsoft 365","AI agents"].map(name => ({ name, level: "familiar" as const, confirmed: true })) };
+const terms = ["Microsoft 365","AI agents","Python","SQL"];
+test("study never supports production or close terms", () => {
+  assert.deepEqual(support.supported(cv, registry, ["Kubernetes","containers in production","containers"]), []);
+});
+test("remove the whole broken sentence or restore the original line", () => {
+  for (const summary of ["Built a Kubernetes-based platform with Python.", "Deployed on Kubernetes, and tested APIs.", "Used Python and Kubernetes."]) {
+    const r = repairInvented({ summary, skills:"", experience:"", projects:{}, coverLetter:"" },registry,[cv],"",[],undefined,cv);
+    assert.doesNotMatch(r.sections.summary,/Kubernetes| -based|on,|and\./i);
+    if (summary.includes("-based")) assert.ok(["","Built a platform with Python."].includes(r.sections.summary));
+  }
+});
+test("confirmed basics count as listed, without inventing work", () => {
+  assert.deepEqual(buildEvidenceMap({required_skills:terms.slice(0,2)},cv,"",ticked).items.map(i=>i.status),["listed","listed"]);
+  const skills = support.placeSkills("", support.supported(cv,ticked,terms),true);
+  assert.match(skills,/Microsoft 365/);
+  assert.match(skills,/AI agents/);
+});
+test("no transfer from project to job or between project IDs", () => {
+  const r = support.anchor(cv,ticked,terms,["Atlas","Beacon"],{
+    summary:"Used AI agents.", experience:"Acme Engineer 2024\n- Built a dashboard with SQL.",
+    projects:{"0":["Built a parser with Rust."],"1":["Built a parser with Rust."]}, skills:"",coverLetter:""
+  });
+  assert.doesNotMatch(r.experience,/SQL/);
+  assert.doesNotMatch(r.summary,/agents/);
+  assert.doesNotMatch(r.projects["0"].join(" "),/Rust/);
+  assert.match(r.projects["1"].join(" "),/Rust/);
+});
+test("SQL belongs with databases",()=>{
+  assert.equal(support.placeSkills("Technical Tools:\nTesting: SQL, Jest\nCloud & DevOps: SQL",["SQL"],true).match(/^.*SQL.*$/gm)?.join(""),"Databases: SQL");
+});
+test("close terms cannot invent named tools",()=>{
+  assert.deepEqual(support.supported("AWS",null,["Azure"]),[]);
+  assert.deepEqual(support.supported("Excel and MCP",null,terms.slice(0,2)),terms.slice(0,2));
+});
+
+test("one tap survives a fresh extraction without duplication",()=>{
+  const next = support.confirmSkill(support.confirmSkill(registry,"Excel","project"),"Excel","production");
+  assert.equal(next.skills.filter(s=>s.name==="Excel").length,1);
+  assert.deepEqual(support.supported(cv,next,["Excel"]),["Excel"]);
+});
+
+test("letter only names selected CV projects",()=>{
+  const letter = support.plainLetter("Having read the job description, these are the four areas:\nI built Atlas.\nI built Beacon.",["Atlas","Beacon"],["Atlas"]);
+  assert.equal(letter,"I built Atlas.");
+});
+
+test("MSc suggestions are opt-in",()=>{
+  assert.ok(support.suggestedBasics(cv).has("algorithms"));
+  assert.deepEqual(support.supported(cv,null,["algorithms"]),[]);
+});
+
+test("broader wording is searchable both ways without licensing sibling tools",()=>{
+  for (const [signal,target] of [["n8n","agentic workflows"],["tool calling","AI agents"],["RAG","Generative AI"],["GitHub Actions","CI/CD"],["Docker","containers"],["Teams","Microsoft 365"]]) {
+    assert.ok(support.signalsFor(target).includes(signal));
+    assert.deepEqual(support.supported(signal,null,[target]),[target]);
+  }
+  assert.deepEqual(support.supported("AI agents and Microsoft 365",null,["n8n","Excel"]),[]);
+});
+
+test("a new saved registry changes the next check with identical CV text",()=>{
+  const saved = support.confirmSkill(registry,"Microsoft 365","familiar");
+  assert.deepEqual(support.supported(cv,registry,["Microsoft 365"]),[]);
+  assert.deepEqual(support.supported(cv,saved,["Microsoft 365"]),["Microsoft 365"]);
+});
+
+const body = "\n- Built Python services.\n- Wrote SQL queries.\n- Reviewed changes.";
+function anchored(master:string, experience:string, projects:Record<string,string[]>={}) {
+  return support.anchor("Experience\n"+master,null,["Python","SQL","Rust"],["Data Lab","Beacon","Unknown"],{
+    summary:"", skills:"", coverLetter:"", experience, projects
+  });
+}
+test("split role headers preserve all three bullets",()=>{
+  for(const header of ["Backend Engineer, Acme Ltd, London\nJan 2022 – Mar 2024","Acme Ltd\nBackend Engineer\t2022 – 2024"]) {
+    const out = "Backend Engineer | Acme Ltd | "+header.split(/[\n\t]/).pop()+body;
+    assert.equal(anchored(header+body,out).experience,out);
+  }
+});
+test("three-line and reordered roles keep their own evidence",()=>{
+  const master = "**Acme Ltd**\nBackend Engineer\n2022 – 2024"+body+"\nBeta\nBackend Engineer, 2022 – 2024\n- Used Rust.";
+  const out = "2022-2024 | Acme Ltd | Developer"+body+"\n- Used Rust.\nBackend Engineer | Beta\n- Used Rust.\n- Used SQL.";
+  assert.equal(anchored(master,out).experience,"2022-2024 | Acme Ltd | Developer"+body+"\nBackend Engineer | Beta\n- Used Rust.");
+});
+test("unmatched headers fall back within the section and formatted project names stay isolated",()=>{
+  const master = "Acme 2024"+body+"\nProjects\n**Data-Lab**\n- Used SQL.\nBeacon\n- Used Rust.";
+  const out = "Unknown role"+body;
+  const r = anchored(master,out,{0:["Used SQL.","Built Rust code."],2:["Used Rust."]});
+  assert.equal(r.experience,out);
+  assert.deepEqual(r.projects,{0:["Used SQL."],2:["Used Rust."]});
+});
+
+import { namesRequirement } from "../src/lib/claims.ts";
+test("ordinary words do not establish technical skills or Microsoft 365",()=>{
+  const terms = ["Word","Excel","Teams","Outlook","Microsoft 365","REST","Git","Agile","containers"];
+  for (const line of ["Gave a word of advice; excel at communication.","Excel at communication","Worked with Teams across three offices","shipping containers","A positive Outlook on life","the rest of the agile athletes","a silly git","Skills: word, excel, teams, outlook"]) {
+    assert.deepEqual(terms.filter(t=>namesRequirement(line,t)),[],line);
+    assert.deepEqual(support.supported(line,null,terms),[],line);
+    assert.deepEqual([...support.suggestedBasics(line)],[],line);
+  }
+});
+test("capitalised office tools and technical contexts count",()=>{
+  for (const [line,t] of [["Built reports in Excel","Excel"],["Skills: Word, Excel","Word"],["Microsoft Teams","Teams"],["using Outlook","Outlook"],["REST APIs","REST"],["Git commits","Git"],["Agile sprints","Agile"],["Docker containers","containers"]]) {
+    assert.ok(namesRequirement(line,t),line);
+    assert.deepEqual(support.supported(line,null,[t]),[t]);
+  }
+});
+
+const draft = {summary:"",skills:"",experience:"",projects:{},coverLetter:""};
+test("empty project restores only its own ordered CV bullets up to the draft count",()=>{
+  const master = "Projects\nOther\n- Used React.\nJobhuntz\n- Built a Next.js app.\n- Added tests.\n- Documented setup.";
+  const rejected = "Built a Next.js and React app.";
+  for (const count of [1,2]) {
+    const result = support.anchor(master,null,["React"],["Jobhuntz","Other"],{
+      ...draft,projects:{0:[rejected,"Added React hooks."].slice(0,count)}
+    });
+    assert.deepEqual(result.projects[0],["Built a Next.js app.","Added tests."].slice(0,count));
+  }
+});
+test("a project without source bullets cannot restore rejected claims",()=>{
+  const r = support.anchor("Projects\nJobhuntz",null,["React"],["Jobhuntz"],{...draft,projects:{0:["Used React."]}});
+  assert.deepEqual(r.projects[0],[]);
+});
+test("a surviving project bullet prevents restoration",()=>{
+  const r = support.anchor(cv,null,["React"],["Atlas"],{...draft,projects:{0:["Used SQL.","Used React."]}});
+  assert.deepEqual(r.projects[0],["Used SQL."]);
+});
+test("empty job restores its own first bullet only for a one-bullet draft",()=>{
+  const header = "Engineer | Acme | 2024";
+  const r = support.anchor("Experience\n"+header+body,null,["React"],[],{...draft,experience:header+"\n- Used React."});
+  assert.equal(r.experience,header+"\n- Built Python services.");
+});
+test("a job without source bullets cannot restore rejected claims",()=>{
+  const header = "Engineer | Acme | 2024";
+  const r = support.anchor("Experience\n"+header,null,["React"],[],{...draft,experience:header+"\n- Used React."});
+  assert.equal(r.experience,header);
+});
+
+const roleHeader = "Backend Engineer | Acme | 2022 – 2024";
+const historyText = roleHeader+"\n- Built 12 REST APIs in Python\n- Tuned SQL queries\n- Mentored juniors";
+const evidenceTerms = ["Python","SQL","REST","mentored juniors","React","Kubernetes"];
+const intro = "Backend engineer with Python.";
+for (const heading of ["Relevant Experience","Career History","Professional Background","Roles","**Career**","Placements and work","","Recent highlights"]) {
+  test("work and summary survive under "+(heading || "no heading"),()=>{
+    const master = [heading,historyText].filter(Boolean).join("\n");
+    const result = support.anchor(master,null,evidenceTerms,[],{
+      ...draft,experience:historyText+"\n- Used Kubernetes.",summary:intro+" Used Kubernetes."
+    });
+    assert.equal(result.experience,historyText);
+    assert.equal(result.summary,intro);
+  });
+}
+test("Work and Side builds retain separate job and inline project evidence",()=>{
+  const master = "Work\nAcme — Engineer, 2022 to 2024\n• Built Python APIs\nSide builds\nJobhuntz: Next.js app with React";
+  const experience = "Engineer | Acme | 2022 – 2024\n- Built Python APIs.";
+  const r = support.anchor(master,null,evidenceTerms,["Jobhuntz"],{
+    ...draft,experience:experience+"\n- Built a React app.",projects:{0:["Built a React app.","Used Kubernetes."]}
+  });
+  assert.equal(r.experience,experience);
+  assert.deepEqual(r.projects[0],["Built a React app."]);
+});
+for (const excluded of ["Summary","Technical Skills","Education","Currently learning"]) {
+  test("fallback excludes "+excluded,()=>{
+    const master = "Highlights\n- Built Python APIs.\n"+excluded+"\n- Used React.";
+    const r = support.anchor(master,null,evidenceTerms,[],{...draft,summary:intro+" Used React.",experience:"- Used Python.\n- Used React."});
+    assert.equal(r.summary,intro);
+    assert.equal(r.experience,"- Used Python.");
+  });
+}
+for (const [master,summary,expected] of [
+  ["Profile\nSoftware engineer based in Leeds.\nRoles\n"+historyText,"Used Kubernetes.","Software engineer based in Leeds."],
+  [historyText,"Backend engineer with Kubernetes.","Backend engineer."],
+  [historyText,"Used Kubernetes.","Built 12 REST APIs in Python."]
+]) {
+  test("rebuild rejected summary as "+expected,()=>{
+    const r = support.anchor(master,null,evidenceTerms,[],{...draft,summary});
+    assert.equal(r.summary,expected);
+  });
+}
+
+test("an unsupported summary cannot leave a skills-only CV blank or invent experience",()=>{
+  const r = support.anchor("Skills: SQL",null,evidenceTerms,[],{...draft,summary:"Used Kubernetes."});
+  assert.ok(r.summary.trim());
+  assert.doesNotMatch(r.summary,/Kubernetes|Used SQL/i);
+});
+test("unlabelled work prose supports a summary without copying contact details",()=>{
+  const r = support.anchor("alex@example.org\nBuilt APIs in Python.",null,evidenceTerms,[],{...draft,summary:"Used Kubernetes."});
+  assert.equal(r.summary,"Built APIs in Python.");
+});
+
+for (const [heading,job] of [
+  ["What I have done","Acme, Platform Lead, 2022 – 2024"],
+  ["Where I've worked","Platform Lead, Acme\n2022 to 2024"],
+  ["Selected engagements","Acme, Platform Lead"],
+  ["Delivery record","Backend Engineer, Acme Ltd, London\nJan 2022 – Mar 2024"]
+]) {
+  test("a comma job after SKILLS starts work under "+heading,()=>{
+    const bullets = "\n• Built 12 REST APIs in Python\n• Tuned SQL queries\n• Mentored juniors";
+    const master = "SKILLS\nReact, Kubernetes\n"+heading+"\n"+job+bullets;
+    const result = support.anchor(master,null,evidenceTerms,[],{
+      ...draft,experience:job+bullets+"\n• Used Kubernetes.",summary:intro+" Used React."
+    });
+    assert.equal(result.experience,job+bullets);
+    assert.equal(result.summary,intro);
+  });
+}
+test("skills-only summary names only the listed skill without a placeholder",()=>{
+  const r = support.anchor("SKILLS\nSQL",null,evidenceTerms,[],{...draft,summary:"Used Kubernetes."});
+  assert.equal(r.summary,"Skills include SQL.");
+});
+test("an empty CV cannot supply an invented summary or a placeholder",()=>{
+  const r = support.anchor("",null,evidenceTerms,[],{...draft,summary:"Used Kubernetes."});
+  assert.equal(r.summary,"");
+});

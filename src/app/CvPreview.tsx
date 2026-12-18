@@ -112,7 +112,7 @@ type CvPreviewProps = {
 // inline edits included. Consumed by both downloads and, via the ref, by the
 // /app page's Applied snapshot.
 export type CvPreviewHandle = {
-  collectPayload: () => {
+  collectPayload: (keepFocus?: boolean) => {
     summary: string;
     skills: string;
     experience: string;
@@ -336,14 +336,14 @@ const CvPreview = React.forwardRef<CvPreviewHandle, CvPreviewProps>(function CvP
 
   // Walk the live preview DOM into the /api/download payload (captures inline
   // edits). Shared by both downloads. Returns null if the preview isn't mounted.
-  function collectPayload() {
+  function collectPayload(keepFocus = false) {
     if (!ref.current) return null;
     // Commit an edit in progress in the preview — but never take focus from
     // anywhere else: the claims re-check runs this a tick after focus LEAVES
     // the preview, and blurring the element just clicked (the JD box) threw
     // away the first keystrokes typed into it.
     const active = document.activeElement;
-    if (active instanceof HTMLElement && ref.current.contains(active)) active.blur();
+    if (!keepFocus && active instanceof HTMLElement && ref.current.contains(active)) active.blur();
 
     const div = ref.current;
     // Walk direct children only — same depth-first approach the cover letter uses,

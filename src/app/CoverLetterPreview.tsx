@@ -14,7 +14,7 @@ class HeldError extends Error {}
 // What a parent can read back through the ref: the letter as it stands in
 // the editable DOM (the Applied button snapshots it into the tracker).
 export type CoverLetterPreviewHandle = {
-  collectText: () => string | null;
+  collectText: (keepFocus?: boolean) => string | null;
   // The editable root, for the page's claim-check highlights.
   getRoot: () => HTMLDivElement | null;
 };
@@ -70,12 +70,12 @@ const CoverLetterPreview = forwardRef<CoverLetterPreviewHandle, Props>(function 
     .filter((l) => !/^\[[^\]]*\]$/.test(l));
 
   // Read the (possibly edited) cover letter text back from the live DOM.
-  function collectText(): string | null {
+  function collectText(keepFocus = false): string | null {
     if (!ref.current) return null;
     // Commit an edit in progress in the letter, never focus elsewhere (see
     // CvPreview collectPayload).
     const active = document.activeElement;
-    if (active instanceof HTMLElement && ref.current.contains(active)) active.blur();
+    if (!keepFocus && active instanceof HTMLElement && ref.current.contains(active)) active.blur();
     return Array.from(ref.current.querySelectorAll("p"))
       .map((p) => (p.textContent || "").trim())
       .join("\n");
