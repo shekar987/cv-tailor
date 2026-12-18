@@ -8,6 +8,7 @@
 
 import type { MLCEngineInterface } from "@mlc-ai/web-llm";
 import type { SmartMatchResult } from "../smartMatch.ts";
+import { generatedText } from "../generatedText.ts";
 import { checkClaims, extractFigures, type ClaimsRegistry, type GraftRule } from "../claims.ts";
 import { tailoredSectionsText } from "../atsMatch.ts";
 import type { SkillsShape } from "../formatStyles/ids.ts";
@@ -172,6 +173,7 @@ function validateLine(
   cvText: string,
   retiredClaims: readonly RetiredClaim[]
 ): { ok: boolean; fixed: string; reason?: string } {
+  rewritten = generatedText(rewritten, cvText);
   if (!rewritten || rewritten.trim().length === 0) {
     return { ok: false, fixed: original, reason: "empty output" };
   }

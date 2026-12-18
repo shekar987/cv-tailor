@@ -1,3 +1,4 @@
+import { generatedText, generatedProjects } from "@/lib/generatedText";
 import { guardFacts, guardRoleStatus } from "@/lib/factGuard";
 import { honestyGate, type HonestyDoc } from "@/lib/honestyGate";
 import { checkSuggestions } from "@/lib/suggestionCheck";
@@ -230,7 +231,9 @@ async function runPipeline(opts: {
   // (lib/rightToWorkText availabilityCvSentence) — appended in code after the
   // strip below, never written by the model — so the style's FORM line asks
   // for one sentence fewer when one will be appended.
-  const availabilityLine = style.summary.appendAvailability ? availabilityCvSentence(eligibility) : null;
+  const evidenceText = [cv, JSON.stringify(profile ?? {})].join("\n");
+  const clean = (text: string) => generatedText(text, evidenceText);
+  const availabilityLine = style.summary.appendAvailability ? clean(availabilityCvSentence(eligibility) ?? "") || null : null;
   const summaryForm = style.prompts.summaryForm({ availabilityAppended: availabilityLine !== null });
 
   // Step 0 — JD analysis. Reused from the pre-tailoring gate when available and
@@ -594,7 +597,7 @@ async function runPipeline(opts: {
   const rtwStripped = { cv: [] as string[], letter: [] as string[] };
   const rightToWork: RightToWorkReport = { statement: null, inserted: false, availability: { replaced: [], removed: [] }, asked: [], appended: null };
   if (typeof summary === "string") {
-    const r = stripRightToWorkSentences(summary);
+    const r = stripRightToWorkSentences(clean(summary));
     rtwStripped.cv.push(...r.removed);
     const a = reconcileAvailabilitySentences(r.text, { ...eligibility, availability: { status: "unknown", from: null }, canWorkFullTime: "unknown" });
     summary = a.text;
@@ -974,7 +977,7 @@ async function runPipeline(opts: {
   // a question when the answer is not set. Before the fact check, which
   // skips availability sentences and never judges the template.
   if (typeof coverLetter === "string") {
-    const r = reconcileRightToWorkSentences(coverLetter, eligibility, omitRightToWork ? "strip" : "template");
+    const r = reconcileRightToWorkSentences(clean(coverLetter), eligibility, omitRightToWork ? "strip" : "template");
     const letter = r.text;
     rtwStripped.letter = r.removed;
     if (r.asked) rightToWork.asked.push("status");
@@ -1370,7 +1373,7 @@ async function runPipeline(opts: {
     sections: gateDoc,
     masterCv: cv,
     retiredClaims: [],
-    allowedAvailabilitySentence: eligibility ? availabilityCvSentence(eligibility) : null,
+    allowedAvailabilitySentence: availabilityLine,
     pinnedTexts: [],
   });
   // Update sections with gate-cleaned text.
@@ -1430,11 +1433,12 @@ async function runPipeline(opts: {
     formatStyle: style.id,
     styleCheck,
     keywordUsage: usage(String(skillsFinal ?? ""), supportedTerms),
-    summary,
-    skills: skillsFinal,
-    experience: experienceFinal,
-    projects: projectsFinal,
-    coverLetter,
+    summary: typeof summary === "string" ? clean(summary) : summary,
+    skills: typeof skillsFinal === "string" ? clean(skillsFinal) : skillsFinal,
+    experience: typeof experienceFinal === "string" ? clean(experienceFinal) : experienceFinal,
+    projects: projectsFinal && typeof projectsFinal === "object"
+      ? generatedProjects(projectsFinal as Record<string, string[]>, evidenceText) : projectsFinal,
+    coverLetter: typeof coverLetter === "string" ? clean(coverLetter) : coverLetter,
     atsScore,
     claimCheck,
     claimsLeftOut,
@@ -1488,7 +1492,7 @@ async function runPipeline(opts: {
     // The header line under the name (lib/headline), built above: replaces the
     // extracted tagline for this run; the preview, both downloads and the
     // Applied snapshot all read it through the display profile.
-    headline,
+    headline: clean(headline),
     ...(projectsPool ? { selectedProjects: selectedFinal } : {}),
     // Which cards a run used and why (lib/projectPool), for "Projects used" and Swap.
     ...(poolSelection

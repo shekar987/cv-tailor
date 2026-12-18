@@ -221,3 +221,29 @@ test("availability in cover letter sentence is stripped", () => {
     "removed should be non-empty",
   );
 });
+
+test("immediate availability cannot erase work or leave broken prose", () => {
+  const { sections } = honestyGate({
+    masterCv: "Engineer at North Mill",
+    sections: doc({
+      summary: "Immediately available, I build Python tools. Available immediately.",
+      experience: "- Delivered 12 SQL reports, available immediately.",
+      projects: { demo: ["Built 3 APIs and immediately available."] },
+      coverLetter: "I am immediately available and have shipped 4 apps. I am available immediately for full-time employment.",
+    }),
+  });
+  assert.equal(sections.summary, "I build Python tools.");
+  assert.equal(sections.experience, "- Delivered 12 SQL reports.");
+  assert.deepEqual(sections.projects.demo, ["Built 3 APIs."]);
+  assert.equal(sections.coverLetter, "I have shipped 4 apps.");
+});
+
+test("immediate wording requires explicit user text, including in a generated closing line", async () => {
+  const { generatedText } = await import("../src/lib/generatedText.ts");
+  const claim = "Available immediately for full-time employment.";
+  assert.equal(generatedText(claim, "Engineer"), "");
+  assert.equal(generatedText(claim, "Profile: immediately available"), claim);
+  assert.equal(generatedText("I build tools and am immediately available.", ""), "I build tools.");
+  assert.equal(generatedText("I am immediately available and keen to join.", ""), "I am keen to join.");
+  assert.equal(generatedText("Available immediately. Built 9 tools.", ""), "Built 9 tools.");
+});
