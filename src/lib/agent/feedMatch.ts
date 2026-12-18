@@ -1,3 +1,4 @@
+import { feedEvidence } from "./feedEvidence.ts";
 import { runFitGate } from "../fitGate.ts";
 import { compareGates, detectGates, normalizeEligibility } from "../knockouts.ts";
 import { classifySeniority, seniorityFit } from "../seniority.ts";
@@ -18,7 +19,20 @@ export function ukOnly(rows: Posting[]) {
 }
 
 export type Past = { company: string; date_applied: string };
-export function matches(job: Posting, settings: unknown, existingApps: Past[], now = Date.now()) {
+export function matches(job: Posting, settings: unknown, existingApps: Past[], cvText: string,
+  targetRoles: readonly string[] = [], now = Date.now()) {
+  return matchScore(cvText, targetRoles, settings, existingApps, now)(job) > 0;
+}
+
+export function matchScore(cvText: string, targets: readonly string[], settings: unknown, existingApps: Past[], now: number) {
+  const overlap = feedEvidence(cvText || "", targets);
+  return (job: Posting) => {
+    const score = overlap(job.title, job.description);
+    return score >= 3 && eligible(job, settings, existingApps, now) ? score : 0;
+  };
+}
+
+function eligible(job: Posting, settings: unknown, existingApps: Past[], now: number) {
   if (!ukOnly([job]).length || (job.posted_at && Date.parse(job.posted_at) < now - 30 * 86400000)) return false;
   if (existingApps.some(app => Date.parse(app.date_applied) >= now - 90 * 86400000 &&
       companyNamesMatch(app.company, job.company))) return false;

@@ -524,7 +524,8 @@ export default function AgentPage() {
       const queue = await fetch("/api/agent/jobs", { cache: "no-store" });
       if (!queue.ok) throw Error("Could not check the prepared jobs.");
       const rows: Job[] = (await queue.json()).jobs;
-      const prepared = readyJobs(rows.filter(item => ids.has(item.id)));
+      const byUrl = new Map(rows.filter(item => ids.has(item.id)).map(item => [item.job_url, item]));
+      const prepared = readyJobs(feed.flatMap(item => byUrl.get(item.url) ?? []));
       if (prepared.length < feed.length) setNotice("Some jobs need review or were already queued. Check Your jobs below.");
       if (prepared.length) await applyJobs(prepared);
     } catch (error) {

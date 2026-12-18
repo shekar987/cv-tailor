@@ -2,7 +2,8 @@ import type { RouteSupabase } from "../routeAuth";
 import { normaliseJobUrl } from "./ats.ts";
 import { employers } from "./employers.ts";
 import { readBoard, type Posting } from "./feed.ts";
-import { matches, ukOnly } from "./feedMatch.ts";
+import { savedRoles } from "./feedEvidence.ts";
+import { matchScore, ukOnly } from "./feedMatch.ts";
 
 const table = "public_job_feed";
 
@@ -30,8 +31,8 @@ export async function refreshFeed(server: RouteSupabase) {
 }
 
 export async function availableFeed(db: RouteSupabase, userId: string, limit: number) {
-  const result: Posting[] = [];
-  if (limit <= 0) return result;
+  const ranked: { job: Posting; score: number }[] = [];
+  if (limit <= 0) return [];
   const now = Date.now();
   const fresh = new Date(now - 36 * 3600000).toISOString();
   const page = (offset: number) => db.from(table)
@@ -40,27 +41,44 @@ export async function availableFeed(db: RouteSupabase, userId: string, limit: nu
     .range(offset, offset + 49).throwOnError();
   try {
     let rows = (await page(0)).data as Posting[];
-    if (!rows.length) return result;
-    const [settings, apps] = await Promise.all([
-      db.from("user_settings").select("eligibility").eq("user_id",userId).maybeSingle().throwOnError(),
+    if (!rows.length) return [];
+    const [settings, apps, master, profile] = await Promise.all([
+      db.from("user_settings").select("eligibility,variants,preferences").eq("user_id",userId).maybeSingle().throwOnError(),
       db.from("applications").select("company_name,date_applied").eq("user_id",userId)
         .gte("date_applied",new Date(now - 91 * 86400000).toISOString().slice(0,10)).throwOnError(),
+      db.from("master_cvs").select("text").eq("user_id",userId).maybeSingle().throwOnError(),
+      db.from("cv_profiles").select("data").eq("user_id",userId).maybeSingle().throwOnError(),
     ]);
+    if (!master.data?.text?.trim()) return [];
+    const targets = savedRoles(settings.data?.variants, profile.data?.data?.tagline, settings.data?.preferences?.targetRoles);
     const past = apps.data.map(a => ({ company: a.company_name, date_applied: a.date_applied }));
+    const scoreJob = matchScore(master.data.text, targets, settings.data?.eligibility, past, now);
     const seen = new Set<string>();
     for (let offset = 0; rows.length; offset += 50) {
-      const { data: queued } = await db.from("apply_jobs").select("job_url_norm").eq("user_id",userId)
-        .in("job_url_norm", rows.map(r => normaliseJobUrl(r.url))).throwOnError();
-      for (const job of queued) seen.add(job.job_url_norm);
       for (const row of rows) {
         const url = normaliseJobUrl(row.url);
-        if (seen.has(url) || !matches(row, settings.data?.eligibility, past, now)) continue;
+        if (seen.has(url)) continue;
         seen.add(url);
-        result.push(row);
-        if (result.length >= Math.min(limit, 10)) return result;
+        const score = scoreJob(row);
+        if (score) ranked.push({ job: row, score });
       }
       if (rows.length < 50) break;
       rows = (await page(offset + 50)).data as Posting[];
+    }
+    const posted = (job: Posting) => job.posted_at ? Date.parse(job.posted_at) : -Infinity;
+    ranked.sort((a, b) => b.score - a.score || posted(b.job) - posted(a.job) || a.job.url.localeCompare(b.job.url));
+
+    // Only query the user's queue for candidates that can still reach the top of the feed.
+    const result: Posting[] = [];
+    for (let offset = 0; offset < ranked.length; offset += 50) {
+      const batch = ranked.slice(offset, offset + 50).map(item => item.job);
+      const { data: queued } = await db.from("apply_jobs").select("job_url_norm").eq("user_id", userId)
+        .in("job_url_norm", batch.map(row => normaliseJobUrl(row.url))).throwOnError();
+      const existing = new Set(queued.map(row => row.job_url_norm));
+      for (const job of batch) {
+        if (!existing.has(normaliseJobUrl(job.url))) result.push(job);
+        if (result.length >= Math.min(limit, 10)) return result;
+      }
     }
     return result;
   } catch (error) {

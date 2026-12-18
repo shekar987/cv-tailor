@@ -55,7 +55,7 @@ export const LEVEL_LABEL: Record<Level | "unknown", string> = {
   unknown: "unclear",
 };
 
-const TITLE_SENIOR_RE = /\b(?:senior|staff|principal|distinguished|lead|head\s+of|director|architect|sr\.?)\b|\b(?:engineer|developer|scientist|analyst|manager)\s+(?:III|IV|V)\b|\bL[5-8]\b/i;
+const TITLE_SENIOR_RE = /\b(?:senior|staff(?!\s+nurse\b)|principal|distinguished|lead|head\s+of|director|architect|sr\.?)\b|\b(?:engineer|developer|scientist|analyst|manager)\s+(?:III|IV|V)\b|\bL[5-8]\b/i;
 const TITLE_MID_RE = /\b(?:engineer|developer|scientist|analyst|manager)\s+II\b|\bL4\b|\bmid[-\s]?level\b|\bintermediate\b/i;
 const TITLE_JUNIOR_RE =
   /\b(?:junior|graduate|associate|intern|internship|entry[-\s]level|early[-\s]career|early[-\s]careers|apprentice|trainee|placement|jr\.?)\b|\b(?:engineer|developer|scientist|analyst)\s+I\b|\bL[1-3]\b/i;
