@@ -1,0 +1,244 @@
+// tests/todayView.test.ts — JH-25: group the agent queue into today's board.
+// Strong jobs are the ones you can win. Stretch is shown, never counted as a
+// win. Skip is a reason in the sidebar, never a row. No percentages.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { groupToday, logAppliedBody, todayDateLine } from "../src/lib/todayView.ts";
+
+function stringsIn(value: unknown, out: string[] = []): string[] {
+  if (typeof value === "string") out.push(value);
+  else if (Array.isArray(value)) for (const item of value) stringsIn(item, out);
+  else if (value && typeof value === "object") for (const item of Object.values(value)) stringsIn(item, out);
+  return out;
+}
+
+const NOW = new Date("2026-12-13T12:00:00Z");
+
+test("strong goes to apply, stretch to stretch, skip is grouped by the label before the colon", () => {
+  const grouped = groupToday(
+    [
+      {
+        id: "strong-1",
+        role: "Software Engineer",
+        company: "Northwind Labs",
+        location: "London",
+        job_url: "https://jobs.example.com/northwind/software-engineer",
+        ats: "greenhouse",
+        created_at: "2026-12-13T09:00:00Z",
+        fitGate: {
+          verdict: "strong",
+          reasons: [],
+          matched: 1,
+          total: 4,
+          evidence: [{ requirement: "Python", source: "Campus ledger project" }],
+        },
+      },
+      {
+        id: "stretch-1",
+        role: "Product Engineer",
+        company: "Driftglass",
+        location: "Bristol",
+        job_url: "https://jobs.example.com/driftglass/product-engineer",
+        fit_gate: {
+          verdict: "stretch",
+          reasons: ["Seniority: the title says mid-level"],
+          matched: 0,
+          total: 3,
+        },
+      },
+      {
+        id: "skip-1",
+        job_url: "https://jobs.example.com/contract-a",
+        fit_gate: { verdict: "skip", reasons: ['Contract: "day rate"'], matched: 0, total: 1 },
+      },
+      {
+        id: "skip-2",
+        job_url: "https://jobs.example.com/contract-b",
+        fitGate: { verdict: "skip", reasons: ["Contract: inside IR35"], matched: 0, total: 1 },
+      },
+      {
+        id: "skip-3",
+        job_url: "https://jobs.example.com/clearance",
+        fit_gate: { verdict: "skip", reasons: ["Security clearance required"], matched: 0, total: 0 },
+      },
+    ],
+    NOW,
+  );
+
+  assert.deepEqual(
+    grouped.apply.map((row) => row.id),
+    ["strong-1"],
+  );
+  assert.equal(grouped.apply[0].title, "Software Engineer");
+  assert.equal(grouped.apply[0].company, "Northwind Labs");
+  assert.equal(grouped.apply[0].location, "London");
+  assert.equal(grouped.apply[0].jobUrl, "https://jobs.example.com/northwind/software-engineer");
+  assert.equal(grouped.apply[0].evidence, "Python · Campus ledger project");
+  assert.equal(grouped.apply[0].board, "Greenhouse");
+  assert.equal(grouped.apply[0].age, "TODAY");
+
+  assert.deepEqual(
+    grouped.stretch.map((row) => row.id),
+    ["stretch-1"],
+  );
+  assert.deepEqual(grouped.stretch[0].reasons, ["Seniority: the title says mid-level"]);
+  assert.equal(grouped.stretch[0].evidence, "Open to see the match");
+
+  assert.deepEqual(grouped.skipped, [
+    { reason: "Contract", count: 2 },
+    { reason: "Security clearance required", count: 1 },
+  ]);
+  assert.equal(
+    [...grouped.apply, ...grouped.stretch].some((row) => row.id.startsWith("skip")),
+    false,
+  );
+});
+
+test("a job with no fit gate goes to stretch as not checked yet, never to apply", () => {
+  const grouped = groupToday(
+    [
+      {
+        id: "unchecked",
+        role: "Junior Developer",
+        company: "Cobalt Studio",
+        job_url: "https://jobs.example.com/cobalt/junior",
+        fit_gate: null,
+      },
+    ],
+    NOW,
+  );
+  assert.deepEqual(grouped.apply, []);
+  assert.equal(grouped.stretch.length, 1);
+  assert.equal(grouped.stretch[0].id, "unchecked");
+  assert.deepEqual(grouped.stretch[0].reasons, ["Not checked yet"]);
+  assert.equal(grouped.stretch[0].evidence, "Open to see the match");
+  assert.deepEqual(grouped.skipped, []);
+});
+
+test("the evidence chip uses the first matched requirement and its CV source", () => {
+  const fromMatched = groupToday(
+    [
+      {
+        id: "m",
+        role: "Analyst",
+        company: "Bluebird Analytics",
+        job_url: "https://jobs.example.com/bluebird",
+        fitGate: {
+          verdict: "strong",
+          reasons: [],
+          matched: [{ requirement: "SQL", cv: "Shop ledger" }],
+          total: 2,
+        },
+      },
+    ],
+    NOW,
+  );
+  assert.equal(fromMatched.apply[0].evidence, "SQL · Shop ledger");
+
+  const requirementOnly = groupToday(
+    [
+      {
+        id: "r",
+        role: "Analyst",
+        company: "Bluebird Analytics",
+        job_url: "https://jobs.example.com/bluebird-2",
+        fitGate: {
+          verdict: "strong",
+          reasons: [],
+          matched: 1,
+          total: 2,
+          evidence: [{ name: "React" }],
+        },
+      },
+    ],
+    NOW,
+  );
+  assert.equal(requirementOnly.apply[0].evidence, "React");
+});
+
+test("a generic match claim is never the evidence chip", () => {
+  const grouped = groupToday(
+    [
+      {
+        id: "g",
+        role: "Engineer",
+        company: "Example Co",
+        job_url: "https://jobs.example.com/generic",
+        fitGate: {
+          verdict: "strong",
+          reasons: [],
+          matched: 1,
+          total: 1,
+          evidence: [{ requirement: "Matches your CV", source: "somewhere" }],
+        },
+      },
+    ],
+    NOW,
+  );
+  assert.equal(grouped.apply[0].evidence, "Open to see the match");
+});
+
+test("no output string contains a percentage", () => {
+  const grouped = groupToday(
+    [
+      {
+        id: "p",
+        role: "Engineer 100%",
+        company: "Percent Ltd",
+        location: "50% office",
+        job_url: "https://jobs.example.com/percent",
+        fitGate: {
+          verdict: "stretch",
+          reasons: ["Fit: 80% of the must-haves"],
+          matched: 0,
+          total: 4,
+          evidence: [{ requirement: "Top 10% Python", source: "CV line 12%" }],
+        },
+      },
+      {
+        id: "s",
+        job_url: "https://jobs.example.com/skip-percent",
+        fit_gate: { verdict: "skip", reasons: ["Years: 3+ years (90%)"], matched: 0, total: 1 },
+      },
+    ],
+    NOW,
+  );
+  for (const line of stringsIn(grouped)) {
+    assert.equal(line.includes("%"), false, line);
+  }
+  assert.equal(grouped.stretch[0].evidence.includes("%"), false);
+  assert.equal(grouped.skipped[0].reason.includes("%"), false);
+});
+
+test("an empty queue groups to empty lists", () => {
+  assert.deepEqual(groupToday([], NOW), { apply: [], stretch: [], skipped: [] });
+  assert.deepEqual(groupToday(null, NOW), { apply: [], stretch: [], skipped: [] });
+});
+
+test("log applied sends company, role, job URL, status applied and source today", () => {
+  const body = logAppliedBody(
+    {
+      company: "Northwind Labs",
+      title: "Software Engineer",
+      jobUrl: "https://jobs.example.com/northwind/software-engineer",
+    },
+    "2026-12-13",
+  );
+  assert.equal(body.company_name, "Northwind Labs");
+  assert.equal(body.role, "Software Engineer");
+  assert.equal(body.job_url, "https://jobs.example.com/northwind/software-engineer");
+  assert.equal(body.status, "applied");
+  assert.equal(body.source, "today");
+  assert.equal(body.date_applied, "2026-12-13");
+  assert.equal(body.notes, "https://jobs.example.com/northwind/software-engineer");
+  for (const line of stringsIn(body)) assert.equal(line.includes("%"), false, line);
+});
+
+test("the date line is uppercase and has no percentage", () => {
+  const line = todayDateLine(NOW);
+  assert.equal(line, line.toUpperCase());
+  assert.match(line, /13/);
+  assert.match(line, /DECEMBER/);
+  assert.match(line, /2026/);
+  assert.equal(line.includes("%"), false);
+});

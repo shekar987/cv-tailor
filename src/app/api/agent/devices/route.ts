@@ -61,6 +61,18 @@ export async function POST(req: NextRequest) {
     if (name.length > 80) name = name.slice(0, 80);
 
     const { token, hash } = newToken();
+    if ("renewId" in body) {
+      const old = req.headers.get("x-jh-device");
+      if (!old || typeof body.renewId !== "string") return unauthorized();
+      // Rotate in place so revocation and outstanding job reports keep the same device id.
+      const { data: renewed } = await supabase.from("agent_devices")
+        .update({ token_hash: hash, created_at: new Date().toISOString() })
+        .eq("user_id", userId).eq("id", body.renewId).eq("revoked", false)
+        .eq("name", "Jobhuntz Chrome").eq("token_hash", createHash("sha256").update(old).digest("hex"))
+        .select("id").maybeSingle();
+      if (!renewed) return unauthorized();
+      return NextResponse.json({ deviceId: renewed.id, userId, token }, { headers: { "Cache-Control": "no-store" } });
+    }
     const { data, error } = await supabase
       .from("agent_devices")
       .insert({ user_id: userId, name, token_hash: hash })
@@ -77,7 +89,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Failed to create device" }, { status: 500 });
     }
     // The ONE time the plaintext token leaves the server.
-    return NextResponse.json({ device: data, token });
+    return NextResponse.json({ device: data, deviceId:data.id, userId, token }, {headers:{"Cache-Control":"no-store"}});
   } catch (err) {
     console.error("POST /api/agent/devices error:", err instanceof Error ? err.message : "unknown");
     return NextResponse.json({ error: "Internal error" }, { status: 500 });

@@ -9,8 +9,11 @@ import { signedIn, unauthorized, readJsonBody, invalidBody } from "@/lib/routeAu
 import { callLLM, Provider, ProviderRateLimitError, ProviderCreditError, MODELS } from "@/lib/claude";
 import { checkBurstLimit } from "@/lib/apiRateLimit";
 import { resolveLlmRoute, formatDuration, loadOwnOpenRouterKey } from "@/lib/llmRouting";
+import { isAdminEmail } from "@/lib/admin";
+import { tailorPostWhenNoAiCredit } from "@/lib/smartMatchFallback";
 import { chooseFallback, openRouterLimitMessage, fallbackExhaustedMessage, type FallbackReason } from "@/lib/fallbackRoute";
-import { MAX_CV_CHARS, MAX_JD_CHARS, MAX_POOL_CHARS, MAX_CLAIMS_JSON, MAX_ELIGIBILITY_JSON, CV_TOO_LONG, JD_TOO_LONG, POOL_TOO_LONG } from "@/lib/limits";
+import { MAX_CV_CHARS, MAX_JD_CHARS, MAX_POOL_CHARS, MAX_CLAIMS_JSON, MAX_ELIGIBILITY_JSON, CV_TOO_LONG, JD_TOO_LONG, POOL_TOO_LONG, CLAUDE_LIFETIME_LIMIT } from "@/lib/limits";
+import { anchor, plainLetter, plainLetterPrompt, jobTerms, supported, placeSkills, usage } from "@/lib/tailorSupport";
 import { normalizeClaims, renderClaimsBlock, checkClaims, isLearningTech, looksLikeRefusal, demoteProjectTools, skillsFromCv, type ClaimsRegistry } from "@/lib/claims";
 import { normalizeVariants, renderVariantBlock, productionLeadSkills, type Variant } from "@/lib/variants";
 import { normalizePreferences, pageTargetFor, type CvLength } from "@/lib/preferences";
@@ -67,7 +70,9 @@ import {
   applyModelEdits,
   replacementPasses,
   applyToSection,
+  repairInvented,
   type RepairSections,
+  type LeftOutClaim,
 } from "@/lib/claimRepair";
 import { buildEvidenceMap, renderEvidenceBlock, graftRules, poolCoverageBlock, projectFacts } from "@/lib/evidenceMap";
 import {
@@ -267,7 +272,12 @@ async function runPipeline(opts: {
   // the claims check holds the CV to it (a technology the master CV never
   // shows is an invention wherever it appears).
   const evidence = buildEvidenceMap(analysis, cv, projectsPool, claims);
-  const evidenceBlock = renderEvidenceBlock(evidence);
+  const supportedTerms = supported(cv, claims ?? null, jobTerms(analysis)).filter(t => !findRetired(t, retiredClaims).length);
+  for (const i of evidence.items) {
+    if (i.status === "gap" && supportedTerms.includes(i.term)) i.status = "listed";
+  }
+  const evidenceBlock = renderEvidenceBlock(evidence) + "\nUse these supported terms verbatim in skills, strongest evidence first: " + JSON.stringify(supportedTerms) +
+    ". Also use them in the summary and matching bullet only where that exact job or project shows use. Never transfer evidence.";
   const grafts = graftRules(evidence);
   const coverageBlock = projectsPool ? poolCoverageBlock(projectsPool, evidence) : "";
   // The posting's requirements the CV never shows (lib/jdCopyGuard): a
@@ -540,14 +550,14 @@ async function runPipeline(opts: {
       // Exact trims (lib/claimRepair): only the flagged words go — "LLM/RAG"
       // → "LLM", a list item — so every other word, figure and outcome
       // stays. A fast (OpenRouter) run gets these too.
-      const t = surgicalUntilStable(asSections(), registry, sources, jd, grafts, style.skills);
+      const t = surgicalUntilStable(asSections(), registry, sources, jd, grafts, style.skills, "invented");
       if (t.changes.length > 0) {
         write(t.sections);
         claimFix.trimmed = t.changes.map((c) => c.after);
       }
       // One rewrite call for what a trim cannot fix, each sentence accepted
       // only when it passes the check on its own and keeps the role title.
-      const items = listRepairs(asSections(), checkSections(asSections(), registry, sources, jd, grafts, style.skills), registry, style.skills);
+      const items = listRepairs(asSections(), checkSections(asSections(), registry, sources, jd, grafts, style.skills), registry, style.skills, "invented");
       if (!fast && items.length > 0) {
         const a = (analysis && typeof analysis === "object" ? analysis : {}) as Record<string, unknown>;
         const list = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === "string").slice(0, 30) : []);
@@ -568,7 +578,7 @@ async function runPipeline(opts: {
           claimFix.rewritten = applied.changes.map((c) => c.section);
         }
       }
-      claimFix.remaining = listRepairs(asSections(), checkSections(asSections(), registry, sources, jd, grafts, style.skills), registry, style.skills).length;
+      claimFix.remaining = listRepairs(asSections(), checkSections(asSections(), registry, sources, jd, grafts, style.skills), registry, style.skills, "invented").length;
     } catch (e) {
       console.error("Claims repair pass failed:", e instanceof Error ? e.message : String(e));
     }
@@ -847,6 +857,7 @@ async function runPipeline(opts: {
       for (const t of again.demoted) if (!claimFix.toolsDemoted.includes(t)) claimFix.toolsDemoted.push(t);
     }
   }
+  if (typeof skillsFinal === "string") skillsFinal = placeSkills(skillsFinal,supportedTerms,style.skills.grouped);
   const sections = { summary, skills: skillsFinal, experience: typeof experienceFinal === "string" ? stripBulletIds(experienceFinal) : experienceFinal, projects: projectsFinal };
   const tailoredText = tailoredSectionsText(sections, style.skills);
   const terms = (analysis && typeof analysis === "object" ? analysis : {}) as Record<string, unknown>;
@@ -855,6 +866,8 @@ async function runPipeline(opts: {
   const required = requiredRaw.total > 0 ? requiredRaw : null;
 
   // Wave 2 — cover letter + score annotation
+  const letterProjects = (projectsPool ? selectedFinal.map(p=>p.name) : projectNames)
+    .filter((_,i) => (projectsFinal as Record<string,string[]> | null)?.[String(i)]?.length);
   const coverLetterInput = JSON.stringify({ analysis, research });
   const atsInput = JSON.stringify({
     score: {
@@ -870,7 +883,7 @@ async function runPipeline(opts: {
   });
 
   const [coverLetterRaw, atsAnnotation] = await Promise.all([
-    callLLM({ provider, apiKeyOverride, system: style.prompts.coverLetter(cv, claimsBlock, omitRightToWork, evidenceBlock, style.letter.pointsFromEvidence ? eligiblePointsBlock(evidence) : ""), userInput: coverLetterInput, maxTokens: 1200 })
+    callLLM({ provider, apiKeyOverride, system: plainLetterPrompt(style.prompts.coverLetter(cv, claimsBlock, omitRightToWork, evidenceBlock, ""),letterProjects), userInput: coverLetterInput, maxTokens: 1200 })
       .catch(swallowStep("")),
     coverage.total > 0
       ? callLLM({ provider, apiKeyOverride, system: atsScoringPrompt(renderBandBlock(coverage, required)), userInput: atsInput, expectJson: true })
@@ -1263,6 +1276,8 @@ async function runPipeline(opts: {
     coverLetter = t.text;
     if (t.tidy.areasCount || t.tidy.otherDegreeModules.length > 0 || t.tidy.doubleStops > 0) letterCheck.tidy = t.tidy;
   }
+  if (typeof coverLetter === "string") coverLetter = plainLetter(coverLetter,
+    [...projectNames,...projectFacts(cv,projectsPool).projects.map(p=>p.name)],letterProjects);
   letterCheck.honestGap.stated = typeof coverLetter === "string" && hasHonestGap(coverLetter);
   if (style.letter.renumberPoints && typeof coverLetter === "string") {
     letterCheck.points = { found: countNumberedPoints(coverLetter), expected: style.letter.points, ...pointsTidy };
@@ -1315,7 +1330,7 @@ async function runPipeline(opts: {
   // function on the edited preview. The letter may quote the posting's own
   // facts about the company; the CV may not, so only the letter gets the JD
   // as a source.
-  const claimCheck = checkClaims(
+  let claimCheck = checkClaims(
     [
       { where: "cv", text: finalText, experience: finalSections.experience, skills: finalSections.skills, skillsShape: style.skills },
       { where: "coverLetter", text: typeof coverLetter === "string" ? coverLetter : "", extraSources: [jd] },
@@ -1364,6 +1379,49 @@ async function runPipeline(opts: {
   if (typeof experienceFinal === "string") experienceFinal = gateResult.sections.experience;
   if (typeof coverLetter === "string") coverLetter = gateResult.sections.coverLetter;
 
+  // Last step, before the preview: remove invented figures and tools the CV
+  // never shows. Placement rules are not stripped here. Nothing is left that
+  // still states an invented fact.
+  let claimsLeftOut: LeftOutClaim[] = [];
+  let claimsCheckFailed = false;
+  try {
+    const finished: RepairSections = {
+      summary: typeof summary === "string" ? summary : "",
+      skills: typeof skillsFinal === "string" ? skillsFinal : "",
+      experience: typeof experienceFinal === "string" ? experienceFinal : "",
+      projects: projectsFinal && typeof projectsFinal === "object" ? (projectsFinal as Record<string, string[]>) : {},
+      coverLetter: typeof coverLetter === "string" ? coverLetter : "",
+    };
+    const grounded = anchor(cv,claims ?? null,supportedTerms,projectsPool ? selectedFinal.map(p=>p.name) : projectNames,finished,projectsPool ?? "");
+    const repaired = repairInvented(grounded, claims ?? null, [cv, projectsPool], jd, grafts, style.skills, cv);
+    summary = repaired.sections.summary;
+    if (typeof skillsFinal === "string") skillsFinal = repaired.sections.skills;
+    if (typeof experienceFinal === "string") experienceFinal = repaired.sections.experience;
+    if (projectsFinal && typeof projectsFinal === "object") {
+      projectsFinal = repaired.sections.projects;
+      if (projectsPool) selectedFinal = selectedFinal.map((p, i) => ({ ...p, bullets: repaired.sections.projects[String(i)] ?? p.bullets }));
+    }
+    if (typeof coverLetter === "string") coverLetter = repaired.sections.coverLetter;
+    claimsLeftOut = repaired.leftOut;
+    const repairedText = tailoredSectionsText(
+      { summary, skills: skillsFinal, experience: experienceFinal, projects: projectsFinal },
+      style.skills
+    );
+    claimCheck = checkClaims(
+      [
+        { where: "cv", text: repairedText, experience: experienceFinal, skills: skillsFinal, skillsShape: style.skills },
+        { where: "coverLetter", text: typeof coverLetter === "string" ? coverLetter : "", extraSources: [jd] },
+      ],
+      claims,
+      [cv, projectsPool],
+      grafts
+    );
+    if (claimCheck.blocking) claimsCheckFailed = true;
+  } catch (e) {
+    claimsCheckFailed = true;
+    console.error("Final claims repair failed:", e instanceof Error ? e.message : String(e));
+  }
+
   return {
     analysis,
     research,
@@ -1371,6 +1429,7 @@ async function runPipeline(opts: {
     // the downloads and the Applied snapshot read it.
     formatStyle: style.id,
     styleCheck,
+    keywordUsage: usage(String(skillsFinal ?? ""), supportedTerms),
     summary,
     skills: skillsFinal,
     experience: experienceFinal,
@@ -1378,6 +1437,8 @@ async function runPipeline(opts: {
     coverLetter,
     atsScore,
     claimCheck,
+    claimsLeftOut,
+    claimsCheckFailed,
     claimFix,
     // Requirement → evidence for this posting (lib/evidenceMap), and what the
     // sentence-by-sentence fact check changed (lib/supportCheck).
@@ -1447,6 +1508,47 @@ async function runPipeline(opts: {
   };
 }
 
+function agentText(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (Array.isArray(value)) return value.filter((item): item is string => typeof item === "string").join("\n");
+  if (value && typeof value === "object") {
+    return Object.entries(value as Record<string, unknown>)
+      .map(([key, item]) => {
+        if (typeof item === "string") return `${key}: ${item}`;
+        if (Array.isArray(item)) return `${key}: ${item.filter((part): part is string => typeof part === "string").join(", ")}`;
+        return "";
+      })
+      .filter(Boolean)
+      .join("\n");
+  }
+  return "";
+}
+
+function agentProjects(value: unknown): Record<string, string[]> {
+  if (!value || typeof value !== "object") return {};
+  const projects: Record<string, string[]> = {};
+  for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+    if (Array.isArray(item)) {
+      projects[key] = item.filter((part): part is string => typeof part === "string");
+    } else if (item && typeof item === "object" && Array.isArray((item as { bullets?: unknown }).bullets)) {
+      projects[key] = (item as { bullets: unknown[] }).bullets.filter((part): part is string => typeof part === "string");
+    }
+  }
+  return projects;
+}
+
+/** The tailor pipeline's sections, for one auto-apply job. Same checks as /app. */
+export async function tailorSectionsForAgent(opts: Parameters<typeof runPipeline>[0]) {
+  const result = await runPipeline(opts);
+  return {
+    summary: agentText(result.summary),
+    skills: agentText(result.skills),
+    experience: agentText(result.experience),
+    projects: agentProjects(result.projects),
+    coverLetter: agentText(result.coverLetter),
+  };
+}
+
 // A run on OpenRouter's free models takes ~30 s per call across two waves and
 // the retries; the platform default would cut it off. Vercel caps this at the
 // plan's maximum.
@@ -1457,7 +1559,7 @@ export async function POST(req: NextRequest) {
     // ── Auth ──────────────────────────────────────────────────────────────────
     const caller = await signedIn();
     if (!caller) return unauthorized();
-    const { supabase, userId } = caller;
+    const { supabase, userId, email } = caller;
 
     // ── Burst rate limit (cheap first gate, before DB + LLM work) ──────────────
     const burst = await checkBurstLimit(userId, "tailor");
@@ -1534,6 +1636,32 @@ export async function POST(req: NextRequest) {
     // One variant, bounded like a stored one; anything malformed = none.
     const bodyVariant = body.variant ? (normalizeVariants({ variants: [body.variant] })?.variants[0] ?? null) : null;
 
+    // FT-6A: a non-admin with no free AI CVs and no own key never reaches a
+    // model and never gets a 402 "add a key" wall. Read before the quota
+    // RPCs so a free Smart Match does not spend a tailored CV. A lookup we
+    // cannot trust falls through to the existing path.
+    if (!isAdminEmail(email)) {
+      const { data: prof, error: profErr } = await supabase
+        .from("profiles")
+        .select("is_unlimited, claude_tailors_used")
+        .eq("id", userId)
+        .maybeSingle();
+      if (!profErr && prof && prof.is_unlimited !== true) {
+        const used = typeof prof.claude_tailors_used === "number" ? prof.claude_tailors_used : 0;
+        if (used >= CLAUDE_LIFETIME_LIMIT) {
+          // A stored key does not keep a non-admin on the AI path.
+          const smart = tailorPostWhenNoAiCredit({
+            isAdmin: false,
+            unlimited: false,
+            claudeUsed: used,
+            claudeLimit: CLAUDE_LIFETIME_LIMIT,
+            hasOwnKey: false,
+          });
+          if (smart) return NextResponse.json(smart.body, { status: smart.status });
+        }
+      }
+    }
+
     // ── Quota + provider routing (shared brain — lib/llmRouting.ts) ───────────
     const route = await resolveLlmRoute(supabase, userId, { bodyProvider });
     if (!route.ok) {
@@ -1602,12 +1730,14 @@ export async function POST(req: NextRequest) {
       const sharedFailure =
         err instanceof ProviderCreditError || (err instanceof ProviderRateLimitError && route.provider === "anthropic");
       if (sharedFailure && route.reason !== "own_key") {
-        const own = await loadOwnOpenRouterKey(supabase, userId);
+        const admin = isAdminEmail(email);
+        const own = admin ? await loadOwnOpenRouterKey(supabase, userId) : { key: null };
         const fb = chooseFallback({
           failedProvider: route.provider,
           routeReason: route.reason,
           ownKey: own.key,
           envOpenRouterKey: !!process.env.OPENROUTER_API_KEY,
+          isAdmin: admin,
         });
         if (fb) {
           const reason: FallbackReason = err instanceof ProviderCreditError ? "provider_credit" : "provider_limit";

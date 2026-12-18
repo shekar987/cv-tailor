@@ -13,7 +13,7 @@ export const metadata: Metadata = {
 // this page in the same commit.
 export default function PrivacyPage() {
   return (
-    <LegalShell title="Privacy notice" updated="28 November 2026">
+    <LegalShell title="Privacy notice" updated="16 December 2026">
       <h2>Who runs Jobhuntz</h2>
       <p>
         Jobhuntz is built and run by Soma Shekar Keesari. It tailors your CV and cover letter to a job description, checks
@@ -69,6 +69,14 @@ export default function PrivacyPage() {
           tailor for that company again.
         </li>
         <li>
+          <strong>Auto-apply.</strong> The job links you queue, the device that works through them, and the timeline of what it did.
+          When a queued job is a strong match — or you tap a stretch match — we read that public posting and store a tailored CV and a
+          short cover letter as PDF files in the same private storage as CVs you uploaded, named with your name and the company. The
+          timeline records whether that CV passed the same honesty checks as a CV you tailor by hand, and the lines that need your check
+          when it did not. Those files are removed when you delete the job or your account. If the day's free tailors are already used,
+          the job waits until the next day and no file is stored yet.
+        </li>
+        <li>
           <strong>Your plan.</strong> The interviews, assessments and deadlines you add (dates, times, meeting links, contact names and
           prep notes), and the free and busy times you enter, such as shifts or lectures. They are used only for your own plan and clash checks.
         </li>
@@ -76,8 +84,8 @@ export default function PrivacyPage() {
           <strong>Company research</strong> you request, cached in your account for seven days.
         </li>
         <li>
-          <strong>Provider keys</strong> you add in Settings, encrypted (AES-256-GCM) before they are stored. Only a short hint is
-          ever shown back. We never log a key.
+          <strong>Provider keys.</strong> Keys are not collected from users. The operator account may store a provider key,
+          encrypted (AES-256-GCM) before it is stored. Only a short hint is ever shown back. We never log a key.
         </li>
         <li>
           <strong>Usage counters</strong> (how many tailors you have run today and on the free credits) and any feedback you send
@@ -100,12 +108,17 @@ export default function PrivacyPage() {
           data.
         </li>
         <li>
-          <strong>OpenRouter or Google Gemini</strong> receive the same text only when you have added your own key in Settings and a run
-          uses it. OpenRouter&apos;s free models may use what you send to train their models; the Settings page says so beside the key.
+          <strong>OpenRouter or Google Gemini</strong> are not called with a key collected from a user. They receive the same text
+          only for the operator account, when that account has saved a key and a run uses it.
         </li>
         <li>
           <strong>Company research</strong> fetches the company&apos;s public website and job board from our server. Nothing about you is
           sent to the company.
+        </li>
+        <li>
+          <strong>Auto-apply</strong> reads the public job posting from our server. The posting page sees our server&apos;s address, not
+          yours. A tailored CV uses the same model path as tailoring by hand while a free AI CV is still included, and
+          otherwise reorders your own CV on our server with no model call.
         </li>
         <li>
           <strong>The mock interviewer&apos;s voice</strong> runs in your browser. Your browser downloads the voice model from Hugging Face

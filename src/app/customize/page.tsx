@@ -1,5 +1,6 @@
 "use client";
 
+import { basicGroups, confirmSkill, suggestedBasics } from "@/lib/tailorSupport";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -21,7 +22,6 @@ import {
   countApplications,
   type Profile,
 } from "@/lib/cvStore";
-import FirstRunGuide from "@/components/FirstRunGuide";
 // The right-to-work select inside Eligibility: what /customize#eligibility-rtw opens.
 const RTW_QUESTION_ID = "eligibility-rtw";
 import { forgetSavedCv } from "@/components/FirstRunBanner";
@@ -39,6 +39,7 @@ import {
 import {
   normalizeClaims,
   normalizeSkillGuesses,
+  skillKey,
   seedClaimsFromCv,
   mergeClaims,
   extractFigures,
@@ -48,7 +49,7 @@ import {
   type ClaimLevel,
 } from "@/lib/claims";
 
-const NEXT_LEVEL: Record<ClaimLevel, ClaimLevel> = { production: "project", project: "learning", learning: "production" };
+const NEXT_LEVEL: Record<ClaimLevel, ClaimLevel> = { production: "project", project: "familiar", familiar: "learning", learning: "production" };
 
 import { splitTrailingDate } from "@/lib/projectDate";
 import { stripMarkdown } from "@/lib/markdownText";
@@ -544,6 +545,7 @@ export default function CustomizePage() {
     for (const f of extractFigures(masterCvText)) seen.add(f.key);
     return [...seen];
   }, [masterCvText]);
+  const suggestions = useMemo(()=>suggestedBasics(masterCvText),[masterCvText]);
   const claimsStale = !!claims?.seededFrom && !!masterCvText && claims.seededFrom !== cvFingerprint(masterCvText);
   // Contact details that are not addresses (lib/contactCheck) — each shown
   // under its field once typing pauses; /app refuses to tailor until fixed.
@@ -1367,16 +1369,6 @@ export default function CustomizePage() {
               <Link href="/profile" className="inlineLink" data-profile-facts-link>Your profile facts →</Link>{" "}
               the numbers and skills behind every tailored CV, each traced to a line of this CV.
             </p>
-            {firstRunFacts && firstRunMode(firstRunFacts) === "guide" && (
-              <FirstRunGuide
-                facts={firstRunFacts}
-                cvHref={null}
-                onCheckDetails={checkDetails}
-                onChooseRtw={chooseRightToWork}
-                onOpenRtw={openRtwQuestion}
-                busy={eligSaving}
-              />
-            )}
             </>
           )}
         </Card>
@@ -1936,8 +1928,30 @@ export default function CustomizePage() {
             <p className="cvHelp">
               Tailoring may describe a skill only at the level you set here. <strong>Production</strong> = used in
               paid work; <strong>project</strong> = personal projects only (written as &quot;built X with it&quot;, never
-              &quot;proficient in it&quot;); <strong>learning</strong> = never appears in any CV, letter or email. Click a skill to change its level. Figures in generated text are checked against your main CV automatically.
+              &quot;proficient in it&quot;); <strong>familiar</strong> = the CV says &quot;familiar with&quot; (listed in skills, not as years of
+              production use); <strong>learning</strong> = currently studying, and it never appears. Click a skill to change its level. Figures in generated text are checked against your main CV automatically.
             </p>
+            <h3>Basic skills</h3>
+            <p className="cvHelp">Tick skills you can defend. Suggestions are based on your degree and projects. New ticks go in skills only.</p>
+            {Object.entries(basicGroups).map(([group,names]) => <fieldset key={group} style={{border:0,padding:0,marginBlock:14}}>
+              <legend><strong>{group}</strong></legend>
+              <div style={{display:"flex",flexWrap:"wrap",gap:"8px 18px"}}>
+                {names.map(name => {
+                  const existing = claims?.skills.find(s=>skillKey(s.name)===skillKey(name));
+                  const checked = !!existing?.confirmed && existing.level !== "learning";
+                  return <label key={name}>
+                    <input type="checkbox" checked={checked} disabled={claimsSaving} onChange={()=>{
+                      const current = claims ?? seedClaimsFromCv(masterCvText);
+                      const next = checked
+                        ? {...current,skills:current.skills.filter(s=>skillKey(s.name)!==skillKey(name))}
+                        : confirmSkill(current,name,"familiar");
+                      if (next.skills.length > 120) return setClaimsError("Your saved skills list is full.");
+                      persistClaims(next,"Saved.");
+                    }}/> {name}{!checked && suggestions.has(name) && <small> (suggested)</small>}
+                  </label>;
+                })}
+              </div>
+            </fieldset>)}
             {!claims || claims.skills.length === 0 ? (
               <p className="cvHelp cvHelpTight">
                 No skills yet. Press Read my CV again above to fill this list from your CV.
@@ -1952,6 +1966,7 @@ export default function CustomizePage() {
                 <div className="claimLegend" aria-hidden="true">
                   <span className="claimChip production">production</span>
                   <span className="claimChip project">project</span>
+                  <span className="claimChip familiar">familiar</span>
                   <span className="claimChip learning">learning</span>
                   <span className="claimChip project unconfirmed">not confirmed yet</span>
                 </div>

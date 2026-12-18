@@ -19,6 +19,8 @@
 
 # production
 /build
+/extension/dist/
+/public/jobhuntz-extension.zip
 
 # misc
 .DS_Store
@@ -62,3 +64,7 @@ __pycache__/
 /scripts/.agent-observer-sample/
 # ...but the template IS committed (the broad .env* rule above hides it).
 !/agent/.env.example
+
+# Local WebLLM inspection and package tarballs. Never commit these.
+/_webllm_inspect/
+*.tgz

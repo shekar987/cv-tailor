@@ -143,10 +143,10 @@ test("checkClaims: learning skills are caught through the matcher's variants; bl
   assert.equal(enforce.skillViolations[0].skill, "Kubernetes");
   assert.equal(enforce.skillViolations[0].level, "learning");
   assert.match(enforce.skillViolations[0].claim, /K8s clusters/);
-  assert.equal(enforce.blocking, true);
+  assert.equal(enforce.blocking, false, "a learning-skill placement rule does not block the download");
 
   const confirmed: ClaimsRegistry = { ...unconfirmed, confirmedAt: "2026-09-17T00:00:00Z", skills: unconfirmed.skills.map((s) => ({ ...s, confirmed: true })) };
-  assert.equal(checkClaims(out, confirmed, [cv]).blocking, true);
+  assert.equal(checkClaims(out, confirmed, [cv]).blocking, false);
   assert.equal(checkClaims([{ where: "cv", text: "Built Python tooling." }], confirmed, [cv]).blocking, false);
   // an absent figure blocks whenever levels exist; with no registry it only warns
   assert.equal(checkClaims([{ where: "cv", text: "Cut costs 35% with Python tooling" }], confirmed, [cv]).blocking, true);
@@ -184,7 +184,7 @@ React 19, Firebase
   assert.equal(asWork.skillViolations.length, 1);
   assert.equal(asWork.skillViolations[0].level, "project");
   assert.match(asWork.skillViolations[0].claim, /^written as work experience: "Built React dashboards/);
-  assert.equal(asWork.blocking, true);
+  assert.equal(asWork.blocking, true, "the figure 3 is not on the CV, so the download still waits for that removal");
   // Proficiency wording anywhere: a competency claim.
   for (const line of ["Proficient in React and Python.", "Two years' industry experience building React frontends.", "Strong React skills."]) {
     const c = checkClaims([{ where: "coverLetter", text: line }], registry, [cv]);
@@ -231,7 +231,7 @@ test("levels are enforced per section even when the master CV's own bullet carri
   assert.match(c.skillViolations.find((v) => v.skill === "RAG and knowledge retrieval")!.claim, /LLM\/RAG know/);
   assert.equal(byRule["LangChain"], "project_lead_tool", "third Technical Tool");
   assert.equal(byRule["LlamaIndex"], undefined, "tenth tool and under Projects is fine");
-  assert.equal(c.blocking, true);
+  assert.equal(c.blocking, false, "lead-tool and experience placement rules do not block the download");
   // Under Projects alone, the same skills pass.
   const ok = checkClaims([{ where: "cv", text: projects["0"][0], experience: "Full Stack Engineer | Northgate Systems | 2023\n• Shipped 20+ API modules.", skills: "**Technical Tools:** Python | FastAPI" }], registry, [master]);
   assert.deepEqual(ok.skillViolations, []);
@@ -315,7 +315,7 @@ MSc Computer Science — University of Hartwell`;
   const lv = Object.fromEntries(withModel.skills.map((s) => [s.name, s.level]));
   assert.equal(lv["Docker"], "project");
   assert.equal(lv["Python"], "production");
-  assert.equal(lv["Terraform"], "learning");
+  assert.equal(lv["Terraform"], "project", "a learning guess is not learning unless the CV says studying");
   assert.deepEqual(seedClaimsFromCv("").skills, []);
   // A CV with no headings: an inline "Skills:" line is the skills section and
   // the rest is its work history.
@@ -530,6 +530,109 @@ test("a figure the posting spells out supports the same figure in digits (Softwi
 });
 
 // ── Seeding noise (30 Sep audit, Phase 3) ────────────────────────────────────
+
+test("a project skill in a placement entry does not block", () => {
+  const experience = "Software Engineering Placement | Northgate | Jun 2024 – Sep 2024\n• Built React dashboards for the team.";
+  const registry: ClaimsRegistry = {
+    version: 1,
+    confirmedAt: "2026-12-16T00:00:00Z",
+    seededFrom: null,
+    skills: [{ name: "React", level: "project", confirmed: true }],
+  };
+  const c = checkClaims([{ where: "cv", text: experience, experience }], registry, ["PROJECTS\nRideX\nReact"]);
+  assert.equal(c.skillViolations.some((v) => v.rule === "project_in_experience"), true, "a placement counts as work");
+  assert.equal(c.blocking, false);
+  const cv = `SKILLS
+React, Python
+INTERNSHIPS
+Software Intern | Acme | Jun 2024 – Sep 2024
+- Built dashboards in React.
+PROJECTS
+RideX
+Python, Firebase`;
+  const level = Object.fromEntries(seedClaimsFromCv(cv).skills.map((s) => [s.name, s.level]));
+  assert.equal(level["React"], "production", "an internship entry is work");
+  assert.notEqual(level["Python"], "learning");
+});
+
+test("re-read keeps a level the user set or confirmed", () => {
+  const cv = `SKILLS
+SQL, Data Modelling, Python
+Currently studying: SQL, Data Modelling, Python, Kubernetes`;
+  const existing: ClaimsRegistry = {
+    version: 1,
+    confirmedAt: null,
+    seededFrom: null,
+    skills: [
+      { name: "SQL", level: "production", confirmed: true },
+      { name: "Data Modelling", level: "production", confirmed: false },
+      { name: "Python", level: "project", confirmed: false },
+    ],
+  };
+  const seed = seedClaims(cv, [
+    { name: "SQL", level: "learning" },
+    { name: "Data Modelling", level: "learning" },
+    { name: "Python", level: "learning" },
+    { name: "Kubernetes", level: "project" },
+  ]);
+  assert.equal(seed.skills.find((s) => s.name === "Kubernetes")?.level, "learning");
+  const merged = mergeClaims(existing, seed);
+  assert.deepEqual(
+    merged.skills.map((s) => [s.name, s.level, s.confirmed]),
+    [
+      ["SQL", "production", true],
+      ["Data Modelling", "production", false],
+      ["Python", "project", false],
+      ["Kubernetes", "learning", false],
+    ]
+  );
+});
+
+test("basic and basics are not read as skills", () => {
+  const cv = "SKILLS\nPython, basic, basics, SQL\nEXPERIENCE\nEngineer | Acme | 2022 – 2024\n- Used Python and SQL.";
+  const names = seedClaimsFromCv(cv).skills.map((s) => s.name);
+  assert.ok(names.includes("Python") && names.includes("SQL"), names.join(", "));
+  assert.ok(!names.some((n) => /^basics?$/i.test(n)), names.join(", "));
+});
+
+test("own-CV skills never default to learning", () => {
+  const cv = `SKILLS
+CI/CD, Problem Solving, Technical Documentation, Feature Development, Production Support, System Design
+Familiar with: Excel, Copilot
+Currently studying: Kubernetes
+
+EXPERIENCE
+Engineer | Acme | 2023 – 2024
+- Built the release pipeline with CI/CD and owned Problem Solving for live incidents.
+
+PROJECTS
+Widget
+React, TypeScript, System Design`;
+  const seed = seedClaimsFromCv(cv, [
+    { name: "CI/CD", level: "learning" },
+    { name: "Problem Solving", level: "learning" },
+    { name: "Technical Documentation", level: "learning" },
+    { name: "Terraform", level: "learning" },
+  ]);
+  const level = Object.fromEntries(seed.skills.map((s) => [s.name, s.level]));
+  assert.equal(level["CI/CD"], "production", "a job entry shows it");
+  assert.equal(level["Problem Solving"], "production");
+  assert.equal(level["Technical Documentation"], "project");
+  assert.equal(level["Feature Development"], "project");
+  assert.equal(level["Production Support"], "project");
+  assert.equal(level["System Design"], "project");
+  assert.equal(level["Excel"], "familiar");
+  assert.equal(level["Copilot"], "familiar");
+  assert.equal(level["Kubernetes"], "learning", "currently studying still means learning");
+  assert.equal(level["Terraform"], "project", "not printed as studying");
+  for (const name of ["CI/CD", "Problem Solving", "Technical Documentation", "Excel", "Copilot", "System Design"]) {
+    assert.notEqual(level[name], "learning", name);
+  }
+  const block = renderClaimsBlock(seed);
+  assert.match(block, /FAMILIAR[^\n]*Excel/);
+  assert.match(block, /LEARNING - FORBIDDEN[^\n]*Kubernetes/);
+  assert.doesNotMatch(block, /FAMILIAR[^\n]*Kubernetes/);
+});
 
 test("seed: a link written as an item is not a skill; a plural glued to the next word is two; one skill per line seeds", () => {
   const cv = `SKILLS

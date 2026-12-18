@@ -86,6 +86,11 @@ class Settings(BaseSettings):
     # worker still observes and records the field list, but skips the screenshot
     # upload with a note (the Fields drawer works regardless).
     artifact_sign_url: str = Field(default="")
+    # AA-4. A tailored CV for the job is downloaded into job_cv_dir/<job id>/.
+    # When that file is missing, master_cv_path is uploaded and the fallback
+    # is written on the job. Both blank = the form's CV field is left for you.
+    master_cv_path: str = Field(default="")
+    job_cv_dir: str = Field(default="")
 
     # Not read from the environment — derived constants, overridable in tests.
     heartbeat_seconds: int = Field(default=HEARTBEAT_SECONDS, ge=1)

@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  CV_AB_TAG_HINT, CV_AB_TAG_INVALID_MESSAGE, LOG_DUPLICATE_DAYS, checkCvAbTag, duplicateMessage, findRecentDuplicate, logFormFingerprint, readForce, readLogForm, readLogSource, windowStart, type FormEntry, type LoggedRow,
+  CV_AB_TAG_HINT, CV_AB_TAG_INVALID_MESSAGE, LOG_DUPLICATE_DAYS, checkCvAbTag, duplicateMessage, findRecentDuplicate, logFormFingerprint, readForce, readLogForm, readLogSource, windowRowsFilter, windowStart, type FormEntry, type LoggedRow,
 } from "../src/lib/applicationLog.ts";
 import { displayFileName, ownsPath, readSentDoc, sentCvPath } from "../src/lib/sentCv.ts";
 
@@ -176,6 +176,9 @@ test("a duplicate is the same whole company and role within 90 days", () => {
   assert.equal(near?.id, "near");
   assert.equal(LOG_DUPLICATE_DAYS, 90);
   assert.equal(windowStart("2026-11-12"), "2026-08-14");
+  // Undated rows are limited to the same window. An old Ready-to-submit row sorts
+  // before every dated row, and the read stops at 2,000, so it must not be fetched.
+  assert.equal(windowRowsFilter(windowStart("2026-11-12")), "date_applied.gte.2026-08-14,and(date_applied.is.null,created_at.gte.2026-08-14)");
 });
 
 test("the 409 names the row and how to log anyway", () => {

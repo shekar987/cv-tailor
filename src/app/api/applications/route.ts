@@ -19,7 +19,7 @@ import { normalizeStyleCheck } from "@/lib/styleCheck";
 import { REFERRAL_MIGRATION_HINT } from "@/lib/referrals";
 import { triageForUser, withTriage } from "@/lib/applicationTriage";
 import {
-  LITE_COLUMNS, LITE_DUE_STATUSES, MAX_APPLICATIONS, liteDuePendingFilter, afterCursor, encodeCursor, likePattern, liteSearchFilter, nextAfterFull, nextOffset, readApplicationPages, readListMode, readLiteQuery, readPagingQuery,
+  LITE_COLUMNS, LITE_DUE_STATUSES, MAX_TRACKED_APPLICATIONS, liteDuePendingFilter, afterCursor, encodeCursor, likePattern, liteSearchFilter, nextAfterFull, nextOffset, readApplicationPages, readListMode, readLiteQuery, readPagingQuery,
   storedValuesFor, toListRow, toLiteRow, toPageRow, type ListFilters, type OrderableQuery,
 } from "@/lib/applicationRows";
 import {
@@ -27,7 +27,7 @@ import {
 } from "@/lib/applicationFields";
 import { isAdminEmail } from "@/lib/admin";
 import { notesForViewer, reconcileNotes, snapshotWithoutCaller, stripAgentMarks } from "@/lib/notePrivacy";
-import { guardNewApplication, readForce, readForceReason, windowStart, type LoggedRow } from "@/lib/applicationLog";
+import { guardNewApplication, readForce, readForceReason, windowRowsFilter, windowStart, type LoggedRow } from "@/lib/applicationLog";
 import { idempotent, jsonBodyOf } from "@/lib/idempotentRoute";
 import { MOVE_BACK_RECORDED, REOPEN_RECORDED, REPORT_DISMISSED, REPORT_HELD, UNDO_EXPIRED, decideClosingWrite, isEnding, mergePendingOutcome, normalizePendingOutcome, normalizeUndoSnapshot, reportTaken, reportedNote, undoIsLive, undoWrite, type ClosingCurrent, type PendingOutcome } from "@/lib/closing";
 
@@ -644,9 +644,9 @@ async function createApplication(req: NextRequest) {
       console.error("applications count error:", countError.message);
       return NextResponse.json({ error: "Could not save that application" }, { status: 500 });
     }
-    if ((count ?? 0) >= MAX_APPLICATIONS) {
+    if ((count ?? 0) >= MAX_TRACKED_APPLICATIONS) {
       return NextResponse.json(
-        { error: `You can track up to ${MAX_APPLICATIONS} applications. Delete some to add more.` },
+        { error: `You can track up to ${MAX_TRACKED_APPLICATIONS} applications. Delete some to add more.` },
         { status: 400 }
       );
     }
@@ -662,7 +662,7 @@ async function createApplication(req: NextRequest) {
           .from("applications")
           .select("id, company_name, role, status, date_applied, created_at")
           .eq("user_id", userId)
-          .or(`date_applied.gte.${from},date_applied.is.null`) as unknown as OrderableQuery
+          .or(windowRowsFilter(from)) as unknown as OrderableQuery
     );
     if (recent.error) {
       console.error("applications duplicate read error:", recent.error.code ?? "unknown");

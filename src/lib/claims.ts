@@ -26,8 +26,8 @@ import { FLAT_SKILLS, type SkillsShape } from "./formatStyles/ids.ts";
 import { parseSkillsBlock, toolItems, toolLines, writeToolLines, addToolItem } from "./skillsLines.ts";
 import { unglue } from "./textRuns.ts";
 
-export type ClaimLevel = "production" | "project" | "learning";
-export type ClaimSkill = { name: string; level: ClaimLevel; confirmed: boolean };
+export type ClaimLevel = "production" | "project" | "familiar" | "learning";
+export type ClaimSkill = { name: string; level: ClaimLevel; confirmed: boolean; manual?: boolean };
 export type ClaimsRegistry = {
   version: 1;
   skills: ClaimSkill[];
@@ -41,7 +41,7 @@ export type ClaimMode = "warn" | "enforce";
 
 export const MAX_CLAIM_SKILLS = 80;
 export const MAX_SKILL_NAME = 60;
-const LEVELS: readonly ClaimLevel[] = ["production", "project", "learning"];
+const LEVELS: readonly ClaimLevel[] = ["production", "project", "familiar", "learning"];
 
 // ── Registry shape ───────────────────────────────────────────────────────────
 
@@ -113,8 +113,9 @@ export function normalizeClaims(v: unknown): ClaimsRegistry | null {
       name,
       level: (LEVELS as readonly string[]).includes(s.level as string) ? (s.level as ClaimLevel) : "project",
       confirmed: s.confirmed === true,
+      ...(s.manual === true && s.confirmed === true ? {manual:true} : {}),
     });
-    if (skills.length >= MAX_CLAIM_SKILLS) break;
+    if (skills.length >= MAX_CLAIM_SKILLS + 40) break;
   }
   return {
     version: 1,
@@ -141,12 +142,15 @@ export function cvFingerprint(text: string): string {
 
 // ── Seeding and merging ──────────────────────────────────────────────────────
 
-// Lines of the CV that describe skills still being learned. Any skill named
-// on one of them is `learning`, whatever the model guessed — the CV's own
-// framing wins.
-const LEARNING_LINE_RE =
-  /\b(?:currently\s+(?:studying|learning|developing|exploring)|learning|studying|familiar\s+with|exposure\s+to|coursework|basic\s+(?:knowledge|understanding)|beginner|self[- ]teaching|reading\s+up\s+on|working\s+towards|in\s+progress)\b/i;
-const LEARNING_HEADING_RE = /^\s*(?:currently\s+)?(?:studying|learning|developing)\b[^a-z]*$/i;
+// Lines that say a skill is still being learned. Only "currently studying",
+// "currently learning", "studying", or a "Learning:" label — not "familiar
+// with", "exposure to", "coursework" or "basic". A skill printed in the
+// skills, experience or projects sections never defaults to learning.
+const LEARNING_LINE_RE = /\b(?:currently\s+(?:studying|learning)|studying)\b|\blearning\s*:/i;
+const LEARNING_HEADING_RE = /^\s*(?:currently\s+)?(?:studying|learning)\b[^a-z]*$/i;
+// "Familiar with" is its own display group, not learning and not a ban.
+const FAMILIAR_LINE_RE = /\bfamiliar\s+with\b/i;
+const FAMILIAR_HEADING_RE = /^\s*familiar\s+with\b[^a-z]*$/i;
 const HEADING_RE = /^\s*(?:[A-Z][A-Z\s&/-]{2,40}|[A-Z][\w\s&/-]{2,40}):?\s*$/;
 
 // "Machine Learning (NPTEL)", "Deep Learning" and the like are subjects, not
@@ -170,6 +174,25 @@ export function learningText(cvText: string): string {
   return out.join("\n");
 }
 
+// Lines that say "familiar with". Skills named there are the familiar group
+// unless a job entry already shows them (that stays production).
+export function familiarText(cvText: string): string {
+  const lines = (cvText || "").split(/\r?\n/);
+  const out: string[] = [];
+  let underFamiliarHeading = false;
+  for (const line of lines) {
+    const t = line.trim();
+    if (!t) continue;
+    if (HEADING_RE.test(t) && t.length <= 45) {
+      underFamiliarHeading = FAMILIAR_HEADING_RE.test(t);
+      if (underFamiliarHeading) out.push(t);
+      continue;
+    }
+    if (underFamiliarHeading || FAMILIAR_LINE_RE.test(t)) out.push(t);
+  }
+  return out.join("\n");
+}
+
 // ── Deterministic seed from the CV itself ────────────────────────────────────
 //
 // Every skill the CV names in its skills section (and in a project's tech
@@ -183,12 +206,12 @@ export function learningText(cvText: string): string {
 
 export type CvSection = "skills" | "experience" | "projects" | "other";
 const SKILLS_HEADING_RE = /^(?:(?:technical|core|key)\s+)?(?:skills|competencies|technologies|tools|tech(?:nical)?\s+stack|toolkit)\b/i;
-const EXPERIENCE_HEADING_RE = /^(?:(?:work|professional|relevant)\s+)?(?:experience|employment(?:\s+history)?|work\s+history|career(?:\s+history)?)\b/i;
+const EXPERIENCE_HEADING_RE = /^(?:(?:work|professional|relevant)\s+)?(?:experience|employment(?:\s+history)?|work\s+history|career(?:\s+history)?|placements?|internships?|work\s+placements?|industrial\s+placements?)\b/i;
 const PROJECTS_HEADING_RE = /^(?:(?:personal|selected|key|side)\s+)?projects?\b|^portfolio\b/i;
 const TECH_LINE_PREFIX_RE = /^(?:tech(?:nologies)?|stack|tech\s+stack|built\s+with|tools)\s*:\s*/i;
 const LINK_LINE_RE = /^(?:live|github|demo|url|link|repo)\b|https?:\/\//i;
 const SPLIT_RE = /\s*(?:[|·•;,]|\s\/\s)\s*/;
-const NOT_A_SKILL_RE = /^(?:and|or|etc\.?|others?|more|various|including|e\.g\.?|i\.e\.?|with|using|via)$/i;
+const NOT_A_SKILL_RE = /^(?:and|or|etc\.?|others?|more|various|including|e\.g\.?|i\.e\.?|with|using|via|basic|basics)$/i;
 // A link written as an item — "Live: jobhuntz.app", "GitHub: github.com/x/y",
 // a bare address — is not a skill (30 Sep audit; the line-level link filter
 // never saw an item inside a tech line).
@@ -333,33 +356,51 @@ export function seedClaimsFromCv(cvText: string, modelGuesses: { name: string; l
     if (!k || seen.has(k)) continue;
     seen.add(k);
     const evidenced = experience && matchAtsKeywords(experience, [g.name]).matched > 0;
-    extra.push({ name: g.name, level: g.level === "learning" ? "learning" : evidenced ? "production" : "project" });
+    // A model's "learning" guess is not evidence. Studying language is applied
+    // in seedClaims, and only to a skill the CV does not already show in a job.
+    extra.push({ name: g.name, level: evidenced ? "production" : "project" });
   }
-  return seedClaims(cvText, [...det, ...extra]);
+  const seeded = seedClaims(cvText, [...det, ...extra]);
+  // A job entry wins over a studying line: the skill was used at work.
+  if (!experience) return seeded;
+  return {
+    ...seeded,
+    skills: seeded.skills.map((s) => (matchAtsKeywords(experience, [s.name]).matched > 0 ? { ...s, level: "production" as const } : s)),
+  };
 }
 
 export function seedClaims(cvText: string, guesses: { name: string; level: ClaimLevel }[]): ClaimsRegistry {
   const learning = learningText(cvText);
+  const familiar = familiarText(cvText);
   const skills: ClaimSkill[] = normalizeSkillGuesses(guesses).map((g) => {
     const onLearningLine = learning ? matchAtsKeywords(learning, [g.name]).matched > 0 : false;
-    return { name: g.name, level: onLearningLine ? "learning" : g.level, confirmed: false };
+    const onFamiliarLine = familiar ? matchAtsKeywords(familiar, [g.name]).matched > 0 : false;
+    // Studying language overrides a guess. A learning guess with no such line
+    // is not learning. "Familiar with" is its own group, unless the caller
+    // already evidenced production use.
+    let level = g.level;
+    if (onLearningLine) level = "learning";
+    else if (level === "learning") level = "project";
+    else if (onFamiliarLine && level !== "production") level = "familiar";
+    return { name: g.name, level, confirmed: false };
   });
   return { version: 1, skills, confirmedAt: null, seededFrom: cvFingerprint(cvText) };
 }
 
-// Re-seeding after a CV change: confirmed levels survive for skills still on
-// the CV; new skills arrive unconfirmed; skills no longer on the CV drop out;
-// the registry stays confirmed (enforce mode) if it was.
+// Re-seeding after "Read my CV again": a level already stored is kept, whether
+// the user confirmed it or set it by hand. New skills arrive unconfirmed.
+// Skills no longer on the CV drop out. The registry stays confirmed if it was.
 export function mergeClaims(existing: ClaimsRegistry | null, seed: ClaimsRegistry): ClaimsRegistry {
   if (!existing) return seed;
   const byKey = new Map(existing.skills.map((s) => [skillKey(s.name), s]));
   const skills: ClaimSkill[] = seed.skills.map((s) => {
     const prev = byKey.get(skillKey(s.name));
     if (!prev) return s;
-    if (prev.confirmed) return { name: prev.name, level: prev.level, confirmed: true };
-    // Unconfirmed: the CV's own "learning" framing still wins.
-    return { name: prev.name, level: s.level === "learning" ? "learning" : prev.level, confirmed: false };
+    return { ...prev };
   });
+  for (const s of existing.skills) {
+    if (s.manual && !skills.some(x => skillKey(x.name) === skillKey(s.name))) skills.push(s);
+  }
   return { version: 1, skills, confirmedAt: existing.confirmedAt, seededFrom: seed.seededFrom };
 }
 
@@ -373,7 +414,7 @@ const NEVER_REFUSE =
   "A job asking for a forbidden or absent skill is NOT a reason to refuse, apologise, or write commentary about the gap - leave that skill out, do not mention that it is being studied, and lead with the candidate's genuine strengths. Output only the section requested, always.";
 
 export const DEFAULT_CLAIMS_BLOCK =
-  `- FORBIDDEN: any skill the master CV lists under a "currently studying", "learning", "familiar with", "exposure to" or similar heading or phrase - omit it entirely, in every section and in the cover letter. Never present a personal-project skill as work experience.
+  `- FORBIDDEN: any skill the master CV lists under "currently studying" or "currently learning" - omit it entirely, in every section and in the cover letter. A skill the CV marks "familiar with" may be listed in the skills section; do not describe it as years of production use. Never present a personal-project skill as paid work experience.
 - ${NEVER_REFUSE}`;
 
 // A model step that answered with a refusal or meta-commentary instead of
@@ -390,6 +431,7 @@ export function renderClaimsBlock(r: ClaimsRegistry | null | undefined): string 
   const list = (level: ClaimLevel) => r.skills.filter((s) => s.level === level).map((s) => s.name);
   const production = list("production");
   const project = list("project");
+  const familiar = list("familiar");
   const learning = list("learning");
   const lines = [
     "CLAIMS REGISTRY - the candidate's own statement of what each skill can honestly be called. It is checked deterministically after you write:",
@@ -398,6 +440,10 @@ export function renderClaimsBlock(r: ClaimsRegistry | null | undefined): string 
   if (project.length)
     lines.push(
       `- PROJECT-ONLY (built in personal projects; write "built <project> with X" or list it under that project - NEVER "proficient in X", "experienced with X", "X years of X"): ${project.join(", ")}`
+    );
+  if (familiar.length)
+    lines.push(
+      `- FAMILIAR (the CV says "familiar with"; list it in the skills section; do not describe it as years of production use): ${familiar.join(", ")}`
     );
   if (learning.length)
     lines.push(
@@ -669,7 +715,43 @@ const IMPLIED: [RegExp, string[]][] = [
   [/^(?:quality\s+assurance|qa|software\s+testing|test\s+automation)$/i, ["unit tests", "integration tests", "Jest", "pytest", "Playwright", "Cypress", "React Testing Library", "E2E tests"]],
   [/^(?:(?:a\s+)?(?:computer\s+science|cs|stem|technical|relevant|related)\s+degree|degree(?:\s+in\s+[\w\s]{2,40})?|bachelor'?s(?:\s+degree)?|university\s+degree)$/i, ["BSc", "MSc", "Bachelor", "Master", "BEng", "MEng", "PhD", "BA", "MA"]],
 ];
+// Evaluate each occurrence locally so an unrelated skills line cannot
+// turn prose elsewhere in the CV into tool evidence.
+function namesTool(text: string, term: string): boolean {
+  const name = term.toLowerCase();
+  const office = /^(word|excel|teams|outlook)$/.test(name);
+  if (name === "git" && /\b(?:github|gitlab|bitbucket)\b/i.test(text)) return true;
+  if (name === "rest" && /\bRESTful\b/i.test(text)) return true;
+  const pattern = new RegExp("\\b"+name+"\\b","gi");
+  for (const line of text.replace(/\*\*/g,"").split(/[\n;]|[.!?]\s+/)) {
+    for (const m of line.matchAll(pattern)) {
+      const before = line.slice(0,m.index).trimEnd();
+      const after = line.slice(m.index!+m[0].length).trimStart();
+      const item = before.replace(/^\s*[-•*]\s+/, "").trim();
+      const listed = (!item || /[:,|•/]\s*$/.test(item) || /\band$/i.test(item)) &&
+        (!after || /^(?:[,|•/]|and\b|\()/i.test(after));
+      const using = /\b(?:using|in|with)$/i.test(before);
+      if (office) {
+        if (!/^[A-Z]/.test(m[0])) continue;
+        if (/^(?:at|of|across|from|throughout|around|within|between|on life)\b/i.test(after)) continue;
+        const hint = "(?:Microsoft|Office|365|spreadsheets?|macros?|pivots?|VBA)";
+        if (listed || using || new RegExp("\\b"+hint+"[ :(-]*$","i").test(before) ||
+          new RegExp("^[ :(-]*"+hint+"\\b","i").test(after)) return true;
+        continue;
+      }
+      if (listed) return true;
+      if (name === "rest" && (m[0] === "REST" || /^(?:apis?|endpoints?|services?)\b/i.test(after))) return true;
+      if (name === "git" && (m[0] === "Git" || using || /^(?:commit|push|pull|merge|rebase|clone|branches|repos?)\b/i.test(after))) return true;
+      if (name === "agile" && /\b(?:sprints?|scrum|kanban|delivery|teams?|methods?|methodologies|methodology|development|practices|ceremonies|workflows?|process(?:es)?|software|environment)\b/i.test(line)) return true;
+      if (name === "containers" && !/\b(?:shipping|cargo|freight|storage|food)\s*$/i.test(before) &&
+        /\b(?:docker|linux|kubernetes|k8s|podman|oci|deploy(?:ed|ing)?|orchestrat(?:ed|ion)|cloud|ecs|images?|runtime)\b/i.test(line)) return true;
+    }
+  }
+  return false;
+}
+
 function namesPart(text: string, t: string): boolean {
+  if (/^(?:word|excel|teams|outlook|rest|git|agile|containers)$/i.test(t)) return namesTool(text,t);
   if (ENGLISH_WORD_LANGS.has(t.toLowerCase())) {
     const cap = t.charAt(0).toUpperCase() + t.slice(1).toLowerCase();
     // A list item that is exactly the name ("Go" on a tools line) is the
@@ -993,9 +1075,15 @@ export function checkClaims(
     }
   }
 
-  // Blocking as soon as the registry has levels: a figure absent from the
-  // sources, or any skill claimed above its level.
-  const blocking = mode === "enforce" && (numberViolations.some((n) => n.kind === "absent" || n.kind === "combined") || skillViolations.length > 0);
+  // Invented figures and tools the CV never shows still block until they are
+  // removed. Placement rules (learning anywhere, a project skill in work
+  // including a placement or internship, competency wording, lead tools)
+  // are recorded for the writer and never block a download.
+  const placementRule = (rule: SkillRule) =>
+    rule === "learning_anywhere" || rule === "project_in_experience" || rule === "project_as_competency" || rule === "project_lead_tool";
+  const blocking =
+    mode === "enforce" &&
+    (numberViolations.some((n) => n.kind === "absent" || n.kind === "combined") || skillViolations.some((v) => !placementRule(v.rule)));
   return { mode, skillViolations, numberViolations, blocking };
 }
 

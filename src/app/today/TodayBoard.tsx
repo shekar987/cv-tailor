@@ -1,0 +1,328 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { flushSync } from "react-dom";
+import Link from "next/link";
+import LogoMark from "@/components/ui/LogoMark";
+import {
+  groupToday,
+  logAppliedBody,
+  londonToday,
+  todayDateLine,
+  type TodayRow,
+  type TodayView,
+} from "@/lib/todayView";
+
+const NAV = [
+  { href: "/today", label: "Today" },
+  { href: "/app", label: "Tailor" },
+  { href: "/applications", label: "Applications" },
+  { href: "/interviews", label: "Interviews" },
+  { href: "/customize", label: "My CV" },
+];
+
+const EMPTY: TodayView = { apply: [], stretch: [], skipped: [] };
+
+function queuedCount(view: TodayView): number {
+  return view.apply.length + view.stretch.length + view.skipped.reduce((sum, item) => sum + item.count, 0);
+}
+
+function withViewTransition(update: () => void) {
+  if (typeof document === "undefined") {
+    update();
+    return;
+  }
+  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const start = (document as Document & { startViewTransition?: (cb: () => void) => void }).startViewTransition;
+  if (!reduce && typeof start === "function") {
+    start.call(document, () => {
+      flushSync(update);
+    });
+    return;
+  }
+  update();
+}
+
+function whereLine(row: TodayRow): string {
+  return row.location ? `${row.company} · ${row.location}` : row.company;
+}
+
+function JobRow({
+  row,
+  index,
+  kind,
+  applied,
+  thump,
+  logging,
+  error,
+  gapOpen,
+  onLog,
+  onToggleGap,
+}: {
+  row: TodayRow;
+  index: number;
+  kind: "apply" | "stretch";
+  applied: boolean;
+  thump: boolean;
+  logging: boolean;
+  error: string;
+  gapOpen: boolean;
+  onLog: () => void;
+  onToggleGap: () => void;
+}) {
+  const mode = applied ? "applied" : kind;
+  const label = applied ? "APPLIED" : kind === "apply" ? "APPLY" : "STRETCH";
+  return (
+    <li className="td-row" style={{ "--td-i": index } as React.CSSProperties}>
+      <div className="td-copy">
+        <h2 className="td-title">{row.title}</h2>
+        <p className="td-where">{whereLine(row)}</p>
+        <p className="td-chip">{row.evidence}</p>
+      </div>
+      <div className="td-meta">
+        {row.board ? <span>{row.board}</span> : null}
+        {row.age ? <span>{row.age}</span> : null}
+      </div>
+      <span
+        className={`td-stamp td-stamp--${mode}${thump ? " td-stamp--thump" : ""}`}
+        aria-label={label}
+      >
+        {label}
+      </span>
+      {kind === "apply" && !applied ? (
+        <div className="td-actions">
+          <Link className="td-tailor" href={`/app?job=${encodeURIComponent(row.jobUrl)}`}>
+            Tailor CV
+          </Link>
+          <button type="button" className="td-quiet" onClick={onLog} disabled={logging}>
+            {logging ? "Saving…" : "Log applied"}
+          </button>
+        </div>
+      ) : null}
+      {kind === "stretch" && !applied ? (
+        <div className="td-actions">
+          <button
+            type="button"
+            className="td-quiet"
+            aria-expanded={gapOpen}
+            onClick={onToggleGap}
+          >
+            Check the gap
+          </button>
+        </div>
+      ) : null}
+      {kind === "stretch" && gapOpen ? (
+        <ul className="td-gap">
+          {(row.reasons.length > 0 ? row.reasons : ["Not checked yet"]).map((reason) => (
+            <li key={reason}>{reason}</li>
+          ))}
+        </ul>
+      ) : null}
+      {error ? <p className="td-row-error" role="alert">{error}</p> : null}
+    </li>
+  );
+}
+
+type Props = {
+  /** Fixture rows for a local preview. Omitted on /today, which reads the queue. */
+  jobs?: unknown[];
+};
+
+export default function TodayBoard({ jobs }: Props) {
+  const seeded = jobs ? groupToday(jobs) : EMPTY;
+  type Sent = { id: string; company_name: string; role: string; due: boolean; followup_date: string | null };
+  const [recent, setRecent] = useState<Sent[]>([]);
+  const [view, setView] = useState<TodayView>(seeded);
+  const [phase, setPhase] = useState<"loading" | "ready" | "empty" | "error">(
+    jobs ? (queuedCount(seeded) === 0 ? "empty" : "ready") : "loading",
+  );
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [whyOpen, setWhyOpen] = useState(false);
+  const [applied, setApplied] = useState<Record<string, boolean>>({});
+  const [thumpId, setThumpId] = useState<string | null>(null);
+  const [loggingId, setLoggingId] = useState<string | null>(null);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [gaps, setGaps] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    if (jobs) return;
+    let cancel = false;
+    (async () => {
+      try {
+        const res = await fetch("/api/agent/jobs");
+        if (res.status === 401) {
+          window.location.assign("/auth/login?next=/today");
+          return;
+        }
+        const data = (await res.json().catch(() => null)) as { jobs?: unknown; outcomes?: { recent: Sent[] } } | null;
+        if (!res.ok || !data || !Array.isArray(data.jobs)) {
+          if (!cancel) setPhase("error");
+          return;
+        }
+        if (cancel) return;
+        setRecent(data.outcomes?.recent ?? []);
+        const grouped = groupToday(data.jobs.filter(job => job?.status !== "submitted"));
+        setView(grouped);
+        setPhase(queuedCount(grouped) === 0 ? "empty" : "ready");
+      } catch {
+        if (!cancel) setPhase("error");
+      }
+    })();
+    return () => {
+      cancel = true;
+    };
+  }, [jobs]);
+
+  const rows = [...view.apply.map((row) => ({ row, stretch: false })), ...view.stretch.map((row) => ({ row, stretch: true }))];
+  const skippedCount = view.skipped.reduce((n, item) => n + item.count, 0);
+  const total = view.apply.length + view.stretch.length + skippedCount;
+  const wins = view.apply.length;
+
+  async function logApplied(row: TodayRow) {
+    if (loggingId || applied[row.id]) return;
+    setLoggingId(row.id);
+    setErrors((prev) => ({ ...prev, [row.id]: "" }));
+    try {
+      const res = await fetch("/api/applications", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(logAppliedBody(row, londonToday())),
+      });
+      if (res.status === 401) {
+        window.location.assign("/auth/login?next=/today");
+        return;
+      }
+      const data = (await res.json().catch(() => null)) as { error?: string; message?: string } | null;
+      if (!res.ok) {
+        setErrors((prev) => ({ ...prev, [row.id]: data?.message || data?.error || "Could not log that application." }));
+        return;
+      }
+      withViewTransition(() => {
+        setApplied((prev) => ({ ...prev, [row.id]: true }));
+        setThumpId(row.id);
+      });
+    } catch {
+      setErrors((prev) => ({ ...prev, [row.id]: "Could not log that application." }));
+    } finally {
+      setLoggingId(null);
+    }
+  }
+
+  return (
+    <div className="td-root-inner">
+      <header className="td-header">
+        <Link href="/app/next" className="td-brand" aria-label="Jobhuntz home">
+          <LogoMark size={32} decorative />
+          <span>Jobhuntz</span>
+        </Link>
+        <button
+          type="button"
+          className="td-menu"
+          aria-expanded={menuOpen}
+          aria-controls="today-nav"
+          onClick={() => setMenuOpen((open) => !open)}
+        >
+          {menuOpen ? "Close" : "Menu"}
+        </button>
+        <nav id="today-nav" className={menuOpen ? "td-nav open" : "td-nav"} aria-label="Main">
+          {NAV.map((item) => (
+            <Link key={item.href} href={item.href} aria-current={item.href === "/today" ? "page" : undefined} onClick={() => setMenuOpen(false)}>
+              {item.label}
+            </Link>
+          ))}
+        </nav>
+      </header>
+
+      <main className="td-main">
+        {phase === "loading" ? <p className="td-status">Checking your jobs…</p> : null}
+        {phase === "error" ? (
+          <p className="td-status" role="alert">We could not load your jobs. Refresh the page to try again.</p>
+        ) : null}
+        {!!recent.length && (
+          <section className="td-list" aria-label="Confirmed applications">
+            <h2>Applications and follow-ups</h2>
+            {recent.map(item => (
+              <p key={item.id}>
+                <Link href={"/applications?saved=" + item.id}>{item.company_name} · {item.role}</Link>
+                {" · "}{item.due ? "Follow-up due" : "Sent today"}
+                {item.followup_date && (item.due ? " " : " · Follow up ") + item.followup_date}
+              </p>
+            ))}
+          </section>
+        )}
+        {phase === "empty" && !recent.length ? (
+          <div className="td-empty">
+            <p className="td-date jh-meta">{todayDateLine()}</p>
+            <h1 className="td-h1">No jobs checked yet</h1>
+            <p className="td-sub">Paste job links on Auto-apply and Jobhuntz checks each one against your CV.</p>
+            <p className="td-actions">
+              <Link className="td-tailor" href="/agent">Add job links</Link>
+            </p>
+          </div>
+        ) : null}
+        {phase === "ready" ? (
+          <div className="td-layout">
+            <section>
+              <p className="td-date jh-meta">{todayDateLine()}</p>
+              <h1 className="td-h1">
+                <span
+                  className="jh-count"
+                  style={{ "--jh-count-to": wins } as React.CSSProperties}
+                  aria-label={String(wins)}
+                />
+                {" "}jobs you can win today
+              </h1>
+              <p className="td-sub">From {total} jobs. {skippedCount} skipped, each with a reason.</p>
+              <ul className="td-list">
+                {rows.map(({ row, stretch }, index) => (
+                  <JobRow
+                    key={row.id}
+                    row={row}
+                    index={index}
+                    kind={stretch ? "stretch" : "apply"}
+                    applied={!!applied[row.id]}
+                    thump={thumpId === row.id}
+                    logging={loggingId === row.id}
+                    error={errors[row.id] ?? ""}
+                    gapOpen={!!gaps[row.id]}
+                    onLog={() => { void logApplied(row); }}
+                    onToggleGap={() => withViewTransition(() => setGaps((prev) => ({ ...prev, [row.id]: !prev[row.id] })))}
+                  />
+                ))}
+              </ul>
+            </section>
+            <aside className="td-side">
+              <section className="td-card" aria-label="Skipped jobs">
+                <h2>{skippedCount} skipped</h2>
+                <button
+                  type="button"
+                  className="td-toggle"
+                  aria-expanded={whyOpen}
+                  onClick={() => withViewTransition(() => setWhyOpen((open) => !open))}
+                >
+                  {whyOpen ? "Hide why" : "See why"}
+                </button>
+                {whyOpen ? (
+                  <ul className="td-reasons">
+                    {view.skipped.length === 0 ? <li>Nothing was skipped.</li> : null}
+                    {view.skipped.map((item) => (
+                      <li key={item.reason}>
+                        <span>{item.reason}</span>
+                        <span>{item.count}</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </section>
+              <section className="td-card">
+                <h2>Before anything is sent</h2>
+                <p>You see every form. Nothing goes without your OK.</p>
+              </section>
+              <p className="td-soon">Fill forms: coming soon</p>
+            </aside>
+          </div>
+        ) : null}
+      </main>
+    </div>
+  );
+}

@@ -164,8 +164,7 @@ try {
   await page.locator("button", { hasText: /^Tailor my CV|Tailor anyway/ }).first().click({ timeout: 60000 });
   // The triage reads this synthetic CV as out of criteria and asks first; the question is the page working.
   await page.locator('[role="dialog"] button', { hasText: /Tailor anyway/ }).first().click({ timeout: 6000 }).catch(() => {});
-  await page.locator("button", { hasText: "Back to my CV" }).click({ timeout: 120000 });
-  await page.locator("[data-projects-used]").waitFor({ timeout: 30000 });
+  await page.locator("[data-projects-used]").waitFor({ timeout: 180000 });
   // Job headers only: a project's heading wears the same class, and a swap is meant to change that one.
   const headers = () => page.locator(".cvJobHeader:not([data-proj-index] *)").allInnerTexts();
   const headersBefore = await headers();
@@ -184,9 +183,8 @@ try {
   check("a swap adds no second date to the letter", dates(letterAfter) === dates(letterBefore), `${dates(letterBefore)} → ${dates(letterAfter)}`);
   check("the swapped-in project is listed", (await page.locator(`[data-project-used="${other}"]`).count()) === 1);
   check("the swapped-out one is on offer again", (await page.locator("[data-project-swap]").first().locator(`option[value="${swappedOut}"]`).count()) === 1);
-  await page.locator("button", { hasText: /^Download CV/ }).first().click().catch(() => {});
   const pdfRequest = page.waitForRequest((r) => r.url().includes("/api/download-pdf"), { timeout: 15000 }).catch(() => null);
-  await page.locator("button, a", { hasText: /^PDF/ }).first().click({ timeout: 5000 }).catch(() => {});
+  await page.locator(".cvDocWrap [data-download='pdf']").first().click({ timeout: 5000 }).catch(() => {});
   const sent = await pdfRequest;
   if (sent) {
     const payload = sent.postDataJSON();

@@ -15,6 +15,9 @@ import {
   applyModelEdits,
   replacementPasses,
   dropUntilClean,
+  repairInvented,
+  closestCvLine,
+  isBrokenSentence,
   replaceSentence,
   locate,
   rebold,
@@ -66,7 +69,8 @@ const doc = (over: Partial<RepairSections> = {}): RepairSections => ({
 test("the blocked Northwind bullet: only the flagged half of LLM/RAG goes, every other word and the bold figures stay", () => {
   const s = doc();
   const check = checkSections(s, registry, [MASTER], JD);
-  assert.equal(check.blocking, true);
+  assert.ok(check.skillViolations.length > 0);
+  assert.equal(check.blocking, false, "the skill rules are still detected and do not block");
   const out = surgicalUntilStable(s, registry, [MASTER], JD);
   assert.match(
     out.sections.experience,
@@ -166,6 +170,210 @@ test("drop: what no trim or rewrite fixed is removed, so the check always ends c
   assert.equal(out.sections.summary, "Ships production services in Python.");
   assert.equal(out.sections.coverLetter, "Dear team,\nI build production services in Python.\nKind regards");
   assert.ok(out.changes.some((c) => c.how === "removed" && c.section === "coverLetter"));
+});
+
+test("the left-out list shows the item, the reason and the closest CV line", () => {
+  const cv = "SKILLS\nPython\nEXPERIENCE\nEngineer | Acme | 2023\n• Cut review time by caching repeated queries.";
+  const s = doc({ summary: "Backend engineer who cut review time by 40%.\nShips production services in Python." });
+  const out = repairInvented(s, registry, [cv], JD, [], undefined, cv);
+  const row = out.leftOut.find((x) => x.item === "40%");
+  assert.ok(row);
+  assert.equal(row.reason, "This figure is not in your CV");
+  assert.match(row.cvLine ?? "", /Cut review time by caching repeated queries/);
+  assert.equal(closestCvLine("SKILLS\nPython", "40%"), null);
+});
+
+test("a repaired summary never starts with a lowercase fragment", () => {
+  assert.equal(isBrokenSentence("and improved review time."), true);
+  assert.equal(isBrokenSentence("Ships production services in Python."), false);
+  const text = "and improved review time by naming RAG.\nShips Python services.";
+  assert.equal(replaceSentence(text, "and improved review time by naming RAG.", "and improved review time."), "Ships Python services.");
+  const s = doc({ summary: "and cut review time by 40%.\nShips production services in Python." });
+  const out = repairInvented(s, registry, [MASTER], JD);
+  assert.match(out.sections.summary, /^Ships production services in Python\./);
+  assert.doesNotMatch(out.sections.summary, /^\s*[a-z]/);
+});
+
+test("a learning skill is taken out of the CV and the letter and does not block", () => {
+  const cv = "SKILLS\nPython\nCurrently studying: Kubernetes\nEXPERIENCE\nEngineer | Acme | 2023 – 2024\n• Built Python services.";
+  const learning: ClaimsRegistry = {
+    version: 1,
+    confirmedAt: "2026-12-16T00:00:00Z",
+    seededFrom: null,
+    skills: [
+      { name: "Python", level: "production", confirmed: true },
+      { name: "Kubernetes", level: "learning", confirmed: true },
+      { name: "RAG and knowledge retrieval", level: "project", confirmed: true },
+    ],
+  };
+  const s = doc({
+    summary: "Deployed Kubernetes clusters in production.\nShips Python services.",
+    coverLetter: "Dear team,\nI deployed Kubernetes clusters in production.\nI build Python services.\nKind regards",
+    experience: "Engineer | Acme | 2023 – 2024\n• Built Python services and later LLM/RAG knowledge solutions.",
+  });
+  const before = checkSections(s, learning, [cv], JD);
+  assert.equal(before.blocking, false, "a learning skill never blocks the download");
+  assert.ok(before.skillViolations.some((v) => v.skill === "Kubernetes" && v.rule === "learning_anywhere"));
+  const out = repairInvented(s, learning, [cv], JD, [], undefined, cv);
+  assert.doesNotMatch(out.sections.summary, /Kubernetes/);
+  assert.doesNotMatch(out.sections.coverLetter, /Kubernetes/);
+  assert.match(out.sections.summary, /Ships Python services/);
+  assert.match(out.sections.coverLetter, /I build Python services/);
+  assert.match(out.sections.experience, /LLM\/RAG/, "a project skill is not removed");
+  const row = out.leftOut.find((x) => x.item === "Kubernetes");
+  assert.ok(row, "the learning skill is listed as left out");
+  assert.equal(row?.reason, "Your CV says you are still learning this");
+  const end = checkSections(out.sections, learning, [cv], JD);
+  assert.equal(end.skillViolations.filter((v) => v.rule === "learning_anywhere").length, 0);
+  assert.equal(end.blocking, false);
+});
+
+test("a learning skill on a tools line does not take the project tools with it", () => {
+  const cv = "SKILLS\nPython, SQL, Docker, AWS\nCurrently studying: Kubernetes, Kafka\nEXPERIENCE\nEngineer | Acme | 2022 – 2024\n• Built Python services.";
+  const levels: ClaimsRegistry = {
+    version: 1,
+    confirmedAt: "2026-12-16T00:00:00Z",
+    seededFrom: null,
+    skills: [
+      { name: "Python", level: "production", confirmed: true },
+      { name: "SQL", level: "project", confirmed: true },
+      { name: "Docker", level: "project", confirmed: true },
+      { name: "AWS", level: "project", confirmed: true },
+      { name: "Kubernetes", level: "learning", confirmed: true },
+      { name: "Kafka", level: "learning", confirmed: true },
+      { name: "RAG and knowledge retrieval", level: "project", confirmed: true },
+    ],
+  };
+  const end = (skills: string) =>
+    repairInvented(
+      doc({
+        summary: "Ships Python services.",
+        skills,
+        experience: "Engineer | Acme | 2022 – 2024\n• Built Python services.",
+        projects: {},
+        coverLetter: "Dear team,\nI build Python services.\nKind regards",
+      }),
+      levels,
+      [cv],
+      "Python services.",
+      [],
+      undefined,
+      cv
+    );
+  const tail = end("**Functional Competencies:** API design | Backend services\n**Technical Tools:** Python | SQL | Docker | AWS | Kubernetes");
+  assert.equal(
+    tail.sections.skills,
+    "**Functional Competencies:** API design | Backend services\n**Technical Tools:** Python | SQL | Docker | AWS"
+  );
+  const middle = end("**Technical Tools:** Python | Kubernetes | SQL | Docker");
+  assert.equal(middle.sections.skills, "**Technical Tools:** Python | SQL | Docker");
+  const two = end("**Technical Tools:** Python | SQL | Kubernetes | Kafka");
+  assert.equal(two.sections.skills, "**Technical Tools:** Python | SQL");
+  const summary = repairInvented(
+    doc({
+      summary: "Strong RAG pipelines and Kubernetes clusters.\nShips Python services.",
+      skills: "**Technical Tools:** Python",
+      experience: "Engineer | Acme | 2022 – 2024\n• Built Python services.",
+      projects: {},
+      coverLetter: "Dear team,\nI build Python services.\nKind regards",
+    }),
+    levels,
+    [cv],
+    "Python services.",
+    [],
+    undefined,
+    cv
+  );
+  assert.match(summary.sections.summary, /RAG/);
+  assert.doesNotMatch(summary.sections.summary, /Kubernetes/);
+  assert.match(summary.sections.summary, /Ships Python services/);
+});
+
+test("cutting a learning skill out of prose leaves a clean sentence", () => {
+  assert.equal(isBrokenSentence("Built Python APIs on, cutting response time by 25%."), true);
+  assert.equal(isBrokenSentence("I built Python APIs and."), true);
+  assert.equal(isBrokenSentence("Built Python APIs, cutting response time by 25%."), false);
+  const cv = "SKILLS\nPython, SQL, Docker\nCurrently studying: Kubernetes\nEXPERIENCE\nEngineer | Acme | 2022 – 2024\n• Built Python APIs, cutting response time by 25%.";
+  const levels: ClaimsRegistry = {
+    version: 1,
+    confirmedAt: "2026-12-16T00:00:00Z",
+    seededFrom: null,
+    skills: [
+      { name: "Python", level: "production", confirmed: true },
+      { name: "SQL", level: "project", confirmed: true },
+      { name: "Docker", level: "project", confirmed: true },
+      { name: "Kubernetes", level: "learning", confirmed: true },
+    ],
+  };
+  const out = repairInvented(
+    doc({
+      summary: [
+        "Built Python APIs on Kubernetes, cutting response time by 25%.",
+        "I built Python APIs and deployed Kubernetes.",
+        "Shipped services with SQL, Docker and Kubernetes.",
+        "Deployed Kubernetes clusters in production.",
+        "Ships Python services.",
+      ].join("\n"),
+      skills: "**Technical Tools:** Python | SQL | Docker",
+      experience: "Engineer | Acme | 2022 – 2024\n• Built Python services.",
+      projects: {},
+      coverLetter: "Dear team,\nI build Python services.\nKind regards",
+    }),
+    levels,
+    [cv],
+    "Python services.",
+    [],
+    undefined,
+    cv
+  );
+  assert.match(out.sections.summary, /Built Python APIs, cutting response time by 25%/);
+  assert.doesNotMatch(out.sections.summary, /on,/);
+  assert.match(out.sections.summary, /I built Python APIs\./);
+  assert.doesNotMatch(out.sections.summary, /and deployed/);
+  assert.match(out.sections.summary, /with SQL and Docker\./);
+  assert.doesNotMatch(out.sections.summary, /Docker and Kubernetes/);
+  assert.doesNotMatch(out.sections.summary, /Kubernetes/);
+  assert.doesNotMatch(out.sections.summary, /Deployed Kubernetes/);
+  assert.match(out.sections.summary, /Ships Python services/);
+});
+
+test("an invented figure loses only its clause, and an emptied job keeps a master bullet", () => {
+  const cv = "EXPERIENCE\nEngineer | Acme | 2022 – 2024\n• Built Python APIs, cutting response time by 25%.";
+  const mixed = doc({
+    summary: "Ships Python services.",
+    skills: "Technical Tools: Python",
+    experience: "Engineer | Acme | 2022 – 2024\n• Built Python APIs for the payments team, cutting response time by 25% and downtime by 15%.",
+    projects: {},
+    coverLetter: "Dear team,\nI build Python services.\nKind regards",
+  });
+  const out = repairInvented(mixed, registry, [cv], "Python APIs.", [], undefined, cv);
+  assert.match(out.sections.experience, /Built Python APIs for the payments team, cutting response time by 25%/);
+  assert.doesNotMatch(out.sections.experience, /15%/);
+  assert.doesNotMatch(out.sections.experience, /downtime/);
+
+  const onlyInvented = doc({
+    summary: "Ships Python services.",
+    skills: "Technical Tools: Python",
+    experience: "Engineer | Acme | 2022 – 2024\n• Cut downtime by 15% across the estate.",
+    projects: {},
+    coverLetter: "Dear team,\nI build Python services.\nKind regards",
+  });
+  const restored = repairInvented(onlyInvented, registry, [cv], "Python APIs.", [], undefined, cv);
+  assert.doesNotMatch(restored.sections.experience, /15%/);
+  assert.match(restored.sections.experience, /Engineer \| Acme/);
+  assert.match(restored.sections.experience, /Built Python APIs, cutting response time by 25%/);
+});
+
+test("an invented 40% is removed without a button", () => {
+  const s = doc({ summary: "Backend engineer who cut review time by 40%.\nShips production services in Python." });
+  const out = repairInvented(s, registry, [MASTER], JD, [], undefined, MASTER);
+  assert.ok(!/40%/.test(out.sections.summary));
+  assert.match(out.sections.summary, /Ships production services in Python/);
+  const row = out.leftOut.find((x) => x.item === "40%");
+  assert.ok(row);
+  assert.equal(row.reason, "This figure is not in your CV");
+  // A project skill in Experience is a placement rule, not an invented fact, so it stays.
+  assert.match(out.sections.experience, /LLM\/RAG/);
 });
 
 test("a figure absent from the master CV is listed with the figure and left to the model, then dropped", () => {

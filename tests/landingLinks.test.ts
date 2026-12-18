@@ -1,6 +1,6 @@
-// Source-code checks for landing "Tailor my CV" links (JH-12, 8 Dec 2026).
-// All three links must point to the signup URL so a first-time visitor lands
-// on Create account, not "Welcome back".
+// Source-code checks for landing sign-up links (JH-12 / JH-23).
+// The landing page uses a SIGNUP_URL constant defined once; every CTA
+// must reference that constant (not a bare /app link).
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,15 +10,25 @@ const src = readFileSync(
   'utf8'
 );
 
-const SIGNUP_URL = '/auth/login?mode=signup&next=%2Fapp%2Fnext';
+const SIGNUP_URL = '/auth/login?mode=signup&next=%2Fstart';
 
-describe('landingLinks (JH-12)', () => {
-  it('every "Tailor my CV" link points to the signup URL', () => {
-    const signupCount = [...src.matchAll(/\/auth\/login\?mode=signup&next=%2Fapp%2Fnext/g)].length;
-    assert.ok(signupCount >= 3, `Expected at least 3 signup URLs, found ${signupCount}`);
+describe('landingLinks (JH-12 / JH-23)', () => {
+  it('the signup URL constant is defined with the correct value', () => {
+    assert.ok(
+      src.includes(SIGNUP_URL),
+      `Expected the page to define the signup URL "${SIGNUP_URL}"`
+    );
   });
 
-  it('no "Tailor my CV" link points directly to /app', () => {
+  it('SIGNUP_URL is referenced at least 3 times (Sign in, Start free, form submit)', () => {
+    const refCount = [...src.matchAll(/SIGNUP_URL/g)].length;
+    assert.ok(
+      refCount >= 3,
+      `Expected SIGNUP_URL to appear at least 3 times, found ${refCount}`
+    );
+  });
+
+  it('no link points directly to /app', () => {
     // href="/app" or href='/app' — a plain /app link on the landing is the bug
     assert.ok(
       !src.includes('href="/app"') && !src.includes("href='/app'"),

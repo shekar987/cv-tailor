@@ -7,6 +7,9 @@
 //   - ATS / no-reply recipients
 //   - repeated stock phrases used across too many recent messages
 //   - first-person experience sentences the master CV does not support
+//   - a greeting that contains a web address, or a Google redirect link
+//     anywhere in the text (13 Dec 2026: a company name pasted from Gmail
+//     arrived as a google.com/url link)
 //
 // Pure function, no side effects, no model call, no network. Import-free from
 // external packages. The route reads the master CV and row from the database;
@@ -132,6 +135,54 @@ function degreeMonthPhrase(text: string): string | null {
 }
 const MIN_OVERLAP_OUTREACH = 0.3;
 
+// ── A web address in the greeting, or a Google redirect ──────────────────────
+
+// A host token: sees.ai, acme.com, jobs.acme.co.uk, x.ai, t.co.
+// "J.P." and "Dr." do not match: a one-letter label needs a two- or
+// three-letter suffix, and "Dr." has no suffix.
+const URL_TOKEN_RE =
+  /\b(?:[a-z0-9][a-z0-9-]{1,62}(?:\.[a-z0-9][a-z0-9-]{1,62})*\.[a-z]{2,24}|[a-z0-9]\.[a-z]{2,3})\b/i;
+
+function firstNonEmptyLine(text: string): string {
+  for (const line of text.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (trimmed) return trimmed;
+  }
+  return "";
+}
+
+function clipPhrase(s: string): string {
+  const t = s.replace(/\s+/g, " ").trim();
+  return t.length > 120 ? t.slice(0, 120) + "…" : t;
+}
+
+// The address starting at `at`, up to the next space, without a trailing comma.
+function addressAt(line: string, at: number): string {
+  const raw = (line.slice(at).split(/\s/)[0] ?? "").replace(/[.,;:!?)"'\]]+$/g, "");
+  return raw;
+}
+
+// "http" covers http:// and https://. "www." and a host token cover the rest.
+function greetingUrlHit(line: string): string | null {
+  if (!line) return null;
+  const lower = line.toLowerCase();
+  const at: number[] = [];
+  const httpAt = lower.indexOf("http");
+  if (httpAt !== -1) at.push(httpAt);
+  const wwwAt = lower.indexOf("www.");
+  if (wwwAt !== -1) at.push(wwwAt);
+  const token = line.match(URL_TOKEN_RE);
+  if (token && token.index !== undefined) at.push(token.index);
+  if (at.length === 0) return null;
+  return addressAt(line, Math.min(...at)) || null;
+}
+
+function googleRedirectHit(text: string): string | null {
+  const m = text.match(/[^\s]*google\.com\/url[^\s]*/i);
+  if (!m || m.index === undefined) return null;
+  return addressAt(text, m.index) || "google.com/url";
+}
+
 // ── Main checker ──────────────────────────────────────────────────────────────
 
 export function checkOutreach(input: OutreachCheckInput): OutreachCheckResult {
@@ -248,6 +299,27 @@ export function checkOutreach(input: OutreachCheckInput): OutreachCheckResult {
         fix: "Check this claim is in your main CV — the words do not match any line there.",
       });
     }
+  }
+
+  // ── 9. A web address in the greeting, or a Google redirect ───────────────
+  // Every kind. A real company address later in the body is left alone.
+  // The greeting is the first non-empty line: "http" (http:// and https://),
+  // "www.", or a host token. google.com/url anywhere is a copied Gmail link.
+  const greetingUrl = greetingUrlHit(firstNonEmptyLine(text));
+  if (greetingUrl) {
+    blocks.push({
+      code: "greeting_url",
+      phrase: clipPhrase(greetingUrl),
+      fix: "Rewrite the greeting — it contains a web address. Use the person's or company's name.",
+    });
+  }
+  const redirect = googleRedirectHit(text);
+  if (redirect) {
+    blocks.push({
+      code: "google_redirect",
+      phrase: clipPhrase(redirect),
+      fix: "Remove the Google redirect link. A google.com/url address is not a company name.",
+    });
   }
 
   return { ok: blocks.length === 0, blocks, warns };

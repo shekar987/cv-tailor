@@ -1,6 +1,6 @@
 "use client";
-import { useState, useEffect, useMemo, useRef } from "react";
-import { getMasterCV, getProfile, getUserSettings, importFromLocalStorageIfNeeded, saveClaims, type Profile } from "@/lib/cvStore";
+import { Suspense, useState, useEffect, useMemo, useRef } from "react";
+import { readMasterCV, readProfile, getUserSettings, importFromLocalStorageIfNeeded, saveClaims, type Profile } from "@/lib/cvStore";
 import {
   jdQuality,
   summarizeGates,
@@ -10,11 +10,13 @@ import {
   type GateRead,
   type GatesSummary,
 } from "@/lib/knockouts";
+import { jobForPrefill, rememberPendingJob, setupRoute } from "@/lib/startRouting";
 import { normalizeProfile } from "@/lib/profile";
 import { companyNamesMatch } from "@/lib/companyMatch";
 import { findDuplicateApplication, sendConfirmReasons, statusLabel } from "@/lib/tracker";
 import { createClient } from "@/lib/supabase/client";
 import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import CvPreview, { type CvPreviewHandle } from "../CvPreview";
 import FormAnswers from "../FormAnswers";
 import LocalTailorPanel from "../LocalTailorPanel";
@@ -22,14 +24,17 @@ import TriageBadge from "../TriageBadge";
 import { triageJd, buildTriageProfile } from "@/lib/triage/jdTriage";
 import CoverLetterPreview, { type CoverLetterPreviewHandle } from "../CoverLetterPreview";
 import TailorGamePopup, { type TailorGameStatus } from "../TailorGamePopup";
+import TailorProgressCard, { ChecksPassed, ResearchDisclosure } from "./CalmTailor";
 import { gameForTailorCount, nextTailorCount } from "@/lib/games/pick";
 import type { GameKind } from "@/lib/games/core";
 import { matchAtsKeywords, tailoredSectionsText, type AtsMatchResult } from "@/lib/atsMatch";
 import { checkContact, contactBlockMessage } from "@/lib/contactCheck";
 import { factGuardNotices, factGuardItemKey, normalizeFactGuard, type FactGuardReport } from "@/lib/factGuard";
-import { normalizeClaims, checkClaims, seedClaimsFromCv, SKILL_RULE_TEXT, type ClaimsRegistry, type ClaimCheck, type ClaimWhere } from "@/lib/claims";
+import { confirmSkill, jobTerms, supported } from "@/lib/tailorSupport";
+import { skillKey, normalizeClaims, checkClaims, seedClaimsFromCv, type ClaimsRegistry, type ClaimCheck } from "@/lib/claims";
 import { qualityReport, type QualityReport } from "@/lib/quality";
-import { REPAIR_SECTION_LABEL, type RepairChange } from "@/lib/claimRepair";
+import { type RepairChange, type LeftOutClaim } from "@/lib/claimRepair";
+import { CLAIMS_CHECK_FAILED, claimsDownloadHeld } from "@/lib/claimsHold";
 import { buildEvidenceMap, graftRules, type EvidenceMap, type EvidenceItem } from "@/lib/evidenceMap";
 import { coreGapBanner, gapFor, normalizeGapCheck, type GapCheck } from "@/lib/gapCheck";
 import { checkCompanyRules, mergeCompanyHits, normalizeRule, type CompanyRule } from "@/lib/companyRules";
@@ -56,21 +61,23 @@ import type { SeniorityFit } from "@/lib/seniority";
 import { isGraduateScheme, graduateSectionOrder } from "@/lib/graduateMode";
 import type { BulletChanges, RoleChanges } from "@/lib/bulletIds";
 import { fallbackNotice } from "@/lib/fallbackRoute";
+import { practiceQuestionsForResult, type FreeQuestion } from "@/lib/freePractice";
+import FreePractice from "../applications/[id]/interview/FreePractice";
 import { postingAgeDays } from "@/lib/postingAge";
 import { loadWorkspace, saveWorkspace } from "@/lib/workspace";
 import { writeJustSaved } from "@/lib/justSaved";
 import { scoreChange, scoreChangeLine, scoreCardCopy, splitMisses } from "@/lib/scoreChange";
-import { researchButtonLabel } from "@/lib/routingText";
+import { describeRouting, researchButtonLabel } from "@/lib/routingText";
 import { salaryFromJd, buildAppliedNotes, localIsoDate, addDays } from "@/lib/applicationSnapshot";
 import { bandFor, parseCoverage, combineWithFit, reconcileAtsScore, type VisibilityBand, type CombinedVerdict } from "@/lib/visibilityVerdict";
 import { MAX_JD_CHARS, JD_TOO_LONG, MAX_APPLIED_NOTES_CHARS, JD_PARTIAL_NOTICE } from "@/lib/limits";
 import { SOURCE_LABELS, type JobSource } from "@/lib/importJob/parse";
 import { getUsage, type Usage } from "@/lib/usage";
 import AppHeader from "@/components/ui/AppHeader";
+import { takeOmissions } from "@/lib/startNotice";
 import { useConfirm } from "@/components/ConfirmDialog";
 import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
-import EmptyState from "@/components/ui/EmptyState";
 import Skeleton from "@/components/ui/Skeleton";
 import Textarea from "@/components/ui/Textarea";
 import Input from "@/components/ui/Input";
@@ -78,6 +85,8 @@ import FormField from "@/components/ui/FormField";
 import StatusText from "@/components/ui/StatusText";
 import Badge from "@/components/ui/Badge";
 import { formatDate } from "@/lib/formatDate";
+import { applyPolishedLines } from "@/lib/browserAi/polish";
+import type { PolishResult } from "@/lib/browserAi/polish";
 
 // Server strings for the unlimited-account provider override (tailor route Path A)
 type TailorProvider = "anthropic" | "gemini" | "openrouter";
@@ -110,6 +119,7 @@ function hasOwnNotice(errorType: string | null): boolean {
 type Result = {
   provider?: string; // echoed back for unlimited accounts only
   summary?: string;
+  keywordUsage?: string;
   skills?: string;
   experience?: string;
   projects?: any;
@@ -154,6 +164,10 @@ type Result = {
   gatesSummary?: GatesSummary;
   // The server's deterministic claim check of this exact output (lib/claims).
   claimCheck?: ClaimCheck;
+  // Invented figures and tools the tailor removed before the preview. Empty when nothing was removed.
+  claimsLeftOut?: LeftOutClaim[];
+  // The final repair threw, or it finished with a check that still blocks.
+  claimsCheckFailed?: boolean;
   // Attached client-side: the positioning variant this run was made with.
   variantName?: string;
   variantReason?: string;
@@ -262,10 +276,6 @@ type Result = {
 
 // Said wherever a claims block holds Download or Applied shut: the way out
 // is an edit, re-checked in the browser — never another paid tailor.
-const FREE_FIX = "Press Fix it and we correct it for you. This is free. Or edit that sentence in the CV preview and click outside the text. The check runs again in your browser and unlocks the download.";
-
-const WHERE_LABEL: Record<ClaimWhere, string> = { cv: "CV", coverLetter: "cover letter", email: "email", extra: "text" };
-
 // The employer name Step 1 read off the JD, for the relevance bolt-on check.
 function companyOf(analysis: unknown): string | undefined {
   const a = analysis as { company_name?: unknown } | null | undefined;
@@ -458,6 +468,22 @@ function buildFileBaseName(profile: Profile | null, analysis: Result["analysis"]
 type ImportedJob = { company: string; title: string; location: string; description: string; applyUrl: string; source: string };
 const IMPORT_FAILED = "We couldn't read that link — paste the description instead.";
 
+// Only consume a link once the workspace is restored and setup has finished.
+// Both /today's ?job= and a link saved before signup use the normal import.
+function JobQueryPrefill({ ready, onJob }: { ready: boolean; onJob: (url: string) => void }) {
+  const params = useSearchParams();
+  const onJobRef = useRef(onJob);
+  onJobRef.current = onJob;
+  const done = useRef(false);
+  useEffect(() => {
+    if (!ready || done.current) return;
+    done.current = true;
+    const job = jobForPrefill(params.get("job"));
+    if (job) onJobRef.current(job);
+  }, [ready, params]);
+  return null;
+}
+
 export default function Home() {
   const [jobDescription, setJobDescription] = useState("");
   const [importUrl, setImportUrl] = useState("");
@@ -466,10 +492,17 @@ export default function Home() {
   const [importedJob, setImportedJob] = useState<ImportedJob | null>(null);
   // The in-page confirm (components/ConfirmDialog) — never window.confirm.
   const [confirm, confirmDialog] = useConfirm();
+  const router = useRouter();
+  // Read directly from window.location rather than useSearchParams() so this
+  // page can stay statically prerendered (same pattern as auth/login/page.tsx).
+  const [showWelcome, setShowWelcome] = useState(() =>
+    typeof window !== "undefined" &&
+    new URLSearchParams(window.location.search).get("welcome") === "1"
+  );
   const [loading, setLoading] = useState(false);
-  // The waiting-room popup for the current tailor (TailorGamePopup): the
-  // game this run gets, when the run started and how it ended. Closing it
-  // never cancels the run, and a closed popup stays closed.
+  // The opt-in waiting-room game (TailorGamePopup). A run starts with the
+  // inline progress card; `open` becomes true only when the user clicks
+  // "Play a mini-game while you wait". Closing the popup never cancels the run.
   const [gameRun, setGameRun] = useState<{ id: number; game: GameKind; startedAt: number; status: TailorGameStatus; error: string; open: boolean } | null>(null);
   const [result, setResult] = useState<Result | null>(null);
   // Fact-guard items the user has OK'd, as "<run>|<kind>:<item>".
@@ -494,6 +527,7 @@ export default function Home() {
   // a problem stops the pre-check, the tailor and the CV downloads.
   const contactBlock = useMemo(() => (profile ? contactBlockMessage(checkContact(profile)) : ""), [profile]);
   const [cvLoading, setCvLoading] = useState(true);  // true while initial DB fetch is in-flight
+  const [setupReadFailed, setSetupReadFailed] = useState(false);
   // Advanced customization (saved on /customize): the user's full project
   // pool. Non-empty = every tailor run sends it, and the pipeline selects the
   // 2 most relevant pool projects instead of tailoring the master CV's own.
@@ -593,6 +627,7 @@ export default function Home() {
   // Identity for the persisted workspace, and a flag so we never write back
   // before the restore has run (which would blank out saved work on mount).
   const [userId, setUserId] = useState<string | null>(null);
+  const [omittedCount, setOmittedCount] = useState(0);
   const [workspaceReady, setWorkspaceReady] = useState(false);
 
   // Identity of the current tailoring run — minted when a run completes and
@@ -620,16 +655,18 @@ export default function Home() {
   // Saved, but the API had something to tell us (e.g. no CV snapshot column yet).
   const [appliedNotice, setAppliedNotice] = useState("");
 
-  // FT-2: free letter generator state (no AI, no credit)
+  // FT-2 / FT-6B: free letter is one tap. Company and role come from the job already read.
   const [freeLetterLoading, setFreeLetterLoading] = useState(false);
   const [freeLetterError, setFreeLetterError] = useState("");
-  const [freeLetterWhy, setFreeLetterWhy] = useState("");
-  const [freeLetterCompany, setFreeLetterCompany] = useState("");
-  const [freeLetterRole, setFreeLetterRole] = useState("");
+  const [freePracticeQuestions, setFreePracticeQuestions] = useState<FreeQuestion[] | null>(null);
 
   // Free-tier position for the usage chip. Null (load failed, signed out,
   // column blocked) hides the chip — quota display must never break the page.
   const [usage, setUsage] = useState<Usage | null>(null);
+  // Whether an OpenRouter key is saved (the hint row only — never the key).
+  // Unknown until the read lands, so a keyed account is not sent to Smart Match on a guess.
+  const [hasOpenRouter, setHasOpenRouter] = useState(false);
+  const [openRouterKnown, setOpenRouterKnown] = useState(false);
   // The JD the current result was generated from, so editing the textarea can
   // flag the results below as stale. Null for results saved before this field.
   const [resultJd, setResultJd] = useState<string | null>(null);
@@ -664,6 +701,16 @@ export default function Home() {
   const [runResearchCompany, setRunResearchCompany] = useState<string | null>(null);
   // Seconds since the full pipeline started — honest feedback during the wait.
   const [elapsed, setElapsed] = useState(0);
+  // FT-9: Browser AI polish (WebGPU, desktop only — nothing leaves the laptop)
+  const [webGpuCapable, setWebGpuCapable] = useState<boolean | null>(null);
+  const [polishLoading, setPolishLoading] = useState(false);
+  const [polishProgress, setPolishProgress] = useState<{ progress: number; text: string } | null>(null);
+  const [polishResult, setPolishResult] = useState<PolishResult | null>(null);
+  const [polishError, setPolishError] = useState("");
+  const [polishUndone, setPolishUndone] = useState<Set<number>>(new Set());
+  // The summary and experience the polish was written onto, so Undo can put
+  // the original text back by exact match.
+  const [polishBase, setPolishBase] = useState<{ summary: string; experience: string } | null>(null);
   // Reaches into CvPreview for the EDITED document when saving to the tracker.
   const previewRef = useRef<CvPreviewHandle>(null);
   const coverRef = useRef<CoverLetterPreviewHandle>(null);
@@ -675,14 +722,23 @@ export default function Home() {
   // memo that a function declared above it closes over.
   const pagesRef = useRef<number | null>(null);
 
+  // FT-9: Detect WebGPU capability once on mount (dynamic import keeps engine.ts off the server).
+  useEffect(() => {
+    import("@/lib/browserAi/capabilities")
+      .then(({ checkWebGpuCapable }) => checkWebGpuCapable().then(setWebGpuCapable))
+      .catch(() => setWebGpuCapable(false));
+  }, []);
+
   // On load: fetch CV + profile from Supabase.
   // If the DB has nothing but localStorage does, import it once then clear localStorage.
   useEffect(() => {
+    let active = true;
     async function loadCv() {
       // Local session read (no network call) — only the user id is needed here;
       // the header shows the email itself.
       const supabase = createClient();
       const { data: { session } } = await supabase.auth.getSession();
+      if (!active) return;
 
       // Restore the pasted JD and tailored result from the last visit, so a
       // refresh — or following a link out of the CV preview — doesn't discard
@@ -691,10 +747,17 @@ export default function Home() {
       const uid = session?.user?.id ?? null;
       setUserId(uid);
       if (uid) {
+        if (new URLSearchParams(window.location.search).get("welcome") === "1") {
+          const count = takeOmissions(uid);
+          if (count) setOmittedCount(count);
+        }
         const saved = loadWorkspace(uid);
         if (saved) {
           if (saved.jobDescription) setJobDescription(saved.jobDescription);
-          if (saved.result) setResult(saved.result as Result);
+          if (saved.result) {
+            const draft = saved.tailorSessionId ? loadWorkspace(uid+"/preview/"+saved.tailorSessionId) : null;
+            setResult((draft?.resultJd === saved.resultJd && draft?.result ? draft.result : saved.result) as Result);
+          }
           if (saved.ranProvider) setRanProvider(saved.ranProvider);
           if (saved.tailorSessionId) setTailorSessionId(saved.tailorSessionId);
           if (typeof saved.resultJd === "string") setResultJd(saved.resultJd);
@@ -728,6 +791,23 @@ export default function Home() {
 
       // The usage chip. Fire-and-forget: null just hides it.
       getUsage().then(setUsage);
+      // Admin key hints only. A non-admin gets 404: Smart Match is then known
+      // to be the path after the included AI CVs. A failed read leaves Smart
+      // Match off, and /api/tailor still answers that case itself.
+      fetch("/api/keys")
+        .then(async (res) => {
+          if (res.status === 404) {
+            setHasOpenRouter(false);
+            setOpenRouterKnown(true);
+            return;
+          }
+          if (!res.ok) return;
+          const payload = await res.json().catch(() => ({}));
+          const rows = Array.isArray(payload.keys) ? payload.keys : [];
+          setHasOpenRouter(rows.some((row: { provider?: string }) => row?.provider === "openrouter"));
+          setOpenRouterKnown(true);
+        })
+        .catch(() => {});
 
       // Section order for rendering, resolved BEFORE the results are allowed
       // to render: a restored CV must not paint in the default order and then
@@ -737,9 +817,11 @@ export default function Home() {
         .then((data) => { if (data?.order) setSectionOrder(data.order); })
         .catch(() => { /* default order */ });
 
-      let stored = await getMasterCV();
+      const cv = await readMasterCV();
+      if (!active) return;
+      let stored = cv.data;
 
-      if (!stored) {
+      if (!stored && !cv.readFailed) {
         // First login, or user hasn't saved a CV yet.
         // Check localStorage for a one-time migration of any pre-auth CV.
         const imported = await importFromLocalStorageIfNeeded();
@@ -749,16 +831,29 @@ export default function Home() {
         }
       }
 
+      // The local import can also save a profile, so read it afterwards.
+      const [profileRead, settings] = await Promise.all([readProfile(), getUserSettings()]);
+      if (!active) return;
+      const route = setupRoute({
+        hasCv: cv.readFailed ? null : !!stored?.text.trim(),
+        detailsConfirmed: profileRead.readFailed ? null : !!profileRead.data?.detailsConfirmedAt,
+      }, settings);
+      if (route === "start") {
+        rememberPendingJob(new URLSearchParams(window.location.search).get("job"));
+        router.replace("/start");
+        return;
+      }
+      setSetupReadFailed(route === "unknown");
       if (stored) {
         setMasterCvText(stored.text);
         setProjectsPool(stored.projectsPool ?? "");
-        const settings = await getUserSettings();
+        setProfile(profileRead.data);
         setEligibility(settings.eligibility);
         // An empty registry is never the resting state: seed it from the
         // CV's own skills section, with levels read from where the CV shows
         // each skill used, and keep it (best effort).
         let registry = normalizeClaims(settings.claims);
-        if ((!registry || registry.skills.length === 0) && stored.text.trim()) {
+        if (route === "ready" && (!registry || registry.skills.length === 0) && stored.text.trim()) {
           const seeded = seedClaimsFromCv(stored.text);
           if (seeded.skills.length > 0) {
             registry = seeded;
@@ -771,16 +866,16 @@ export default function Home() {
         setPreferences(savedPreferences);
         // Confirmed cards are the pool, whatever text is stored beside them.
         if (savedPreferences.projectCards.length > 0) setProjectsPool(cardsToPoolText(savedPreferences.projectCards));
-        const p = await getProfile();
-        setProfile(p);
       }
       await orderLoaded;
+      if (!active) return;
       // Only now may a restored result render — with the real profile and
       // order, not a "YOUR NAME" placeholder that re-flows a moment later.
       setCvLoading(false);
     }
     loadCv();
-  }, []);
+    return () => { active = false; };
+  }, [router]);
 
   // Persist the JD and the tailored result whenever either changes. Guarded on
   // workspaceReady so the initial empty state never overwrites saved work.
@@ -945,7 +1040,51 @@ export default function Home() {
   // Step 1 of the click-through: run ONLY the JD analyzer + a local keyword
   // check against the raw CV, so the user sees a rough fit estimate before the
   // paid 8-step pipeline runs. Never blocks on a low score — just informs.
+  const [dismissedSkills, setDismissedSkills] = useState<string[]>([]);
+  const [savingGap, setSavingGap] = useState(false);
+  const gaps = useMemo(() => {
+    const terms = jobTerms(gateAnalysis);
+    const covered = supported(masterCvText,claims,terms);
+    return terms.filter(t => !covered.includes(t) && !dismissedSkills.includes(skillKey(t)) &&
+      !claims?.skills.some(s => s.confirmed && skillKey(s.name) === skillKey(t)));
+  },[gateAnalysis,claims,masterCvText,dismissedSkills]);
+
+  async function answerGap(name: string, level: "production" | "project" | "familiar" | null) {
+    if (level) {
+      const next = confirmSkill(claims ?? seedClaimsFromCv(masterCvText), name, level);
+      if (next.skills.length > 120) return setError("Your saved skills list is full.");
+      setSavingGap(true);
+      try {
+        if (!(await saveClaims(next)).ok) return setError("Could not save this skill. Try again.");
+        setClaims(next);
+        setPreCheck(matchAtsKeywords(masterCvText+"\n"+supported(masterCvText,next,jobTerms(gateAnalysis)).join("\n"),
+          (gateAnalysis as Result["analysis"])?.top_15_ats_keywords));
+      } finally { setSavingGap(false); }
+    }
+    setDismissedSkills(old => [...old,skillKey(name)]);
+  }
+
+  async function latestInputs() {
+    const [cv,settings,details] = await Promise.all([readMasterCV(),getUserSettings(),readProfile()]);
+    if (!cv.data?.text.trim() || cv.readFailed || settings.readFailed || details.readFailed) {
+      setError("Could not load your latest CV and skills. Check My CV and try again.");
+      return null;
+    }
+    const registry = normalizeClaims(settings.claims) ?? seedClaimsFromCv(cv.data.text);
+    const cards = normalizePreferences(settings.preferences).projectCards;
+    const pool = cards.length ? cardsToPoolText(cards) : cv.data.projectsPool ?? "";
+    setMasterCvText(cv.data.text);
+    setClaims(registry);
+    setProjectsPool(pool);
+    setProfile(details.data);
+    return {masterCvText:cv.data.text,claims:registry,profile:details.data,projectsPool:pool,
+      contactBlock:details.data ? contactBlockMessage(checkContact(details.data)) : ""};
+  }
+
   async function handlePreCheck() {
+    const latest = await latestInputs();
+    if (!latest) return;
+    const {masterCvText,claims,projectsPool,contactBlock} = latest;
     if (!masterCvText.trim()) {
       setError("Add your main CV on My CV first.");
       setErrorType(null);
@@ -1114,8 +1253,6 @@ export default function Home() {
   // there is one, else the server's check of the original output. Blocking
   // holds Download and Applied shut until an edit passes a re-check.
   const activeCheck: ClaimCheck | null = liveCheck ?? result?.claimCheck ?? null;
-  const claimIssues = activeCheck ? activeCheck.skillViolations.length + activeCheck.numberViolations.length : 0;
-  const blocked = !!activeCheck?.blocking;
   const retiredNow = liveRetired ?? (result
     ? {
         cv: findRetired(
@@ -1132,29 +1269,17 @@ export default function Home() {
   const retiredLetterReason = retiredNow.letter.length > 0 ? retiredBlockMessage(retiredNow.letter) : undefined;
   // The first thing holding the download shut, as the sentence and the rule
   // it breaks — shown beside the Download button, not only in the notice.
-  const downloadReason: string | undefined = (() => {
-    if (!blocked || !activeCheck) return undefined;
-    const s = activeCheck.skillViolations[0];
-    if (s) return `${s.skill}: ${s.claim || `appears in the ${WHERE_LABEL[s.where]}`} — ${SKILL_RULE_TEXT[s.rule]}. ${FREE_FIX}`;
-    const n = activeCheck.numberViolations.find((x) => x.kind === "absent");
-    if (n) return `${n.figure} isn't on your main CV: "${n.sentence.length > 100 ? `${n.sentence.slice(0, 99)}…` : n.sentence}". ${FREE_FIX}`;
-    return undefined;
-  })();
-
   // The letter's fact check did not run (the call failed or ran out of time,
   // or this result predates the check running on free models): its download
   // is held until the user confirms they have read every sentence, once per
   // run. The CV's downloads are not held for this — the CV's own text is
   // selected from the master bullets and checked by the claims check.
+  const claimsHeld = claimsDownloadHeld(activeCheck, !!result?.claimsCheckFailed);
   const letterUnchecked = !!result?.coverLetter && !!result.supportCheck?.skipped;
   const letterAttested = attestedFor === (tailorSessionId ?? "run");
-  const letterBlocked = blocked || staleRun || !!retiredLetterReason || (letterUnchecked && !letterAttested);
+  const letterBlocked = claimsHeld || staleRun || !!retiredLetterReason || (letterUnchecked && !letterAttested);
   const letterReason: string | undefined =
-    downloadReason ?? (staleRun ? STALE_REASON : undefined) ?? retiredLetterReason ?? (letterUnchecked && !letterAttested ? "The fact check did not run on this letter — read every sentence and tick the box to confirm it is true." : undefined);
-
-  // Something "Fix it" can act on: a skill claimed above its level, or a
-  // figure absent from the master CV (context warnings never block).
-  const fixable = !!activeCheck && (activeCheck.skillViolations.length > 0 || activeCheck.numberViolations.some((n) => n.kind === "absent"));
+    (claimsHeld ? CLAIMS_CHECK_FAILED : undefined) ?? (staleRun ? STALE_REASON : undefined) ?? retiredLetterReason ?? (letterUnchecked && !letterAttested ? "The fact check did not run on this letter — read every sentence and tick the box to confirm it is true." : undefined);
 
   // What the fact guard changed or found (lib/factGuard), said above
   // "Download CV" until each item is OK'd. A flag, never a lock.
@@ -1197,6 +1322,9 @@ export default function Home() {
   // run without reading this closure's stale `result` state.
   async function executeTailor(jdText: string, source: "jd" | "outreach"): Promise<Result | null> {
     if (loading) return null;
+    const latest = await latestInputs();
+    if (!latest) return null;
+    const {masterCvText,claims,profile,projectsPool,contactBlock} = latest;
     if (contactBlock) {
       setError(contactBlock);
       setErrorType("contact_invalid");
@@ -1221,10 +1349,11 @@ export default function Home() {
           : null;
     setRunResearchCompany(researchToSend?.company_name || null);
     setLoading(true);
-    // The popup opens with the run and ends with it: "done" only when the
-    // real result arrives, the error when it doesn't (never on a timer).
+    // The progress card opens with the run. The game stays shut until the
+    // user asks for it. "done" only when the real result arrives, the error
+    // when it doesn't (never on a timer).
     const runId = Date.now();
-    setGameRun({ id: runId, game: gameForTailorCount(nextTailorCount(userId)), startedAt: runId, status: "running", error: "", open: true });
+    setGameRun({ id: runId, game: gameForTailorCount(nextTailorCount(userId)), startedAt: runId, status: "running", error: "", open: false });
     const endGame = (status: TailorGameStatus, message = "") =>
       setGameRun((g) => (g && g.id === runId ? { ...g, status, error: message } : g));
     // The previous result stays on screen (and in the persisted workspace)
@@ -1268,6 +1397,13 @@ export default function Home() {
         }),
       });
       const data = await res.json().catch(() => ({}));
+      // The server refuses to wall a used-up account: it points at Smart Match
+      // instead of a 402. Render that result here, with no error and no key prompt.
+      if (res.ok && data && typeof data === "object" && (data as { mode?: unknown }).mode === "smart") {
+        endGame("done");
+        await applySmartMatch(jdText);
+        return null;
+      }
       if (!res.ok) {
         const message = data.error || "Something went wrong. Try again.";
         setError(message);
@@ -1295,6 +1431,7 @@ export default function Home() {
         ...(source === "jd" && gateExtras?.gapCheck ? { gapCheck: gateExtras.gapCheck } : {}),
       };
       setResult(fresh);
+      clearPolish();
       // "For this run": the next posting goes back to the saved defaults.
       setRunPool(null);
       endGame("done");
@@ -1344,9 +1481,17 @@ export default function Home() {
     }
   }
 
+  // Free AI CVs used, no saved key: Smart Match, not the paid pipeline.
+  const smartMode = openRouterKnown && describeRouting(usage, hasOpenRouter).next === "smart";
+
   // Every path that spends a credit on a JD comes through here: a posting the
   // triage reads as Skip asks first, with the phrases it was read from.
+  // In Smart Match mode the same button builds the CV from the user's own lines.
   async function runFullTailor() {
+    if (smartMode) {
+      await runSmartMatch();
+      return null;
+    }
     if (
       shownTriage?.verdict === "skip" &&
       !(await confirm({
@@ -1363,41 +1508,30 @@ export default function Home() {
 
   // Smart Match: deterministic reorder with no AI and no credit.
   // Calls /api/tailor/smart and renders the result through the same preview.
-  async function runSmartMatch() {
-    if (loading) return;
-    if (!masterCvText?.trim()) {
-      setError("Upload your main CV first.");
-      setErrorType(null);
-      return;
-    }
-    if (!jobDescription.trim()) {
-      setError("Paste a job description first.");
-      setErrorType(null);
-      return;
-    }
-    setError("");
-    setErrorType(null);
-    setLoading(true);
+  async function applySmartMatch(jdText: string) {
+    const latest = await latestInputs();
+    if (!latest) return;
+    const {masterCvText,claims,profile} = latest;
     try {
       const res = await fetch("/api/tailor/smart", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           cvText: masterCvText,
-          jobDescription,
+          jobDescription: jdText,
           projects: (profile?.projects ?? []).map((p) => ({
             name: p.name,
             tech: typeof p.tech === "string" ? p.tech.split(/,\s*/) : [],
             originalBullets: p.originalBullets ?? [],
             label: (p as { label?: string }).label,
           })),
-          keywords: (gateAnalysis as { top_15_ats_keywords?: string[] } | null)?.top_15_ats_keywords ?? [],
+          claims, keywords: jobTerms(gateAnalysis),
         }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setError(data.error || "Smart Match failed. Try again.");
-        setErrorType(data.errorType || null);
+        setError(typeof data.error === "string" ? data.error : "Smart Match failed. Try again.");
+        setErrorType(typeof data.errorType === "string" ? data.errorType : null);
         return;
       }
       const sessionId =
@@ -1406,7 +1540,8 @@ export default function Home() {
           : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
       const fresh: Result = { ...(data as Result) };
       setResult(fresh);
-      setResultJd(jobDescription);
+      clearPolish();
+      setResultJd(jdText);
       setResultSource("jd");
       setTailorSessionId(sessionId);
       setAppliedState("idle");
@@ -1427,9 +1562,35 @@ export default function Home() {
     } catch {
       setError("Couldn't reach the server. Check your connection and try again.");
       setErrorType(null);
+    }
+  }
+
+  async function runSmartMatch() {
+    if (loading) return;
+    if (!masterCvText?.trim()) {
+      setError("Upload your main CV first.");
+      setErrorType(null);
+      return;
+    }
+    if (!jobDescription.trim()) {
+      setError("Paste a job description first.");
+      setErrorType(null);
+      return;
+    }
+    setError("");
+    setErrorType(null);
+    setLoading(true);
+    try {
+      await applySmartMatch(jobDescription);
     } finally {
       setLoading(false);
     }
+  }
+
+  // The mini-game is opt-in. Only this click opens it, and only while the
+  // run that owns the progress card is still going.
+  function playGame() {
+    setGameRun((g) => (g && g.status === "running" ? { ...g, open: true } : g));
   }
 
   // Close the waiting-room popup; "Back to my CV" also brings the result into view.
@@ -1464,7 +1625,11 @@ export default function Home() {
   // from the "Re-check now" button and when focus leaves either preview
   // (deferred a tick: collectPayload blurs the active element, and running it
   // inside the focusout itself would fight the focus change).
-  function recheckClaims() {
+  async function recheckLatest() {
+    const latest = await latestInputs();
+    if (latest) recheckClaims(latest);
+  }
+  function recheckClaims(inputs?: {masterCvText:string;claims:ClaimsRegistry;projectsPool:string}) {
     if (!result) return;
     const payload = previewRef.current?.collectPayload();
     const letter = coverRef.current?.collectText();
@@ -1480,9 +1645,9 @@ export default function Home() {
           // The letter may quote the posting's facts about the company.
           { where: "coverLetter", text: letter ?? result.coverLetter ?? "", extraSources: [resultJd ?? jobDescription] },
         ],
-        claims,
-        [masterCvText, projectsPool],
-        runGrafts
+        inputs?.claims ?? claims,
+        [inputs?.masterCvText ?? masterCvText, inputs?.projectsPool ?? projectsPool],
+        inputs && result.analysis ? graftRules(buildEvidenceMap(result.analysis,inputs.masterCvText,inputs.projectsPool,inputs.claims)) : runGrafts
       )
     );
     setLiveRetired({
@@ -1684,13 +1849,18 @@ export default function Home() {
   // handled here, on the wrapper, so CvPreview gets no callback prop.
   function onPreviewClick(e: React.MouseEvent<HTMLDivElement>) {
     const t = e.target as HTMLElement;
-    if (t.closest("[data-fix-claims]")) fixClaims();
-    else if (t.closest("[data-applied]")) void handleApplied();
+    if (t.closest("[data-applied]")) void handleApplied();
     else if (t.closest("[data-new-job]")) startNewJob();
   }
   // An edit in either preview after the save (the form-question box sits in the same wrapper,
   // so only an editable document counts).
   function onPreviewInput(e: React.FormEvent<HTMLDivElement>) {
+    if (userId && result && tailorSessionId && (e.target as HTMLElement).isContentEditable) {
+      const payload = previewRef.current?.collectPayload(true);
+      const edited = {...result,coverLetter:coverRef.current?.collectText(true) ?? result.coverLetter,
+        ...(payload ? {summary:payload.summary,skills:payload.skills,experience:payload.experience,projects:payload.projects} : {})};
+      saveWorkspace(userId+"/preview/"+tailorSessionId,{jobDescription,result:edited,ranProvider,tailorSessionId,resultJd,resultSource,research,researchUrl:companyUrl||null,appliedId});
+    }
     if (appliedState !== "saved" && appliedState !== "already") return;
     if ((e.target as HTMLElement).isContentEditable) setEditedAfterSave(true);
   }
@@ -1713,8 +1883,8 @@ export default function Home() {
       document.head.appendChild(style);
     }
     const needles = [
-      ...(activeCheck?.numberViolations.map((n) => n.figure) ?? []),
-      ...(activeCheck?.skillViolations.map((s) => s.skill) ?? []),
+      ...(activeCheck?.numberViolations.filter((n) => n.kind === "absent" || n.kind === "combined").map((n) => n.figure) ?? []),
+      ...(activeCheck?.skillViolations.filter((s) => s.rule === "not_in_cv").map((s) => s.skill) ?? []),
     ]
       .map((s) => s.toLowerCase().trim())
       .filter((s) => s.length >= 2);
@@ -1769,15 +1939,17 @@ export default function Home() {
         setResult(null);
         setResultJd(null);
         setResultSource(null);
+        clearPolish();
       }
     }
   }
 
   // "Import": the link → /api/jd/fetch (read server side, never the clipboard) → the posting into the JD box. A
   // failure says so and leaves the box exactly as it was.
-  async function handleImport() {
-    const url = importUrl.trim();
+  async function handleImport(urlOverride?: string) {
+    const url = (typeof urlOverride === "string" ? urlOverride : importUrl).trim();
     if (!url || importing) return;
+    if (typeof urlOverride === "string") setImportUrl(url);
     setImporting(true);
     setImportError(null);
     try {
@@ -1834,10 +2006,10 @@ export default function Home() {
         body: JSON.stringify({
           cvText: masterCvText,
           evidenceIds: Array.isArray(result.evidenceIds) ? result.evidenceIds.slice(0, 3) : [],
-          roleTitle: freeLetterRole || realValue(result.analysis?.role_title) || "",
-          companyName: freeLetterCompany || realValue(result.analysis?.company_name) || "",
+          roleTitle: realValue(result.analysis?.role_title) || "",
+          companyName: realValue(result.analysis?.company_name) || "",
           profileName: displayProfile?.name || "",
-          whyCompany: freeLetterWhy.trim() || null,
+          whyCompany: null,
           rtwStatement: null,
           template: "corporate",
         }),
@@ -1857,8 +2029,18 @@ export default function Home() {
     }
   }
 
+  function startFreePractice() {
+    if (!result) return;
+    const company = realValue(result.analysis?.company_name) || undefined;
+    setFreePracticeQuestions(practiceQuestionsForResult({
+      jobDescription: resultJd || jobDescription,
+      experience: result.experience ?? "",
+      projects: result.projects,
+      company,
+    }));
+  }
+
   async function handleApplied(force = false) {
-    if (blocked) return;
     if (!result) return;
     // First click: anything worth a second look stops here with the reasons;
     // "Save anyway" calls back with force. Nothing blocks, a duplicate lookup
@@ -2019,8 +2201,17 @@ export default function Home() {
     }
   }
 
+  function clearPolish() {
+    setPolishResult(null);
+    setPolishUndone(new Set());
+    setPolishError("");
+    setPolishProgress(null);
+    setPolishBase(null);
+  }
+
   // Empty the workspace: result, its JD, session, gate and quality state.
   function clearRun() {
+    clearPolish();
     setResult(null);
     setResultJd(null);
     setResultSource(null);
@@ -2185,7 +2376,7 @@ export default function Home() {
   // Focus leaving a preview re-reads both notices when either has something
   // to say. Declared after the memos it reads (React Compiler rule).
   function onPreviewBlur() {
-    if (!result || (claimIssues === 0 && qualityIssues === 0)) return;
+    if (!result) return;
     setTimeout(recheckClaims, 0);
   }
 
@@ -2250,37 +2441,51 @@ export default function Home() {
   return (
     <main className="page">
       <div className="container container--ruled">
+        <Suspense fallback={null}>
+          <JobQueryPrefill ready={workspaceReady && !cvLoading && !setupReadFailed} onJob={(url) => { void handleImport(url); }} />
+        </Suspense>
         <AppHeader
           title="Tailor your CV"
           tagline="Paste a job description and get a CV written for that job. Everything in it comes from your main CV. Nothing is invented."
         />
 
+        {omittedCount > 0 && (
+          <p className="limitNotice" role="status">
+            We left out {omittedCount} {omittedCount === 1 ? "thing" : "things"} you didn&apos;t check. Add {omittedCount === 1 ? "it" : "them"} any time on <a href="/customize">My CV</a>.
+          </p>
+        )}
+
         {/* Master CV status — uploading/editing/replacing it lives on /customize now */}
-        {cvLoading ? (
+        {cvLoading && (
           <Card>
             <div className="label">Main CV</div>
             <Skeleton lines={2} label="Loading your CV" />
           </Card>
-        ) : !masterCvText ? (
-          <Card>
-            <EmptyState
-              icon={
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z" />
-                  <path d="M14 3v6h6" />
-                  <path d="M9 13h6M9 17h6" />
-                </svg>
-              }
-              title="First, add your main CV"
-              actions={<Button href="/customize">Add my CV →</Button>}
-            >
-              Add it once. Jobhuntz uses it for every job. Paste it, or upload a PDF or Word file.
-            </EmptyState>
-          </Card>
-        ) : null}
+        )}
+
+        {setupReadFailed && (
+          <p className="limitNotice" role="status">
+            We couldn&apos;t check your saved details. <button type="button" className="inlineLink" onClick={() => window.location.reload()}>Reload to try again</button>
+          </p>
+        )}
+
+        {/* Welcome banner — shown on ?welcome=1 until dismissed or the user tailors their first CV */}
+        {showWelcome && !result && !cvLoading && !setupReadFailed && (
+          <div className="limitNotice" role="status" data-welcome-banner>
+            <div className="limitNotice__title">Step 3 of 3: Tailor for a real job</div>
+            <div className="limitNotice__body">
+              Paste a job description below and tailor your CV for it. This is what Jobhuntz does — your CV, matched to a real role, with nothing invented.
+            </div>
+            <div className="actions">
+              <button type="button" className="inlineLink" onClick={() => setShowWelcome(false)}>
+                Dismiss
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* JD card — the job comes first; research is the optional step after it */}
-        {masterCvText && (
+        {!cvLoading && (
           <Card>
             <div className="importJob">
               <FormField
@@ -2424,6 +2629,14 @@ export default function Home() {
             {/* Step 2: the gate result. Never blocks below 10/15 — just informs. */}
             {preCheck && (
               <Card variant="dashed">
+                {gaps.length > 0 && <div className="gateNote">
+                  <strong>This job also wants:</strong>
+                  {gaps.map(name => <div key={name} style={{marginBlock:12}}>
+                    <div>{name}</div>
+                    <div className="stackChips">{([["Used at work","production"],["Used in a project","project"],["Studied it","familiar"],["Not yet",null]] as const)
+                      .map(([label,level]) => <button key={label} type="button" className="claimChip" disabled={savingGap} onClick={()=>answerGap(name,level)}>{label}</button>)}</div>
+                  </div>)}
+                </div>}
                 {gateInfo && (
                   <p className="gateRole">
                     Looks like: <strong>{gateInfo.role || "this role"}</strong>
@@ -2607,18 +2820,18 @@ export default function Home() {
                 {companyHits.length > 0 && (
                   <div className={companyBlocks ? "limitNotice" : "gateNote"} role="status" style={{ marginBottom: 'var(--space-4)' }} data-gate-company-rules={companyBlocks ? "skip" : "review"}>
                     {companyBlocks ? "Skip" : "Review"}: {companyHits.map((h) => h.phrase).join("; ")}.
-                    {companyBlocks ? " The company said it will not accept this application. Tailoring anyway still uses 1 tailored CV." : ""}
+                    {companyBlocks ? (smartMode ? " The company said it will not accept this application." : " The company said it will not accept this application. Tailoring anyway still uses 1 tailored CV.") : ""}
                   </div>
                 )}
                 {coreGaps && (
                   <div className={coreGaps.blocks ? "limitNotice" : "gateNote"} role="status" style={{ marginBottom: 'var(--space-4)' }} data-gate-core-gaps={coreGaps.terms.length}>
                     {coreGaps.text}
-                    {coreGaps.blocks ? " Tailoring anyway uses 1 tailored CV." : ""}
+                    {coreGaps.blocks && !smartMode ? " Tailoring anyway uses 1 tailored CV." : ""}
                   </div>
                 )}
                 <div className="gateActions">
                   <Button variant={gateRead === "skip" || seniorityBlocks || gapBlocks || companyBlocks ? "secondary" : "primary"} onClick={runFullTailor} disabled={loading}>
-                    {loading ? "Tailoring…" : gateRead === "skip" || seniorityBlocks || gapBlocks || companyBlocks ? "Tailor anyway (uses 1 tailored CV) →" : "Tailor my CV →"}
+                    {loading ? (smartMode ? "Matching…" : "Tailoring…") : smartMode || !(gateRead === "skip" || seniorityBlocks || gapBlocks || companyBlocks) ? "Tailor my CV →" : "Tailor anyway (uses 1 tailored CV) →"}
                   </Button>
                   {variants && variants.variants.length > 0 && (
                     <span className="providerPick" data-variant-pick={variantPick.variant?.id ?? "none"}>
@@ -2663,12 +2876,8 @@ export default function Home() {
               </Card>
             )}
 
-            {/* ── Saved key unreadable — re-entry needed (e.g. after KEY_ENCRYPTION_SECRET rotation) ── */}
-            {/* ── The SHARED account has run out of credit ──
-                Not the user's fault and not fixable by retrying, but the app
-                has an answer: their own free OpenRouter key runs tailoring
-                instead. Found by the first real paid run on 2026-09-24, when
-                every tailor returned a bare "Tailoring failed". */}
+            {/* The shared AI service is down, or the free AI CVs are used.
+                Smart Match still tailors from the CV itself. */}
             {/* ── A contact detail that is not an address ("Gmail" printed as
                 the email on every CV, 17–22 Oct 2026): shown as soon as the
                 profile loads, and what a refused click points at. */}
@@ -2688,11 +2897,8 @@ export default function Home() {
               <div className="limitNotice" role="alert" data-provider-credit>
                 <div className="limitNotice__title">{errorStep === "pre-check" ? "The free check" : "Tailoring"} is temporarily unavailable.</div>
                 <div className="limitNotice__body">
-                  Our free AI service is not available right now. This is not a problem with your account, and it did not use one of your tailored CVs. Connect your own free AI account in Settings (you paste in its API key once) and {errorStep === "pre-check" ? "the free check and tailoring run" : "tailoring runs"} on it instead, straight away.
+                  Our free AI service is not available right now. This is not a problem with your account, and it did not use one of your tailored CVs. Smart Match can still tailor this CV for free.
                 </div>
-                <Button href="/settings" className="limitNotice__cta">
-                  Add my API key →
-                </Button>
                 <div style={{ marginTop: "var(--space-3)" }}>
                   <Button variant="secondary" onClick={runSmartMatch} disabled={loading}>
                     {loading ? "Matching…" : "Tailor free (Smart Match)"}
@@ -2704,26 +2910,19 @@ export default function Home() {
 
             {errorType === "key_decrypt_failed" && (
               <div className="limitNotice" role="alert">
-                <div className="limitNotice__title">Please enter your API key again.</div>
+                <div className="limitNotice__title">That could not be read.</div>
                 <div className="limitNotice__body">
-                  Your saved key can no longer be read. Please go to Settings and replace it.
+                  Smart Match can still tailor this CV for free.
                 </div>
-                <Button href="/settings" className="limitNotice__cta">
-                  Go to Settings →
-                </Button>
               </div>
             )}
 
-            {/* ── Free tailors used up — no keys saved yet ── */}
             {errorType === "needs_keys" && (
               <div className="limitNotice" role="alert">
-                <div className="limitNotice__title">You have used your 3 free tailored CVs.</div>
+                <div className="limitNotice__title">Your free AI CVs are used.</div>
                 <div className="limitNotice__body">
-                  Add your own API key to continue. It is free and takes about 2 minutes.
+                  Every CV from now on is free with Smart Match.
                 </div>
-                <Button href="/settings" className="limitNotice__cta">
-                  Add my API key →
-                </Button>
                 <div style={{ marginTop: "var(--space-3)" }}>
                   <Button variant="secondary" onClick={runSmartMatch} disabled={loading}>
                     {loading ? "Matching…" : "Tailor free (Smart Match)"}
@@ -2736,25 +2935,18 @@ export default function Home() {
             {/* ── Has a Gemini key, but Gemini can't complete a run ── */}
             {errorType === "needs_openrouter_key" && (
               <div className="limitNotice" role="alert">
-                <div className="limitNotice__title">Your Gemini key cannot tailor a CV.</div>
+                <div className="limitNotice__title">This CV can be tailored free.</div>
                 <div className="limitNotice__body">
-                  Gemini&apos;s free plan allows 5 requests a minute. Tailoring one CV needs 8, so it cannot finish. Add an OpenRouter key in Settings instead.
+                  Smart Match reorders your own CV for this job. Nothing is added or invented.
                 </div>
-                <Button href="/settings" className="limitNotice__cta">
-                  Add an OpenRouter key →
-                </Button>
               </div>
             )}
 
-            {/* ── User's own key quota exhausted ── */}
             {errorType === "user_key_limit" && (
               <div className="limitNotice" role="alert">
-                <div className="limitNotice__title">Your API key has reached today&apos;s limit.</div>
+                <div className="limitNotice__title">That&apos;s today&apos;s limit.</div>
                 <div className="limitNotice__body">
-                  {error || "The free limit on your key starts again each day. Try again tomorrow."}
-                </div>
-                <div className="limitNotice__body">
-                  A subscription plan with higher limits is on the way.
+                  Smart Match CVs are still free.
                 </div>
               </div>
             )}
@@ -2766,280 +2958,23 @@ export default function Home() {
           </Card>
         )}
 
-        {/* Stage 3 — company research + Fit Score (optional, under the JD) */}
-        {masterCvText && (
-          <Card>
-            <FormField
-              label="Company research (optional)"
-              htmlFor="companyUrl"
-              help="Paste the company's website. We read the site and its job adverts, then score how well your CV fits the company. This counts as 1 tailored CV: it uses one of your free ones, and one of today's 3. Looking up the same company again is free for 7 days."
-            >
-              <div className="researchRow">
-                <Input
-                  id="companyUrl"
-                  value={companyUrl}
-                  onChange={(e) => setCompanyUrl(e.target.value)}
-                  placeholder="e.g. deliveroo.co.uk"
-                  autoComplete="off"
-                  spellCheck={false}
-                />
-                <Button variant="secondary" onClick={() => handleResearch()} disabled={researchLoading || loading}>
-                  {researchLoading ? "Researching…" : researchButtonLabel(usage)}
-                </Button>
-              </div>
-            </FormField>
-            {researchError && (
-              <StatusText style={{ marginTop: "var(--space-3)" }} role="alert">{researchError}</StatusText>
-            )}
-
-            {research && !researchLoading && (
-              <Card variant="dashed">
-                <div className="researchHead">
-                  <div>
-                    <div className="gateLabel">Company profile</div>
-                    <div className="researchName">{research.profile?.company_name || companyUrl}</div>
-                    {research.domain && <div className="fitEvidence">{research.domain}</div>}
-                  </div>
-                  <button type="button" className="inlineLink researchRefresh" onClick={() => handleResearch(true)}>
-                    {research.cached ? "Saved result — research again" : "Research again"}
-                  </button>
-                </div>
-                {research.profile?.what_they_build && (
-                  <p className="gateNote">
-                    {research.profile.what_they_build}
-                    {research.profile.target_audience && <> Audience: {research.profile.target_audience}.</>}
-                    {research.profile.ai_footprint && <> {research.profile.ai_footprint}</>}
-                  </p>
-                )}
-
-                {research.fitScore && typeof research.fitScore.total === "number" && (
-                  <div className="fitBlock">
-                    <div className="fitHeader">
-                      <span className={`fitTierBadge ${research.fitScore.tier ?? "low"}`}>
-                        {FIT_TIER_META[research.fitScore.tier ?? "low"].emoji}{" "}
-                        {FIT_TIER_META[research.fitScore.tier ?? "low"].label}
-                      </span>
-                      <span className="fitTotal">
-                        {research.fitScore.total}
-                        <span className="fitOutOf">/100</span>
-                      </span>
-                    </div>
-                    {research.fitScore.headline && <p className="gateNote">{research.fitScore.headline}</p>}
-                    <div className="fitBars">
-                      {FIT_COMPONENT_META.map(({ key, label, weight }) => {
-                        const c = research.fitScore?.components?.[key];
-                        if (!c || typeof c.score !== "number") return null;
-                        return (
-                          <div className="fitBar" key={key}>
-                            <div className="fitBarTop">
-                              <span>{label} · weighs {weight}%</span>
-                              <span>{c.score}</span>
-                            </div>
-                            <div className="fitBarTrack" role="img" aria-label={`${label}: ${c.score} out of 100`}>
-                              <div className="fitBarFill" style={{ width: `${c.score}%` }} />
-                            </div>
-                            {c.evidence && <p className="fitEvidence">{c.evidence}</p>}
-                          </div>
-                        );
-                      })}
-                    </div>
-                    {research.fitScore.honest_gaps && (
-                      <p className="fitGaps">
-                        <strong>Honest gaps:</strong> {research.fitScore.honest_gaps}
-                      </p>
-                    )}
-                  </div>
-                )}
-
-                {Array.isArray(research.stackKeywords) && research.stackKeywords.length > 0 && (
-                  <div className="atsGroup">
-                    <div className="atsGroupLabel recs">
-                      Engineering stack — from {research.jobBoard?.count ?? research.openings?.length ?? 0} live job ads
-                    </div>
-                    <div className="stackChips">
-                      {research.stackKeywords.map((k) => {
-                        const matched = research.fitScore?.matched_stack?.some(
-                          (m) => m.toLowerCase() === k.keyword.toLowerCase()
-                        );
-                        return (
-                          <span key={k.keyword} className={"stackChip" + (matched ? " matched" : "")}>
-                            {matched ? "✓ " : ""}{k.keyword}
-                          </span>
-                        );
-                      })}
-                    </div>
-                    <p className="fitEvidence">✓ = already evidenced in your main CV.</p>
-                  </div>
-                )}
-
-                {Array.isArray(research.websiteStack) && research.websiteStack.length > 0 && (
-                  <div className="atsGroup">
-                    <div className="atsGroupLabel recs">Their website runs on</div>
-                    <div className="stackChips">
-                      {research.websiteStack.map((s) => (
-                        <span key={s} className="stackChip muted">{s}</span>
-                      ))}
-                    </div>
-                    <p className="fitEvidence">
-                      Website tech ≠ engineering stack — the job ads above are the real hiring signal.
-                    </p>
-                  </div>
-                )}
-
-                {Array.isArray(research.openings) && research.openings.length > 0 && (
-                  <div className="atsGroup">
-                    <div className="atsGroupLabel recs">
-                      Open roles ({research.openings.length})
-                      {research.jobBoard?.provider && <> — via {research.jobBoard.provider}</>}
-                    </div>
-                    <ul className="openingsList">
-                      {(showAllOpenings ? research.openings : research.openings.slice(0, 6)).map((o, i) => (
-                        <li key={i}>
-                          <button
-                            type="button"
-                            className="openingBtn"
-                            onClick={() => applyOpening(o)}
-                            disabled={loading}
-                            title="Use this job ad as the job description below"
-                          >
-                            <span className="openingTitle">{o.title}</span>
-                            {o.location && <span className="openingLoc">{o.location}</span>}
-                            <span className="openingUse">Use this job ↓</span>
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                    {research.openings.length > 6 && (
-                      <button
-                        type="button"
-                        className="inlineLink"
-                        onClick={() => setShowAllOpenings((v) => !v)}
-                      >
-                        {showAllOpenings ? "Show fewer" : `Show all ${research.openings.length} roles`}
-                      </button>
-                    )}
-                  </div>
-                )}
-
-                {/* Cold outreach — a SEPARATE flow from the JD box: tailor
-                    CV + cover letter straight from the research (no posted
-                    job, no keyword gate), then draft the email to send with
-                    the CV attached (email is owner-only; server enforces). */}
-                {research.profile && (research.profile.company_name || research.profile.what_they_build) ? (
-                  <div className="atsGroup">
-                    <div className="atsGroupLabel recs">Contact the company directly (no job advert needed)</div>
-                    <p className="gateNote" style={{ marginBottom: "var(--space-3)" }}>
-                      Tailors your CV and cover letter to {research.profile.company_name || "this company"}&apos;s
-                      real stack from the research — completely separate from the job-description box below.
-                    </p>
-                    <div className="gateActions">
-                      <Button variant="secondary" onClick={runColdOutreachTailor} disabled={loading || researchLoading}>
-                        {loading
-                          ? "Tailoring…"
-                          : isUnlimited
-                            ? "Tailor CV + cover letter + cold email"
-                            : "Tailor CV + cover letter for this company"}
-                      </Button>
-                    </div>
-
-                    {isUnlimited && (
-                      <>
-                        <div className="outreachInputs">
-                          <Input
-                            value={recipientName}
-                            onChange={(e) => setRecipientName(e.target.value)}
-                            placeholder="Recipient's name (optional)"
-                            maxLength={80}
-                            autoComplete="off"
-                          />
-                          <Input
-                            value={personalNote}
-                            onChange={(e) => setPersonalNote(e.target.value)}
-                            placeholder="One TRUE line about how you know them (optional)"
-                            maxLength={300}
-                            autoComplete="off"
-                          />
-                        </div>
-                        <p className="fitEvidence">
-                          Left empty, the email skips the personal line — it never invents a connection.
-                        </p>
-                        <div className="gateActions" style={{ marginTop: "var(--space-3)" }}>
-                          <Button
-                            variant="secondary"
-                            onClick={() => handleExtra("cold_email")}
-                            disabled={extrasLoading !== ""}
-                          >
-                            {extrasLoading === "cold_email" ? "Writing…" : coldEmail ? "Rewrite cold email" : "Cold email draft"}
-                          </Button>
-                          <span className="fitEvidence">
-                            {!result?.analysis
-                              ? "No role selected — it pitches speculatively."
-                              : companyNamesMatch(realValue(result.analysis.company_name), research.profile?.company_name)
-                                ? "References the tailored role."
-                                : "The tailored role is for a different company — it pitches speculatively."}
-                          </span>
-                          {coldEmailError && (
-                            <StatusText as="span" role="alert">{coldEmailError}</StatusText>
-                          )}
-                        </div>
-                        {coldEmail && (
-                          <div className="extraBlock">
-                            <div className="gateLabel">Ready to send — attach your downloaded CV</div>
-                            <p className="extraText">{coldEmail}</p>
-                            {coldEmailCheck && coldEmailCheck.skillViolations.length + coldEmailCheck.numberViolations.length > 0 && (
-                              <p className="fitEvidence" role="status" data-email-claim-check>
-                                Claims check:{" "}
-                                {[
-                                  ...coldEmailCheck.skillViolations.map((s) => `${s.skill} is marked learning`),
-                                  ...coldEmailCheck.numberViolations.map((n) =>
-                                    n.kind === "absent" ? `${n.figure} isn't on your CV` : `${n.figure} is used in a different context`
-                                  ),
-                                ].join("; ")}
-                                . Rewrite the email or edit before sending.
-                              </p>
-                            )}
-                            <button type="button" className="inlineLink" onClick={copyColdEmail}>
-                              {emailCopied ? "Copied ✓" : "Copy email"}
-                            </button>
-                          </div>
-                        )}
-                      </>
-                    )}
-                  </div>
-                ) : (
-                  <div className="atsGroup">
-                    <p className="gateNote" style={{ marginBottom: 0 }}>
-                      This research came back without company details, so tailoring and outreach are
-                      unavailable for it — use &quot;research again&quot; above to refresh.
-                    </p>
-                  </div>
-                )}
-              </Card>
-            )}
-          </Card>
-        )}
-
-
         {loading && (
-          <section className="loading">
-            <div className="pulse" />
-            <div className="loadingBody">
-              <ul>
-                <li>Analysing the job description</li>
-                <li>{runResearchCompany ? `Using your research for ${runResearchCompany}` : "Researching the company"}</li>
-                <li>Tailoring summary, skills, experience, projects</li>
-                <li>Writing your cover letter</li>
-                <li>Scoring recruiter search visibility</li>
-              </ul>
-              <p className="loadingMeta">{elapsed}s. This usually takes under a minute.</p>
-            </div>
-          </section>
+          <TailorProgressCard
+            researchCompany={runResearchCompany}
+            startedAt={gameRun?.status === "running" ? gameRun.startedAt : Date.now()}
+            elapsed={elapsed}
+            onPlayGame={gameRun?.status === "running" ? playGame : undefined}
+          />
         )}
 
         {!cvLoading && result && (
           <section className="results riseIn" ref={resultsRef}>
             <div className="resultsMain">
             <p className="folio folio--text" aria-hidden="true">Tailored result</p>
+            {result.keywordUsage && <p className="fitEvidence">{result.keywordUsage}</p>}
+            {result.isFreeMatch && (
+              <p className="fitEvidence" data-free-match>Free match: built from your own CV lines.</p>
+            )}
             {resultInfo && (
               <div className="resultsContext">
                 <span>
@@ -3065,7 +3000,6 @@ export default function Home() {
                 </button>
               </div>
             )}
-            <LocalTailorPanel jobDescription={jobDescription} paidSummary={result.summary ?? ""} />
             {staleRun && (
               <div className="limitNotice" role="alert" data-stale-jd>
                 <div className="limitNotice__title">The job description changed since this CV was tailored</div>
@@ -3087,148 +3021,641 @@ export default function Home() {
                 {partialIssues.join(" ")} Tailoring the same job description again retries those steps. It counts as a new tailored CV.
               </div>
             )}
-            {activeCheck && claimIssues > 0 && (
-              <div className="limitNotice" role={blocked ? "alert" : "status"} data-claim-check={blocked ? "blocking" : "warn"}>
-                <div className="limitNotice__title">
-                  {blocked
-                    ? `Claims check: ${claimIssues === 1 ? "1 thing" : `${claimIssues} things`} to fix before you can download`
-                    : `Claims check: ${claimIssues === 1 ? "1 thing" : `${claimIssues} things`} to look at`}
-                </div>
+            {result.supportCheck?.skipped && (
+              <div className="limitNotice" role="status" data-support-check data-support-skipped={result.supportCheck.skipped}>
+                <div className="limitNotice__title">The fact check did not run</div>
                 <div className="limitNotice__body">
-                  <ul className="atsList">
-                    {activeCheck.skillViolations.map((s, i) => (
-                      <li key={`s${i}`}>
-                        <Badge variant="dot" tone={activeCheck.mode === "enforce" ? "miss" : "rec"}>
-                          {activeCheck.mode === "enforce" ? "✕" : "?"}
-                        </Badge>
-                        <span>
-                          {s.level === "absent" ? (
-                            <>
-                              <strong>{s.skill}</strong>: the job description asks for it, but your main CV never shows it. The text says: {s.claim}. Remove it, or add it to your main CV first if you have really done it.
-                            </>
-                          ) : s.level === "learning" ? (
-                            <>
-                              <strong>{s.skill}</strong> is marked <em>learning</em> in your skill levels list, and it appears in the {WHERE_LABEL[s.where]}
-                              {s.claim ? <>: &ldquo;{s.claim}&rdquo;</> : null}.
-                            </>
-                          ) : (
-                            <>
-                              <strong>{s.skill}</strong> is registered as <em>project-only</em>, but the {WHERE_LABEL[s.where]} claims more — {s.claim}.
-                              Rule: {SKILL_RULE_TEXT[s.rule]}. Raise its level on My CV only if you have used it at work.
-                            </>
-                          )}
-                        </span>
-                      </li>
-                    ))}
-                    {activeCheck.numberViolations.map((n, i) => (
-                      <li key={`n${i}`}>
-                        <Badge variant="dot" tone={activeCheck.mode === "enforce" && n.kind !== "context_mismatch" ? "miss" : "rec"}>
-                          {n.kind !== "context_mismatch" ? "✕" : "?"}
-                        </Badge>
-                        <span>
-                          <strong>{n.figure}</strong>{" "}
-                          {n.kind === "absent"
-                            ? "isn't on your main CV"
-                            : n.kind === "combined"
-                              ? "joins two separate figures into a range your main CV never states"
-                              : "is on your CV in a different context"}{" "}
-                          — in the{" "}
-                          {WHERE_LABEL[n.where]}: &ldquo;{n.sentence.length > 140 ? `${n.sentence.slice(0, 139)}…` : n.sentence}&rdquo;
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
                   <p className="fitEvidence">
-                    {blocked
-                      ? "Press Fix it and we correct the marked words for you. This is free. Or edit the highlighted text in the preview below, then click outside it or press Check again. Download and Applied unlock when the check passes."
-                      : activeCheck.mode === "enforce"
-                        ? "Warnings don't block downloads; a figure missing from your CV or a skill claimed above its level would."
-                        : "Save your main CV on My CV. Its skills are then checked on every tailored CV."}
+                    {supportSkippedText(result.supportCheck)} The automatic checks still ran
+                    {result.supportCheck.changed.length > 0 ? " and changed the sentences below" : ""}. The cover letter&apos;s download is held until you confirm you have read it; the
+                    unchecked sentences are listed beside the letter.
                   </p>
-                  {claimFixError && <StatusText role="alert">{claimFixError}</StatusText>}
-                </div>
-                <div className="limitNotice__cta">
-                  {fixable && (
-                    <Button onClick={fixClaims} disabled={fixingClaims} aria-busy={fixingClaims || undefined} data-fix-claims-notice>
-                      {fixingClaims ? "Fixing…" : "Fix it"}
-                    </Button>
-                  )}
-                  <Button variant="secondary" onClick={recheckClaims}>Check again</Button>
-                </div>
-              </div>
-            )}
-            {claimFixReport && (
-              <div className="limitNotice" role="status" data-claim-fix={claimFixReport.passed ? "passed" : "partial"}>
-                <div className="limitNotice__title">
-                  {claimFixReport.passed ? "Fixed — the claims check passes" : "Partly fixed — see the claims check above"}
-                </div>
-                <div className="limitNotice__body">
-                  {claimFixReport.changes.length === 0 ? (
-                    <p className="fitEvidence">Nothing needed changing.</p>
-                  ) : (
+                  {result.supportCheck.changed.length > 0 && (
                     <ul className="atsList">
-                      {claimFixReport.changes.map((c, i) => (
-                        <li key={i} data-fix-how={c.how}>
-                          <Badge variant="dot" tone={c.how === "removed" ? "miss" : "rec"}>{c.how === "removed" ? "−" : "→"}</Badge>
+                      {result.supportCheck.changed.map((c, i) => (
+                        <li key={i} data-support-change={c.action}>
+                          <Badge variant="dot" tone={c.action === "removed" ? "miss" : "rec"}>{c.action === "removed" ? "−" : "→"}</Badge>
                           <span>
-                            <strong>{REPAIR_SECTION_LABEL[c.section] ?? c.section}</strong> —{" "}
-                            {c.how === "trimmed" && Array.isArray(c.removed) && c.removed.length > 0 ? (
-                              // The sentence is clipped for display; the words taken out are the change.
-                              <>
-                                took out &ldquo;{c.removed.join(" ")}&rdquo;: &ldquo;{clip(c.after)}&rdquo;
-                              </>
-                            ) : (
-                              FIX_HOW_LABEL[c.how] ?? c.how
-                            )}
-                            {c.how === "trimmed" && Array.isArray(c.removed) && c.removed.length > 0 ? null : c.how === "reordered" ? (
-                              <>: {c.after}.</>
-                            ) : c.how === "removed" ? (
-                              <>: &ldquo;{clip(c.before)}&rdquo;</>
-                            ) : (
-                              <>
-                                : &ldquo;{clip(c.after)}&rdquo;
-                                <span className="changesView__diff"> (was &ldquo;{clip(c.before)}&rdquo;)</span>
-                              </>
-                            )}
+                            <strong>{c.section === "summary" ? "Summary" : "Cover letter"}</strong> — {c.action}: &ldquo;{clip(c.sentence)}&rdquo;
+                            {c.replacement && <span className="changesView__diff"> (now &ldquo;{clip(c.replacement)}&rdquo;)</span>}
                           </span>
                         </li>
                       ))}
                     </ul>
                   )}
-                  <p className="fitEvidence">
-                    {claimFixReport.model?.error
-                      ? "The AI rewrite wasn't available just now, so the sentences it would have reworded were removed instead. Undo to get them back and edit them by hand."
-                      : claimFixReport.model?.rejected
-                        ? `${claimFixReport.model.rejected === 1 ? "One AI rewrite" : `${claimFixReport.model.rejected} AI rewrites`} still broke a rule, so ${claimFixReport.model.rejected === 1 ? "that sentence was" : "those sentences were"} removed instead.`
-                        : "Only the flagged words were changed; everything else is as it was."}{" "}
-                    This was free. Read the changes, then download.
-                  </p>
                 </div>
-                {preFixResult && (
-                  <div className="limitNotice__cta">
-                    <Button variant="secondary" onClick={undoClaimFix} data-undo-claim-fix>Undo fix</Button>
-                  </div>
-                )}
               </div>
             )}
-            {result.supportCheck && (result.supportCheck.changed.length > 0 || result.supportCheck.skipped || result.supportCheck.unverified.length > 0) && (
-              <div className="limitNotice" role="status" data-support-check data-support-skipped={result.supportCheck.skipped || undefined}>
-                <div className="limitNotice__title">{result.supportCheck.skipped ? "The fact check did not run" : "Checked against your main CV"}</div>
+            {quality && qualityIssues > 0 && (
+              <div className="limitNotice" role="status" data-quality-check>
+                <div className="limitNotice__title">Before you send</div>
                 <div className="limitNotice__body">
-                  {result.supportCheck.skipped ? (
-                    <p className="fitEvidence">
-                      {supportSkippedText(result.supportCheck)} The automatic checks still ran
-                      {result.supportCheck.changed.length > 0 ? " and changed the sentences below" : ""}. The cover letter&apos;s download is held until you confirm you have read it; the
-                      unchecked sentences are listed beside the letter.
-                    </p>
-                  ) : (
-                    <p className="fitEvidence">
-                      Every sentence about your past in the summary and the letter was checked against your main CV.{" "}
-                      {result.supportCheck.changed.length === 0 ? "" : result.supportCheck.changed.length === 1 ? "One said" : `${result.supportCheck.changed.length} said`}
-                      {result.supportCheck.changed.length > 0 ? " something it doesn't show:" : ""}
-                    </p>
+                  <ul className="atsList">
+                    {quality.placeholders.length > 0 && (
+                      <li data-quality-placeholders={quality.placeholders.length}>
+                        <Badge variant="dot" tone="miss">✕</Badge>
+                        <span>
+                          Template text left in the document:{" "}
+                          <strong>{quality.placeholders.slice(0, 4).join(", ")}</strong>
+                          {quality.placeholders.length > 4 ? " and more" : ""}. Write the real figure from your CV, or reword the
+                          line without one, before you send it.
+                        </span>
+                      </li>
+                    )}
+                    {quality.pages.overBudget && (
+                      <li>
+                        <Badge variant="dot" tone="miss">✕</Badge>
+                        <span>
+                          About <strong>{quality.pages.pages} pages</strong> — over the two-page limit even at the tightest
+                          spacing. Cut the least relevant bullets in the preview below.
+                        </span>
+                      </li>
+                    )}
+                    {overOnePage && !quality.pages.overBudget && (
+                      <li data-quality-one-page={quality.pages.fitsOnePage ? "stretched" : "over"}>
+                        <Badge variant="dot" tone="miss">✕</Badge>
+                        <span>
+                          About <strong>{quality.pages.pages} pages</strong>. That is over the one page you chose on My CV.{" "}
+                          Cut the least relevant bullets and projects in the preview below, or switch the CV length back to two pages.
+                        </span>
+                      </li>
+                    )}
+                    {quality.longBullets.length > 0 && (
+                      <li data-quality-long={quality.longBullets.length}>
+                        <Badge variant="dot" tone="rec">?</Badge>
+                        <span>
+                          {quality.longBullets.length === 1 ? "One bullet runs" : `${quality.longBullets.length} bullets run`} past two printed lines:{" "}
+                          <strong>{clip(quality.longBullets[0], 90)}</strong>
+                          {quality.longBullets.length > 1 ? " and more" : ""}. Cut words, never facts.
+                        </span>
+                      </li>
+                    )}
+                    {quality.repeats.length > 0 && (
+                      <li data-quality-repeats={quality.repeats.length}>
+                        <Badge variant="dot" tone="rec">?</Badge>
+                        <span>
+                          {quality.repeats.length === 1 ? "One bullet repeats" : `${quality.repeats.length} bullets repeat`} a word:{" "}
+                          <strong>{quality.repeats[0].word}</strong> in &ldquo;{clip(quality.repeats[0].bullet, 80)}&rdquo;
+                          {quality.repeats.length > 1 ? " and more" : ""}. Say it once.
+                        </span>
+                      </li>
+                    )}
+                    {quality.duplicates.map((d, i) => (
+                      <li key={`d${i}`}>
+                        <Badge variant="dot" tone="rec">?</Badge>
+                        <span>
+                          <strong>{d.text}</strong>{" "}
+                          {d.kind === "project_in_experience"
+                            ? "is a project and also appears under Experience — keep it in one place."
+                            : d.kind === "project_in_education"
+                              ? "is a project and also appears under Education — keep it in one place."
+                              : "appears twice."}
+                        </span>
+                      </li>
+                    ))}
+                    {quality.weakBullets.length > 0 && (
+                      <li>
+                        <Badge variant="dot" tone="rec">?</Badge>
+                        <span>
+                          {quality.weakBullets.length === 1 ? "One bullet carries" : `${quality.weakBullets.length} bullets carry`}{" "}
+                          no number,
+                          scale or named system: &ldquo;{quality.weakBullets[0].slice(0, 90)}
+                          {quality.weakBullets[0].length > 90 ? "…" : ""}&rdquo;
+                          {quality.weakBullets.length > 1 ? " and more" : ""}. Add the evidence from your CV, or cut it.
+                        </span>
+                      </li>
+                    )}
+                    {quality.inflation.length > 0 && (
+                      <li>
+                        <Badge variant="dot" tone="rec">?</Badge>
+                        <span>
+                          Empty words that recruiters skip:{" "}
+                          {quality.inflation.map((h) => `${h.word}${h.count > 1 ? ` ×${h.count}` : ""}`).join(", ")}. Cut or replace with what you did.
+                        </span>
+                      </li>
+                    )}
+                    {quality.boltOns.length > 0 && (
+                      <li data-quality-boltons={quality.boltOns.length}>
+                        <Badge variant="dot" tone="rec">?</Badge>
+                        <span>
+                          {quality.boltOns.length === 1 ? "One bullet ends" : `${quality.boltOns.length} bullets end`}{" "}
+                          by explaining why it matters to
+                          the employer: &ldquo;…{quality.boltOns[0].slice(-80)}&rdquo;
+                          {quality.boltOns.length > 1 ? " and more" : ""}. This kind of ending looks machine-written. Cut it and end the bullet on the result.
+                        </span>
+                      </li>
+                    )}
+                  </ul>
+                  <p className="fitEvidence">Edit the preview below; this read updates when you click away or re-check.</p>
+                </div>
+                <div className="limitNotice__cta">
+                  <Button variant="secondary" onClick={recheckLatest} data-quality-recheck>Check again</Button>
+                </div>
+              </div>
+            )}
+          
+            
+            {/* High-fit extras — only when the research scored this company
+                80+ AND a tailored result exists. Secondary buttons: amber on
+                this view still belongs to Download. */}
+            {research?.fitScore?.tier === "high" && research?.profile && (
+              <Card>
+                <div className="label">
+                  🔥 High-fit extras for {research.profile.company_name || "this company"}
+                </div>
+                <p className="cvHelp">
+                  This company scored {research.fitScore.total}/100 against your real CV, so it is worth doing more than the CV. Both are built only from your main CV and the research. Nothing is invented.
+                </p>
+                <div className="actions" style={{ marginTop: 0 }}>
+                  <Button
+                    variant="secondary"
+                    onClick={() => handleExtra("pitch")}
+                    disabled={extrasLoading !== ""}
+                  >
+                    {extrasLoading === "pitch" ? "Writing…" : pitchScript ? "Rewrite pitch script" : "60-second pitch script"}
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    onClick={() => handleExtra("talking_points")}
+                    disabled={extrasLoading !== ""}
+                  >
+                    {extrasLoading === "talking_points" ? "Preparing…" : talkingPoints ? "Redo talking points" : "Interview talking points"}
+                  </Button>
+                  {extrasError && <StatusText as="span" role="alert">{extrasError}</StatusText>}
+                </div>
+                {pitchScript && (
+                  <div className="extraBlock">
+                    <div className="gateLabel">Pitch script — 60-90 seconds, spoken</div>
+                    <p className="extraText">{pitchScript}</p>
+                  </div>
+                )}
+                {talkingPoints && (
+                  <div className="extraBlock">
+                    <div className="gateLabel">Interview talking points</div>
+                    <p className="extraText">{talkingPoints}</p>
+                    <p className="fitEvidence">Saved in the application&apos;s notes when you click Applied below.</p>
+                  </div>
+                )}
+              </Card>
+            )}
+
+            {/* The Applied button itself sits in the preview's toolbar beside
+                Download (plain props; its click is delegated on the wrapper
+                below, like Fix it). This row carries only its messages. */}
+            {appliedError && (
+              <div className="actions appliedRow">
+                <StatusText as="span" role="alert">{appliedError}</StatusText>
+              </div>
+            )}
+            {appliedConfirm && appliedState !== "saving" && appliedState !== "saved" && (
+              <div className="limitNotice" role="status" data-send-confirm>
+                <p><strong>Send anyway?</strong> Before you save this as applied:</p>
+                <ul className="atsList">
+                  {appliedConfirm.map((reason) => (
+                    <li key={reason}>{reason}</li>
+                  ))}
+                </ul>
+                <div className="actions">
+                  <Button variant="secondary" onClick={() => void handleApplied(true)} data-send-anyway>
+                    Save anyway
+                  </Button>
+                  <button type="button" className="inlineLink" onClick={() => setAppliedConfirm(null)}>
+                    Not yet
+                  </button>
+                </div>
+              </div>
+            )}
+            {appliedNotice && (
+              <div className="limitNotice" role="status">{appliedNotice}</div>
+            )}
+            {!!result?.retiredClaims && (result.retiredClaims.replaced.length > 0 || result.retiredClaims.removed.length > 0) && (
+              <div className="limitNotice" role="status" data-retired-notice>
+                {(() => {
+                  // The located line names where each item went ("OpenAI API (Skills)"), JH-4;
+                  // a run from before carries no locations, so fall back to the plain line.
+                  const located = normalizeRetiredLocations(result.retiredClaims.locations);
+                  const removedLine = neverSayNotice(located) || (result.retiredClaims.removed.length > 0 ? `Removed because you asked us never to say it: ${result.retiredClaims.removed.join("; ")}.` : "");
+                  const replacedLine = result.retiredClaims.replaced.length > 0 ? `From your list on My CV: ${result.retiredClaims.replaced.map((r) => `"${r.from}" now reads "${r.to}"`).join("; ")}.` : "";
+                  return [removedLine, replacedLine].filter(Boolean).join(" ");
+                })()}
+              </div>
+            )}
+            {factGuardList.length > 0 && (
+              <div className="limitNotice factGuardNotice" role="status" data-fact-guard>
+                <div className="limitNotice__title">Check these before you download</div>
+                {factGuardList.map((notice) => (
+                  <div key={notice.kind} className="factGuardNotice__group" data-fact-guard-kind={notice.kind}>
+                    <p className="limitNotice__body">{notice.label}</p>
+                    <ul className="factGuardNotice__list">
+                      {notice.items.map((item) => (
+                        <li key={item}>
+                          <span>{notice.kind === "liftedPhrases" ? `“${item}”` : item}</span>
+                          <button
+                            type="button"
+                            className="inlineLink"
+                            onClick={() => setFactGuardOk((ok) => [...ok, `${factGuardRun}|${factGuardItemKey(notice.kind, item)}`])}
+                            aria-label={`OK: ${item}`}
+                            data-fact-guard-ok
+                          >
+                            OK
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {/* Focus leaving either editable preview re-runs the claim check
+                on the edited text (focusout bubbles; the previews stay memo'd
+                and untouched). */}
+            {(appliedState === "saved" || appliedState === "already") && (editedAfterSave || (appliedResult !== null && result !== appliedResult)) && (
+              <div className="limitNotice" role="status" data-changed-since-saved>
+                Changed since you saved it. Applications keeps the CV and letter as they were when you clicked Applied. The downloads here give this version.
+              </div>
+            )}
+            <div onBlur={onPreviewBlur} onClick={onPreviewClick} onInput={onPreviewInput}>
+              {claimsHeld && (
+                <p className="cvReadyNote" data-claims-held>
+                  {CLAIMS_CHECK_FAILED}{" "}
+                  <button
+                    type="button"
+                    className="inlineLink"
+                    data-claims-retry
+                    onClick={() => (resultSource === "outreach" ? void runColdOutreachTailor() : void runFullTailor())}
+                  >
+                    Try again
+                  </button>
+                </p>
+              )}
+              <CvPreview
+                appliedLabel={
+                  appliedChecking
+                    ? "Checking…"
+                    : appliedState === "saving"
+                      ? "Saving…"
+                      : appliedState === "saved"
+                        ? "Saved to Applications ✓"
+                        : appliedState === "already"
+                          ? "Already in Applications"
+                          : "I applied. Save to Applications"
+                }
+                appliedDisabled={appliedChecking || appliedState === "saving" || appliedState === "saved" || appliedState === "already"}
+                trackerHref={
+                  appliedState === "saved" || appliedState === "already"
+                    ? appliedId ? `/applications?saved=${encodeURIComponent(appliedId)}` : "/applications"
+                    : undefined
+                }
+                newJobLabel={appliedState === "saved" || appliedState === "already" ? "Start a new job" : undefined}
+                pagesNote={
+                  quality
+                    ? `About ${quality.pages.pages} ${quality.pages.pages === 1 ? "page" : "pages"} at the download's spacing${
+                        quality.pages.overBudget ? " — over the two-page limit" : overOnePage ? " — over the one page you chose" : ""
+                      }`
+                    : undefined
+                }
+                pagesWarn={!!quality && (overOnePage || quality.pages.overBudget)}
+                key={previewKey}
+                ref={previewRef}
+                data={cvData}
+                profile={displayProfile}
+                formatStyle={normalizeFormatStyle(result.formatStyle)}
+                rightToWorkForForms={rtwForForms}
+                rightToWorkUnset={!!eligibility && !rtwForForms}
+                targetPages={onePageTarget}
+                downloadsDisabledReason={claimsHeld ? CLAIMS_CHECK_FAILED : contactBlock || retiredCvReason || (staleRun ? STALE_REASON : undefined)}
+                sectionOrder={runSectionOrder}
+                fileBaseName={buildFileBaseName(displayProfile, result.analysis, "CV")}
+                downloadsDisabled={claimsHeld || staleRun || !!contactBlock || !!retiredCvReason}
+                claimsLeftOut={claimsHeld ? undefined : result.claimsLeftOut}
+              />
+              {/* The answer bank for the application form (lib/answerBank), from the Eligibility answers. */}
+              <FormAnswers facts={eligibility} />
+              {(result.poolFit?.message || result.poolFit?.pinWarning || (result.poolFit?.techLeftOut?.length ?? 0) > 0) && (
+                <div className="limitNotice" role="status" data-pool-fit>
+                  {[
+                    result.poolFit?.message,
+                    result.poolFit?.pinWarning,
+                    (result.poolFit?.techLeftOut?.length ?? 0) > 0 ? `Left off the tech lines, because your skill levels list marks them as learning: ${result.poolFit!.techLeftOut!.join(", ")}.` : "",
+                  ].filter(Boolean).join(" ")}
+                </div>
+              )}
+              {result.projectsUsed && result.projectsUsed.length > 0 && (
+                <ProjectsUsed used={result.projectsUsed} cards={preferences.projectCards} busy={swapBusy} error={swapError} note={swapNote} onSwap={(i, id) => void swapProject(i, id, onePageTarget === 1)} />
+              )}
+              {result.bulletChanges && (result.bulletChanges.experience || result.bulletChanges.projects.length > 0) && (
+                <details className="changesView" data-bullet-changes>
+                  <summary>
+                    Changes from your main CV
+                    {result.bulletChanges.experience && (
+                      <span className="changesView__counts">
+                        {" "}— {result.bulletChanges.experience.kept} kept, {result.bulletChanges.experience.edited} edited,{" "}
+                        {result.bulletChanges.experience.dropped} left out
+                        {result.bulletChanges.experience.added > 0 ? `, ${result.bulletChanges.experience.added} not in the main CV` : ""}
+                      </span>
+                    )}
+                  </summary>
+                  <p className="fitEvidence">
+                    Every experience bullet is one from your main CV, chosen and reordered for this job, with at most two words changed. {result.bulletChanges.protocol ? "Each bullet was matched to your main CV by its number." : "The bullets came back without numbers, so the comparison below is by closest match."}{" "}
+                    Roles run newest first{result.bulletChanges.chronology?.moved ? " (reordered by date)" : ""}. Role titles, employers and dates are the main CV&apos;s, verbatim
+                    {result.bulletChanges.headers && (result.bulletChanges.headers.locked.length > 0 || result.bulletChanges.headers.droppedEmpty.length > 0)
+                      ? ` (${[
+                          result.bulletChanges.headers.locked.length > 0 ? `${result.bulletChanges.headers.locked.length} restored` : "",
+                          result.bulletChanges.headers.droppedEmpty.length > 0 ? `${result.bulletChanges.headers.droppedEmpty.length} invented role${result.bulletChanges.headers.droppedEmpty.length === 1 ? "" : "s"} removed` : "",
+                        ]
+                          .filter(Boolean)
+                          .join(", ")})`
+                      : ""}
+                    .
+                  </p>
+                  {result.bulletChanges.headers && result.bulletChanges.headers.locked.length > 0 && (
+                    <ul className="atsList" data-header-lock>
+                      {result.bulletChanges.headers.locked.map((h, i) => (
+                        <li key={i}>
+                          <span className="changesView__diff">&ldquo;{h.output}&rdquo;</span> → {h.master}
+                        </li>
+                      ))}
+                    </ul>
                   )}
-                  {!result.supportCheck.skipped && result.supportCheck.unverified.length > 0 && (
+                  {[...(result.bulletChanges.experience?.roles ?? []), ...result.bulletChanges.projects].map((r, ri) => (
+                    <div key={ri} className="changesView__role">
+                      <div className="changesView__title">
+                        {r.role}
+                        {r.reordered && <span className="changesView__tag">reordered</span>}
+                      </div>
+                      <ul className="atsList">
+                        {r.bullets.map((b, bi) => (
+                          <li key={bi} data-status={b.status}>
+                            <span className="changesView__status">{b.status === "kept" ? "kept" : b.status === "edited" ? "edited" : b.status === "reverted" ? "reverted to your main CV" : "not in your main CV"}</span>
+                            <span>
+                              {b.output}
+                              {b.status === "edited" && (b.from.length > 0 || b.to.length > 0) && (
+                                <span className="changesView__diff">
+                                  {" "}({b.from.length > 0 ? b.from.join(" ") : "—"} → {b.to.length > 0 ? b.to.join(" ") : "—"})
+                                </span>
+                              )}
+                            </span>
+                          </li>
+                        ))}
+                        {r.dropped.map((d, di) => (
+                          <li key={`d${di}`} data-status="dropped">
+                            <span className="changesView__status">left out</span>
+                            <span>{d.text}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  ))}
+                </details>
+              )}
+              {result.isFreeMatch && (result.coveredBy || result.gaps) && (
+                <div className="inputCard" style={{ marginTop: "var(--space-6)" }} data-tl4-coverage>
+                  <h2 className="clHeading">Requirement coverage</h2>
+                  {result.coveredBy && Object.keys(result.coveredBy).length > 0 && (
+                    <ul className="atsList" style={{ marginBottom: "var(--space-3)" }}>
+                      {Object.entries(result.coveredBy).map(([req, excerpt]) => (
+                        <li key={req} data-status="pass">
+                          <span className="changesView__status">covered</span>
+                          <span>
+                            <strong>{req}</strong>
+                            {" — "}
+                            <span style={{ color: "var(--text-subtle)" }}>{excerpt}{excerpt.length >= 60 ? "…" : ""}</span>
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {result.gaps && result.gaps.length > 0 && (
+                    <ul className="atsList">
+                      {result.gaps.map((gap) => (
+                        <li key={gap} data-status="missing">
+                          <span className="changesView__status">gap</span>
+                          <span>{gap}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  {result.gaps && result.gaps.length === 0 && (
+                    <p className="cardNote">All requirements are covered.</p>
+                  )}
+                </div>
+              )}
+              {result.isFreeMatch && webGpuCapable && preferences.useLaptopAi !== false && (
+                <div className="inputCard" style={{ marginTop: "var(--space-6)" }}>
+                  <h2 className="clHeading">Polish on this laptop</h2>
+                  <p className="cardNote" style={{ marginBottom: "var(--space-4)" }}>
+                    Rewrites up to 3 bullets and your summary toward the job keywords — using a local AI model on your laptop. Nothing leaves your computer.
+                  </p>
+                  {!polishResult && (
+                    <div>
+                      {polishLoading ? (
+                        <div>
+                          <p className="cardNote" style={{ marginBottom: "var(--space-2)" }}>
+                            {polishProgress
+                              ? polishProgress.text || `Loading… ${Math.round(polishProgress.progress * 100)}%`
+                              : "Starting up local AI…"}
+                          </p>
+                          {polishProgress && (
+                            <div
+                              role="progressbar"
+                              aria-valuenow={Math.round(polishProgress.progress * 100)}
+                              aria-valuemin={0}
+                              aria-valuemax={100}
+                              style={{ height: "4px", background: "var(--border)", borderRadius: "2px", overflow: "hidden", marginBottom: "var(--space-2)" }}
+                            >
+                              <div style={{ height: "100%", width: `${Math.round(polishProgress.progress * 100)}%`, background: "var(--amber)", transition: "width 0.3s ease" }} />
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <Button
+                          onClick={async () => {
+                            setPolishLoading(true);
+                            setPolishError("");
+                            try {
+                              const [{ getOrLoadEngine }, { polishSmartMatch }] = await Promise.all([
+                                import("@/lib/browserAi/engine"),
+                                import("@/lib/browserAi/polish"),
+                              ]);
+                              const engine = await getOrLoadEngine((report) => setPolishProgress(report));
+                              const smResult = {
+                                sections: {
+                                  summary: result.summary ?? "",
+                                  skills: result.skills ?? "",
+                                  experience: result.experience ?? "",
+                                  projects: {},
+                                },
+                                coverage: 0,
+                                gaps: result.gaps ?? [],
+                                evidenceIds: result.evidenceIds ?? [],
+                                isFreeMatch: true as const,
+                                coveredBy: result.coveredBy ?? {},
+                              };
+                              const base = { summary: result.summary ?? "", experience: result.experience ?? "" };
+                              const pr = await polishSmartMatch({
+                                engine,
+                                result: smResult,
+                                jdText: jobDescription,
+                                cvText: masterCvText,
+                                retiredClaims: preferences.retiredClaims ?? [],
+                              });
+                              const applied = applyPolishedLines(base.summary, base.experience, pr.lines, new Set(), {
+                                registry: claims,
+                                sources: [masterCvText, projectsPool],
+                                grafts: runGrafts,
+                                skills: result.skills ?? "",
+                                projects: result.projects,
+                                coverLetter: result.coverLetter ?? "",
+                                extraSources: [resultJd ?? jobDescription],
+                                skillsShape: STYLE_RULES[normalizeFormatStyle(result.formatStyle)].skills,
+                              });
+                              setPolishBase(base);
+                              setPolishResult({ ...pr, lines: applied.lines, keptCount: applied.lines.filter((line) => line.kept).length });
+                              setPolishUndone(new Set());
+                              setResult((current) => (current ? { ...current, summary: applied.summary, experience: applied.experience } : current));
+                              setPreviewKey((k) => k + 1);
+                            } catch (err) {
+                              setPolishError(err instanceof Error ? err.message : "Local AI failed to start. Try again.");
+                            } finally {
+                              setPolishLoading(false);
+                              setPolishProgress(null);
+                            }
+                          }}
+                        >
+                          Polish on this laptop (free, private){" "}
+                          <span style={{ color: "var(--text-subtle)", fontWeight: 400, fontSize: "0.9em" }}>~640 MB first use</span>
+                        </Button>
+                      )}
+                      {polishError && (
+                        <p className="cardNote" style={{ color: "var(--danger)", marginTop: "var(--space-2)" }}>{polishError}</p>
+                      )}
+                    </div>
+                  )}
+                  {polishResult && (
+                    <div>
+                      <p className="cardNote" style={{ marginBottom: "var(--space-3)" }}>
+                        {polishResult.keptCount === 0
+                          ? "No improvements found — the original text already matches the keywords."
+                          : `Kept ${polishResult.keptCount} of ${polishResult.lines.length} line${polishResult.lines.length === 1 ? "" : "s"}.`}
+                      </p>
+                      <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: "var(--space-3)" }}>
+                        {polishResult.lines.map((line, i) => {
+                          const undone = polishUndone.has(i);
+                          return (
+                            <li key={i} style={{ background: "var(--surface-2)", borderRadius: "var(--r-sm)", padding: "var(--space-3)" }}>
+                              <p style={{ margin: 0, fontSize: "var(--fs-sm)", color: "var(--text-subtle)", marginBottom: "var(--space-1)" }}>
+                                {line.kept && !undone ? "✓ improved" : "original"}
+                              </p>
+                              <p style={{ margin: 0 }}>{undone ? line.original : line.polished}</p>
+                              {line.kept && (
+                                <button
+                                  className="linkBtn"
+                                  style={{ marginTop: "var(--space-2)" }}
+                                  onClick={() => {
+                                    if (!polishBase || !polishResult) return;
+                                    const next = new Set(polishUndone);
+                                    if (next.has(i)) next.delete(i);
+                                    else next.add(i);
+                                    setPolishUndone(next);
+                                    const applied = applyPolishedLines(polishBase.summary, polishBase.experience, polishResult.lines, next, {
+                                      registry: claims,
+                                      sources: [masterCvText, projectsPool],
+                                      grafts: runGrafts,
+                                      skills: result.skills ?? "",
+                                      projects: result.projects,
+                                      coverLetter: result.coverLetter ?? "",
+                                      extraSources: [resultJd ?? jobDescription],
+                                      skillsShape: STYLE_RULES[normalizeFormatStyle(result.formatStyle)].skills,
+                                    });
+                                    setResult((current) => (current ? { ...current, summary: applied.summary, experience: applied.experience } : current));
+                                    setPreviewKey((k) => k + 1);
+                                  }}
+                                >
+                                  {undone ? "Restore improvement" : "Undo"}
+                                </button>
+                              )}
+                            </li>
+                          );
+                        })}
+                      </ul>
+                      <div style={{ display: "flex", gap: "var(--space-3)", marginTop: "var(--space-4)" }}>
+                        <Button onClick={() => { setPolishResult(null); setPolishUndone(new Set()); setPolishError(""); }}>
+                          Polish again
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+              {result.isFreeMatch && !result.coverLetter && (
+                <div className="inputCard" style={{ marginTop: "var(--space-6)" }}>
+                  <h2 className="clHeading">Cover Letter</h2>
+                  <p className="cardNote" style={{ marginBottom: "var(--space-4)" }}>
+                    Built only from your CV. Nothing invented.
+                  </p>
+                  {freeLetterError && (
+                    <StatusText tone="error">{freeLetterError}</StatusText>
+                  )}
+                  <div className="actions">
+                    <Button onClick={runFreeLetter} disabled={freeLetterLoading} data-letter-smart>
+                      {freeLetterLoading ? "Writing…" : "Write letter free"}
+                    </Button>
+                    <Button variant="secondary" onClick={startFreePractice} data-free-practice>
+                      Practice interview free
+                    </Button>
+                  </div>
+                </div>
+              )}
+              {freePracticeQuestions && (
+                <FreePractice
+                  questions={freePracticeQuestions}
+                  company={realValue(result.analysis?.company_name) || undefined}
+                  onDone={() => setFreePracticeQuestions(null)}
+                  startImmediately
+                />
+              )}
+              {result.coverLetter && (
+                <>
+                  <div className="actions">
+                    <Button variant="secondary" onClick={startFreePractice} data-free-practice>
+                      Practice interview free
+                    </Button>
+                  </div>
+                  <h2 className="clHeading">Cover Letter</h2>
+                  <CoverLetterPreview
+                    key={previewKey}
+                    ref={coverRef}
+                    coverLetter={result.coverLetter}
+                    fileBaseName={buildFileBaseName(displayProfile, result.analysis, "CoverLetter")}
+                    downloadsDisabled={letterBlocked}
+                    downloadsDisabledReason={letterReason}
+                    attestation={
+                      letterUnchecked && result.supportCheck
+                        ? {
+                            checked: letterAttested,
+                            onChange: (v) => setAttestedFor(v ? (tailorSessionId ?? "run") : null),
+                            unverified: result.supportCheck.unverified,
+                            note: supportSkippedText(result.supportCheck),
+                          }
+                        : null
+                    }
+                  />
+                </>
+              )}
+            </div>
+            <LocalTailorPanel jobDescription={jobDescription} paidSummary={result.summary ?? ""} />
+            <ChecksPassed>
+            {result.supportCheck && !result.supportCheck.skipped && (result.supportCheck.changed.length > 0 || result.supportCheck.unverified.length > 0) && (
+              <div className="limitNotice" role="status" data-support-check>
+                <div className="limitNotice__title">Checked against your main CV</div>
+                <div className="limitNotice__body">
+                  <p className="fitEvidence">
+                    Every sentence about your past in the summary and the letter was checked against your main CV.{" "}
+                    {result.supportCheck.changed.length === 0 ? "" : result.supportCheck.changed.length === 1 ? "One said" : `${result.supportCheck.changed.length} said`}
+                    {result.supportCheck.changed.length > 0 ? " something it doesn't show:" : ""}
+                  </p>
+                  {result.supportCheck.unverified.length > 0 && (
                     <p className="fitEvidence" data-support-unverified>
                       {result.supportCheck.unverified.length === 1 ? "One sentence" : `${result.supportCheck.unverified.length} sentences`}
                       {" "}the check could not trace to a line of your CV — read {result.supportCheck.unverified.length === 1 ? "it" : "them"} yourself before sending:{" "}
@@ -3572,8 +3999,6 @@ export default function Home() {
                   </div>
                 </div>
               )}
-            {/* The style's own format check (lib/styleCheck) — our read of the
-                rules, never a score, never a lock; the owner's account only. */}
             {isUnlimited && result && styleCheck && STYLE_RULES[normalizeFormatStyle(result.formatStyle)].check && (
               <div className="limitNotice" role="status" data-style-check={summarizeStyleCheck(styleCheck).fail}>
                 <div className="limitNotice__title">{styleLabel} format check</div>
@@ -3597,12 +4022,10 @@ export default function Home() {
                   <p className="fitEvidence">Edit the preview below; this read updates when you click away or re-check.</p>
                 </div>
                 <div className="limitNotice__cta">
-                  <Button variant="secondary" onClick={recheckClaims} data-style-recheck>Check again</Button>
+                  <Button variant="secondary" onClick={recheckLatest} data-style-recheck>Check again</Button>
                 </div>
               </div>
             )}
-            {/* What only the master CV can fix for this style (lib/stylePass): the
-                tailoring never rewrites a master bullet beyond two words. */}
             {isUnlimited && result?.masterCvNotes && result.masterCvNotes.length > 0 && (
               <div className="limitNotice" role="status" data-master-cv-notes={result.masterCvNotes.length}>
                 <div className="limitNotice__title">Your main CV</div>
@@ -3623,463 +4046,7 @@ export default function Home() {
                 </div>
               </div>
             )}
-            {quality && qualityIssues > 0 && (
-              <div className="limitNotice" role="status" data-quality-check>
-                <div className="limitNotice__title">Before you send</div>
-                <div className="limitNotice__body">
-                  <ul className="atsList">
-                    {quality.placeholders.length > 0 && (
-                      <li data-quality-placeholders={quality.placeholders.length}>
-                        <Badge variant="dot" tone="miss">✕</Badge>
-                        <span>
-                          Template text left in the document:{" "}
-                          <strong>{quality.placeholders.slice(0, 4).join(", ")}</strong>
-                          {quality.placeholders.length > 4 ? " and more" : ""}. Write the real figure from your CV, or reword the
-                          line without one, before you send it.
-                        </span>
-                      </li>
-                    )}
-                    {quality.pages.overBudget && (
-                      <li>
-                        <Badge variant="dot" tone="miss">✕</Badge>
-                        <span>
-                          About <strong>{quality.pages.pages} pages</strong> — over the two-page limit even at the tightest
-                          spacing. Cut the least relevant bullets in the preview below.
-                        </span>
-                      </li>
-                    )}
-                    {overOnePage && !quality.pages.overBudget && (
-                      <li data-quality-one-page={quality.pages.fitsOnePage ? "stretched" : "over"}>
-                        <Badge variant="dot" tone="miss">✕</Badge>
-                        <span>
-                          About <strong>{quality.pages.pages} pages</strong>. That is over the one page you chose on My CV.{" "}
-                          Cut the least relevant bullets and projects in the preview below, or switch the CV length back to two pages.
-                        </span>
-                      </li>
-                    )}
-                    {quality.longBullets.length > 0 && (
-                      <li data-quality-long={quality.longBullets.length}>
-                        <Badge variant="dot" tone="rec">?</Badge>
-                        <span>
-                          {quality.longBullets.length === 1 ? "One bullet runs" : `${quality.longBullets.length} bullets run`} past two printed lines:{" "}
-                          <strong>{clip(quality.longBullets[0], 90)}</strong>
-                          {quality.longBullets.length > 1 ? " and more" : ""}. Cut words, never facts.
-                        </span>
-                      </li>
-                    )}
-                    {quality.repeats.length > 0 && (
-                      <li data-quality-repeats={quality.repeats.length}>
-                        <Badge variant="dot" tone="rec">?</Badge>
-                        <span>
-                          {quality.repeats.length === 1 ? "One bullet repeats" : `${quality.repeats.length} bullets repeat`} a word:{" "}
-                          <strong>{quality.repeats[0].word}</strong> in &ldquo;{clip(quality.repeats[0].bullet, 80)}&rdquo;
-                          {quality.repeats.length > 1 ? " and more" : ""}. Say it once.
-                        </span>
-                      </li>
-                    )}
-                    {quality.duplicates.map((d, i) => (
-                      <li key={`d${i}`}>
-                        <Badge variant="dot" tone="rec">?</Badge>
-                        <span>
-                          <strong>{d.text}</strong>{" "}
-                          {d.kind === "project_in_experience"
-                            ? "is a project and also appears under Experience — keep it in one place."
-                            : d.kind === "project_in_education"
-                              ? "is a project and also appears under Education — keep it in one place."
-                              : "appears twice."}
-                        </span>
-                      </li>
-                    ))}
-                    {quality.weakBullets.length > 0 && (
-                      <li>
-                        <Badge variant="dot" tone="rec">?</Badge>
-                        <span>
-                          {quality.weakBullets.length === 1 ? "One bullet carries" : `${quality.weakBullets.length} bullets carry`}{" "}
-                          no number,
-                          scale or named system: &ldquo;{quality.weakBullets[0].slice(0, 90)}
-                          {quality.weakBullets[0].length > 90 ? "…" : ""}&rdquo;
-                          {quality.weakBullets.length > 1 ? " and more" : ""}. Add the evidence from your CV, or cut it.
-                        </span>
-                      </li>
-                    )}
-                    {quality.inflation.length > 0 && (
-                      <li>
-                        <Badge variant="dot" tone="rec">?</Badge>
-                        <span>
-                          Empty words that recruiters skip:{" "}
-                          {quality.inflation.map((h) => `${h.word}${h.count > 1 ? ` ×${h.count}` : ""}`).join(", ")}. Cut or replace with what you did.
-                        </span>
-                      </li>
-                    )}
-                    {quality.boltOns.length > 0 && (
-                      <li data-quality-boltons={quality.boltOns.length}>
-                        <Badge variant="dot" tone="rec">?</Badge>
-                        <span>
-                          {quality.boltOns.length === 1 ? "One bullet ends" : `${quality.boltOns.length} bullets end`}{" "}
-                          by explaining why it matters to
-                          the employer: &ldquo;…{quality.boltOns[0].slice(-80)}&rdquo;
-                          {quality.boltOns.length > 1 ? " and more" : ""}. This kind of ending looks machine-written. Cut it and end the bullet on the result.
-                        </span>
-                      </li>
-                    )}
-                  </ul>
-                  <p className="fitEvidence">Edit the preview below; this read updates when you click away or re-check.</p>
-                </div>
-                <div className="limitNotice__cta">
-                  <Button variant="secondary" onClick={recheckClaims} data-quality-recheck>Check again</Button>
-                </div>
-              </div>
-            )}
-          
-            
-            {/* High-fit extras — only when the research scored this company
-                80+ AND a tailored result exists. Secondary buttons: amber on
-                this view still belongs to Download. */}
-            {research?.fitScore?.tier === "high" && research?.profile && (
-              <Card>
-                <div className="label">
-                  🔥 High-fit extras for {research.profile.company_name || "this company"}
-                </div>
-                <p className="cvHelp">
-                  This company scored {research.fitScore.total}/100 against your real CV, so it is worth doing more than the CV. Both are built only from your main CV and the research. Nothing is invented.
-                </p>
-                <div className="actions" style={{ marginTop: 0 }}>
-                  <Button
-                    variant="secondary"
-                    onClick={() => handleExtra("pitch")}
-                    disabled={extrasLoading !== ""}
-                  >
-                    {extrasLoading === "pitch" ? "Writing…" : pitchScript ? "Rewrite pitch script" : "60-second pitch script"}
-                  </Button>
-                  <Button
-                    variant="secondary"
-                    onClick={() => handleExtra("talking_points")}
-                    disabled={extrasLoading !== ""}
-                  >
-                    {extrasLoading === "talking_points" ? "Preparing…" : talkingPoints ? "Redo talking points" : "Interview talking points"}
-                  </Button>
-                  {extrasError && <StatusText as="span" role="alert">{extrasError}</StatusText>}
-                </div>
-                {pitchScript && (
-                  <div className="extraBlock">
-                    <div className="gateLabel">Pitch script — 60-90 seconds, spoken</div>
-                    <p className="extraText">{pitchScript}</p>
-                  </div>
-                )}
-                {talkingPoints && (
-                  <div className="extraBlock">
-                    <div className="gateLabel">Interview talking points</div>
-                    <p className="extraText">{talkingPoints}</p>
-                    <p className="fitEvidence">Saved in the application&apos;s notes when you click Applied below.</p>
-                  </div>
-                )}
-              </Card>
-            )}
-
-            {/* The Applied button itself sits in the preview's toolbar beside
-                Download (plain props; its click is delegated on the wrapper
-                below, like Fix it). This row carries only its messages. */}
-            {(appliedError || (blocked && appliedState === "idle")) && (
-              <div className="actions appliedRow">
-                {appliedError && (
-                  <StatusText as="span" role="alert">{appliedError}</StatusText>
-                )}
-                {blocked && appliedState === "idle" && (
-                  <StatusText as="span" role="status">Fix the marked claims above first. Press Fix it, or edit the preview. This is free.</StatusText>
-                )}
-              </div>
-            )}
-            {appliedConfirm && appliedState !== "saving" && appliedState !== "saved" && (
-              <div className="limitNotice" role="status" data-send-confirm>
-                <p><strong>Send anyway?</strong> Before you save this as applied:</p>
-                <ul className="atsList">
-                  {appliedConfirm.map((reason) => (
-                    <li key={reason}>{reason}</li>
-                  ))}
-                </ul>
-                <div className="actions">
-                  <Button variant="secondary" onClick={() => void handleApplied(true)} data-send-anyway>
-                    Save anyway
-                  </Button>
-                  <button type="button" className="inlineLink" onClick={() => setAppliedConfirm(null)}>
-                    Not yet
-                  </button>
-                </div>
-              </div>
-            )}
-            {appliedNotice && (
-              <div className="limitNotice" role="status">{appliedNotice}</div>
-            )}
-            {!!result?.retiredClaims && (result.retiredClaims.replaced.length > 0 || result.retiredClaims.removed.length > 0) && (
-              <div className="limitNotice" role="status" data-retired-notice>
-                {(() => {
-                  // The located line names where each item went ("OpenAI API (Skills)"), JH-4;
-                  // a run from before carries no locations, so fall back to the plain line.
-                  const located = normalizeRetiredLocations(result.retiredClaims.locations);
-                  const removedLine = neverSayNotice(located) || (result.retiredClaims.removed.length > 0 ? `Removed because you asked us never to say it: ${result.retiredClaims.removed.join("; ")}.` : "");
-                  const replacedLine = result.retiredClaims.replaced.length > 0 ? `From your list on My CV: ${result.retiredClaims.replaced.map((r) => `"${r.from}" now reads "${r.to}"`).join("; ")}.` : "";
-                  return [removedLine, replacedLine].filter(Boolean).join(" ");
-                })()}
-              </div>
-            )}
-            {factGuardList.length > 0 && (
-              <div className="limitNotice factGuardNotice" role="status" data-fact-guard>
-                <div className="limitNotice__title">Check these before you download</div>
-                {factGuardList.map((notice) => (
-                  <div key={notice.kind} className="factGuardNotice__group" data-fact-guard-kind={notice.kind}>
-                    <p className="limitNotice__body">{notice.label}</p>
-                    <ul className="factGuardNotice__list">
-                      {notice.items.map((item) => (
-                        <li key={item}>
-                          <span>{notice.kind === "liftedPhrases" ? `“${item}”` : item}</span>
-                          <button
-                            type="button"
-                            className="inlineLink"
-                            onClick={() => setFactGuardOk((ok) => [...ok, `${factGuardRun}|${factGuardItemKey(notice.kind, item)}`])}
-                            aria-label={`OK: ${item}`}
-                            data-fact-guard-ok
-                          >
-                            OK
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {/* Focus leaving either editable preview re-runs the claim check
-                on the edited text (focusout bubbles; the previews stay memo'd
-                and untouched). */}
-            {(appliedState === "saved" || appliedState === "already") && (editedAfterSave || (appliedResult !== null && result !== appliedResult)) && (
-              <div className="limitNotice" role="status" data-changed-since-saved>
-                Changed since you saved it. Applications keeps the CV and letter as they were when you clicked Applied. The downloads here give this version.
-              </div>
-            )}
-            <div onBlur={onPreviewBlur} onClick={onPreviewClick} onInput={onPreviewInput}>
-              <CvPreview
-                appliedLabel={
-                  appliedChecking
-                    ? "Checking…"
-                    : appliedState === "saving"
-                      ? "Saving…"
-                      : appliedState === "saved"
-                        ? "Saved to Applications ✓"
-                        : appliedState === "already"
-                          ? "Already in Applications"
-                          : "I applied. Save to Applications"
-                }
-                appliedDisabled={blocked || appliedChecking || appliedState === "saving" || appliedState === "saved" || appliedState === "already"}
-                appliedTitle={blocked ? "Fix the flagged claims first" : undefined}
-                trackerHref={
-                  appliedState === "saved" || appliedState === "already"
-                    ? appliedId ? `/applications?saved=${encodeURIComponent(appliedId)}` : "/applications"
-                    : undefined
-                }
-                newJobLabel={appliedState === "saved" || appliedState === "already" ? "Start a new job" : undefined}
-                pagesNote={
-                  quality
-                    ? `About ${quality.pages.pages} ${quality.pages.pages === 1 ? "page" : "pages"} at the download's spacing${
-                        quality.pages.overBudget ? " — over the two-page limit" : overOnePage ? " — over the one page you chose" : ""
-                      }`
-                    : undefined
-                }
-                pagesWarn={!!quality && (overOnePage || quality.pages.overBudget)}
-                key={previewKey}
-                ref={previewRef}
-                data={cvData}
-                profile={displayProfile}
-                formatStyle={normalizeFormatStyle(result.formatStyle)}
-                rightToWorkForForms={rtwForForms}
-                rightToWorkUnset={!!eligibility && !rtwForForms}
-                targetPages={onePageTarget}
-                downloadsDisabledReason={contactBlock || downloadReason || retiredCvReason || (staleRun ? STALE_REASON : undefined)}
-                sectionOrder={runSectionOrder}
-                fileBaseName={buildFileBaseName(displayProfile, result.analysis, "CV")}
-                downloadsDisabled={blocked || staleRun || !!contactBlock || !!retiredCvReason}
-                fixClaimsAvailable={blocked && fixable}
-                fixingClaims={fixingClaims}
-              />
-              {/* The answer bank for the application form (lib/answerBank), from the Eligibility answers. */}
-              <FormAnswers facts={eligibility} />
-              {(result.poolFit?.message || result.poolFit?.pinWarning || (result.poolFit?.techLeftOut?.length ?? 0) > 0) && (
-                <div className="limitNotice" role="status" data-pool-fit>
-                  {[
-                    result.poolFit?.message,
-                    result.poolFit?.pinWarning,
-                    (result.poolFit?.techLeftOut?.length ?? 0) > 0 ? `Left off the tech lines, because your skill levels list marks them as learning: ${result.poolFit!.techLeftOut!.join(", ")}.` : "",
-                  ].filter(Boolean).join(" ")}
-                </div>
-              )}
-              {result.projectsUsed && result.projectsUsed.length > 0 && (
-                <ProjectsUsed used={result.projectsUsed} cards={preferences.projectCards} busy={swapBusy} error={swapError} note={swapNote} onSwap={(i, id) => void swapProject(i, id, onePageTarget === 1)} />
-              )}
-              {result.bulletChanges && (result.bulletChanges.experience || result.bulletChanges.projects.length > 0) && (
-                <details className="changesView" data-bullet-changes>
-                  <summary>
-                    Changes from your main CV
-                    {result.bulletChanges.experience && (
-                      <span className="changesView__counts">
-                        {" "}— {result.bulletChanges.experience.kept} kept, {result.bulletChanges.experience.edited} edited,{" "}
-                        {result.bulletChanges.experience.dropped} left out
-                        {result.bulletChanges.experience.added > 0 ? `, ${result.bulletChanges.experience.added} not in the main CV` : ""}
-                      </span>
-                    )}
-                  </summary>
-                  <p className="fitEvidence">
-                    Every experience bullet is one from your main CV, chosen and reordered for this job, with at most two words changed. {result.bulletChanges.protocol ? "Each bullet was matched to your main CV by its number." : "The bullets came back without numbers, so the comparison below is by closest match."}{" "}
-                    Roles run newest first{result.bulletChanges.chronology?.moved ? " (reordered by date)" : ""}. Role titles, employers and dates are the main CV&apos;s, verbatim
-                    {result.bulletChanges.headers && (result.bulletChanges.headers.locked.length > 0 || result.bulletChanges.headers.droppedEmpty.length > 0)
-                      ? ` (${[
-                          result.bulletChanges.headers.locked.length > 0 ? `${result.bulletChanges.headers.locked.length} restored` : "",
-                          result.bulletChanges.headers.droppedEmpty.length > 0 ? `${result.bulletChanges.headers.droppedEmpty.length} invented role${result.bulletChanges.headers.droppedEmpty.length === 1 ? "" : "s"} removed` : "",
-                        ]
-                          .filter(Boolean)
-                          .join(", ")})`
-                      : ""}
-                    .
-                  </p>
-                  {result.bulletChanges.headers && result.bulletChanges.headers.locked.length > 0 && (
-                    <ul className="atsList" data-header-lock>
-                      {result.bulletChanges.headers.locked.map((h, i) => (
-                        <li key={i}>
-                          <span className="changesView__diff">&ldquo;{h.output}&rdquo;</span> → {h.master}
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                  {[...(result.bulletChanges.experience?.roles ?? []), ...result.bulletChanges.projects].map((r, ri) => (
-                    <div key={ri} className="changesView__role">
-                      <div className="changesView__title">
-                        {r.role}
-                        {r.reordered && <span className="changesView__tag">reordered</span>}
-                      </div>
-                      <ul className="atsList">
-                        {r.bullets.map((b, bi) => (
-                          <li key={bi} data-status={b.status}>
-                            <span className="changesView__status">{b.status === "kept" ? "kept" : b.status === "edited" ? "edited" : b.status === "reverted" ? "reverted to your main CV" : "not in your main CV"}</span>
-                            <span>
-                              {b.output}
-                              {b.status === "edited" && (b.from.length > 0 || b.to.length > 0) && (
-                                <span className="changesView__diff">
-                                  {" "}({b.from.length > 0 ? b.from.join(" ") : "—"} → {b.to.length > 0 ? b.to.join(" ") : "—"})
-                                </span>
-                              )}
-                            </span>
-                          </li>
-                        ))}
-                        {r.dropped.map((d, di) => (
-                          <li key={`d${di}`} data-status="dropped">
-                            <span className="changesView__status">left out</span>
-                            <span>{d.text}</span>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  ))}
-                </details>
-              )}
-              {result.isFreeMatch && (result.coveredBy || result.gaps) && (
-                <div className="inputCard" style={{ marginTop: "var(--space-6)" }} data-tl4-coverage>
-                  <h2 className="clHeading">Requirement coverage</h2>
-                  {result.coveredBy && Object.keys(result.coveredBy).length > 0 && (
-                    <ul className="atsList" style={{ marginBottom: "var(--space-3)" }}>
-                      {Object.entries(result.coveredBy).map(([req, excerpt]) => (
-                        <li key={req} data-status="pass">
-                          <span className="changesView__status">covered</span>
-                          <span>
-                            <strong>{req}</strong>
-                            {" — "}
-                            <span style={{ color: "var(--text-subtle)" }}>{excerpt}{excerpt.length >= 60 ? "…" : ""}</span>
-                          </span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                  {result.gaps && result.gaps.length > 0 && (
-                    <ul className="atsList">
-                      {result.gaps.map((gap) => (
-                        <li key={gap} data-status="missing">
-                          <span className="changesView__status">gap</span>
-                          <span>{gap}</span>
-                        </li>
-                      ))}
-                    </ul>
-                  )}
-                  {result.gaps && result.gaps.length === 0 && (
-                    <p className="cardNote">All requirements are covered.</p>
-                  )}
-                </div>
-              )}
-              {result.isFreeMatch && !result.coverLetter && (
-                <div className="inputCard" style={{ marginTop: "var(--space-6)" }}>
-                  <h2 className="clHeading">Cover Letter</h2>
-                  <p className="cardNote" style={{ marginBottom: "var(--space-4)" }}>
-                    Built only from your CV. Nothing invented.
-                  </p>
-                  <div style={{ display: "flex", flexDirection: "column", gap: "var(--space-3)" }}>
-                    <FormField label="Company">
-                      <Input
-                        value={freeLetterCompany || realValue(result.analysis?.company_name) || ""}
-                        onChange={(e) => setFreeLetterCompany(e.target.value)}
-                        placeholder="Company name"
-                        maxLength={100}
-                      />
-                    </FormField>
-                    <FormField label="Role title">
-                      <Input
-                        value={freeLetterRole || realValue(result.analysis?.role_title) || ""}
-                        onChange={(e) => setFreeLetterRole(e.target.value)}
-                        placeholder="Role title"
-                        maxLength={100}
-                      />
-                    </FormField>
-                    <FormField label="Why this company? (optional)">
-                      <Textarea
-                        value={freeLetterWhy}
-                        onChange={(e) => setFreeLetterWhy(e.target.value)}
-                        placeholder="One or two sentences about why this company appeals to you."
-                        maxLength={400}
-                        rows={3}
-                      />
-                    </FormField>
-                    {freeLetterError && (
-                      <StatusText tone="error">{freeLetterError}</StatusText>
-                    )}
-                    <Button
-                      onClick={runFreeLetter}
-                      disabled={freeLetterLoading}
-                    >
-                      {freeLetterLoading ? "Writing…" : "Write letter free"}
-                    </Button>
-                  </div>
-                </div>
-              )}
-              {result.coverLetter && (
-                <>
-                  <h2 className="clHeading">Cover Letter</h2>
-                  <CoverLetterPreview
-                    key={previewKey}
-                    ref={coverRef}
-                    coverLetter={result.coverLetter}
-                    fileBaseName={buildFileBaseName(displayProfile, result.analysis, "CoverLetter")}
-                    downloadsDisabled={letterBlocked}
-                    downloadsDisabledReason={letterReason}
-                    attestation={
-                      letterUnchecked && result.supportCheck
-                        ? {
-                            checked: letterAttested,
-                            onChange: (v) => setAttestedFor(v ? (tailorSessionId ?? "run") : null),
-                            unverified: result.supportCheck.unverified,
-                            note: supportSkippedText(result.supportCheck),
-                          }
-                        : null
-                    }
-                  />
-                </>
-              )}
-            </div>
+            </ChecksPassed>
             </div>
             <aside className="resultsRail" aria-label="Your recruiter search visibility">
               {result.atsScore?.keyword_coverage && (
@@ -4192,6 +4159,259 @@ export default function Home() {
               )}
             </aside>
           </section>
+        )}
+        {masterCvText && (
+          <Card>
+            <ResearchDisclosure>
+            <FormField
+              label="Company website"
+              htmlFor="companyUrl"
+              help="Paste the company's website. We read the site and its job adverts, then score how well your CV fits the company. This counts as 1 tailored CV: it uses one of your free ones, and one of today's 3. Looking up the same company again is free for 7 days."
+            >
+              <div className="researchRow">
+                <Input
+                  id="companyUrl"
+                  value={companyUrl}
+                  onChange={(e) => setCompanyUrl(e.target.value)}
+                  placeholder="e.g. deliveroo.co.uk"
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+                <Button variant="secondary" onClick={() => handleResearch()} disabled={researchLoading || loading}>
+                  {researchLoading ? "Researching…" : researchButtonLabel(usage)}
+                </Button>
+              </div>
+            </FormField>
+            {researchError && (
+              <StatusText style={{ marginTop: "var(--space-3)" }} role="alert">{researchError}</StatusText>
+            )}
+
+            {research && !researchLoading && (
+              <Card variant="dashed">
+                <div className="researchHead">
+                  <div>
+                    <div className="gateLabel">Company profile</div>
+                    <div className="researchName">{research.profile?.company_name || companyUrl}</div>
+                    {research.domain && <div className="fitEvidence">{research.domain}</div>}
+                  </div>
+                  <button type="button" className="inlineLink researchRefresh" onClick={() => handleResearch(true)}>
+                    {research.cached ? "Saved result — research again" : "Research again"}
+                  </button>
+                </div>
+                {research.profile?.what_they_build && (
+                  <p className="gateNote">
+                    {research.profile.what_they_build}
+                    {research.profile.target_audience && <> Audience: {research.profile.target_audience}.</>}
+                    {research.profile.ai_footprint && <> {research.profile.ai_footprint}</>}
+                  </p>
+                )}
+
+                {research.fitScore && typeof research.fitScore.total === "number" && (
+                  <div className="fitBlock">
+                    <div className="fitHeader">
+                      <span className={`fitTierBadge ${research.fitScore.tier ?? "low"}`}>
+                        {FIT_TIER_META[research.fitScore.tier ?? "low"].emoji}{" "}
+                        {FIT_TIER_META[research.fitScore.tier ?? "low"].label}
+                      </span>
+                      <span className="fitTotal">
+                        {research.fitScore.total}
+                        <span className="fitOutOf">/100</span>
+                      </span>
+                    </div>
+                    {research.fitScore.headline && <p className="gateNote">{research.fitScore.headline}</p>}
+                    <div className="fitBars">
+                      {FIT_COMPONENT_META.map(({ key, label, weight }) => {
+                        const c = research.fitScore?.components?.[key];
+                        if (!c || typeof c.score !== "number") return null;
+                        return (
+                          <div className="fitBar" key={key}>
+                            <div className="fitBarTop">
+                              <span>{label} · weighs {weight}%</span>
+                              <span>{c.score}</span>
+                            </div>
+                            <div className="fitBarTrack" role="img" aria-label={`${label}: ${c.score} out of 100`}>
+                              <div className="fitBarFill" style={{ width: `${c.score}%` }} />
+                            </div>
+                            {c.evidence && <p className="fitEvidence">{c.evidence}</p>}
+                          </div>
+                        );
+                      })}
+                    </div>
+                    {research.fitScore.honest_gaps && (
+                      <p className="fitGaps">
+                        <strong>Honest gaps:</strong> {research.fitScore.honest_gaps}
+                      </p>
+                    )}
+                  </div>
+                )}
+
+                {Array.isArray(research.stackKeywords) && research.stackKeywords.length > 0 && (
+                  <div className="atsGroup">
+                    <div className="atsGroupLabel recs">
+                      Engineering stack — from {research.jobBoard?.count ?? research.openings?.length ?? 0} live job ads
+                    </div>
+                    <div className="stackChips">
+                      {research.stackKeywords.map((k) => {
+                        const matched = research.fitScore?.matched_stack?.some(
+                          (m) => m.toLowerCase() === k.keyword.toLowerCase()
+                        );
+                        return (
+                          <span key={k.keyword} className={"stackChip" + (matched ? " matched" : "")}>
+                            {matched ? "✓ " : ""}{k.keyword}
+                          </span>
+                        );
+                      })}
+                    </div>
+                    <p className="fitEvidence">✓ = already evidenced in your main CV.</p>
+                  </div>
+                )}
+
+                {Array.isArray(research.websiteStack) && research.websiteStack.length > 0 && (
+                  <div className="atsGroup">
+                    <div className="atsGroupLabel recs">Their website runs on</div>
+                    <div className="stackChips">
+                      {research.websiteStack.map((s) => (
+                        <span key={s} className="stackChip muted">{s}</span>
+                      ))}
+                    </div>
+                    <p className="fitEvidence">
+                      Website tech ≠ engineering stack — the job ads above are the real hiring signal.
+                    </p>
+                  </div>
+                )}
+
+                {Array.isArray(research.openings) && research.openings.length > 0 && (
+                  <div className="atsGroup">
+                    <div className="atsGroupLabel recs">
+                      Open roles ({research.openings.length})
+                      {research.jobBoard?.provider && <> — via {research.jobBoard.provider}</>}
+                    </div>
+                    <ul className="openingsList">
+                      {(showAllOpenings ? research.openings : research.openings.slice(0, 6)).map((o, i) => (
+                        <li key={i}>
+                          <button
+                            type="button"
+                            className="openingBtn"
+                            onClick={() => applyOpening(o)}
+                            disabled={loading}
+                            title="Use this job ad as the job description below"
+                          >
+                            <span className="openingTitle">{o.title}</span>
+                            {o.location && <span className="openingLoc">{o.location}</span>}
+                            <span className="openingUse">Use this job ↓</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                    {research.openings.length > 6 && (
+                      <button
+                        type="button"
+                        className="inlineLink"
+                        onClick={() => setShowAllOpenings((v) => !v)}
+                      >
+                        {showAllOpenings ? "Show fewer" : `Show all ${research.openings.length} roles`}
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {/* Cold outreach — a SEPARATE flow from the JD box: tailor
+                    CV + cover letter straight from the research (no posted
+                    job, no keyword gate), then draft the email to send with
+                    the CV attached (email is owner-only; server enforces). */}
+                {research.profile && (research.profile.company_name || research.profile.what_they_build) ? (
+                  <div className="atsGroup">
+                    <div className="atsGroupLabel recs">Contact the company directly (no job advert needed)</div>
+                    <p className="gateNote" style={{ marginBottom: "var(--space-3)" }}>
+                      Tailors your CV and cover letter to {research.profile.company_name || "this company"}&apos;s
+                      real stack from the research — completely separate from the job-description box below.
+                    </p>
+                    <div className="gateActions">
+                      <Button variant="secondary" onClick={runColdOutreachTailor} disabled={loading || researchLoading}>
+                        {loading
+                          ? "Tailoring…"
+                          : isUnlimited
+                            ? "Tailor CV + cover letter + cold email"
+                            : "Tailor CV + cover letter for this company"}
+                      </Button>
+                    </div>
+
+                    {isUnlimited && (
+                      <>
+                        <div className="outreachInputs">
+                          <Input
+                            value={recipientName}
+                            onChange={(e) => setRecipientName(e.target.value)}
+                            placeholder="Recipient's name (optional)"
+                            maxLength={80}
+                            autoComplete="off"
+                          />
+                          <Input
+                            value={personalNote}
+                            onChange={(e) => setPersonalNote(e.target.value)}
+                            placeholder="One TRUE line about how you know them (optional)"
+                            maxLength={300}
+                            autoComplete="off"
+                          />
+                        </div>
+                        <p className="fitEvidence">
+                          Left empty, the email skips the personal line — it never invents a connection.
+                        </p>
+                        <div className="gateActions" style={{ marginTop: "var(--space-3)" }}>
+                          <Button
+                            variant="secondary"
+                            onClick={() => handleExtra("cold_email")}
+                            disabled={extrasLoading !== ""}
+                          >
+                            {extrasLoading === "cold_email" ? "Writing…" : coldEmail ? "Rewrite cold email" : "Cold email draft"}
+                          </Button>
+                          <span className="fitEvidence">
+                            {!result?.analysis
+                              ? "No role selected — it pitches speculatively."
+                              : companyNamesMatch(realValue(result.analysis.company_name), research.profile?.company_name)
+                                ? "References the tailored role."
+                                : "The tailored role is for a different company — it pitches speculatively."}
+                          </span>
+                          {coldEmailError && (
+                            <StatusText as="span" role="alert">{coldEmailError}</StatusText>
+                          )}
+                        </div>
+                        {coldEmail && (
+                          <div className="extraBlock">
+                            <div className="gateLabel">Ready to send — attach your downloaded CV</div>
+                            <p className="extraText">{coldEmail}</p>
+                            {coldEmailCheck && coldEmailCheck.skillViolations.length + coldEmailCheck.numberViolations.length > 0 && (
+                              <p className="fitEvidence" role="status" data-email-claim-check>
+                                Claims check:{" "}
+                                {[
+                                  ...coldEmailCheck.skillViolations.map((s) => `${s.skill} is marked learning`),
+                                  ...coldEmailCheck.numberViolations.map((n) =>
+                                    n.kind === "absent" ? `${n.figure} isn't on your CV` : `${n.figure} is used in a different context`
+                                  ),
+                                ].join("; ")}
+                                . Rewrite the email or edit before sending.
+                              </p>
+                            )}
+                            <button type="button" className="inlineLink" onClick={copyColdEmail}>
+                              {emailCopied ? "Copied ✓" : "Copy email"}
+                            </button>
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+                ) : (
+                  <div className="atsGroup">
+                    <p className="gateNote" style={{ marginBottom: 0 }}>
+                      This research came back without company details, so tailoring and outreach are
+                      unavailable for it — use &quot;research again&quot; above to refresh.
+                    </p>
+                  </div>
+                )}
+              </Card>
+            )}
+            </ResearchDisclosure>
+          </Card>
         )}
       </div>
       {gameRun?.open && (

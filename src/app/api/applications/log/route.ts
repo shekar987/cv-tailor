@@ -9,7 +9,7 @@ import { oldStatusLabel } from "@/lib/tracker";
 import { sha256Hex } from "@/lib/idempotency";
 import { idempotent } from "@/lib/idempotentRoute";
 import { FOLLOWUP_ERROR, followupTooEarly, readLoggedBy, validateEditable } from "@/lib/applicationFields";
-import { MAX_APPLICATIONS, readApplicationPages, type OrderableQuery } from "@/lib/applicationRows";
+import { MAX_TRACKED_APPLICATIONS, readApplicationPages, type OrderableQuery } from "@/lib/applicationRows";
 import { triageForUser, withTriage } from "@/lib/applicationTriage";
 import {
   checkCvAbTag,
@@ -19,6 +19,7 @@ import {
   readForceReason,
   readLogForm,
   readLogSource,
+  windowRowsFilter,
   windowStart,
   type FormEntry,
   type LogFileField,
@@ -216,7 +217,7 @@ async function logApplication(req: NextRequest) {
           .from("applications")
           .select("id, company_name, role, status, date_applied, created_at, sent_cv_name:sent_cv->>fileName")
           .eq("user_id", userId)
-          .or(`date_applied.gte.${from},date_applied.is.null`) as unknown as OrderableQuery
+          .or(windowRowsFilter(from)) as unknown as OrderableQuery
     );
     if (recent.error) {
       console.error("applications log duplicate read error:", recent.error.code ?? "unknown");
@@ -237,8 +238,8 @@ async function logApplication(req: NextRequest) {
       console.error("applications log count error:", countError.code ?? "unknown");
       return NextResponse.json({ error: SAVE_FAILED }, { status: 500 });
     }
-    if ((count ?? 0) >= MAX_APPLICATIONS) {
-      return NextResponse.json({ error: `You can track up to ${MAX_APPLICATIONS} applications. Delete some to add more.` }, { status: 400 });
+    if ((count ?? 0) >= MAX_TRACKED_APPLICATIONS) {
+      return NextResponse.json({ error: `You can track up to ${MAX_TRACKED_APPLICATIONS} applications. Delete some to add more.` }, { status: 400 });
     }
 
     // The files go first, under the new row's id, so the row is inserted complete.

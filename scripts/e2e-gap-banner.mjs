@@ -86,9 +86,8 @@ try {
 
   await continueButton.click();
   await page.locator('[role="dialog"] button', { hasText: /Tailor anyway/ }).first().click({ timeout: 6000 }).catch(() => {});
-  await page.locator("button", { hasText: "Back to my CV" }).click({ timeout: 120000 });
   const needs = page.locator("[data-needs-evidence]");
-  await needs.waitFor({ timeout: 30000 });
+  await needs.waitFor({ timeout: 180000 });
   check("a suggestion the CV can't back needs the user's evidence", /HTTP: your CV may show the work as/.test(await needs.innerText()) && !/Optimised HTTP/.test(await page.locator(".resultsRail, aside").first().innerText()), await needs.innerText());
   const missHttp = page.locator('li[data-miss-class]', { hasText: "HTTP" }).first();
   check("the Missing list says HTTP is a rename, with the CV's line", /Your CV may show this as “Built REST APIs/.test(await missHttp.innerText().catch(() => "")), await missHttp.innerText().catch(() => "(none)"));

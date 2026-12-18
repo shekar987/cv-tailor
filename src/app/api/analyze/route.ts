@@ -3,10 +3,12 @@ import { createClient } from "@/lib/supabase/server";
 import { signedIn, unauthorized, readJsonBody, invalidBody } from "@/lib/routeAuth";
 import { callClaude, callLLM, ProviderCreditError, ProviderRateLimitError } from "@/lib/claude";
 import { loadOwnOpenRouterKey } from "@/lib/llmRouting";
-import { openRouterLimitMessage, fallbackExhaustedMessage } from "@/lib/fallbackRoute";
+import { chooseFallback, openRouterLimitMessage, fallbackExhaustedMessage } from "@/lib/fallbackRoute";
+import { isAdminEmail } from "@/lib/admin";
 import { checkBurstLimit } from "@/lib/apiRateLimit";
 import { buildEvidenceMap } from "@/lib/evidenceMap";
 import { applyModelRenames, classifyByRules, gapRenameInput, type GapCheck } from "@/lib/gapCheck";
+import { supported, jobTerms } from "@/lib/tailorSupport";
 import { normalizeClaims } from "@/lib/claims";
 import { GAP_RENAME_PROMPT, JD_ANALYZER_PROMPT } from "@/prompts/steps";
 import { matchAtsKeywords } from "@/lib/atsMatch";
@@ -68,7 +70,8 @@ export async function POST(req: NextRequest) {
   try {
     const caller = await signedIn();
     if (!caller) return unauthorized();
-    const { supabase, userId } = caller;
+    const { supabase, userId, email } = caller;
+    const admin = isAdminEmail(email);
 
     // Burst limit: this endpoint calls Claude on the owner's key with no DB
     // quota, so an unmetered loop here would drain the wallet. Gate it.
@@ -144,6 +147,7 @@ export async function POST(req: NextRequest) {
       if (prof?.is_unlimited === true) {
         let apiKeyOverride: string | undefined;
         if (chosen === "openrouter" && !process.env.OPENROUTER_API_KEY) {
+          if (!admin) return NextResponse.json({ error: "That provider is not available on this account.", errorType: "smart_match" }, { status: 402 });
           const own = await loadOwnOpenRouterKey(supabase, userId);
           if (!own.key) return NextResponse.json({ error: "OpenRouter is selected but no OpenRouter key is available — add one in Settings.", errorType: "needs_openrouter_key" }, { status: 402 });
           apiKeyOverride = own.key;
@@ -170,19 +174,26 @@ export async function POST(req: NextRequest) {
       }
     } catch (e) {
       if (!(e instanceof ProviderCreditError)) throw e;
-      const own = await loadOwnOpenRouterKey(supabase, userId);
-      if (!own.key) throw e;
-      console.warn("Analyze fallback: anthropic → openrouter (own_key) after provider_credit");
+      const own = admin ? await loadOwnOpenRouterKey(supabase, userId) : { key: null };
+      const fb = chooseFallback({
+        failedProvider: "anthropic",
+        routeReason: "ok",
+        ownKey: own.key,
+        envOpenRouterKey: !!process.env.OPENROUTER_API_KEY,
+        isAdmin: admin,
+      });
+      if (!fb || fb.source !== "own_key" || !fb.apiKeyOverride) throw e;
+      console.warn(`Analyze fallback: anthropic → openrouter (${fb.source}) after provider_credit`);
       try {
-        result = await callLLM({ provider: "openrouter", apiKeyOverride: own.key, system: JD_ANALYZER_PROMPT, userInput: jobDescription, expectJson: true });
+        result = await callLLM({ provider: "openrouter", apiKeyOverride: fb.apiKeyOverride, system: JD_ANALYZER_PROMPT, userInput: jobDescription, expectJson: true });
       } catch (fbErr) {
         if (fbErr instanceof ProviderRateLimitError) {
           return NextResponse.json({ limitReached: true, error: fallbackExhaustedMessage("provider_credit", fbErr), errorType: "user_key_limit" }, { status: 429 });
         }
         throw fbErr;
       }
-      fallback = { from: "anthropic", to: "openrouter", source: "own_key", reason: "provider_credit" };
-      fallbackKey = own.key;
+      fallback = { from: "anthropic", to: "openrouter", source: fb.source, reason: "provider_credit" };
+      fallbackKey = fb.apiKeyOverride;
     }
 
     const analysis = (result && typeof result === "object" ? result : {}) as {
@@ -215,8 +226,9 @@ export async function POST(req: NextRequest) {
     );
 
     if (cvText.trim()) {
-      const atsPreCheck = matchAtsKeywords(cvText, analysis.top_15_ats_keywords);
-      const requiredPreCheck = matchAtsKeywords(cvText, analysis.required_skills);
+      const checked = cvText+"\n"+supported(cvText,claims,jobTerms(analysis)).join("\n");
+      const atsPreCheck = matchAtsKeywords(checked, analysis.top_15_ats_keywords);
+      const requiredPreCheck = matchAtsKeywords(checked, analysis.required_skills);
       const read = readVerdict(verdicts, requiredPreCheck.total > 0 ? requiredPreCheck : null, atsPreCheck.total > 0 ? atsPreCheck : null);
       // For every requirement: where the master CV shows it — paid work, a
       // project only, a list only, or nowhere (lib/evidenceMap).

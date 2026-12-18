@@ -17,6 +17,8 @@ import { FOLLOWUP_DUE_STATUSES } from "./followupsDue.ts";
 import { apiStatus, normalizeStatus, notesSayNotSubmitted, storedStatusValues, type Status } from "./tracker.ts";
 
 export const MAX_APPLICATIONS = 2000;
+// How many rows one account may store (log + manual create). Reads, lists and exports stay paged at MAX_APPLICATIONS so a response stays under Vercel's 4.5 MB limit.
+export const MAX_TRACKED_APPLICATIONS = 5000;
 // PostgREST's own per-request ceiling.
 export const LIST_PAGE_SIZE = 1000;
 // Longer than the sheet's Notes cell shows, so the ellipsis stays CSS's.

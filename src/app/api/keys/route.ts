@@ -1,17 +1,53 @@
 import { NextRequest, NextResponse } from "next/server";
 import { signedIn, unauthorized, readJsonBody, invalidBody } from "@/lib/routeAuth";
 import { encrypt } from "@/lib/keyEncryption";
+import { showSettingsKeys } from "@/lib/settingsKeys";
 
 const VALID_PROVIDERS = new Set(["gemini", "openrouter"]);
 const MIN_KEY_LEN = 10;
 const MAX_KEY_LEN = 500;
 
+// FT-6B: a non-admin gets 404 on GET, POST and DELETE. The key screens are
+// not part of the product they use. Signed-out stays 401.
+async function adminCaller() {
+  const caller = await signedIn();
+  if (!caller) return { ok: false as const, response: unauthorized() };
+  if (!showSettingsKeys(caller.email)) {
+    return { ok: false as const, response: NextResponse.json({ error: "Not found" }, { status: 404 }) };
+  }
+  return { ok: true as const, caller };
+}
+
+// ─── GET /api/keys — saved key hints for the admin account only ──────────────
+export async function GET() {
+  try {
+    const gate = await adminCaller();
+    if (!gate.ok) return gate.response;
+    const { supabase, userId } = gate.caller;
+
+    const { data, error } = await supabase
+      .from("user_api_keys")
+      .select("provider, key_hint, updated_at")
+      .eq("user_id", userId);
+
+    if (error) {
+      console.error("Key list error:", error.message);
+      return NextResponse.json({ error: "Failed to load keys" }, { status: 500 });
+    }
+
+    return NextResponse.json({ keys: data ?? [] });
+  } catch (err) {
+    console.error("GET /api/keys error:", err instanceof Error ? err.message : "unknown");
+    return NextResponse.json({ error: "Internal error" }, { status: 500 });
+  }
+}
+
 // ─── POST /api/keys — save an encrypted key for a provider ────────────────────
 export async function POST(req: NextRequest) {
   try {
-    const caller = await signedIn();
-    if (!caller) return unauthorized();
-    const { supabase, userId } = caller;
+    const gate = await adminCaller();
+    if (!gate.ok) return gate.response;
+    const { supabase, userId } = gate.caller;
 
     const body = await readJsonBody(req);
     if (!body) return invalidBody();
@@ -69,9 +105,9 @@ export async function POST(req: NextRequest) {
 // ─── DELETE /api/keys?provider=gemini — remove a stored key ──────────────────
 export async function DELETE(req: NextRequest) {
   try {
-    const caller = await signedIn();
-    if (!caller) return unauthorized();
-    const { supabase, userId } = caller;
+    const gate = await adminCaller();
+    if (!gate.ok) return gate.response;
+    const { supabase, userId } = gate.caller;
 
     const provider = new URL(req.url).searchParams.get("provider");
     if (!provider || !VALID_PROVIDERS.has(provider)) {

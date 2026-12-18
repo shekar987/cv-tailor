@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { getUsage, type Usage } from "@/lib/usage";
 import { describeRouting } from "@/lib/routingText";
+import { settingsTagline } from "@/lib/settingsKeys";
 import { DELETE_CONFIRM_PHRASE } from "@/lib/account";
 import { saveBlob } from "@/lib/saveBlob";
 import { clearAllWorkspaces } from "@/lib/workspace";
@@ -23,7 +24,8 @@ import { getUserSettings, savePreferences } from "@/lib/cvStore";
 import { normalizePreferences, type Preferences } from "@/lib/preferences";
 import { engineLabel, formatGbp, type TailoringEngine } from "@/lib/tailorJobs";
 
-const PAGE_TAGLINE = "Your account, how much you have used, and your own API key for after the 3 free tailored CVs.";
+// The key tagline is settingsTagline(true), shown only after GET /api/keys
+// says this account is the admin. Everyone else keeps the user line.
 
 type Provider = "gemini" | "openrouter";
 type SlotStatus = "idle" | "saving" | "error";
@@ -101,6 +103,9 @@ export default function SettingsPage() {
     gemini: null,
     openrouter: null,
   });
+  // False until GET /api/keys returns 200. A 404 (every non-admin) leaves the
+  // key cards unmounted, so the words never render.
+  const [showKeys, setShowKeys] = useState(false);
   const [inputValues, setInputValues] = useState<Record<Provider, string>>({
     gemini: "",
     openrouter: "",
@@ -145,6 +150,9 @@ export default function SettingsPage() {
   const [engineSaving, setEngineSaving] = useState(false);
   const [engineError, setEngineError] = useState("");
   const [savedGbp, setSavedGbp] = useState<number | null>(null);
+  // FT-9: Laptop AI toggle state.
+  const [laptopAiSaving, setLaptopAiSaving] = useState(false);
+  const [laptopAiError, setLaptopAiError] = useState("");
 
   async function generateCalFeed() {
     if (calGenerating) return;
@@ -181,6 +189,22 @@ export default function SettingsPage() {
       setEngineError("Couldn't save that — try again.");
     } finally {
       setEngineSaving(false);
+    }
+  }
+
+  async function setLaptopAi(enabled: boolean) {
+    if (!prefs || laptopAiSaving) return;
+    const next: Preferences = { ...prefs, useLaptopAi: enabled };
+    setPrefs(next);
+    setLaptopAiSaving(true);
+    setLaptopAiError("");
+    try {
+      const res = await savePreferences(next);
+      if (!res.ok) setLaptopAiError("Couldn't save that — try again.");
+    } catch {
+      setLaptopAiError("Couldn't save that — try again.");
+    } finally {
+      setLaptopAiSaving(false);
     }
   }
 
@@ -244,22 +268,25 @@ export default function SettingsPage() {
       // Fire-and-forget: null just hides the usage numbers.
       getUsage().then(setUsage);
 
-      // SELECT only the non-secret columns; the advisor-hardening migration
-      // additionally revokes key_enc at the column level, so never select *.
-      const { data, error } = await supabase
-        .from("user_api_keys")
-        .select("provider, key_hint, updated_at");
-
-      if (error) {
-        setPageError("Couldn't load your saved keys. Refresh the page to try again.");
-      } else if (data) {
-        const map: Record<Provider, SavedKey | null> = { gemini: null, openrouter: null };
-        for (const row of data) {
-          if (row.provider === "gemini" || row.provider === "openrouter") {
-            map[row.provider as Provider] = { hint: row.key_hint, updatedAt: row.updated_at };
+      // Admin only. A non-admin gets 404 and the key cards stay unmounted.
+      // Hints only — the route never returns a key. A failed read leaves the
+      // cards hidden rather than inventing an empty key screen.
+      try {
+        const keysRes = await fetch("/api/keys");
+        if (keysRes.ok) {
+          const payload = await keysRes.json().catch(() => ({}));
+          const rows = Array.isArray(payload.keys) ? payload.keys : [];
+          const map: Record<Provider, SavedKey | null> = { gemini: null, openrouter: null };
+          for (const row of rows) {
+            if (row && (row.provider === "gemini" || row.provider === "openrouter")) {
+              map[row.provider as Provider] = { hint: row.key_hint, updatedAt: row.updated_at };
+            }
           }
+          setSavedKeys(map);
+          setShowKeys(true);
         }
-        setSavedKeys(map);
+      } catch {
+        setShowKeys(false);
       }
 
       // Calendar feed status (Chunk JH-2B). A failed read just leaves calFeedActive null
@@ -355,10 +382,9 @@ export default function SettingsPage() {
     return (
       <main className="page">
         <div className="container container--narrow">
-          <AppHeader title="Settings" tagline={PAGE_TAGLINE} />
+          <AppHeader title="Settings" tagline={settingsTagline(false)} />
           <div className="keyList">
             <Card variant="ruled"><Skeleton lines={2} label="Loading your account" /></Card>
-            <Card variant="ruled"><Skeleton lines={3} label="Loading your keys" /></Card>
           </div>
         </div>
       </main>
@@ -375,7 +401,7 @@ export default function SettingsPage() {
   return (
     <main className="page">
       <div className="container container--narrow">
-        <AppHeader title="Settings" tagline={PAGE_TAGLINE} />
+        <AppHeader title="Settings" tagline={settingsTagline(showKeys)} />
 
         {pageError && <p role="alert" className="keyError">{pageError}</p>}
 
@@ -414,9 +440,9 @@ export default function SettingsPage() {
               <span className="keyLabel"><Folio n={2} />Tailoring engine</span>
             </div>
             <p className="keyRole">
-              Choose what writes your tailored CVs. Premium uses the paid models (your 3 free tailored CVs, then your own
-              key). Local runs a free open-weight model on your own PC for £0 per CV — it needs the worker set up on the
-              Auto-apply page.
+              Choose what writes your tailored CVs. Premium uses the 3 included AI CVs. After that, every CV is free
+              with Smart Match. Local runs a free open-weight model on your own PC for £0 per CV — it needs the worker
+              set up on the Auto-apply page.
             </p>
             {prefsReadFailed ? (
               <StatusText role="alert">Couldn&apos;t load your settings. Refresh to change the engine.</StatusText>
@@ -448,7 +474,7 @@ export default function SettingsPage() {
             )}
           </Card>
 
-          {SLOTS.map((slot, i) => {
+          {showKeys && SLOTS.map((slot, i) => {
             const saved = savedKeys[slot.provider];
             if (slot.provider === "gemini" && !saved) return null;
             const isBusy = status[slot.provider] === "saving";
@@ -634,9 +660,53 @@ export default function SettingsPage() {
             {calError && <StatusText role="alert">{calError}</StatusText>}
           </Card>
 
+          <Card variant="ruled" data-laptop-ai>
+            <div className="keyCardHeader">
+              <span className="keyLabel"><Folio n={3 + SLOTS.length + 1} />Laptop AI</span>
+            </div>
+            <p className="keyCaveat">
+              After tailoring, a &ldquo;Polish on this laptop (free, private)&rdquo; button appears on the Tailor page on
+              desktop computers with a WebGPU graphics card. It downloads a small AI model (~640 MB, one time) and uses it
+              to rephrase up to three bullet points toward the job&apos;s keywords. The model runs entirely on your computer
+              &mdash; nothing is sent to any server.
+            </p>
+            {prefsReadFailed ? (
+              <StatusText role="alert">Couldn&apos;t load your settings. Refresh to change this.</StatusText>
+            ) : !prefs ? (
+              <Skeleton lines={1} label="Loading laptop AI setting" />
+            ) : (
+              <>
+                <label className="label" style={{ display: "flex", alignItems: "center", gap: "0.5rem", cursor: "pointer" }}>
+                  <input
+                    type="checkbox"
+                    checked={prefs.useLaptopAi ?? true}
+                    disabled={laptopAiSaving}
+                    onChange={(e) => setLaptopAi(e.target.checked)}
+                    data-laptop-ai-toggle
+                  />
+                  Show the &ldquo;Polish on this laptop&rdquo; button when WebGPU is available
+                </label>
+                {laptopAiError && <StatusText role="alert">{laptopAiError}</StatusText>}
+                <div className="actions" style={{ marginTop: "0.75rem" }}>
+                  <Button
+                    variant="secondary"
+                    disabled={!prefs}
+                    onClick={async () => {
+                      const { clearModelCache } = await import("@/lib/browserAi/engine");
+                      await clearModelCache();
+                    }}
+                    data-laptop-ai-clear-cache
+                  >
+                    Clear cached model
+                  </Button>
+                </div>
+              </>
+            )}
+          </Card>
+
           <Card variant="ruled" data-your-data>
             <div className="keyCardHeader">
-              <span className="keyLabel"><Folio n={3 + SLOTS.length + 1} />Your data</span>
+              <span className="keyLabel"><Folio n={3 + SLOTS.length + 2} />Your data</span>
             </div>
             <p className="keyCaveat">
               Everything in your account as one JSON file: CV, answers, applications, interview packs and interview transcripts. Or delete it all for good. What is stored and who processes it is in the <Link href="/privacy" className="inlineLink">privacy notice</Link>;
