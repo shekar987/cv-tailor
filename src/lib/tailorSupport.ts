@@ -180,6 +180,15 @@ function anchorSources(cv:string, names:string[]) {
       }
       if (datedRole) section="work";
     }
+    // Any dated block that leads into bullets is a job, whatever its title,
+    // layout or heading. Education blocks are the exception.
+    if (section!=="projects" && section!=="work" && line && !bullet.test(line) && !/[.!?]$/.test(line)) {
+      const ahead = lines.slice(index,index+7).filter(l=>l.trim());
+      const first = ahead.findIndex(l=>bullet.test(l));
+      const block = first>0 ? ahead.slice(0,first).join("\n") : "";
+      if (/\b(?:19|20)\d\d\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? '?\d\d\b/i.test(block) &&
+          !/\b(?:degree|university|college|school|academy|bsc|ba|msc|ma|mba|phd|beng|meng|diploma|btec|gcses?|a[- ]levels?|certificat\w*|course|bootcamp)\b/i.test(block)) section="work";
+    }
     if (section==="skip" || learningText(line)) continue;
     if (section==="projects") {
       const [label] = line.split(/:\s+/);
