@@ -24,6 +24,7 @@ import { splitTrailingDate } from "@/lib/projectDate";
 import { pastePlainText } from "@/lib/pastePlainText";
 import { parseBoldSegments, stripBoldMarkers } from "@/lib/markdownText";
 import { linkParts, displayUrl } from "@/lib/projectLinks";
+import type { PolishedLine } from "@/lib/browserAi/polish";
 import { cleanTagline } from "@/lib/profile";
 import { ensureHttps } from "@/lib/cvDocument";
 import { RENDER_OPTIONS, normalizeFormatStyle, type FormatStyleId } from "@/lib/formatStyles/ids";
@@ -43,6 +44,32 @@ function renderInline(text: string): React.ReactNode {
   return segments.map((s, i) =>
     s.bold ? <strong key={i}>{s.text}</strong> : <React.Fragment key={i}>{s.text}</React.Fragment>
   );
+}
+
+export function applyPreviewPolish(root: HTMLElement | null | undefined, lines: readonly PolishedLine[]) {
+  if (!root) return;
+  // Treat polish like a hand edit so profile, project and other DOM edits survive.
+  const targets = Array.from(root.querySelectorAll("[data-polish]"));
+  let changed = false;
+  for (const line of lines) {
+    if (!line.kept) continue;
+    const index = targets.findIndex(node => readInline(node).trim() === line.original);
+    if (index < 0) {
+      line.kept = false;
+      line.polished = line.original;
+      line.reason = "edited in preview";
+      continue;
+    }
+    const [target] = targets.splice(index, 1);
+    target.replaceChildren(...parseBoldSegments(line.polished).map(segment => {
+      if (!segment.bold) return document.createTextNode(segment.text);
+      const bold = document.createElement("strong");
+      bold.textContent = segment.text;
+      return bold;
+    }));
+    changed = true;
+  }
+  if (changed) root.dispatchEvent(new Event("input", { bubbles: true }));
 }
 
 // DOM → text with <strong>/<b> serialized back to **…**. Everything else
@@ -249,7 +276,7 @@ const CvPreview = React.forwardRef<CvPreviewHandle, CvPreviewProps>(function CvP
           } else if (i >= firstHeaderIdx) {
             const clean = line.replace(/^[•\-]\s*/, "");
             bullets.push(
-              <li className="cvBullet" key={`${prefix}-${i}`} style={{ fontWeight: 400 }}>
+              <li className="cvBullet" data-polish="bullet" key={`${prefix}-${i}`} style={{ fontWeight: 400 }}>
                 {renderInline(clean)}
               </li>
             );
@@ -581,7 +608,7 @@ const CvPreview = React.forwardRef<CvPreviewHandle, CvPreviewProps>(function CvP
               section by tagName H2 (headingIdx / sectionKids) for both downloads
               and the Applied snapshot. Change the element there and here, or neither. */}
           <h2 className="cvHead">Professional Summary</h2>
-          {lines(data.summary).map((l, i) => (<p className="cvText" key={`sum-${i}`}>{renderInline(l)}</p>))}
+          {lines(data.summary).map((l, i) => (<p className="cvText" data-polish="summary" key={`sum-${i}`}>{renderInline(l)}</p>))}
         </>
       ) : null,
 

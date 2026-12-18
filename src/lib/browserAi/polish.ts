@@ -331,12 +331,14 @@ export function applyPolishedLines(
     if (nextSummary === line.original) {
       trialSummary = line.polished;
     } else {
-      const at = nextExperience.indexOf(line.original);
+      const rows = nextExperience.split("\n");
+      const at = rows.findIndex(row => row.replace(/^\s*[-*\u2022]\s*/, "").trim() === line.original);
       if (at === -1) {
-        out.push(line);
+        out.push({ ...line, kept: false, polished: line.original, reason: "edited in preview" });
         return;
       }
-      trialExperience = nextExperience.slice(0, at) + line.polished + nextExperience.slice(at + line.original.length);
+      rows[at] = rows[at].replace(line.original, () => line.polished);
+      trialExperience = rows.join("\n");
     }
     if (claims && introducesClaimViolation(nextSummary, nextExperience, trialSummary, trialExperience, claims)) {
       out.push({ ...line, kept: false, polished: line.original, reason: "claims check" });
