@@ -22,7 +22,10 @@ function field(raw: string) {
   if (/^(?:(?:registered|general|clinical|community|mental health|paediatric|practice|district|staff)\s+)*nurse\b/.test(title))
     return "nursing";
   const group = roleFamily(title);
-  if (/^(?:back ?end|front ?end|full ?stack|software|web|mobile|ios|android|ai|ml|machine learning|artificial intelligence|applications?|react|python|java|javascript|typescript|\.net|c#|c\+\+)(?: software)? (?:engineer(?:ing)?|developer|programmer)\b/.test(title)
+  // "Software Engineer Recruiter" and "Software Engineering Manager" are other jobs.
+  const otherJob = /\b(?:recruit\w*|talent|sales|marketing|account|manager|teacher|lecturer|trainer)\b/.test(title);
+  if (otherJob) return title;
+  if (/^(?:back ?end|front ?end|full ?stack|software|web|mobile|ios|android|ai|ml|machine learning|artificial intelligence|applications?|api|product|founding|forward deployed|(?:generative|gen|applied) ai|llm|react|python|java|javascript|typescript|\.net|c#|c\+\+)(?: software| development)? (?:engineer(?:ing)?|developer|programmer)\b/.test(title)
     || /^(?:developer|programmer|software engineering|back ?end|front ?end|full ?stack)$/.test(title))
     return "software";
   if (group === "platform" && /^(?:cloud|platform|devops|site reliability|infrastructure)(?: engineer(?:ing)?)?$/.test(title))

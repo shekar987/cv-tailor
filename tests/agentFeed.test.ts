@@ -162,3 +162,13 @@ test("nursing experience remains eligible for staff nurse with a year of experie
   const job = advert("Staff Nurse","Staff Nurse\nTriage, wound care, medication administration.");
   assert.ok(matches(job,{yearsExperience:1},[],nurse));
 });
+
+for (const title of ["Software Engineer Recruiter","Software Developer Sales Manager","Software Engineering Manager",
+  "Software Engineer Talent Partner","Web Developer Marketing Lead"]) {
+  test("software rejects " + title + " that only starts like a software job", () =>
+    assert.equal(matches(advert(title),{},[],software),false));
+}
+for (const title of ["Product Engineer","Forward Deployed Engineer","Founding Engineer","Software Development Engineer",
+  "LLM Engineer","Generative AI Engineer","Applied AI Engineer","API Engineer"]) {
+  test("software accepts " + title, () => assert.ok(matches(advert(title),{},[],software)));
+}
