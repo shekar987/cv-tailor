@@ -320,7 +320,7 @@ export function buildEvidenceMap(
     } else if (p || e) {
       status = "project";
       line = p ?? e;
-    } else if (l) {
+    } else if (l || registry?.skills.some(s => s.confirmed && s.level !== 'learning' && s.name.toLowerCase() === term.toLowerCase())) {
       status = "listed";
       line = l;
     } else if (learnt && namesRequirement(learnt, term)) {

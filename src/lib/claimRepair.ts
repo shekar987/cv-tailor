@@ -308,7 +308,7 @@ function isEmptyLine(line: string): boolean {
 // the sentence instead.
 export function isBrokenSentence(text: string): boolean {
   const body = text.replace(BULLET_RE, "").replace(/\*\*/g, "").trim();
-  if (!body) return true;
+  if (!body || /(?:^|\s)-[a-z]/i.test(body)) return true;
   if (/^[a-z]/.test(body)) return true;
   if (/[,:;–—]\s*$/.test(body)) return true;
   // A preposition or "and" with nothing after it, at the end or before a stop.

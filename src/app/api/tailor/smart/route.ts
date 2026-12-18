@@ -1,6 +1,8 @@
 // /api/tailor/smart — Smart Match: deterministic CV reordering.
 // No AI call. No credit spent. Signed-in users only, burst-rate-limited.
 // Returns the same CV document shape the preview and downloads already use.
+import { supported, usage, placeSkills } from "@/lib/tailorSupport";
+import { normalizeClaims } from "@/lib/claims";
 import { NextRequest, NextResponse } from "next/server";
 import { signedIn, unauthorized, readJsonBody, invalidBody, declaresMoreThan, payloadTooLarge } from "@/lib/routeAuth";
 import { checkBurstLimit } from "@/lib/apiRateLimit";
@@ -58,6 +60,8 @@ export async function POST(req: NextRequest) {
   // gate's top_15 list). No model call — the same deterministic matcher.
   const rawKeywords = Array.isArray(body.keywords) ? body.keywords : [];
   const keywords = rawKeywords.filter((k: unknown): k is string => typeof k === "string");
+  const terms = supported(cvText, normalizeClaims(body.claims),keywords.slice(0,80));
+  result.sections.skills = placeSkills(result.sections.skills,terms,false);
   const atsScore =
     keywords.length > 0
       ? (() => {
@@ -80,6 +84,7 @@ export async function POST(req: NextRequest) {
     projects: result.sections.projects,
     coverLetter: "",
     // Smart Match extras:
+    keywordUsage: usage(result.sections.skills,terms),
     isFreeMatch: true,
     coverage: result.coverage,
     gaps: result.gaps,

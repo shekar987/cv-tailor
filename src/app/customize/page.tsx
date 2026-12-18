@@ -1,5 +1,6 @@
 "use client";
 
+import { basicGroups, confirmSkill, suggestedBasics } from "@/lib/tailorSupport";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -38,6 +39,7 @@ import {
 import {
   normalizeClaims,
   normalizeSkillGuesses,
+  skillKey,
   seedClaimsFromCv,
   mergeClaims,
   extractFigures,
@@ -543,6 +545,7 @@ export default function CustomizePage() {
     for (const f of extractFigures(masterCvText)) seen.add(f.key);
     return [...seen];
   }, [masterCvText]);
+  const suggestions = useMemo(()=>suggestedBasics(masterCvText),[masterCvText]);
   const claimsStale = !!claims?.seededFrom && !!masterCvText && claims.seededFrom !== cvFingerprint(masterCvText);
   // Contact details that are not addresses (lib/contactCheck) — each shown
   // under its field once typing pauses; /app refuses to tailor until fixed.
@@ -1928,6 +1931,27 @@ export default function CustomizePage() {
               &quot;proficient in it&quot;); <strong>familiar</strong> = the CV says &quot;familiar with&quot; (listed in skills, not as years of
               production use); <strong>learning</strong> = currently studying, and it never appears. Click a skill to change its level. Figures in generated text are checked against your main CV automatically.
             </p>
+            <h3>Basic skills</h3>
+            <p className="cvHelp">Tick skills you can defend. Suggestions are based on your degree and projects. New ticks go in skills only.</p>
+            {Object.entries(basicGroups).map(([group,names]) => <fieldset key={group} style={{border:0,padding:0,marginBlock:14}}>
+              <legend><strong>{group}</strong></legend>
+              <div style={{display:"flex",flexWrap:"wrap",gap:"8px 18px"}}>
+                {names.map(name => {
+                  const existing = claims?.skills.find(s=>skillKey(s.name)===skillKey(name));
+                  const checked = !!existing?.confirmed && existing.level !== "learning";
+                  return <label key={name}>
+                    <input type="checkbox" checked={checked} disabled={claimsSaving} onChange={()=>{
+                      const current = claims ?? seedClaimsFromCv(masterCvText);
+                      const next = checked
+                        ? {...current,skills:current.skills.filter(s=>skillKey(s.name)!==skillKey(name))}
+                        : confirmSkill(current,name,"familiar");
+                      if (next.skills.length > 120) return setClaimsError("Your saved skills list is full.");
+                      persistClaims(next,"Saved.");
+                    }}/> {name}{!checked && suggestions.has(name) && <small> (suggested)</small>}
+                  </label>;
+                })}
+              </div>
+            </fieldset>)}
             {!claims || claims.skills.length === 0 ? (
               <p className="cvHelp cvHelpTight">
                 No skills yet. Press Read my CV again above to fill this list from your CV.

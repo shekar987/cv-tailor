@@ -30,7 +30,8 @@ import type { GameKind } from "@/lib/games/core";
 import { matchAtsKeywords, tailoredSectionsText, type AtsMatchResult } from "@/lib/atsMatch";
 import { checkContact, contactBlockMessage } from "@/lib/contactCheck";
 import { factGuardNotices, factGuardItemKey, normalizeFactGuard, type FactGuardReport } from "@/lib/factGuard";
-import { normalizeClaims, checkClaims, seedClaimsFromCv, type ClaimsRegistry, type ClaimCheck } from "@/lib/claims";
+import { confirmSkill, jobTerms, supported } from "@/lib/tailorSupport";
+import { skillKey, normalizeClaims, checkClaims, seedClaimsFromCv, type ClaimsRegistry, type ClaimCheck } from "@/lib/claims";
 import { qualityReport, type QualityReport } from "@/lib/quality";
 import { type RepairChange, type LeftOutClaim } from "@/lib/claimRepair";
 import { CLAIMS_CHECK_FAILED, claimsDownloadHeld } from "@/lib/claimsHold";
@@ -118,6 +119,7 @@ function hasOwnNotice(errorType: string | null): boolean {
 type Result = {
   provider?: string; // echoed back for unlimited accounts only
   summary?: string;
+  keywordUsage?: string;
   skills?: string;
   experience?: string;
   projects?: any;
@@ -752,7 +754,10 @@ export default function Home() {
         const saved = loadWorkspace(uid);
         if (saved) {
           if (saved.jobDescription) setJobDescription(saved.jobDescription);
-          if (saved.result) setResult(saved.result as Result);
+          if (saved.result) {
+            const draft = saved.tailorSessionId ? loadWorkspace(uid+"/preview/"+saved.tailorSessionId) : null;
+            setResult((draft?.resultJd === saved.resultJd && draft?.result ? draft.result : saved.result) as Result);
+          }
           if (saved.ranProvider) setRanProvider(saved.ranProvider);
           if (saved.tailorSessionId) setTailorSessionId(saved.tailorSessionId);
           if (typeof saved.resultJd === "string") setResultJd(saved.resultJd);
@@ -1035,7 +1040,51 @@ export default function Home() {
   // Step 1 of the click-through: run ONLY the JD analyzer + a local keyword
   // check against the raw CV, so the user sees a rough fit estimate before the
   // paid 8-step pipeline runs. Never blocks on a low score — just informs.
+  const [dismissedSkills, setDismissedSkills] = useState<string[]>([]);
+  const [savingGap, setSavingGap] = useState(false);
+  const gaps = useMemo(() => {
+    const terms = jobTerms(gateAnalysis);
+    const covered = supported(masterCvText,claims,terms);
+    return terms.filter(t => !covered.includes(t) && !dismissedSkills.includes(skillKey(t)) &&
+      !claims?.skills.some(s => s.confirmed && skillKey(s.name) === skillKey(t)));
+  },[gateAnalysis,claims,masterCvText,dismissedSkills]);
+
+  async function answerGap(name: string, level: "production" | "project" | "familiar" | null) {
+    if (level) {
+      const next = confirmSkill(claims ?? seedClaimsFromCv(masterCvText), name, level);
+      if (next.skills.length > 120) return setError("Your saved skills list is full.");
+      setSavingGap(true);
+      try {
+        if (!(await saveClaims(next)).ok) return setError("Could not save this skill. Try again.");
+        setClaims(next);
+        setPreCheck(matchAtsKeywords(masterCvText+"\n"+supported(masterCvText,next,jobTerms(gateAnalysis)).join("\n"),
+          (gateAnalysis as Result["analysis"])?.top_15_ats_keywords));
+      } finally { setSavingGap(false); }
+    }
+    setDismissedSkills(old => [...old,skillKey(name)]);
+  }
+
+  async function latestInputs() {
+    const [cv,settings,details] = await Promise.all([readMasterCV(),getUserSettings(),readProfile()]);
+    if (!cv.data?.text.trim() || cv.readFailed || settings.readFailed || details.readFailed) {
+      setError("Could not load your latest CV and skills. Check My CV and try again.");
+      return null;
+    }
+    const registry = normalizeClaims(settings.claims) ?? seedClaimsFromCv(cv.data.text);
+    const cards = normalizePreferences(settings.preferences).projectCards;
+    const pool = cards.length ? cardsToPoolText(cards) : cv.data.projectsPool ?? "";
+    setMasterCvText(cv.data.text);
+    setClaims(registry);
+    setProjectsPool(pool);
+    setProfile(details.data);
+    return {masterCvText:cv.data.text,claims:registry,profile:details.data,projectsPool:pool,
+      contactBlock:details.data ? contactBlockMessage(checkContact(details.data)) : ""};
+  }
+
   async function handlePreCheck() {
+    const latest = await latestInputs();
+    if (!latest) return;
+    const {masterCvText,claims,projectsPool,contactBlock} = latest;
     if (!masterCvText.trim()) {
       setError("Add your main CV on My CV first.");
       setErrorType(null);
@@ -1273,6 +1322,9 @@ export default function Home() {
   // run without reading this closure's stale `result` state.
   async function executeTailor(jdText: string, source: "jd" | "outreach"): Promise<Result | null> {
     if (loading) return null;
+    const latest = await latestInputs();
+    if (!latest) return null;
+    const {masterCvText,claims,profile,projectsPool,contactBlock} = latest;
     if (contactBlock) {
       setError(contactBlock);
       setErrorType("contact_invalid");
@@ -1457,6 +1509,9 @@ export default function Home() {
   // Smart Match: deterministic reorder with no AI and no credit.
   // Calls /api/tailor/smart and renders the result through the same preview.
   async function applySmartMatch(jdText: string) {
+    const latest = await latestInputs();
+    if (!latest) return;
+    const {masterCvText,claims,profile} = latest;
     try {
       const res = await fetch("/api/tailor/smart", {
         method: "POST",
@@ -1470,7 +1525,7 @@ export default function Home() {
             originalBullets: p.originalBullets ?? [],
             label: (p as { label?: string }).label,
           })),
-          keywords: (gateAnalysis as { top_15_ats_keywords?: string[] } | null)?.top_15_ats_keywords ?? [],
+          claims, keywords: jobTerms(gateAnalysis),
         }),
       });
       const data = await res.json().catch(() => ({}));
@@ -1570,7 +1625,11 @@ export default function Home() {
   // from the "Re-check now" button and when focus leaves either preview
   // (deferred a tick: collectPayload blurs the active element, and running it
   // inside the focusout itself would fight the focus change).
-  function recheckClaims() {
+  async function recheckLatest() {
+    const latest = await latestInputs();
+    if (latest) recheckClaims(latest);
+  }
+  function recheckClaims(inputs?: {masterCvText:string;claims:ClaimsRegistry;projectsPool:string}) {
     if (!result) return;
     const payload = previewRef.current?.collectPayload();
     const letter = coverRef.current?.collectText();
@@ -1586,9 +1645,9 @@ export default function Home() {
           // The letter may quote the posting's facts about the company.
           { where: "coverLetter", text: letter ?? result.coverLetter ?? "", extraSources: [resultJd ?? jobDescription] },
         ],
-        claims,
-        [masterCvText, projectsPool],
-        runGrafts
+        inputs?.claims ?? claims,
+        [inputs?.masterCvText ?? masterCvText, inputs?.projectsPool ?? projectsPool],
+        inputs && result.analysis ? graftRules(buildEvidenceMap(result.analysis,inputs.masterCvText,inputs.projectsPool,inputs.claims)) : runGrafts
       )
     );
     setLiveRetired({
@@ -1796,6 +1855,12 @@ export default function Home() {
   // An edit in either preview after the save (the form-question box sits in the same wrapper,
   // so only an editable document counts).
   function onPreviewInput(e: React.FormEvent<HTMLDivElement>) {
+    if (userId && result && tailorSessionId && (e.target as HTMLElement).isContentEditable) {
+      const payload = previewRef.current?.collectPayload(true);
+      const edited = {...result,coverLetter:coverRef.current?.collectText(true) ?? result.coverLetter,
+        ...(payload ? {summary:payload.summary,skills:payload.skills,experience:payload.experience,projects:payload.projects} : {})};
+      saveWorkspace(userId+"/preview/"+tailorSessionId,{jobDescription,result:edited,ranProvider,tailorSessionId,resultJd,resultSource,research,researchUrl:companyUrl||null,appliedId});
+    }
     if (appliedState !== "saved" && appliedState !== "already") return;
     if ((e.target as HTMLElement).isContentEditable) setEditedAfterSave(true);
   }
@@ -2564,6 +2629,14 @@ export default function Home() {
             {/* Step 2: the gate result. Never blocks below 10/15 — just informs. */}
             {preCheck && (
               <Card variant="dashed">
+                {gaps.length > 0 && <div className="gateNote">
+                  <strong>This job also wants:</strong>
+                  {gaps.map(name => <div key={name} style={{marginBlock:12}}>
+                    <div>{name}</div>
+                    <div className="stackChips">{([["Used at work","production"],["Used in a project","project"],["Studied it","familiar"],["Not yet",null]] as const)
+                      .map(([label,level]) => <button key={label} type="button" className="claimChip" disabled={savingGap} onClick={()=>answerGap(name,level)}>{label}</button>)}</div>
+                  </div>)}
+                </div>}
                 {gateInfo && (
                   <p className="gateRole">
                     Looks like: <strong>{gateInfo.role || "this role"}</strong>
@@ -2898,6 +2971,7 @@ export default function Home() {
           <section className="results riseIn" ref={resultsRef}>
             <div className="resultsMain">
             <p className="folio folio--text" aria-hidden="true">Tailored result</p>
+            {result.keywordUsage && <p className="fitEvidence">{result.keywordUsage}</p>}
             {result.isFreeMatch && (
               <p className="fitEvidence" data-free-match>Free match: built from your own CV lines.</p>
             )}
@@ -3075,7 +3149,7 @@ export default function Home() {
                   <p className="fitEvidence">Edit the preview below; this read updates when you click away or re-check.</p>
                 </div>
                 <div className="limitNotice__cta">
-                  <Button variant="secondary" onClick={recheckClaims} data-quality-recheck>Check again</Button>
+                  <Button variant="secondary" onClick={recheckLatest} data-quality-recheck>Check again</Button>
                 </div>
               </div>
             )}
@@ -3948,7 +4022,7 @@ export default function Home() {
                   <p className="fitEvidence">Edit the preview below; this read updates when you click away or re-check.</p>
                 </div>
                 <div className="limitNotice__cta">
-                  <Button variant="secondary" onClick={recheckClaims} data-style-recheck>Check again</Button>
+                  <Button variant="secondary" onClick={recheckLatest} data-style-recheck>Check again</Button>
                 </div>
               </div>
             )}

@@ -8,6 +8,7 @@ import { isAdminEmail } from "@/lib/admin";
 import { checkBurstLimit } from "@/lib/apiRateLimit";
 import { buildEvidenceMap } from "@/lib/evidenceMap";
 import { applyModelRenames, classifyByRules, gapRenameInput, type GapCheck } from "@/lib/gapCheck";
+import { supported, jobTerms } from "@/lib/tailorSupport";
 import { normalizeClaims } from "@/lib/claims";
 import { GAP_RENAME_PROMPT, JD_ANALYZER_PROMPT } from "@/prompts/steps";
 import { matchAtsKeywords } from "@/lib/atsMatch";
@@ -225,8 +226,9 @@ export async function POST(req: NextRequest) {
     );
 
     if (cvText.trim()) {
-      const atsPreCheck = matchAtsKeywords(cvText, analysis.top_15_ats_keywords);
-      const requiredPreCheck = matchAtsKeywords(cvText, analysis.required_skills);
+      const checked = cvText+"\n"+supported(cvText,claims,jobTerms(analysis)).join("\n");
+      const atsPreCheck = matchAtsKeywords(checked, analysis.top_15_ats_keywords);
+      const requiredPreCheck = matchAtsKeywords(checked, analysis.required_skills);
       const read = readVerdict(verdicts, requiredPreCheck.total > 0 ? requiredPreCheck : null, atsPreCheck.total > 0 ? atsPreCheck : null);
       // For every requirement: where the master CV shows it — paid work, a
       // project only, a list only, or nowhere (lib/evidenceMap).

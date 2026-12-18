@@ -134,7 +134,7 @@ export function keepToolItems(block: SkillsBlock, keep: Set<string>): string {
 // Which group a tool belongs to (the CareerSet groups). A fixed table, so
 // a restored tool lands where a reader expects it; "Other" when nothing
 // matches.
-const DATABASES_RE = /\b(?:postgres(?:ql)?|mysql|sqlite|mongodb|mongo|redis|dynamodb|firestore|supabase|cassandra|oracle|mariadb|sql\s+server|elasticsearch|opensearch|neo4j|bigquery|snowflake|redshift|cosmos\s*db|couch(?:base|db)|influxdb|clickhouse|t-sql|pl\/sql)\b/i;
+const DATABASES_RE = /\b(?:sql|postgres(?:ql)?|mysql|sqlite|mongodb|mongo|redis|dynamodb|firestore|supabase|cassandra|oracle|mariadb|sql\s+server|elasticsearch|opensearch|neo4j|bigquery|snowflake|redshift|cosmos\s*db|couch(?:base|db)|influxdb|clickhouse|t-sql|pl\/sql)\b/i;
 const AI_RE = /\b(?:llms?|rag|langchain|langgraph|llamaindex|openai|anthropic|claude|gpt(?:-\d)?|gemini|hugging\s*face|transformers|pytorch|tensorflow|scikit-learn|sklearn|keras|prompt\s+engineering|embeddings?|vector\s+(?:search|databases?|stores?)|pinecone|weaviate|chroma|machine\s+learning|deep\s+learning|nlp|computer\s+vision|mlflow|spacy|ollama|copilot|claude\s+code)\b/i;
 const CLOUD_RE = /\b(?:aws|azure|gcp|google\s+cloud|lambda|terraform|docker|kubernetes|k8s|helm|github\s+actions|gitlab\s+ci|jenkins|ci\/cd|circleci|vercel|netlify|heroku|cloudwatch|cloudfront|s3|ec2|sqs|sns|ecs|eks|rds|api\s+gateway|nginx|linux|ansible|grafana|prometheus|datadog|git|serverless|oidc|cloud\s+functions|firebase|pulumi|railway|fly\.io)\b/i;
 const TESTING_RE = /\b(?:jest|vitest|mocha|chai|pytest|unittest|junit|cypress|playwright|selenium|testing\s+library|axe(?:\s+accessibility(?:\s+checks)?)?|k6|postman|cucumber|rspec|unit\s+tests?|e2e|end-to-end\s+tests?|tdd)\b/i;
