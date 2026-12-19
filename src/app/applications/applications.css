@@ -75,3 +75,18 @@
   75% { transform: rotate(-3deg) scale(.94); opacity: 1; }
   to { transform: rotate(-3deg) scale(1); }
 }
+
+.applications [data-stage-add] { font-size: 22px; min-width: 44px; min-height: 44px; justify-content: center; }
+.applications .stageTabCount[hidden] { display: none; }
+.applications .stageListRow { scroll-margin-top: 76px; }
+.applicationTools h3 { margin-block: 18px 10px; }
+
+.applicationTools[open] { scroll-margin-top: 76px; min-height: calc(100svh - 90px); }
+.applicationTools[open] > summary { font-size: 22px; }
+.applicationTools > details { border-top: 1px solid var(--jh-line); }
+.applicationTools > details > summary { cursor: pointer; font-size: 18px; padding-block: 18px; }
+.applicationTools .toolButtons { align-items: flex-start; flex-direction: column; gap: 10px; }
+.toolButtons .linkBtn { min-height: 44px; }
+
+.applications .rowExtra > summary { cursor: pointer; color: var(--jh-ink); padding-block: 14px; }
+.applications .stageListWrap[data-focused] { min-height: calc(100svh - 130px); }

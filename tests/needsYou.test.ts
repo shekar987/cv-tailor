@@ -46,3 +46,26 @@ test("More retains tools and legacy links still select a view", () => {
   assert.match(board,/get\("status"\)/);
   assert.match(board,/isOwner && hasRows/);
 });
+
+import { dueWithin } from "../src/lib/deadlines.ts";
+import { upcomingInterviews, PANEL_KINDS } from "../src/lib/interviewsPanel.ts";
+import type { PlanEvent } from "../src/lib/plan.ts";
+
+test("dated interviews open prep, unbooked interviews have no stamp", () => {
+  const job = {...row,followup_date:null};
+  const meeting = {id:"call",application_id:job.id,kind:"interview",status:"to_book"};
+  const upcoming = (starts_at: string | null) => upcomingInterviews([job],[{...meeting,starts_at}],now);
+  assert.deepEqual(needsYou([job],[],upcoming(null),now,day),[]);
+  const [action] = needsYou([job],[],upcoming(day+"T16:00Z"),now,day);
+  assert.equal(action.stamp,"PREPARE");
+  assert.equal(action.prepHref,"/applications/1/prep");
+});
+test("the same scheduled events as the radar distinguish follow-ups from deadlines", () => {
+  const jobs = ["a","b"].map(id=>({...row,id,followup_date:null}));
+  const events: PlanEvent[] = jobs.map(({id},i)=>({id,application_id:id,kind:i?"deadline":"follow_up",
+    title:"Contact",status:"scheduled",due_at:day+"T1"+(4+i)+":00Z"}));
+  const radar = dueWithin(jobs,now,48,"Europe/London",events,new Set(PANEL_KINDS));
+  const items = needsYou(jobs,radar,[],now,day,events);
+  assert.equal(items.length,todayCount(radar,[]));
+  assert.deepEqual(items.map(i=>[i.eventId,i.stamp]),[["a","FOLLOW UP"],["b","DEADLINE"]]);
+});

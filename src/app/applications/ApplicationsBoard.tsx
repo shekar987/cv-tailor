@@ -511,6 +511,9 @@ export default function ApplicationsBoard() {
   const [cleanupOpen, setCleanupOpen] = useState(false);
   // "Log outcome" (Chunk 26): paste an outcome email or search, then one click on the application.
   const [outcomeOpen, setOutcomeOpen] = useState(false);
+  useEffect(() => {
+    if (outcomeOpen || cleanupOpen) window.scrollTo({top: 0, behavior: "instant"});
+  }, [outcomeOpen, cleanupOpen]);
   // "Today (n)": folded on a phone, open on a wider screen, until the user chooses (lib/todaySection).
   const phone = usePhone();
   const [todayChoice, setTodayChoice] = useState<boolean | null>(null);
@@ -527,6 +530,7 @@ export default function ApplicationsBoard() {
   const cellDraftRef = useRef("");
   const [cellError, setCellError] = useState("");
 
+  const [ruleTarget, setRuleTarget] = useState<string | null>(null);
   const [panel, setPanel] = useState<{ id: string; kind: PanelKind } | null>(null);
   const [cvCache, setCvCache] = useState<Record<string, TailoredCv | null>>({});
   // The CV file uploaded for a row (lib/sentCv), read with the snapshot.
@@ -737,7 +741,7 @@ export default function ApplicationsBoard() {
         if (cancelled) return;
         if (!res.ok) {
           if (res.status === 401) setSessionExpired(true);
-          setEventsError(res.status === 401 ? SESSION_EXPIRED : "Couldn't load your next steps, so each application shows its saved status.");
+          setEventsError(res.status === 401 ? "" : "Couldn't load your next steps, so each application shows its saved status.");
           return;
         }
         setEvents((body.events ?? []) as PlanEvent[]);
@@ -874,8 +878,8 @@ export default function ApplicationsBoard() {
   // The booked interviews / screenings / assessments across every row (lib/interviewsPanel):
   // read from events, so a booking on a wrong-stage or ended row still appears.
   const upcoming = useMemo(() => upcomingInterviews(rows, events, clock, tz), [rows, events, clock, tz]);
-  const needs = useMemo(() => needsYou(rows, radar, upcoming, clock, localIsoDate(new Date(clock))),
-    [rows, radar, upcoming, clock]);
+  const needs = useMemo(() => needsYou(rows, radar, upcoming, clock, localIsoDate(new Date(clock)), events),
+    [rows, radar, upcoming, clock, events]);
   const list = useApplicationList(fullLoaded && eventsSettled, needs.length);
   useEffect(() => {
     if (attention || panel || newRow || savedFromLink || wins || spreadsheet) list.reveal();
@@ -985,7 +989,7 @@ export default function ApplicationsBoard() {
   // export cover the whole set. A different filter/sort state starts at page 1.
   const pageKey = [tabNow, attention ?? "", listSort, styleFilter, periodFilter, sortKey, sortDir, sheetMode ? "sheet" : "list", searchTerm].join("\u0000");
   const targeted = searchTerm && panel ? visible.findIndex(row => row.id === panel.id && row.company_name === searchTerm) : -1;
-  const sheet = pageSlice(visible, targeted >= 0 ? Math.floor(targeted / PAGE_SIZE) + 1 : paging.key === pageKey ? paging.page : 1);
+  const sheet = pageSlice(targeted >= 0 ? [visible[targeted]] : visible, paging.key === pageKey ? paging.page : 1);
   const pageRows = sheet.items;
   function goToPage(page: number) {
     setPaging({ key: pageKey, page });
@@ -1683,7 +1687,7 @@ export default function ApplicationsBoard() {
     if (await saveNotesDraft(row, draft)) showFlash(`Notes restored from before ${label}.`);
   }
 
-  // The radar's Open: the row, in a view that holds it, with the panel that sets its date.
+
   function revealTable() {
     list.reveal();
     requestAnimationFrame(() => document.getElementById("all-applications")?.scrollIntoView());
@@ -1713,7 +1717,8 @@ export default function ApplicationsBoard() {
     showRow(row, item.stamp === "DEADLINE" ? "edit" : "notes");
   }
 
-  function showRow(row: Application, kind: "edit" | "notes") {
+  function showRow(row: Application, kind: "edit" | "notes", rules = false) {
+    setRuleTarget(rules ? row.id : null);
 
     setAttention(null);
     setWins(false);
@@ -1727,6 +1732,7 @@ export default function ApplicationsBoard() {
     requestAnimationFrame(() => document.getElementById("status-" + row.id)?.closest("tr")?.scrollIntoView({block:"start"}));
   }
 
+  // The radar opens the row in a view that holds it, with the panel that sets its date.
   function openDue(item: DueItem) {
     const row = rowsRef.current.find((r) => r.id === item.id);
     if (!row) return;
@@ -1735,6 +1741,7 @@ export default function ApplicationsBoard() {
     setQuery("");
     setPeriodFilter("all");
     setStyleFilter("all");
+    revealTable();
     setAttention("radar");
     const kind: PanelKind = item.kind === "deadline" ? "edit" : "notes";
     if (!(panel?.id === row.id && panel.kind === kind)) togglePanel(row, kind);
@@ -2306,7 +2313,7 @@ export default function ApplicationsBoard() {
             {step ? (
               <NextStepCell step={step} />
             ) : CLOSED_STATUSES.has(row.status) ? null : (
-              <button type="button" className="nextStepAdd" onClick={() => setEventForm({ type: "new", application: row, preset: { timezone: tz } })} data-stage-add>Add next step</button>
+              <button type="button" className="nextStepAdd" onClick={() => setEventForm({ type: "new", application: row, preset: { timezone: tz } })} data-stage-add title="Add next step" aria-label={`Add next step for ${row.company_name}`}>+</button>
             )}
           </td>
           <td className="stageListActions" data-label="">
@@ -2648,6 +2655,8 @@ export default function ApplicationsBoard() {
             I replied
           </button>
         </div>
+        <details className="rowExtra" open={ruleTarget === row.id}>
+          <summary>Company rules</summary>
         <CompanyRulesBlock
           applicationId={row.id}
           company={row.company_name}
@@ -2662,7 +2671,10 @@ export default function ApplicationsBoard() {
             showFlash(rule.dismissed_at ? "Rule switched off." : `Reapply rule saved for ${rule.company_name}. The job check uses it before you tailor.`);
           }}
         />
+        </details>
+        <details className="rowExtra"><summary>Referral</summary>
         <ReferralEditor key={row.id} row={row} onSave={(fields) => saveReferral(row, fields)} />
+        </details>
       </div>
     );
   }
@@ -2726,22 +2738,22 @@ export default function ApplicationsBoard() {
   const noFilters = periodFilter === "all" && styleFilter === "all";
   const viewLabel = !attention && searchTerm ? "across every tab" : attention === "saved" ? "just saved" : attention === "radar" ? `due in the next ${DUE_WINDOW_HOURS} hours` : attention === "reopen" ? "with new activity" : attention === "due" ? "due soon" : attention === "followups" ? "follow-ups due this week" : attention === "today" ? "follow-ups due today" : attention === "fix" ? "applications to fix" : attention === "referrals" ? "referral asks" : attention === "cold" ? "cold emails missing a follow-up date" : tabNow === "all" ? "all applications" : `in ${TAB_LABELS[tabNow]}`;
   const viewTotal = !attention && searchTerm ? rows.length : attention === "saved" ? (savedRow ? 1 : 0) : attention === "radar" ? radarIds.size : attention === "reopen" ? reopenRows.length : attention === "due" ? attentionNumbers.dueSoonRows : attention === "followups" ? attentionNumbers.followups : attention === "today" ? dueTodayNumbers.total : attention === "fix" ? attentionNumbers.dataToFix : attention === "referrals" ? referralIds.size : attention === "cold" ? coldNoFollowup : tabNow === "all" ? rows.length : counts[tabNow];
-  const activeFilters = (styleFilter !== "all" ? 1 : 0) + (includePast ? 1 : 0) + (listSort !== "next" ? 1 : 0);
+  const activeFilters = (periodFilter === "all" ? 0 : 1) + (styleFilter !== "all" ? 1 : 0) + (includePast ? 1 : 0) + (listSort !== "next" ? 1 : 0);
 
-  // The page's buttons. On a phone the two that matter sit side by side under the title, and
-  // Export and Clean-up move down beside the filters (Chunk 27).
+  // Only Add stays in the header. The other controls live in More.
+
   const exportBtn = hasRows && visible.length > 0 && !winsOpen && (
     <Button variant="ghost" onClick={exportCsv} disabled={exporting} title={`Export these ${visible.length} applications as a CSV`} data-apps-export>
       {exporting ? "Exporting…" : "Export"}
     </Button>
   );
   const cleanupBtn = isOwner && hasRows && (
-    <Button variant="ghost" onClick={() => setCleanupOpen((o) => !o)} aria-expanded={cleanupOpen} data-apps-cleanup>
+    <Button variant="ghost" onClick={() => { setOutcomeOpen(false); setCleanupOpen(o => !o); }} aria-expanded={cleanupOpen} data-apps-cleanup>
       Clean-up
     </Button>
   );
   const outcomeBtn = hasRows && (
-    <Button ref={outcomeButton} variant="secondary" onClick={() => setOutcomeOpen((o) => !o)} disabled={sessionExpired} aria-expanded={outcomeOpen} data-apps-outcome>
+    <Button ref={outcomeButton} variant="secondary" onClick={() => { setCleanupOpen(false); setOutcomeOpen(o => !o); }} disabled={sessionExpired} aria-expanded={outcomeOpen} data-apps-outcome>
       Log an outcome
     </Button>
   );
@@ -2771,7 +2783,7 @@ export default function ApplicationsBoard() {
       <input
         type="search"
         className="appsSearch"
-        placeholder="Search company or role"
+        placeholder="Search"
         aria-label="Search applications by company, role or date applied"
         value={query}
         maxLength={MAX_SEARCH_CHARS}
@@ -2786,9 +2798,7 @@ export default function ApplicationsBoard() {
   );
   const filterEls = (
     <>
-      <select className="appsToolSelect" aria-label="Period applied in" value={periodFilter} onChange={(e) => setPeriodFilter(e.target.value as Period)} data-apps-period>
-        {PERIODS.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}
-      </select>
+
       <div className="appsFilters" ref={filtersRef}>
         <button
           type="button"
@@ -2803,6 +2813,12 @@ export default function ApplicationsBoard() {
         </button>
         {filtersOpen && (
           <div className="appsFiltersPanel" role="dialog" aria-label="Filters" onKeyDown={(e) => { if (e.key === "Escape") setFiltersOpen(false); }} data-apps-filters-panel>
+            <label className="appsFilterField">
+              <span className="label">Period</span>
+                <select className="appsToolSelect" aria-label="Period applied in" value={periodFilter} onChange={(e) => setPeriodFilter(e.target.value as Period)} data-apps-period>
+                  {PERIODS.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}
+                </select>
+            </label>
             {isOwner && (
               <label className="appsFilterField">
                 <span className="label">CV style</span>
@@ -2855,6 +2871,7 @@ export default function ApplicationsBoard() {
         referral={referral}
         active={attention === "reopen" || attention === "radar" || attention === "saved" ? null : attention}
         onFilter={(next) => {
+          revealTable();
           setAttention((current) => (current === next ? null : next));
           setPanel(null);
         }}
@@ -2862,6 +2879,7 @@ export default function ApplicationsBoard() {
           const row = rowsRef.current.find((r) => r.id === id);
           if (!row) return;
           // It may be on any tab: the referral view holds it, with its Notes panel open.
+          revealTable();
           setAttention("referrals");
           setSpreadsheet(false);
           setQuery("");
@@ -3041,10 +3059,10 @@ export default function ApplicationsBoard() {
           <EmptyApplications />
         )}
 
-        {fullLoaded && <NeedsYou items={needs} onOpen={openNeed} />}
+        {fullLoaded && !newRow && <NeedsYou items={needs} onOpen={openNeed} />}
         {(hasRows || newRow) && <AllApplications total={fullLoaded ? rows.length : serverCounts?.total ?? rows.length}
           open={list.open} toggle={list.toggle}>
-        {appsBar}
+        {!newRow && targeted < 0 && appsBar}
         {hasRows && viewLoading && !winsOpen && (
           <Card data-view-loading><Skeleton lines={3} label="Loading these applications" /></Card>
         )}
@@ -3082,7 +3100,7 @@ export default function ApplicationsBoard() {
           </div>
         ) : !sheetMode ? (
           visible.length > 0 && (
-            <div id="appsPanelRegion" role="tabpanel" aria-labelledby={attention || searchTerm ? undefined : `stage-tab-${tabNow}`} aria-label={attention || searchTerm ? viewLabel : undefined} className="stageListWrap" data-stage-table={attention ?? tabNow}>
+            <div id="appsPanelRegion" role="tabpanel" aria-labelledby={attention || searchTerm ? undefined : `stage-tab-${tabNow}`} aria-label={attention || searchTerm ? viewLabel : undefined} className="stageListWrap" data-focused={targeted >= 0 || undefined} data-stage-table={attention ?? tabNow}>
               <table className="stageList">
                 <thead>
                   <tr>
@@ -3277,7 +3295,7 @@ export default function ApplicationsBoard() {
                   </>
                 )}
 
-                {pageRows.map((row) => {
+                {!newRow && pageRows.map((row) => {
                   const open = panel?.id === row.id;
                   const confirming = confirmDeleteId === row.id;
                   const panelIs = (kind: PanelKind) => open && panel?.kind === kind;
@@ -3527,7 +3545,7 @@ export default function ApplicationsBoard() {
           />
         )}
 
-        {hasRows && !newRow && !winsOpen && (
+        {hasRows && !newRow && !winsOpen && targeted < 0 && (
           <div className="appsFoot" data-apps-foot>
             <div className="appsFootLeft">
               <span data-apps-count>
@@ -3550,7 +3568,7 @@ export default function ApplicationsBoard() {
         )}
 
         </AllApplications>}
-        {hasRows && <ApplicationTools>
+        {hasRows && !newRow && <ApplicationTools>
           <div className="toolButtons">
             {outcomeBtn}
             <button className="linkBtn" onClick={() => openView("wins")}>Wins</button>
@@ -3558,7 +3576,7 @@ export default function ApplicationsBoard() {
             <label>Company rules
               <select value="" onChange={e => {
                 const row = rows.find(r => r.id === e.target.value);
-                if (row) showRow(row, "notes");
+                if (row) showRow(row, "notes", true);
               }}>
                 <option value="" disabled>Choose application</option>
                 {rows.map(row => <option key={row.id} value={row.id}>{row.company_name} · {row.role}</option>)}
@@ -3573,7 +3591,7 @@ export default function ApplicationsBoard() {
               revealTable();
             }} />
           </div>
-          {stageTabNow ? <span data-stage-summary>{stageSummary(rows, stageTabNow, counts[stageTabNow]).text}</span> : summary}
+          <details><summary>Daily targets</summary>
         {daily && (
           <DailyTargetsStrip
             daily={daily}
@@ -3605,6 +3623,8 @@ export default function ApplicationsBoard() {
             }}
           />
         )}
+          </details>
+          <details><summary>Interviews and deadlines</summary>
         {hasRows && (
           <InterviewsPanel
             items={fullLoaded ? upcoming : []}
@@ -3623,7 +3643,13 @@ export default function ApplicationsBoard() {
           />
         )}
         {todaySection}
+        {!upcoming.length && <p>Interviews and deadlines appear here when booked.</p>}
+          </details>
+          <details><summary>Insights</summary>
+          {stageTabNow ? <span data-stage-summary>{stageSummary(rows, stageTabNow, counts[stageTabNow]).text}</span> : summary}
+        {(!insights || (insights.counted < 5 && !scoreOutcome?.points.length)) && <p>Insights appear as you log outcomes.</p>}
         <ApplicationInsights {...{insights, scoreOutcome, insightsNote, lanes, withoutCv, withoutJd, isOwner}} />
+          </details>
         </ApplicationTools>}
       </div>
 

@@ -62,7 +62,7 @@ export default function StageTabs({
           }}
           data-stage-tab={tab}
         >
-          {tab === "all" ? "All" : tab === "wins" ? "Wins" : TAB_LABELS[tab]} <span className="stageTabCount">{tab === "all" ? total : tab === "wins" ? wins : counts[tab]}</span>
+          {tab === "all" ? "All" : tab === "wins" ? "Wins" : TAB_LABELS[tab]} <span hidden={tab !== "all" && tab !== "wins" && counts[tab] === 0} className="stageTabCount">{tab === "all" ? total : tab === "wins" ? wins : counts[tab]}</span>
         </button>
       ))}
     </div>

@@ -1,3 +1,4 @@
+import type { PlanEvent } from "./plan.ts";
 import { isReplyOwed, type ContactFields } from "./tracker.ts";
 import { isFollowupDueToday } from "./followupsDue.ts";
 import { isClosed } from "./closing.ts";
@@ -16,7 +17,7 @@ export type Need = {
 
 // The radar and scheduled panel already apply their own windows. A booking can
 // belong to a closed row, so keep it even when the stored stage is behind.
-export function needsYou(rows: readonly Row[], radar: readonly DueItem[], upcoming: readonly UpcomingItem[], now: number, today: string) {
+export function needsYou(rows: readonly Row[], radar: readonly DueItem[], upcoming: readonly UpcomingItem[], now: number, today: string, events: readonly PlanEvent[] = []) {
   const byId = new Map(rows.map(row => [row.id, row]));
   const first = new Map<string, Need>();
   function offer(id: string, date: string | null | undefined, stamp: Need["stamp"], eventId?: string, prepHref?: string) {
@@ -31,7 +32,12 @@ export function needsYou(rows: readonly Row[], radar: readonly DueItem[], upcomi
     if (isReplyOwed(row, now)) offer(row.id, row.last_contact_at, "REPLY");
     if (isFollowupDueToday(row, today)) offer(row.id, row.followup_date, "FOLLOW UP");
   }
-  for (const item of radar) offer(item.id, item.due_at, item.kind === "followup" ? "FOLLOW UP" : "DEADLINE", item.event_id);
+  const byEvent = new Map(events.map(event => [event.id, event]));
+  for (const item of radar) {
+    const event = item.event_id && byEvent.get(item.event_id);
+    const followUp = item.kind === "followup" || (event && event.kind === "follow_up");
+    offer(item.id, item.due_at, followUp ? "FOLLOW UP" : "DEADLINE", item.event_id);
+  }
   for (const item of upcoming) offer(item.application_id, item.at, "PREPARE", item.event_id, item.prepHref);
   return [...first.values()].sort((a,b) => Date.parse(a.date) - Date.parse(b.date));
 }
