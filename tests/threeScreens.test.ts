@@ -108,3 +108,10 @@ test("receipt uses CV evidence and belongs only to the checked text", () => {
   assert.equal(jobVerdict({...checked,jobDescription:"Another role"}),null);
   assert.equal(jobVerdict({...checked,gateExtras:null}),null);
 });
+import { localSkip } from "../src/app/app/Checking.tsx";
+test("bad evidence never passes and a local Skip still asks", () => {
+  const data = {result:{role_title:"Developer"},knockouts:{read:{read:"apply"}, verdicts:[]}};
+  assert.equal(checkOutcome(200,data),"review");
+  assert.equal(checkOutcome(200,{...data,evidence:{items:[null]}}),"continue");
+  assert.equal(autoContinue(localSkip),false);
+});

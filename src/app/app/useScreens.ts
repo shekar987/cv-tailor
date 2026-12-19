@@ -1,6 +1,6 @@
 import { flushSync } from "react-dom";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { autoContinue, jobVerdict, unchecked, type Receipt } from "./Checking";
+import { autoContinue, jobVerdict, localSkip, unchecked, type Receipt } from "./Checking";
 import type { TailorView } from "./useTailor";
 
 type Screen = "job" | "check" | "ready";
@@ -40,22 +40,22 @@ export function useScreens(view: TailorView) {
     return () => window.removeEventListener("popstate", pop);
   }, [go]);
   const [phase, setPhase] = useState<"idle" | "checking" | "review" | "running">("idle");
-  const checkedText = useRef("");
+  const [checkedText, setCheckedText] = useState("");
   const [saved, setReceipt] = useState<Receipt | null>(null);
-  const receipt = checkedText.current === view.jobDescription ? saved : null;
+  const receipt = checkedText === view.jobDescription ? saved : null;
   const last = useRef<string | null>(null);
   const starting = useRef(false);
   const { tailorSessionId, result, loading } = view;
 
   async function check() {
     const id = ++request.current;
-    checkedText.current = view.jobDescription;
+    setCheckedText(view.jobDescription);
     setReceipt(null);
     go("check");
     setPhase("checking");
     const ok = await view.handlePreCheck();
     if (id !== request.current) return;
-    if (ok === "continue") setReceipt(unchecked);
+    if (ok === "continue") setReceipt(view.shownTriage?.verdict === "skip" ? localSkip : unchecked);
     if (ok) setPhase("review");
     else {
       setPhase("idle");
@@ -78,14 +78,14 @@ export function useScreens(view: TailorView) {
   // Capture the free check before a successful run clears its data.
   useEffect(() => {
     if (screen !== "check") return;
-    if (checkedText.current !== view.jobDescription || (phase === "idle" && !receipt)) {
+    if (checkedText !== view.jobDescription || (phase === "idle" && !receipt)) {
       request.current++;
       setPhase("idle");
       go("job", "replace");
     } else if (phase === "review" && !receipt) {
       setReceipt(jobVerdict(view) ?? unchecked);
     }
-  }, [screen, phase, receipt, view, go]);
+  }, [screen, phase, receipt, view, go, checkedText]);
 
   useEffect(() => {
     if (screen !== "check" || phase !== "review" || !autoContinue(receipt)) return;

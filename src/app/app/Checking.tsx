@@ -7,14 +7,24 @@ export function checkOutcome(status: number, body: Record<string, unknown> | nul
   const result = body?.result;
   if (!status || status >= 500 || body?.error || !result || typeof result !== "object" ||
       Array.isArray(result) || !Object.keys(result).length ||
-      !Array.isArray(gates?.verdicts) || !["apply","long_shot","skip"].includes(gates.read?.read)) return "continue";
+      !Array.isArray(gates?.verdicts) ||
+      gates.verdicts.some(v => !v?.gate || typeof v.reason !== "string" || !["hard","soft","pass","unknown"].includes(v.verdict)) ||
+      !validEvidence(body?.evidence) || !["apply","long_shot","skip"].includes(gates.read?.read)) return "continue";
   return "review";
 }
 
+function validEvidence(value: unknown) {
+  if (value == null) return true;
+  const items = (value as { items?: unknown }).items;
+  return Array.isArray(items) && items.every(item => typeof item?.term === "string" &&
+    (item.evidence == null || typeof item.evidence === "string"));
+}
+
 export const unchecked = { stamp: null, reason: "We couldn't check this job. Making your CV anyway.", items: [] };
-export type Receipt = ReturnType<typeof jobVerdict> | typeof unchecked;
+export const localSkip = { stamp: null, reason: "We couldn't check this job. It may not suit you.", items: [], ask: true };
+export type Receipt = ReturnType<typeof jobVerdict> | typeof unchecked | typeof localSkip;
 export function autoContinue(receipt: Receipt) {
-  return !!receipt && receipt.stamp !== "Skip";
+  return !!receipt && receipt.stamp !== "Skip" && !("ask" in receipt);
 }
 
 export function jobVerdict(view: TailorView) {
@@ -45,7 +55,7 @@ export default function Checking({ receipt, choose, proceed, busy }: {
           {receipt.stamp && <strong data-stamp={receipt.stamp}>{receipt.stamp}</strong>}
           <p>{receipt.reason}</p>
         </div>
-        {receipt.stamp === "Skip" && !busy && <div className="tailor-row">
+        {!autoContinue(receipt) && !busy && <div className="tailor-row">
           <button className="tailor-primary" onClick={choose}>Choose another job</button>
           <button className="inlineLink" onClick={proceed}>Make it anyway</button>
         </div>}
