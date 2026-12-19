@@ -1,6 +1,6 @@
 import { flushSync } from "react-dom";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { jobVerdict } from "./Checking";
+import { autoContinue, jobVerdict, unchecked, type Receipt } from "./Checking";
 import type { TailorView } from "./useTailor";
 
 type Screen = "job" | "check" | "ready";
@@ -40,7 +40,7 @@ export function useScreens(view: TailorView) {
     return () => window.removeEventListener("popstate", pop);
   }, [go]);
   const [phase, setPhase] = useState<"idle" | "checking" | "review" | "running">("idle");
-  const [receipt, setReceipt] = useState<ReturnType<typeof jobVerdict> | null>(null);
+  const [receipt, setReceipt] = useState<Receipt | null>(null);
   const last = useRef<string | null>(null);
   const starting = useRef(false);
   const { tailorSessionId, result, loading } = view;
@@ -52,6 +52,7 @@ export function useScreens(view: TailorView) {
     setPhase("checking");
     const ok = await view.handlePreCheck();
     if (id !== request.current) return;
+    if (ok === "continue") setReceipt(unchecked);
     if (ok) setPhase("review");
     else {
       setPhase("idle");
@@ -77,7 +78,7 @@ export function useScreens(view: TailorView) {
   }, [phase, receipt, view]);
 
   useEffect(() => {
-    if (screen !== "check" || phase !== "review" || !receipt || receipt.stamp === "Skip") return;
+    if (screen !== "check" || phase !== "review" || !autoContinue(receipt)) return;
     const timer = window.setTimeout(() => void proceed(), 1000);
     return () => clearTimeout(timer);
   }, [screen, phase, receipt]);

@@ -1,6 +1,7 @@
 "use client";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { readMasterCV, readProfile, getUserSettings, importFromLocalStorageIfNeeded, saveClaims, type Profile } from "@/lib/cvStore";
+import { checkOutcome } from "./Checking";
 import { jdQuality, summarizeGates, type Eligibility, type GateVerdict, type GateRead, type GatesSummary } from "@/lib/knockouts";
 import { jobForPrefill, rememberPendingJob, setupRoute } from "@/lib/startRouting";
 import { normalizeProfile } from "@/lib/profile";
@@ -1094,6 +1095,9 @@ export function useTailor() {
     setError("");
     setErrorType(null);
     setGateError("");
+    setPreCheck(null);
+    setGateAnalysis(null);
+    setGateExtras(null);
     setGateLoading(true);
     try {
       // The tracker list is free and already ordered newest first; fetched
@@ -1129,21 +1133,12 @@ export function useTailor() {
       } catch {
         data = {};
       }
-      if (!res.ok) {
-        const type = typeof data.errorType === "string" ? data.errorType : "";
-        const message = typeof data.error === "string" ? data.error : "";
-        // The provider's own conditions get their dedicated notices, and
-        // "you can still tailor without it" is never said when the tailor
-        // would fail the same way.
-        if (type === "provider_credit" || type === "provider_limit" || type === "user_key_limit" || type === "needs_openrouter_key" || type === "needs_keys" || type === "user_limit") {
-          setErrorStep("pre-check");
-          setErrorType(type);
-          setError(message);
-        } else if (res.status >= 500) {
-          setGateError(message || `The free check failed on the server (HTTP ${res.status}). Try again; you can also tailor without it.`);
-        } else {
-          setGateError(message || "Couldn't check keyword match. You can still tailor without it.");
-        }
+      const outcome = checkOutcome(res.status, data);
+      if (outcome === "continue") return outcome;
+      if (outcome === "stop") {
+        setErrorStep("pre-check");
+        setErrorType(typeof data?.errorType === "string" ? data.errorType : null);
+        setError(typeof data?.error === "string" && data.error || "We could not check this job.");
       } else {
         const company = realValue(typeof data.result?.company_name === "string" ? data.result.company_name : "");
         const rows = company ? await rowsPromise : [];
@@ -1186,7 +1181,7 @@ export function useTailor() {
         return true;
       }
     } catch {
-      setGateError("Couldn't reach the server for the keyword check. You can still tailor without it.");
+      return "continue" as const;
     } finally {
       setGateLoading(false);
     }

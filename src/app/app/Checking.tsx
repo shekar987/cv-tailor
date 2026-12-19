@@ -1,5 +1,22 @@
 import type { TailorView } from "./useTailor";
 
+export function checkOutcome(status: number, body: Record<string, unknown> | null) {
+  if ((status >= 400 && status < 500) || body?.limitReached ||
+      ["provider_credit","provider_limit","user_key_limit","needs_openrouter_key","needs_keys","user_limit"].includes(String(body?.errorType))) return "stop";
+  const gates = body?.knockouts as NonNullable<TailorView["gateExtras"]>["knockouts"];
+  const result = body?.result;
+  if (!status || status >= 500 || body?.error || !result || typeof result !== "object" ||
+      Array.isArray(result) || !Object.keys(result).length ||
+      !Array.isArray(gates?.verdicts) || !["apply","long_shot","skip"].includes(gates.read?.read)) return "continue";
+  return "review";
+}
+
+export const unchecked = { stamp: null, reason: "We couldn't check this job. Making your CV anyway.", items: [] };
+export type Receipt = ReturnType<typeof jobVerdict> | typeof unchecked;
+export function autoContinue(receipt: Receipt) {
+  return !!receipt && receipt.stamp !== "Skip";
+}
+
 export function jobVerdict(view: TailorView) {
   const { gateRead, gateVerdicts, gateExtras, shownTriage } = view;
   const skip = gateRead === "skip" || shownTriage?.verdict === "skip" || view.companyBlocks;
@@ -13,7 +30,7 @@ export function jobVerdict(view: TailorView) {
 }
 
 export default function Checking({ receipt, choose, proceed, busy }: {
-  receipt: ReturnType<typeof jobVerdict> | null;
+  receipt: Receipt | null;
   choose: () => void;
   proceed: () => void;
   busy?: boolean;
@@ -23,7 +40,7 @@ export default function Checking({ receipt, choose, proceed, busy }: {
       <h1>Checking the job</h1>
       {!receipt ? <div className="checking-line" role="progressbar" aria-label="Checking" /> : <>
         <div className="job-verdict">
-          <strong data-stamp={receipt.stamp}>{receipt.stamp}</strong>
+          {receipt.stamp && <strong data-stamp={receipt.stamp}>{receipt.stamp}</strong>}
           <p>{receipt.reason}</p>
         </div>
         {receipt.stamp === "Skip" && !busy && <div className="tailor-row">
