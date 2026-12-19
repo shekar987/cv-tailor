@@ -8,27 +8,27 @@ import { clearAllWorkspaces } from "@/lib/workspace";
 import { clearAllPrepProgress } from "@/lib/prepProgress";
 import { clearAllGameCounts } from "@/lib/games/pick";
 import Wordmark from "./Wordmark";
-import Icon from "./Icon";
 import FirstRunBanner from "@/components/FirstRunBanner";
 
 // The one header for every signed-in page. Previously each page hand-wrote
 // its own bar and they drifted: Sign out existed only on /app, Applications
 // was linked only from /app, and three pages had no <h1>.
 //
-// JH-14: primary links (Today, Tailor, Applications, Interviews, My CV) with a
-// "More" dropdown holding the power tools (To do, Schedule, Auto-apply) and a
-// visible Settings link with the sliders icon on desktop. At phone width the
-// whole list sits behind one Menu button as before.
+// The same destinations and grouping on desktop and behind Menu.
 
 const NAV_PRIMARY = [
   { href: "/today", label: "Today" },
   { href: "/app", label: "Tailor" },
   { href: "/applications", label: "Applications" },
-  { href: "/interviews", label: "Interviews" },
+];
+
+const NAV_ACCOUNT = [
   { href: "/customize", label: "My CV" },
+  { href: "/settings", label: "Settings" },
 ];
 
 const NAV_MORE = [
+  { href: "/interviews", label: "Interviews" },
   { href: "/app/actions", label: "To do" },
   { href: "/app/next", label: "Schedule" },
   { href: "/agent", label: "Auto-apply" },
@@ -61,13 +61,15 @@ export default function AppHeader({
   const [accountOpen, setAccountOpen] = useState(false);
   const accountRef = useRef<HTMLDivElement>(null);
   const accountBtnRef = useRef<HTMLButtonElement>(null);
-  // The More dropdown: desktop-only, same open/close discipline.
+  // The More dropdown: same open/close discipline.
   const [moreOpen, setMoreOpen] = useState(false);
   const moreRef = useRef<HTMLDivElement>(null);
   const moreBtnRef = useRef<HTMLButtonElement>(null);
 
   function closeMenu(refocus = false) {
     setOpen(false);
+    setMoreOpen(false);
+    setAccountOpen(false);
     if (refocus) menuBtnRef.current?.focus();
   }
 
@@ -144,7 +146,7 @@ export default function AppHeader({
         <div
           className="appBar"
           onKeyDown={(e) => {
-            if (e.key === "Escape" && open) {
+            if (e.key === "Escape" && open && !moreOpen && !accountOpen) {
               e.preventDefault();
               closeMenu(true);
             }
@@ -157,7 +159,7 @@ export default function AppHeader({
             className="customizeLink appBarMenuBtn"
             aria-expanded={open}
             aria-controls="appBarNav"
-            onClick={() => setOpen((v) => !v)}
+            onClick={() => open ? closeMenu() : setOpen(true)}
             data-app-menu
           >
             {open ? "Close" : "Menu"}
@@ -176,15 +178,15 @@ export default function AppHeader({
                 {item.label}
               </Link>
             ))}
-            {/* More dropdown — desktop only */}
-            <div className="appBarMore appBarDesktopOnly" ref={moreRef}>
+            {/* More destinations */}
+            <div className="appBarMore" ref={moreRef}>
               <button
                 ref={moreBtnRef}
                 type="button"
                 className="customizeLink"
                 aria-expanded={moreOpen}
                 aria-haspopup="menu"
-                onClick={() => setMoreOpen((v) => !v)}
+                onClick={() => { setAccountOpen(false); setMoreOpen(v => !v); }}
               >
                 More
               </button>
@@ -205,34 +207,6 @@ export default function AppHeader({
                 </div>
               )}
             </div>
-            {/* Settings — desktop visible, icon + label */}
-            <Link
-              href="/settings"
-              className="customizeLink appBarDesktopOnly appBarSettingsLink"
-              aria-current={isCurrent("/settings") ? "page" : undefined}
-              onClick={() => closeMenu()}
-            >
-              <Icon name="sliders" />
-              Settings
-            </Link>
-            {/* Phone menu: More items, Settings, Sign out */}
-            {NAV_MORE.map((item) => (
-              <Link
-                key={item.href}
-                href={item.href}
-                className="customizeLink appBarPhoneOnly"
-                aria-current={isCurrent(item.href) ? "page" : undefined}
-                onClick={() => closeMenu()}
-              >
-                {item.label}
-              </Link>
-            ))}
-            <Link href="/settings" className="customizeLink appBarPhoneOnly" aria-current={isCurrent("/settings") ? "page" : undefined} onClick={() => closeMenu()}>
-              Settings
-            </Link>
-            <button type="button" onClick={handleSignOut} className="customizeLink appBarPhoneOnly" disabled={signingOut}>
-              {signOutLabel}
-            </button>
             <div className="appBarAccount" ref={accountRef}>
               <button
                 ref={accountBtnRef}
@@ -242,14 +216,21 @@ export default function AppHeader({
                 aria-expanded={accountOpen}
                 aria-label={email ? `Account menu, signed in as ${email}` : "Account menu"}
                 title={email ?? undefined}
-                onClick={() => setAccountOpen((v) => !v)}
+                onClick={() => { setMoreOpen(false); setAccountOpen(v => !v); }}
                 data-account-menu
               >
-                {email ? email[0].toUpperCase() : "·"}
+                <span className="account-letter">{email ? email[0].toUpperCase() : "·"}</span>
+                <span className="account-label">Account</span>
               </button>
               {accountOpen && (
                 <div className="appBarMenu" role="menu">
                   {email && <span className="appBarMenuEmail" title={email}>{email}</span>}
+                  {NAV_ACCOUNT.map(item => (
+                    <Link key={item.href} href={item.href} className="dlItem" role="menuitem"
+                      aria-current={isCurrent(item.href) ? "page" : undefined} onClick={() => closeMenu()}>
+                      {item.label}
+                    </Link>
+                  ))}
                   <button type="button" className="dlItem" role="menuitem" onClick={handleSignOut} disabled={signingOut}>
                     {signOutLabel}
                   </button>

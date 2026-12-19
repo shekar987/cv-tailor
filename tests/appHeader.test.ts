@@ -1,4 +1,4 @@
-// Source-code checks for the simplified nav (JH-14, 8 Dec 2026).
+// Source-code checks for the simplified nav (JH-29, 8 Dec 2026).
 // AppHeader uses usePathname, useRouter and createClient, so static-markup
 // rendering is not practical; readFileSync checks follow the pattern in
 // tests/authForm.test.ts.
@@ -11,24 +11,30 @@ const src = readFileSync(
   "utf8"
 );
 
-describe("AppHeader nav (JH-14)", () => {
-  it("NAV_PRIMARY has exactly Today, Tailor, Applications, Interviews, My CV in that order", () => {
+describe("AppHeader nav (JH-29)", () => {
+  it("NAV_PRIMARY has exactly Today, Tailor, Applications in that order", () => {
     const m = /const NAV_PRIMARY\s*=\s*\[([\s\S]*?)\];/.exec(src);
     assert.ok(m, "NAV_PRIMARY not found in source");
     const labels = [...m[1].matchAll(/label:\s*["']([^"']+)["']/g)].map((x) => x[1]);
-    assert.deepEqual(labels, ["Today", "Tailor", "Applications", "Interviews", "My CV"]);
+    assert.deepEqual(labels, ["Today", "Tailor", "Applications"]);
   });
 
-  it("NAV_MORE has To do, Schedule, Auto-apply", () => {
+  it("NAV_MORE has Interviews, To do, Schedule, Auto-apply", () => {
     const m = /const NAV_MORE\s*=\s*\[([\s\S]*?)\];/.exec(src);
     assert.ok(m, "NAV_MORE not found in source");
     const labels = [...m[1].matchAll(/label:\s*["']([^"']+)["']/g)].map((x) => x[1]);
-    assert.deepEqual(labels, ["To do", "Schedule", "Auto-apply"]);
+    assert.deepEqual(labels, ["Interviews", "To do", "Schedule", "Auto-apply"]);
   });
 
-  it("Settings link has the sliders icon (desktop visible)", () => {
-    assert.match(src, /name="sliders"/, 'sliders icon not found in source');
-    assert.match(src, /href="\/settings"/, "Settings href not found");
+  it("phone and desktop use the same More and account groups", () => {
+    const account = /const NAV_ACCOUNT\s*=\s*\[([\s\S]*?)\];/.exec(src);
+    assert.ok(account);
+    assert.deepEqual([...account[1].matchAll(/label:\s*"([^"]+)"/g)].map(m => m[1]), ["My CV","Settings"]);
+    assert.match(src, /NAV_ACCOUNT\.map/);
+    assert.equal(src.match(/NAV_MORE\.map/g)?.length, 1);
+    assert.doesNotMatch(src, /appBarDesktopOnly|appBarSettingsLink/);
+    assert.ok(src.indexOf("NAV_PRIMARY.map") < src.indexOf("NAV_MORE.map"));
+    assert.ok(src.indexOf("NAV_MORE.map") < src.indexOf("NAV_ACCOUNT.map"));
   });
 
   it("More dropdown button has aria-expanded driven by moreOpen", () => {
