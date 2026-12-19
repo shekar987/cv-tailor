@@ -9,19 +9,11 @@
 // closest by shared content words (FUZZY_MIN), else the question's parts.
 // answersByQuestion() is the bank with this user's answers filled in.
 //
-// The wording is the confirmed one: a sponsorship Yes/No is "No" for anyone
-// who can work without sponsorship (permanent or time-limited permission)
-// and "Yes" for anyone who needs it; the free-text answer is "No sponsorship
-// required. I am available immediately for full-time employment." with the
-// start date and hours as the Eligibility answer gives them. A time-limited
-// permission answering a question about "the future" carries a note to check
-// it — the answer itself is not changed.
-//
 // Consent and criminal-conviction questions are NEVER answered: a declaration
 // is the user's own to make, every time. matchQuestion() reports them as
 // blocked so the panel can say so instead of offering anything.
 //
-// Import-free, so it runs under node:test.
+import { rightToWorkStatement } from "./rightToWorkText.ts";
 
 export type AnswerKey = "sponsorship" | "right_to_work" | "visa_details" | "start_date" | "full_time";
 export type BlockedKind = "consent" | "convictions";
@@ -38,7 +30,7 @@ export type QuestionMatch = { key: AnswerKey | null; blocked: BlockedKind | null
 
 // The Eligibility fields the bank reads (lib/knockouts Eligibility).
 export type AnswerFacts = {
-  rightToWork: { status: "full" | "time_limited" | "needs_sponsorship" | "unknown"; permissionEnds?: string | null };
+  rightToWork: { status: "full" | "time_limited" | "needs_sponsorship" | "unknown"; countries?: string[]; permissionEnds?: string | null };
   availability: { status: "now" | "from" | "unknown"; from: string | null };
   canWorkFullTime: "yes" | "no" | "unknown";
 };
@@ -71,12 +63,15 @@ export function buildAnswerBank(f: AnswerFacts | null | undefined): AnswerEntry[
   const status = f?.rightToWork.status ?? "unknown";
   const canWork = status === "full" || status === "time_limited";
   const yesNo = (v: boolean | null) => (v === null ? null : v ? "Yes" : "No");
-  const sponsorshipSentence = canWork ? "No sponsorship required." : status === "needs_sponsorship" ? "I will require visa sponsorship." : null;
+  const sponsorshipSentence = f ? rightToWorkStatement({
+    ...f,
+    rightToWork: { ...f.rightToWork, countries: f.rightToWork.countries ?? [], permissionEnds: f.rightToWork.permissionEnds ?? null },
+  }).rtwSentence : null;
   const availability = f ? availabilityAnswer(f) : null;
   const entries: AnswerEntry[] = [
     { key: "sponsorship", label: ANSWER_LABELS.sponsorship, kind: "yes_no", answer: yesNo(status === "unknown" ? null : !canWork) },
     { key: "right_to_work", label: ANSWER_LABELS.right_to_work, kind: "yes_no", answer: yesNo(status === "unknown" ? null : canWork) },
-    { key: "visa_details", label: ANSWER_LABELS.visa_details, kind: "text", answer: sponsorshipSentence ? [sponsorshipSentence, availability].filter(Boolean).join(" ") : null },
+    { key: "visa_details", label: ANSWER_LABELS.visa_details, kind: "text", answer: sponsorshipSentence },
     { key: "start_date", label: ANSWER_LABELS.start_date, kind: "text", answer: availability },
     { key: "full_time", label: ANSWER_LABELS.full_time, kind: "yes_no", answer: !f || f.canWorkFullTime === "unknown" ? null : yesNo(f.canWorkFullTime === "yes") },
   ];
