@@ -17,7 +17,7 @@ import { findDuplicateApplication, sendConfirmReasons, statusLabel } from "@/lib
 import { createClient } from "@/lib/supabase/client";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import CvPreview, { applyPreviewPolish, type CvPreviewHandle } from "../CvPreview";
+import CvPreview, { applyPreviewPolish, removeSummarySentence, type CvPreviewHandle } from "../CvPreview";
 import FormAnswers from "../FormAnswers";
 import LocalTailorPanel from "../LocalTailorPanel";
 import TriageBadge from "../TriageBadge";
@@ -29,7 +29,7 @@ import { gameForTailorCount, nextTailorCount } from "@/lib/games/pick";
 import type { GameKind } from "@/lib/games/core";
 import { matchAtsKeywords, tailoredSectionsText, type AtsMatchResult } from "@/lib/atsMatch";
 import { checkContact, contactBlockMessage } from "@/lib/contactCheck";
-import { factGuardNotices, factGuardItemKey, normalizeFactGuard, type FactGuardReport } from "@/lib/factGuard";
+import { summarySentenceRange, factGuardNotices, factGuardItemKey, normalizeFactGuard, type FactGuardReport } from "@/lib/factGuard";
 import { confirmSkill, jobTerms, supported } from "@/lib/tailorSupport";
 import { skillKey, normalizeClaims, checkClaims, seedClaimsFromCv, type ClaimsRegistry, type ClaimCheck } from "@/lib/claims";
 import { qualityReport, type QualityReport } from "@/lib/quality";
@@ -45,7 +45,7 @@ import type { SupportReport } from "@/lib/supportCheck";
 import type { RightToWorkReport } from "@/lib/rightToWorkText";
 import type { HeaderLock, ChronologyReport } from "@/lib/bulletIds";
 import { normalizeVariants, pickVariant, leadSkillsNotice, type VariantsConfig, type LeadSkillDrop } from "@/lib/variants";
-import { normalizePreferences, profileForDocument, rightToWorkForForms, pageTargetFor, DEFAULT_PREFERENCES, type Preferences } from "@/lib/preferences";
+import { normalizePreferences, profileForDocument, pageTargetFor, DEFAULT_PREFERENCES, type Preferences } from "@/lib/preferences";
 import { normalizeFormatStyle, SKILLS_SHAPE, STYLE_RULES, FORMAT_STYLE_LABELS, type FormatStyleId } from "@/lib/formatStyles/ids";
 import { checkStyle, summarizeStyleCheck, type StyleCheckItem } from "@/lib/styleCheck";
 import type { MasterCvNote } from "@/lib/stylePass";
@@ -2321,11 +2321,6 @@ export default function Home() {
     });
   }, [profile, result, preferences, eligibility, masterCvText, projectsPool]);
 
-  // The CV's Right to Work wording for the copy block beside the downloads —
-  // the Eligibility statement (lib/rightToWorkText), never the CV's wording,
-  // offered even when off the document; empty until the answer is given.
-  const rtwForForms = useMemo(() => rightToWorkForForms(eligibility), [eligibility]);
-
   // Deterministic quality read (lib/quality) of what is on screen: the page
   // estimate the download layout implies, content repeated across sections,
   // bullets with no evidence, filler words. Never blocks; it says what to fix.
@@ -3252,11 +3247,32 @@ export default function Home() {
                             type="button"
                             className="inlineLink"
                             onClick={() => setFactGuardOk((ok) => [...ok, `${factGuardRun}|${factGuardItemKey(notice.kind, item)}`])}
-                            aria-label={`OK: ${item}`}
+                            aria-label={`${notice.kind === "liftedPhrases" ? "Keep" : "OK"}: ${item}`}
                             data-fact-guard-ok
                           >
-                            OK
+                            {notice.kind === "liftedPhrases" ? "Keep" : "OK"}
                           </button>
+                          {notice.kind === "liftedPhrases" && (
+                            <button
+                              type="button"
+                              className="inlineLink"
+                              aria-label={`Remove: ${item}`}
+                              onClick={() => {
+                                const root = previewRef.current?.getRoot();
+                                if (!root) return;
+                                removeSummarySentence(root, item);
+                                const remaining = Array.from(root.querySelectorAll('[data-polish="summary"]'));
+                                const resolved = notice.items.filter(phrase =>
+                                  !remaining.some(p => summarySentenceRange(p.textContent ?? "", phrase))
+                                );
+                                setFactGuardOk(ok => [...ok, ...resolved.map(phrase =>
+                                  `${factGuardRun}|${factGuardItemKey(notice.kind, phrase)}`
+                                )]);
+                              }}
+                            >
+                              Remove
+                            </button>
+                          )}
                         </li>
                       ))}
                     </ul>
@@ -3319,8 +3335,6 @@ export default function Home() {
                 data={cvData}
                 profile={displayProfile}
                 formatStyle={normalizeFormatStyle(result.formatStyle)}
-                rightToWorkForForms={rtwForForms}
-                rightToWorkUnset={!!eligibility && !rtwForForms}
                 targetPages={onePageTarget}
                 downloadsDisabledReason={claimsHeld ? CLAIMS_CHECK_FAILED : contactBlock || retiredCvReason || (staleRun ? STALE_REASON : undefined)}
                 sectionOrder={runSectionOrder}

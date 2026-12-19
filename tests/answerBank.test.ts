@@ -1,6 +1,7 @@
 // The answer bank for application forms (lib/answerBank, 31 Oct 2026): the
 // stored answers come from the user's Eligibility answers, and matchQuestion()
 // reads a form's question. Consent and conviction questions are never answered.
+import { rightToWorkStatement } from "../src/lib/rightToWorkText.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { buildAnswerBank, matchQuestion, answerNote, answerFor, answersByQuestion, normaliseQuestion, QUESTION_BANK, type AnswerFacts } from "../src/lib/answerBank.ts";
@@ -16,7 +17,7 @@ const answer = (facts: AnswerFacts | null, key: string) => buildAnswerBank(facts
 
 test("the confirmed answers: sponsorship No, and the free-text sentence word for word", () => {
   assert.equal(answer(CAN_WORK_NOW, "sponsorship"), "No");
-  assert.equal(answer(CAN_WORK_NOW, "visa_details"), "No sponsorship required. I am available immediately for full-time employment.");
+  assert.equal(answer(CAN_WORK_NOW, "visa_details"), "I currently hold a visa that allows me to work in the UK without sponsorship until December 2027, and would require sponsorship to continue beyond that.");
   assert.equal(answer(CAN_WORK_NOW, "right_to_work"), "Yes");
   assert.equal(answer(CAN_WORK_NOW, "start_date"), "I am available immediately for full-time employment.");
   assert.equal(answer(CAN_WORK_NOW, "full_time"), "Yes");
@@ -27,7 +28,7 @@ test("other Eligibility answers give their own true answers; unanswered gives no
   const needs: AnswerFacts = { rightToWork: { status: "needs_sponsorship" }, availability: { status: "from", from: "2027-01" }, canWorkFullTime: "yes" };
   assert.equal(answer(needs, "sponsorship"), "Yes");
   assert.equal(answer(needs, "right_to_work"), "No");
-  assert.equal(answer(needs, "visa_details"), "I will require visa sponsorship. I am available from January 2027 for full-time employment.");
+  assert.equal(answer(needs, "visa_details"), "I will require visa sponsorship to work in the UK.");
   for (const e of buildAnswerBank(null)) assert.equal(e.answer, null, `${e.key} unanswered`);
   const unknown: AnswerFacts = { rightToWork: { status: "unknown" }, availability: { status: "unknown", from: null }, canWorkFullTime: "unknown" };
   for (const e of buildAnswerBank(unknown)) assert.equal(e.answer, null, `${e.key} unanswered`);
@@ -35,13 +36,13 @@ test("other Eligibility answers give their own true answers; unanswered gives no
 
 test("no consent or conviction answer exists in the bank", () => {
   const keys = buildAnswerBank(CAN_WORK_NOW).map((e) => e.key);
-  assert.deepEqual(keys, ["sponsorship", "right_to_work", "visa_details", "start_date", "full_time"]);
+  assert.deepEqual(keys, ["sponsorship", "sponsorship_future", "right_to_work", "visa_details", "start_date", "full_time"]);
 });
 
 // ── matchQuestion: ten form questions ───────────────────────────────────────
 
 test("matcher 1: 'Will you now or in the future require sponsorship…' is the Yes/No, asking about the future", () => {
-  assert.deepEqual(matchQuestion("Will you now or in the future require sponsorship for employment visa status?"), { key: "sponsorship", blocked: null, asksFuture: true });
+  assert.deepEqual(matchQuestion("Will you now or in the future require sponsorship for employment visa status?"), { key: "sponsorship_future", blocked: null, asksFuture: true });
 });
 
 test("matcher 2: 'Do you require visa sponsorship to work in the UK?' is the Yes/No", () => {
@@ -92,23 +93,23 @@ test("matcher 10: a time-limited permission asked about the future carries a not
   const future = matchQuestion("Will you now or in the future require sponsorship?");
   assert.match(answerNote(future, CAN_WORK_NOW) ?? "", /time-limited \(until December 2027\)/);
   assert.equal(answer(CAN_WORK_NOW, "sponsorship"), "No", "the note never changes the answer");
-  assert.equal(answerNote(matchQuestion("Do you require sponsorship?"), CAN_WORK_NOW), null, "no future, no note");
+  assert.match(answerNote(matchQuestion("Do you require sponsorship?"), CAN_WORK_NOW) ?? "", /time-limited/);
   assert.equal(answerNote(future, { ...CAN_WORK_NOW, rightToWork: { status: "full" } }), null, "permanent: no note");
 });
 
 // ── The bank keyed by question text, and the fuzzy matcher ─────────────────
 
-test("matcher 11: the brief's question answers No, exactly from the bank", () => {
+test("matcher 11: the future question answers Yes, exactly from the bank", () => {
   const r = answerFor("Will you now or in the future require sponsorship?", CAN_WORK_NOW);
-  assert.equal(r.key, "sponsorship");
-  assert.equal(r.answer, "No");
-  assert.equal(QUESTION_BANK[normaliseQuestion("Will you now or in the future require sponsorship?")], "sponsorship");
+  assert.equal(r.key, "sponsorship_future");
+  assert.equal(r.answer, "Yes");
+  assert.equal(QUESTION_BANK[normaliseQuestion("Will you now or in the future require sponsorship?")], "sponsorship_future");
 });
 
 test("matcher 12: fuzzy — Workday and People First wording close to a bank question", () => {
-  assert.equal(answerFor("Will you, now or in the future, require visa sponsorship?", CAN_WORK_NOW).answer, "No");
+  assert.equal(answerFor("Will you, now or in the future, require visa sponsorship?", CAN_WORK_NOW).answer, "Yes");
   assert.equal(answerFor("Do you currently have the legal right to work in the UK?", CAN_WORK_NOW).answer, "Yes");
-  assert.equal(answerFor("Please provide details of your current visa status.", CAN_WORK_NOW).answer, "No sponsorship required. I am available immediately for full-time employment.");
+  assert.equal(answerFor("Please provide details of your current visa status.", CAN_WORK_NOW).answer, "I currently hold a visa that allows me to work in the UK without sponsorship until December 2027, and would require sponsorship to continue beyond that.");
   assert.equal(answerFor("When would you be available to start?", CAN_WORK_NOW).answer, "I am available immediately for full-time employment.");
 });
 
@@ -121,7 +122,7 @@ test("answersByQuestion: every bank question keyed to the user's own answer", ()
   const byQ = answersByQuestion(CAN_WORK_NOW);
   assert.equal(byQ[normaliseQuestion("Do you require visa sponsorship?")], "No");
   assert.equal(byQ[normaliseQuestion("Do you have the right to work in the UK?")], "Yes");
-  assert.equal(byQ[normaliseQuestion("What is your current immigration status?")], "No sponsorship required. I am available immediately for full-time employment.");
+  assert.equal(byQ[normaliseQuestion("What is your current immigration status?")], "I currently hold a visa that allows me to work in the UK without sponsorship until December 2027, and would require sponsorship to continue beyond that.");
   assert.ok(Object.values(answersByQuestion(null)).every((a) => a === null), "nothing until the Eligibility answers are given");
   assert.ok(!Object.keys(QUESTION_BANK).some((q) => /consent|convict|criminal|agree/.test(q)), "no consent or convictions question in the bank");
 });
@@ -129,4 +130,24 @@ test("answersByQuestion: every bank question keyed to the user's own answer", ()
 test("a consent or convictions question never gets an answer, even close to a bank question", () => {
   assert.deepEqual(answerFor("I confirm that I will not require sponsorship", CAN_WORK_NOW), { answer: null, key: null, blocked: "consent", note: null });
   assert.equal(answerFor("Do you have any unspent convictions?", CAN_WORK_NOW).answer, null);
+});
+
+test("visa details use the same country and sentence as the document for every status", () => {
+  for (const status of ["time_limited", "full", "needs_sponsorship", "unknown"] as const) {
+    const facts = { ...CAN_WORK_NOW, rightToWork: { status, countries: ["Ireland"], permissionEnds: "2027-12" } };
+    assert.equal(answer(facts, "visa_details"), rightToWorkStatement(facts).rtwSentence);
+  }
+});
+
+test("start and future questions have separate answers for all permissions", () => {
+  for (const [status, start, future] of [
+    ["time_limited", "No", "Yes"], ["full", "No", "No"],
+    ["needs_sponsorship", "Yes", "Yes"], ["unknown", null, null],
+  ] as const) {
+    const facts = { ...CAN_WORK_NOW, rightToWork: { status } };
+    assert.equal(answerFor("Do you need visa sponsorship to start?", facts).answer, start);
+    for (const q of ["Will you need it now or in the future?", "Do you require sponsorship at any point?", "Will you need UK visa sponsorship later?"]) {
+      assert.equal(answerFor(q, facts).answer, future, q);
+    }
+  }
 });

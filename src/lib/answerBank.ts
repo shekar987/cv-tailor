@@ -9,21 +9,13 @@
 // closest by shared content words (FUZZY_MIN), else the question's parts.
 // answersByQuestion() is the bank with this user's answers filled in.
 //
-// The wording is the confirmed one: a sponsorship Yes/No is "No" for anyone
-// who can work without sponsorship (permanent or time-limited permission)
-// and "Yes" for anyone who needs it; the free-text answer is "No sponsorship
-// required. I am available immediately for full-time employment." with the
-// start date and hours as the Eligibility answer gives them. A time-limited
-// permission answering a question about "the future" carries a note to check
-// it — the answer itself is not changed.
-//
 // Consent and criminal-conviction questions are NEVER answered: a declaration
 // is the user's own to make, every time. matchQuestion() reports them as
 // blocked so the panel can say so instead of offering anything.
 //
-// Import-free, so it runs under node:test.
+import { rightToWorkStatement } from "./rightToWorkText.ts";
 
-export type AnswerKey = "sponsorship" | "right_to_work" | "visa_details" | "start_date" | "full_time";
+export type AnswerKey = "sponsorship" | "sponsorship_future" | "right_to_work" | "visa_details" | "start_date" | "full_time";
 export type BlockedKind = "consent" | "convictions";
 
 export type AnswerEntry = {
@@ -38,13 +30,14 @@ export type QuestionMatch = { key: AnswerKey | null; blocked: BlockedKind | null
 
 // The Eligibility fields the bank reads (lib/knockouts Eligibility).
 export type AnswerFacts = {
-  rightToWork: { status: "full" | "time_limited" | "needs_sponsorship" | "unknown"; permissionEnds?: string | null };
+  rightToWork: { status: "full" | "time_limited" | "needs_sponsorship" | "unknown"; countries?: string[]; permissionEnds?: string | null };
   availability: { status: "now" | "from" | "unknown"; from: string | null };
   canWorkFullTime: "yes" | "no" | "unknown";
 };
 
 export const ANSWER_LABELS: Record<AnswerKey, string> = {
-  sponsorship: "Do you require visa sponsorship? (Yes / No)",
+  sponsorship: "Do you need visa sponsorship to start?",
+  sponsorship_future: "Will you need it now or in the future?",
   right_to_work: "Do you have the right to work in the UK? (Yes / No)",
   visa_details: "Visa / sponsorship details (free text)",
   start_date: "When can you start?",
@@ -71,12 +64,16 @@ export function buildAnswerBank(f: AnswerFacts | null | undefined): AnswerEntry[
   const status = f?.rightToWork.status ?? "unknown";
   const canWork = status === "full" || status === "time_limited";
   const yesNo = (v: boolean | null) => (v === null ? null : v ? "Yes" : "No");
-  const sponsorshipSentence = canWork ? "No sponsorship required." : status === "needs_sponsorship" ? "I will require visa sponsorship." : null;
+  const sponsorshipSentence = f ? rightToWorkStatement({
+    ...f,
+    rightToWork: { ...f.rightToWork, countries: f.rightToWork.countries ?? [], permissionEnds: f.rightToWork.permissionEnds ?? null },
+  }).rtwSentence : null;
   const availability = f ? availabilityAnswer(f) : null;
   const entries: AnswerEntry[] = [
     { key: "sponsorship", label: ANSWER_LABELS.sponsorship, kind: "yes_no", answer: yesNo(status === "unknown" ? null : !canWork) },
+    { key: "sponsorship_future", label: ANSWER_LABELS.sponsorship_future, kind: "yes_no", answer: yesNo(status === "unknown" ? null : status !== "full") },
     { key: "right_to_work", label: ANSWER_LABELS.right_to_work, kind: "yes_no", answer: yesNo(status === "unknown" ? null : canWork) },
-    { key: "visa_details", label: ANSWER_LABELS.visa_details, kind: "text", answer: sponsorshipSentence ? [sponsorshipSentence, availability].filter(Boolean).join(" ") : null },
+    { key: "visa_details", label: ANSWER_LABELS.visa_details, kind: "text", answer: sponsorshipSentence },
     { key: "start_date", label: ANSWER_LABELS.start_date, kind: "text", answer: availability },
     { key: "full_time", label: ANSWER_LABELS.full_time, kind: "yes_no", answer: !f || f.canWorkFullTime === "unknown" ? null : yesNo(f.canWorkFullTime === "yes") },
   ];
@@ -121,9 +118,10 @@ export function normaliseQuestion(text: string): string {
 export const QUESTION_BANK: Readonly<Record<string, AnswerKey>> = Object.fromEntries(
   (
     [
-      // Sponsorship, Yes / No.
-      ["Will you now or in the future require sponsorship?", "sponsorship"],
-      ["Will you now or in the future require sponsorship for employment visa status?", "sponsorship"],
+      [ANSWER_LABELS.sponsorship, "sponsorship"],
+      [ANSWER_LABELS.sponsorship_future, "sponsorship_future"],
+      ["Will you now or in the future require sponsorship?", "sponsorship_future"],
+      ["Will you now or in the future require sponsorship for employment visa status?", "sponsorship_future"],
       ["Do you require visa sponsorship?", "sponsorship"],
       ["Do you require sponsorship to work in the UK?", "sponsorship"],
       ["Will you require visa sponsorship to work in the UK?", "sponsorship"],
@@ -181,13 +179,16 @@ export function matchQuestion(question: string): QuestionMatch {
   // 1. The bank, exactly, then fuzzily (the closest bank question).
   const norm = normaliseQuestion(q);
   if (QUESTION_BANK[norm]) return { key: QUESTION_BANK[norm], blocked: null, asksFuture };
+  const sponsorship = asksFuture ? "sponsorship_future" : "sponsorship";
   const words = contentTokens(norm);
   let best: { key: AnswerKey; score: number } | null = null;
   for (const [bankQ, key] of Object.entries(QUESTION_BANK)) {
+    // "it" only identifies sponsorship in the exact follow-up question.
+    if (bankQ === normaliseQuestion(ANSWER_LABELS.sponsorship_future)) continue;
     const score = similarity(words, contentTokens(bankQ));
     if (score >= FUZZY_MIN && (!best || score > best.score)) best = { key, score };
   }
-  if (best) return { key: best.key, blocked: null, asksFuture };
+  if (best) return { key: best.key === "sponsorship" || best.key === "sponsorship_future" ? sponsorship : best.key, blocked: null, asksFuture };
 
   // 2. The wording the bank does not hold yet, by its parts.
   if (SPONSOR_RE.test(q)) {
@@ -195,7 +196,7 @@ export function matchQuestion(question: string): QuestionMatch {
     // sentence; "Will you … require sponsorship for employment visa status?"
     // (Greenhouse's standard wording) is still a Yes/No.
     const yesNo = YES_NO_START_RE.test(q);
-    return { key: !yesNo && TEXT_REQUEST_RE.test(q) ? "visa_details" : "sponsorship", blocked: null, asksFuture };
+    return { key: !yesNo && TEXT_REQUEST_RE.test(q) ? "visa_details" : sponsorship, blocked: null, asksFuture };
   }
   if (VISA_DETAILS_RE.test(q) && /\b(?:visa|immigration|right\s+to\s+work|residency)\b/i.test(q)) return { key: "visa_details", blocked: null, asksFuture };
   if (RIGHT_TO_WORK_RE.test(q)) return { key: "right_to_work", blocked: null, asksFuture };
@@ -222,10 +223,10 @@ export function answerFor(question: string, f: AnswerFacts | null | undefined): 
 
 /** A note beside an answer that needs the user's own check, or null. */
 export function answerNote(match: QuestionMatch, f: AnswerFacts | null | undefined): string | null {
-  if (match.key !== "sponsorship" && match.key !== "visa_details") return null;
-  if (!match.asksFuture || f?.rightToWork.status !== "time_limited") return null;
+  if (match.key !== "sponsorship" && match.key !== "sponsorship_future" && match.key !== "visa_details") return null;
+  if (f?.rightToWork.status !== "time_limited") return null;
   const ends = monthName(f.rightToWork.permissionEnds ?? null);
-  return `This question asks about the future, and your permission to work is time-limited${ends ? ` (until ${ends})` : ""}. Check this answer is right for you before you send it.`;
+  return `Your permission to work is time-limited${ends ? ` (until ${ends})` : ""}. Check this answer is right for you before you send it.`;
 }
 
 export const BLOCKED_MESSAGES: Record<BlockedKind, string> = {

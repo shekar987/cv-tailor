@@ -20,6 +20,9 @@ test("download is enabled on first render and there is no Fix it button", () => 
     })
   );
   assert.match(html, /aria-label="Download CV as PDF"/);
+  const preview = html.indexOf('class="cvDoc"');
+  assert.ok(preview > html.indexOf("Download CV as PDF"));
+  assert.ok(html.indexOf("data-applied") > preview);
   assert.doesNotMatch(html, /disabled/);
   assert.doesNotMatch(html, /Fix it/);
   assert.doesNotMatch(html, /things to fix before you can download/);
@@ -50,4 +53,11 @@ test("download is enabled on first render and there is no Fix it button", () => 
   assert.doesNotMatch(listed, /add it/i);
   assert.match(listed, /aria-label="Download CV as PDF"/);
   assert.doesNotMatch(listed, /disabled/);
+});
+
+test("CV preview never duplicates Form answers, even for older preview props", () => {
+  for (const legacy of [{ rightToWorkForForms: "Visa wording" }, { rightToWorkUnset: true }]) {
+    const html = renderToStaticMarkup(createElement(CvPreview, { data: {}, ...legacy }));
+    assert.doesNotMatch(html, /data-rtw-forms|data-rtw-copy|Visa wording/);
+  }
 });

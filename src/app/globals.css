@@ -305,7 +305,6 @@ body {
 .cvActions .dlBtn:not(.dlBtn--primary):hover:not(:disabled) { background: var(--surface-3); border-color: var(--muted); }
 .cvDocWrap { display: flex; flex-direction: column; }
 .cvDocWrap > .editHint { order: 9; margin-top: var(--space-3); }
-.cvDocWrap > .rtwForms { order: 10; margin-top: var(--space-4); }
 @media (min-width: 1160px) {
 }
 .appsContainer { max-width: var(--container-wide); }
@@ -893,6 +892,8 @@ textarea { resize: vertical; min-height: 96px; }
 .factGuardNotice__group .limitNotice__body { margin-bottom: var(--space-1); }
 .factGuardNotice__list { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--space-1); }
 .factGuardNotice__list li { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-3); font-size: var(--text-sm); }
+.factGuardNotice__list li > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.factGuardNotice__list li > button { flex-shrink: 0; min-height: 36px; }
 
 .keyError {
   margin-top: var(--space-3);
@@ -1699,17 +1700,6 @@ button.claimChip:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 .scoreTable summary { cursor: pointer; color: var(--muted); }
 .scoreTable table { width: 100%; border-collapse: collapse; margin-top: var(--space-2); }
 .scoreTable th, .scoreTable td { text-align: left; padding: var(--space-1) var(--space-2); border-bottom: 1px solid var(--border); }
-
-/* Right to Work wording for application forms — beside the downloads, never
-   in the document unless the Customize switch is on. */
-.rtwForms {
-  display: flex; align-items: flex-start; gap: var(--space-3); flex-wrap: wrap;
-  margin-bottom: var(--space-3); padding: var(--space-3) var(--space-4);
-  background: var(--surface-2); border: 1px solid var(--border); border-radius: var(--radius-sm);
-}
-.rtwFormsBody { flex: 1 1 240px; min-width: 0; }
-.rtwFormsLabel { display: block; font-size: var(--text-xs); color: var(--muted); margin-bottom: var(--space-1); }
-.rtwFormsText { margin: 0; font: inherit; font-size: var(--text-sm); color: var(--text-subtle); white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .cvDoc {
   background: var(--doc-paper);

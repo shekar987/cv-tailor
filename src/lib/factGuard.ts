@@ -258,7 +258,8 @@ const TITLE_HEADING_RE = /^\s*(?:[A-Z][\w&'’-]*\s+){0,3}(?:Experience|Employme
 const DEGREE_FIRST_RE = /^\s*(?:[-•*]\s*)?(?:B\.?Sc|BEng|MEng|M\.?Sc|MBA|Ph\.?D|BA|MA|LLB|Bachelor|Master|Diploma|Degree)\b/i;
 // A sentence ends before a capital: "… models in R. I recently …" are two; "J.P.
 // Morgan" and "Ltd. on search" are one.
-const SENTENCE_SPLIT = /(?<!\b[A-Z]\.[A-Z]\.)(?<!\b(?:Ltd|Inc|Co|Corp|plc|e\.g|i\.e|etc|vs|Dr|Mr|Mrs|Ms|St|No)\.)(?<=[.!?])\s+(?=[A-Z0-9"“‘(])/;
+const SENTENCE_GAP = /(?<!\b[A-Z]\.[A-Z]\.)(?<!\b(?:Ltd|Inc|Co|Corp|plc|e\.g|i\.e|etc|vs|Dr|Mr|Mrs|Ms|St|No)\.)(?<=[.!?])\s+/;
+const SENTENCE_SPLIT = new RegExp(SENTENCE_GAP.source + /(?=[A-Z0-9"“‘(])/.source);
 // Words that say nothing once the claim is gone: "I am", "and", "recently".
 const EMPTY_WORDS = new Set(["i", "am", "is", "are", "was", "were", "a", "an", "the", "and", "my", "have", "has", "had", "been", "currently", "now", "recently", "also", "just", "at", "in", "on", "with", "i'm", "i’m", "i've", "i’ve", "of", "to"]);
 
@@ -308,6 +309,26 @@ function roleState(master: string, inMaster: RegExp, now: Date): RoleState {
 }
 
 export type RoleStatusResult = { text: string; removed: string[]; flagged: string[] };
+
+// Match the same words the guard reports, but keep offsets into the live
+// paragraph so only this sentence is removed, even across inline formatting.
+export function summarySentenceRange(text: string, phrase: string): { start: number; end: number } | null {
+  const words = (value: string) => value.toLowerCase().replace(/[^a-z0-9+#.\s-]/g, " ").replace(/\s+/g, " ").trim();
+  const needle = words(phrase);
+  if (!needle) return null;
+  let start = 0;
+  // A hand edit after the sentence may start with a lowercase letter.
+  for (const part of text.split(SENTENCE_GAP)) {
+    const end = start + part.length;
+    const next = end + (text.slice(end).match(/^\s+/)?.[0].length ?? 0);
+    const haystack = " " + words(part) + " ";
+    if (haystack.includes(" " + needle + " ") || haystack.endsWith(" " + needle + ". ")) {
+      return { start: next === text.length ? text.slice(0, start).trimEnd().length : start, end: next };
+    }
+    start = next;
+  }
+  return null;
+}
 
 function sentencesOf(line: string): string[] {
   // A numbered point stays whole: "2. During my placement …" is one sentence.
@@ -454,7 +475,7 @@ export type FactGuardNotice = { kind: FactGuardKind; label: string; items: strin
 export const FACT_GUARD_LABELS: Record<FactGuardKind, string> = {
   roleStatus: "Removed, as your main CV describes the role differently:",
   roleStatusCheck: "Kept as written. Check these against your main CV. (My CV → Skill levels → \"Wording your CV must never say\" keeps a phrase out for good.)",
-  liftedPhrases: "Summary lines copied from the job description. Check they are true:",
+  liftedPhrases: "Wording taken from the job advert. Is it true for you?",
   droppedTools: "Removed tools not in your main CV:",
   degrees: "Degree name corrected to your main CV:",
 };
