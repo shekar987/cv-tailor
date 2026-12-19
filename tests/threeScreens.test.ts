@@ -38,3 +38,15 @@ test("the existing sponsorship reason takes priority over other failures", () =>
   const gates = ["location","sponsorship"].map(category=>({gate:{category}, verdict:"hard",reason:category==="location"?"Location mismatch.":reason}));
   assert.equal(jobVerdict({...checked, gateRead:"skip", gateVerdicts:gates as TailorView["gateVerdicts"]}).reason,reason);
 });
+
+import DownloadButton from "../src/app/DownloadButton.tsx";
+import { tailorSource } from "./support/tailorSource.ts";
+test("ready screen leads with a PDF download and a quiet Word choice", () => {
+  const page = tailorSource();
+  assert.match(page,/Your CV is ready/);
+  assert.match(page,/CV and cover letter ready/);
+  assert.match(page,/More for this job/);
+  const html = renderToStaticMarkup(createElement(DownloadButton,{label:"Download CV",primary:true,compact:true,onPdf(){},onWord(){}}));
+  assert.match(html,/>Download CV</);
+  assert.match(html,/>Word</);
+});

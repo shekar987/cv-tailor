@@ -54,3 +54,14 @@
 @keyframes jh-scan { to { transform: translateX(210%); } }
 @keyframes jh-land { from { transform:scale(1.45) rotate(-12deg); opacity:0; } 75% { transform:scale(.95) rotate(-5deg); } }
 @keyframes jh-line { from { transform:translateY(8px); opacity:0; } }
+
+.ready h1 { font-size:clamp(36px,5vw,54px); margin-bottom:10px; }
+.ready-status { color:var(--muted); margin:0; }
+.ready .cvDocWrap { margin-top:18px; }
+.ready .cvDoc { border:1px solid var(--border); box-shadow:0 4px 18px #3128130d; }
+.tailor .ready .cvActions .dlBtn--primary { color:var(--bg); background:var(--text); border-color:var(--text); }
+.tailor .ready .cvActions [data-download="word"], .tailor .ready .cvActions [data-applied] {
+  color:var(--text-subtle); background:none; text-decoration:underline; text-underline-offset:4px; border:0; padding-inline:4px; font-weight:500;
+}
+.ready .tailor-more { margin-top:0; }
+.ready .tailor-more > summary { color:var(--text); }

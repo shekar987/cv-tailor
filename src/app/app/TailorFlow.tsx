@@ -55,23 +55,25 @@ export default function TailorFlow() {
         </div>
         <Progress view={view} />
         {!cvLoading && result && (
-          <section hidden={flow.screen !== "ready"} className="results riseIn" ref={resultsRef}>
-            <div className="resultsMain">
-            <ResultContext view={view} />
+          <section hidden={flow.screen !== "ready"} className="tailor-sheet ready" ref={resultsRef}>
+            <h1>Your CV is ready</h1>
+            {result.coverLetter && <p className="ready-status">CV and cover letter ready</p>}
             <RunWarnings view={view} />
-            <Quality view={view} />
-            <Pitch view={view} />
             <Review view={view} />
             <div onBlur={onPreviewBlur} onClick={onPreviewClick} onInput={onPreviewInput}>
               <Document view={view} />
-              {/* The answer bank for the application form (lib/answerBank), from the Eligibility answers. */}
-              <FormAnswers facts={eligibility} />
-              <ProjectTools view={view} />
-              <LetterTools view={view} />
+              <details className="tailor-more" key={view.tailorSessionId}>
+                <summary>More for this job</summary>
+                <LetterTools view={view} />
+                <FormAnswers facts={eligibility} />
+                <ResultContext view={view} />
+                <Quality view={view} />
+                <Pitch view={view} />
+                <ProjectTools view={view} />
+                <ResultChecks view={view} />
+                <Visibility view={view} />
+              </details>
             </div>
-            <ResultChecks view={view} />
-            </div>
-            <Visibility view={view} />
           </section>
         )}
       </div>

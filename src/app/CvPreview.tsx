@@ -130,6 +130,7 @@ type CvPreviewProps = {
   // "I applied. Save to Applications" below the preview, outlined since Chunk 28
   // (Download CV is the filled action: a new user downloads first). Plain values
   // only — the page handles the click on its wrapper ([data-applied]).
+  compact?: boolean;
   appliedLabel?: string;
   appliedDisabled?: boolean;
   appliedTitle?: string;
@@ -170,7 +171,7 @@ export type CvPreviewHandle = {
 };
 
 const CvPreview = React.forwardRef<CvPreviewHandle, CvPreviewProps>(function CvPreview(
-  { data, profile, fileBaseName = "CV", sectionOrder, downloadsDisabled = false, downloadsDisabledReason, targetPages = 2, appliedLabel, appliedDisabled = false, appliedTitle, trackerHref, newJobLabel, pagesNote, pagesWarn = false, formatStyle = "ukji", claimsLeftOut },
+  { data, profile, fileBaseName = "CV", sectionOrder, downloadsDisabled = false, downloadsDisabledReason, targetPages = 2, compact, appliedLabel, appliedDisabled = false, appliedTitle, trackerHref, newJobLabel, pagesNote, pagesWarn = false, formatStyle = "ukji", claimsLeftOut },
   fwdRef
 ) {
   const order = resolveSectionOrder(sectionOrder);
@@ -739,7 +740,7 @@ const CvPreview = React.forwardRef<CvPreviewHandle, CvPreviewProps>(function CvP
   return (
     <div className="cvDocWrap">
       <div className="cvActions">
-        <DownloadButton label="Download CV" primary onPdf={downloadPdf} onWord={downloadWord} busy={busy} disabled={downloadsDisabled} disabledReason={downloadsDisabledReason || "Download isn't available yet"} />
+        <DownloadButton compact={compact} label="Download CV" primary onPdf={downloadPdf} onWord={downloadWord} busy={busy} disabled={downloadsDisabled} disabledReason={downloadsDisabledReason || "Download isn't available yet"} />
         {claimsLeftOut && claimsLeftOut.length > 0 && (
           <span className="cvReadyNote" data-claims-left-out>
             CV ready. {claimsLeftOut.length} unsupported {claimsLeftOut.length === 1 ? "claim" : "claims"} left out.{" "}
@@ -769,7 +770,7 @@ const CvPreview = React.forwardRef<CvPreviewHandle, CvPreviewProps>(function CvP
         )}
       </div>
       {docErr && <StatusText role="alert">{docErr}</StatusText>}
-      <p className="editHint">Click any text to edit it. Your changes are included when you download.</p>
+      {!compact && <p className="editHint">Click any text to edit it. Your changes are included when you download.</p>}
       <div className="cvDoc" ref={ref} contentEditable suppressContentEditableWarning spellCheck={false} onPaste={pastePlainText}>
         {/* A div, not an h1: the page's h1 is the AppHeader's, and the tracker
             renders several of these documents on one page. */}

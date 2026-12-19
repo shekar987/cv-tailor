@@ -4,7 +4,7 @@ import { normalizeFormatStyle } from "@/lib/formatStyles/ids";
 import { type TailorView, STALE_REASON, buildFileBaseName } from "./useTailor";
 
 export default function Document({ view }: { view: TailorView }) {
-  const { claimsHeld, resultSource, runColdOutreachTailor, runFullTailor, appliedChecking, appliedState, appliedId, quality, overOnePage, previewKey, previewRef, cvData, displayProfile, result, onePageTarget, contactBlock, retiredCvReason, staleRun, runSectionOrder } = view;
+  const { claimsHeld, resultSource, runColdOutreachTailor, runFullTailor, appliedChecking, appliedState, appliedId, previewKey, previewRef, cvData, displayProfile, result, onePageTarget, contactBlock, retiredCvReason, staleRun, runSectionOrder } = view;
   if (!result) return null;
   return (<>
               {claimsHeld && (
@@ -21,6 +21,7 @@ export default function Document({ view }: { view: TailorView }) {
                 </p>
               )}
               <CvPreview
+                compact
                 appliedLabel={
                   appliedChecking
                     ? "Checking…"
@@ -30,7 +31,7 @@ export default function Document({ view }: { view: TailorView }) {
                         ? "Saved to Applications ✓"
                         : appliedState === "already"
                           ? "Already in Applications"
-                          : "I applied. Save to Applications"
+                          : "I applied"
                 }
                 appliedDisabled={appliedChecking || appliedState === "saving" || appliedState === "saved" || appliedState === "already"}
                 trackerHref={
@@ -39,14 +40,6 @@ export default function Document({ view }: { view: TailorView }) {
                     : undefined
                 }
                 newJobLabel={appliedState === "saved" || appliedState === "already" ? "Start a new job" : undefined}
-                pagesNote={
-                  quality
-                    ? `About ${quality.pages.pages} ${quality.pages.pages === 1 ? "page" : "pages"} at the download's spacing${
-                        quality.pages.overBudget ? " — over the two-page limit" : overOnePage ? " — over the one page you chose" : ""
-                      }`
-                    : undefined
-                }
-                pagesWarn={!!quality && (overOnePage || quality.pages.overBudget)}
                 key={previewKey}
                 ref={previewRef}
                 data={cvData}
