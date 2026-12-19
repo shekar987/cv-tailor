@@ -13,7 +13,6 @@ type CvData = {
 
 
 import type { Profile } from "@/lib/cvStore";
-import Link from "next/link";
 import DownloadButton from "./DownloadButton";
 import Button from "@/components/ui/Button";
 import StatusText from "@/components/ui/StatusText";
@@ -105,14 +104,6 @@ type CvPreviewProps = {
   // The page target the downloads lay out to: 2 by default, 1 when the user
   // chose a one-page CV on Customize (lib/onePage trimmed the content to fit).
   targetPages?: 1 | 2;
-  // The CV's Right to Work wording, offered beside the downloads as a
-  // copy-to-clipboard block for application forms. The document itself
-  // carries the section only when the Customize switch is on (the page
-  // passes a profile without it otherwise). Empty = no block.
-  rightToWorkForForms?: string;
-  // Eligibility is loaded but the right-to-work answer is not given: the
-  // block asks for it instead of showing nothing.
-  rightToWorkUnset?: boolean;
   // "I applied. Save to Applications" beside Download CV, outlined since Chunk 28
   // (Download CV is the filled action: a new user downloads first). Plain values
   // only — the page handles the click on its wrapper ([data-applied]).
@@ -156,20 +147,10 @@ export type CvPreviewHandle = {
 };
 
 const CvPreview = React.forwardRef<CvPreviewHandle, CvPreviewProps>(function CvPreview(
-  { data, profile, fileBaseName = "CV", sectionOrder, downloadsDisabled = false, downloadsDisabledReason, rightToWorkForForms = "", rightToWorkUnset = false, targetPages = 2, appliedLabel, appliedDisabled = false, appliedTitle, trackerHref, newJobLabel, pagesNote, pagesWarn = false, formatStyle = "ukji", claimsLeftOut },
+  { data, profile, fileBaseName = "CV", sectionOrder, downloadsDisabled = false, downloadsDisabledReason, targetPages = 2, appliedLabel, appliedDisabled = false, appliedTitle, trackerHref, newJobLabel, pagesNote, pagesWarn = false, formatStyle = "ukji", claimsLeftOut },
   fwdRef
 ) {
   const order = resolveSectionOrder(sectionOrder);
-  const [rtwCopied, setRtwCopied] = useState(false);
-  async function copyRightToWork() {
-    try {
-      await navigator.clipboard.writeText(rightToWorkForForms);
-      setRtwCopied(true);
-      window.setTimeout(() => setRtwCopied(false), 2000);
-    } catch {
-      setRtwCopied(false);
-    }
-  }
   // Fallbacks keep it working if profile is missing
   const p = profile || null;
   const name = p?.name || "YOUR NAME";
@@ -780,28 +761,6 @@ const CvPreview = React.forwardRef<CvPreviewHandle, CvPreviewProps>(function CvP
           <span className="cvActionsMeta" data-page-estimate data-warn={pagesWarn ? "" : undefined}>{pagesNote}</span>
         )}
       </div>
-      {!rightToWorkForForms && rightToWorkUnset && (
-        <div className="rtwForms" data-rtw-forms-unset>
-          <div className="rtwFormsBody">
-            <span className="rtwFormsLabel">Right to work — for application forms (not on the CV)</span>
-            <p className="fitEvidence">
-              Answer your right to work and availability under Eligibility on <Link href="/customize">My CV</Link> to get a statement in your
-              own words to paste into forms.
-            </p>
-          </div>
-        </div>
-      )}
-      {rightToWorkForForms && (
-        <div className="rtwForms" data-rtw-forms>
-          <div className="rtwFormsBody">
-            <span className="rtwFormsLabel">Right to work — for application forms (not on the CV)</span>
-            <pre className="rtwFormsText">{rightToWorkForForms}</pre>
-          </div>
-          <Button type="button" variant="secondary" onClick={copyRightToWork} data-rtw-copy>
-            {rtwCopied ? "Copied" : "Copy"}
-          </Button>
-        </div>
-      )}
       {docErr && <StatusText role="alert">{docErr}</StatusText>}
       <p className="editHint">Click any text to edit it. Your changes are included when you download.</p>
       <div className="cvDoc" ref={ref} contentEditable suppressContentEditableWarning spellCheck={false} onPaste={pastePlainText}>

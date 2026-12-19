@@ -45,7 +45,7 @@ import type { SupportReport } from "@/lib/supportCheck";
 import type { RightToWorkReport } from "@/lib/rightToWorkText";
 import type { HeaderLock, ChronologyReport } from "@/lib/bulletIds";
 import { normalizeVariants, pickVariant, leadSkillsNotice, type VariantsConfig, type LeadSkillDrop } from "@/lib/variants";
-import { normalizePreferences, profileForDocument, rightToWorkForForms, pageTargetFor, DEFAULT_PREFERENCES, type Preferences } from "@/lib/preferences";
+import { normalizePreferences, profileForDocument, pageTargetFor, DEFAULT_PREFERENCES, type Preferences } from "@/lib/preferences";
 import { normalizeFormatStyle, SKILLS_SHAPE, STYLE_RULES, FORMAT_STYLE_LABELS, type FormatStyleId } from "@/lib/formatStyles/ids";
 import { checkStyle, summarizeStyleCheck, type StyleCheckItem } from "@/lib/styleCheck";
 import type { MasterCvNote } from "@/lib/stylePass";
@@ -2321,11 +2321,6 @@ export default function Home() {
     });
   }, [profile, result, preferences, eligibility, masterCvText, projectsPool]);
 
-  // The CV's Right to Work wording for the copy block beside the downloads —
-  // the Eligibility statement (lib/rightToWorkText), never the CV's wording,
-  // offered even when off the document; empty until the answer is given.
-  const rtwForForms = useMemo(() => rightToWorkForForms(eligibility), [eligibility]);
-
   // Deterministic quality read (lib/quality) of what is on screen: the page
   // estimate the download layout implies, content repeated across sections,
   // bullets with no evidence, filler words. Never blocks; it says what to fix.
@@ -3319,8 +3314,6 @@ export default function Home() {
                 data={cvData}
                 profile={displayProfile}
                 formatStyle={normalizeFormatStyle(result.formatStyle)}
-                rightToWorkForForms={rtwForForms}
-                rightToWorkUnset={!!eligibility && !rtwForForms}
                 targetPages={onePageTarget}
                 downloadsDisabledReason={claimsHeld ? CLAIMS_CHECK_FAILED : contactBlock || retiredCvReason || (staleRun ? STALE_REASON : undefined)}
                 sectionOrder={runSectionOrder}

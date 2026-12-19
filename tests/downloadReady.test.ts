@@ -51,3 +51,10 @@ test("download is enabled on first render and there is no Fix it button", () => 
   assert.match(listed, /aria-label="Download CV as PDF"/);
   assert.doesNotMatch(listed, /disabled/);
 });
+
+test("CV preview never duplicates Form answers, even for older preview props", () => {
+  for (const legacy of [{ rightToWorkForForms: "Visa wording" }, { rightToWorkUnset: true }]) {
+    const html = renderToStaticMarkup(createElement(CvPreview, { data: {}, ...legacy }));
+    assert.doesNotMatch(html, /data-rtw-forms|data-rtw-copy|Visa wording/);
+  }
+});
