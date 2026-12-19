@@ -2864,7 +2864,7 @@ button.claimChip:focus-visible { outline: none; box-shadow: var(--focus-ring); }
   .appBarActions.open .account-letter { display:none; }
   .appBarActions.open .account-label { display:inline; }
   .appBarActions.open > a.customizeLink, .appBarActions.open .appBarInitial, .appBarActions.open .appBarMore > button {
-    width:100%; height:auto; min-height:44px; display:flex; justify-content:flex-start;
+    margin-left:0; width:100%; height:auto; min-height:44px; display:flex; justify-content:flex-start;
     padding:var(--space-2) var(--space-3); border:0; border-top:1px solid var(--border-card);
     border-radius:0; background:transparent; color:var(--text-subtle); font:inherit; font-size:var(--text-sm); font-weight:500; align-items:center;
   }
