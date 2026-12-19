@@ -5,6 +5,8 @@ import TailorGamePopup from "../TailorGamePopup";
 import AppHeader from "@/components/ui/AppHeader";
 
 import { useTailor, JobQueryPrefill } from "./useTailor";
+import Checking from "./Checking";
+import { useScreens } from "./useScreens";
 import Setup from "./Setup";
 import JobFields from "./JobFields";
 import RunOptions from "./RunOptions";
@@ -25,6 +27,7 @@ import Research from "./Research";
 
 export default function TailorFlow() {
   const view = useTailor();
+  const flow = useScreens(view);
   const { workspaceReady, cvLoading, setupReadFailed, handleImport, result, resultsRef, onPreviewBlur, onPreviewClick, onPreviewInput, eligibility, gameRun, closeGame, confirmDialog } = view;
   return (
     <main className="page">
@@ -33,7 +36,8 @@ export default function TailorFlow() {
           <JobQueryPrefill ready={workspaceReady && !cvLoading && !setupReadFailed} onJob={(url) => { void handleImport(url); }} />
         </Suspense>
         <AppHeader />
-        <JobFields view={view} />
+        <div hidden={flow.screen !== "job"}>
+          <JobFields view={view} check={flow.check} />
         <details className="tailor-more">
           <summary>More</summary>
           <Setup view={view} />
@@ -41,10 +45,17 @@ export default function TailorFlow() {
           <RunErrors view={view} />
           <Research view={view} />
         </details>
-        <JobChecks view={view} />
+        </div>
+        <div hidden={flow.screen !== "check"}>
+          <Checking {...flow} />
+          <details className="tailor-more">
+            <summary>More</summary>
+            <JobChecks view={view} />
+          </details>
+        </div>
         <Progress view={view} />
         {!cvLoading && result && (
-          <section className="results riseIn" ref={resultsRef}>
+          <section hidden={flow.screen !== "ready"} className="results riseIn" ref={resultsRef}>
             <div className="resultsMain">
             <ResultContext view={view} />
             <RunWarnings view={view} />

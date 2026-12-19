@@ -15,3 +15,20 @@ test("Which job has one input, one action and the free balance", () => {
   assert.equal(html.match(/<button/g)?.length, 1);
   assert.doesNotMatch(html, /pre-check|provider|application forms|research|keyword|game/i);
 });
+
+import Checking, { jobVerdict } from "../src/app/app/Checking.tsx";
+const checked = { ...view, gateVerdicts: [], gateRead: "apply", gateExtras: { evidence: { items: ["Python","SQL","React","AWS","Java"].map((term,i)=>({term, evidence:i ? null : "Used Python."})) } } } as unknown as TailorView;
+const checking = (v: TailorView) => renderToStaticMarkup(createElement(Checking, { receipt:jobVerdict(v), choose:()=>{}, proceed:()=>{} }));
+test("check prints four requirements, evidence, and choices only for Skip", () => {
+  const html = checking(checked);
+  assert.match(html, /Checking the job/);
+  assert.match(html, /Apply/);
+  assert.match(html, /Used Python/);
+  assert.match(html, /Not in your CV yet/);
+  assert.match(html, /AWS/);
+  assert.doesNotMatch(html, /Java|Make it anyway|Download|score|game/i);
+  assert.match(checking({...checked, gateRead:"long_shot"}), /Stretch/);
+  const skip = checking({...checked, gateRead:"skip"});
+  assert.match(skip, /Choose another job/);
+  assert.match(skip, /Make it anyway/);
+});

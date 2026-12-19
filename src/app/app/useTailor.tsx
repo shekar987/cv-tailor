@@ -1181,6 +1181,7 @@ export function useTailor() {
           evidence: data.evidence && typeof data.evidence === "object" && Array.isArray(data.evidence.items) ? (data.evidence as EvidenceMap) : null,
           gapCheck: normalizeGapCheck(data.gapCheck),
         });
+        return true;
       }
     } catch {
       setGateError("Couldn't reach the server for the keyword check. You can still tailor without it.");
@@ -1469,13 +1470,13 @@ export function useTailor() {
   // Every path that spends a credit on a JD comes through here: a posting the
   // triage reads as Skip asks first, with the phrases it was read from.
   // In Smart Match mode the same button builds the CV from the user's own lines.
-  async function runFullTailor() {
+  async function runFullTailor(confirmed = false) {
     if (smartMode) {
       await runSmartMatch();
       return null;
     }
     if (
-      shownTriage?.verdict === "skip" &&
+      !confirmed && shownTriage?.verdict === "skip" &&
       !(await confirm({
         title: "Tailor anyway?",
         message: `This job may not suit you: ${shownTriage.reasons.join("; ")}. Tailor anyway?`,
@@ -2418,6 +2419,7 @@ export function useTailor() {
   return {
     setError,
     setGateError,
+    startNewJob,
     omittedCount,
     cvLoading,
     setupReadFailed,

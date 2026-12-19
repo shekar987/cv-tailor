@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { TailorView } from "./useTailor";
 
-export default function JobFields({ view }: { view: TailorView }) {
+export default function JobFields({ view, check }: { view: TailorView; check?: () => void }) {
   const { jobDescription, usage, masterCvText, cvLoading, contactBlock, error, gateError, importError } = view;
   const [pending, setPending] = useState(false);
   const [short, setShort] = useState(false);
@@ -15,8 +15,8 @@ export default function JobFields({ view }: { view: TailorView }) {
   useEffect(() => {
     if (!pending) return;
     setPending(false);
-    void view.handlePreCheck();
-  }, [pending, view]);
+    check?.();
+  }, [pending, check]);
 
   async function submit() {
     if (busy || profile) return;

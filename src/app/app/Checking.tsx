@@ -1,0 +1,40 @@
+import type { TailorView } from "./useTailor";
+
+export function jobVerdict(view: TailorView) {
+  const { gateRead, gateVerdicts, gateExtras, shownTriage } = view;
+  const skip = gateRead === "skip" || shownTriage?.verdict === "skip" || view.companyBlocks;
+  const stretch = gateRead === "long_shot" || shownTriage?.verdict === "review" || view.seniorityBlocks || view.gapBlocks;
+  const stamp = skip ? "Skip" : stretch ? "Stretch" : "Apply";
+  const reason = gateVerdicts.find(g => g.verdict === (skip ? "hard" : "soft"))?.reason ||
+    shownTriage?.reasons[0] || (view.seniorityBlocks && gateExtras?.seniority?.reason) ||
+    (skip ? "Check the job requirements before applying." : stretch ? "Your CV may not cover every requirement." : "No obvious barriers found.");
+  return { stamp, reason: reason.split(/(?<=[.!?])\s/)[0], items: gateExtras?.evidence?.items.slice(0, 4) ?? [] };
+}
+
+export default function Checking({ receipt, choose, proceed, busy }: {
+  receipt: ReturnType<typeof jobVerdict> | null;
+  choose: () => void;
+  proceed: () => void;
+  busy?: boolean;
+}) {
+  return (
+    <section className="tailor-sheet check-job" aria-live="polite">
+      <h1>Checking the job</h1>
+      {!receipt ? <div className="checking-line" role="progressbar" aria-label="Checking" /> : <>
+        <div className="job-verdict">
+          <strong data-stamp={receipt.stamp}>{receipt.stamp}</strong>
+          <p>{receipt.reason}</p>
+        </div>
+        {receipt.stamp === "Skip" && !busy && <div className="tailor-row">
+          <button className="tailor-primary" onClick={choose}>Choose another job</button>
+          <button className="inlineLink" onClick={proceed}>Make it anyway</button>
+        </div>}
+        <ul>{receipt.items.map(({term, evidence},i) => (
+          <li key={i} style={{ animationDelay: (i + 1) * 180 + "ms" }}>
+            <strong>{term}</strong><span>{evidence || "Not in your CV yet"}</span>
+          </li>
+        ))}</ul>
+      </>}
+    </section>
+  );
+}
