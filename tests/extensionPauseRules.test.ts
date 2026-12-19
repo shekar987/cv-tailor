@@ -59,3 +59,12 @@ test("empty string does not pause", () => {
 test("matchSensitiveQuestion returns null for safe label", () => {
   assert.equal(matchSensitiveQuestion("Phone Number"), null);
 });
+
+test("time-limited sponsorship stays blank even with a previously saved answer", async () => {
+  const { answer, normal } = await import("../extension/src/lib/questions.ts");
+  const facts = { rightToWork: { status: "time_limited" }, availability: { status: "unknown", from: null }, canWorkFullTime: "unknown" } as const;
+  for (const label of ["Do you need UK visa sponsorship to start?", "Will you need UK visa sponsorship now or in the future?", "Do you require sponsorship?", "Will you need it now or in the future?"]) {
+    assert.equal(answer(label, {}, facts), null);
+    assert.equal(answer(label, { [normal(label)]: "No" }, facts), null);
+  }
+});

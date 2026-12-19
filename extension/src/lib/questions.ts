@@ -25,14 +25,16 @@ export function sensitive(label: string) {
 }
 export function answer(label: string, saved: Record<string, string>, facts?: AnswerFacts) {
   if (manual(label)) return null;
+  const match = answerFor(label, facts);
+  // A previous answer cannot override a time-limited sponsorship warning.
+  if (match.note || (facts?.rightToWork.status === "time_limited" && /\bsponsor(?:ship|ed|ing|s)?\b/i.test(label))) return null;
   const key = normal(label);
   if (Object.hasOwn(saved, key) && saved[key]) return saved[key];
   if (diversity(label)) return saved["@diversity"] === "Prefer not to say" ? saved["@diversity"] : null;
-  const match = answerFor(label, facts);
-  if (!facts || match.note || match.blocked || /\b(not|without|outside|except|no longer)\b/i.test(label))
+  if (!facts || match.blocked || /\b(not|without|outside|except|no longer)\b/i.test(label))
     return null;
   if (
-    ["right_to_work", "sponsorship", "visa_details"].includes(match.key ?? "") &&
+    ["right_to_work", "sponsorship", "sponsorship_future", "visa_details"].includes(match.key ?? "") &&
     !/\b(uk|united kingdom)\b/i.test(label)
   )
     return null;
