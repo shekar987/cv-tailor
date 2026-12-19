@@ -17,7 +17,7 @@ import { findDuplicateApplication, sendConfirmReasons, statusLabel } from "@/lib
 import { createClient } from "@/lib/supabase/client";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import CvPreview, { applyPreviewPolish, type CvPreviewHandle } from "../CvPreview";
+import CvPreview, { applyPreviewPolish, removeSummarySentence, type CvPreviewHandle } from "../CvPreview";
 import FormAnswers from "../FormAnswers";
 import LocalTailorPanel from "../LocalTailorPanel";
 import TriageBadge from "../TriageBadge";
@@ -29,7 +29,7 @@ import { gameForTailorCount, nextTailorCount } from "@/lib/games/pick";
 import type { GameKind } from "@/lib/games/core";
 import { matchAtsKeywords, tailoredSectionsText, type AtsMatchResult } from "@/lib/atsMatch";
 import { checkContact, contactBlockMessage } from "@/lib/contactCheck";
-import { factGuardNotices, factGuardItemKey, normalizeFactGuard, type FactGuardReport } from "@/lib/factGuard";
+import { summarySentenceRange, factGuardNotices, factGuardItemKey, normalizeFactGuard, type FactGuardReport } from "@/lib/factGuard";
 import { confirmSkill, jobTerms, supported } from "@/lib/tailorSupport";
 import { skillKey, normalizeClaims, checkClaims, seedClaimsFromCv, type ClaimsRegistry, type ClaimCheck } from "@/lib/claims";
 import { qualityReport, type QualityReport } from "@/lib/quality";
@@ -3247,11 +3247,32 @@ export default function Home() {
                             type="button"
                             className="inlineLink"
                             onClick={() => setFactGuardOk((ok) => [...ok, `${factGuardRun}|${factGuardItemKey(notice.kind, item)}`])}
-                            aria-label={`OK: ${item}`}
+                            aria-label={`${notice.kind === "liftedPhrases" ? "Keep" : "OK"}: ${item}`}
                             data-fact-guard-ok
                           >
-                            OK
+                            {notice.kind === "liftedPhrases" ? "Keep" : "OK"}
                           </button>
+                          {notice.kind === "liftedPhrases" && (
+                            <button
+                              type="button"
+                              className="inlineLink"
+                              aria-label={`Remove: ${item}`}
+                              onClick={() => {
+                                const root = previewRef.current?.getRoot();
+                                if (!root) return;
+                                removeSummarySentence(root, item);
+                                const remaining = Array.from(root.querySelectorAll('[data-polish="summary"]'));
+                                const resolved = notice.items.filter(phrase =>
+                                  !remaining.some(p => summarySentenceRange(p.textContent ?? "", phrase))
+                                );
+                                setFactGuardOk(ok => [...ok, ...resolved.map(phrase =>
+                                  `${factGuardRun}|${factGuardItemKey(notice.kind, phrase)}`
+                                )]);
+                              }}
+                            >
+                              Remove
+                            </button>
+                          )}
                         </li>
                       ))}
                     </ul>

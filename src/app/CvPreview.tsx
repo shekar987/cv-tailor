@@ -24,6 +24,7 @@ import { pastePlainText } from "@/lib/pastePlainText";
 import { parseBoldSegments, stripBoldMarkers } from "@/lib/markdownText";
 import { linkParts, displayUrl } from "@/lib/projectLinks";
 import type { PolishedLine } from "@/lib/browserAi/polish";
+import { summarySentenceRange } from "@/lib/factGuard";
 import { cleanTagline } from "@/lib/profile";
 import { ensureHttps } from "@/lib/cvDocument";
 import { RENDER_OPTIONS, normalizeFormatStyle, type FormatStyleId } from "@/lib/formatStyles/ids";
@@ -43,6 +44,28 @@ function renderInline(text: string): React.ReactNode {
   return segments.map((s, i) =>
     s.bold ? <strong key={i}>{s.text}</strong> : <React.Fragment key={i}>{s.text}</React.Fragment>
   );
+}
+
+export function removeSummarySentence(root: HTMLElement, phrase: string) {
+  for (const paragraph of root.querySelectorAll('[data-polish="summary"]')) {
+    const span = summarySentenceRange(paragraph.textContent ?? "", phrase);
+    if (!span) continue;
+    const walker = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    let offset = 0;
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      const next = offset + (node.textContent?.length ?? 0);
+      if (offset <= span.start && span.start < next) range.setStart(node, span.start - offset);
+      if (span.end <= next) {
+        range.setEnd(node, span.end - offset);
+        range.deleteContents();
+        if (!paragraph.textContent?.trim()) paragraph.remove();
+        root.dispatchEvent(new Event("input", { bubbles: true }));
+        return;
+      }
+      offset = next;
+    }
+  }
 }
 
 export function applyPreviewPolish(root: HTMLElement | null | undefined, lines: readonly PolishedLine[]) {
@@ -501,7 +524,7 @@ const CvPreview = React.forwardRef<CvPreviewHandle, CvPreviewProps>(function CvP
     const domName = (div.querySelector(".cvName")?.textContent || "").trim();
     const domTagline = (div.querySelector("p.cvTagline")?.textContent || "").trim();
 
-    const summary = readText("professional summary") || data.summary || "";
+    const summary = headingIdx("professional summary") >= 0 ? readText("professional summary") : data.summary ?? "";
     const skills = readText("skills") || data.skills || "";
     const experience = readExperience() || data.experience || "";
 

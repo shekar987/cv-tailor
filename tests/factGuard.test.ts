@@ -63,7 +63,7 @@ test("factGuardNotices: one line per non-empty list, lifted phrases first; a cle
   const report = { degrees: ["BSc → BTech"], droppedTools: ["Kafka", "Azure"], roleStatus: [], roleStatusCheck: [], liftedPhrases: ["live translation ai"] };
   const notices = factGuardNotices(report);
   assert.deepEqual(notices.map((n) => n.kind), ["liftedPhrases", "droppedTools", "degrees"]);
-  assert.equal(notices[0].label, "Summary lines copied from the job description. Check they are true:");
+  assert.equal(notices[0].label, "Wording taken from the job advert. Is it true for you?");
   assert.equal(notices[1].label, FACT_GUARD_LABELS.droppedTools);
   assert.deepEqual(notices[1].items, ["Kafka", "Azure"]);
   assert.deepEqual(factGuardNotices({ degrees: [], droppedTools: [], liftedPhrases: [], roleStatus: [], roleStatusCheck: [] }), [], "a clean tailor: no notice");
@@ -193,4 +193,19 @@ test("an unbacked tool that is a line's only item takes the line with it, and is
   const r = dropUnbackedTools("Technical Tools: JavaScript, Java, Python\nLanguages: Java\nTesting: Jest", "Python JavaScript Jest");
   assert.equal(r.text, "Technical Tools: JavaScript, Python\nTesting: Jest");
   assert.deepEqual(r.dropped, ["Java"]);
+});
+
+test("Remove targets one live summary sentence, preserving nearby edits and repeated wording", async () => {
+  const { summarySentenceRange } = await import("../src/lib/factGuard.ts");
+  const text = "Edited at North Ltd. since 2022. Built Live, Translation AI tools! Kept live translation AI.";
+  const span = summarySentenceRange(text, "live translation ai");
+  assert.ok(span);
+  assert.equal(text.slice(0, span.start) + text.slice(span.end), "Edited at North Ltd. since 2022. Kept live translation AI.");
+  const lower = "my edit. Live translation AI. another edit.";
+  const middle = summarySentenceRange(lower, "live translation ai");
+  assert.ok(middle);
+  assert.equal(lower.slice(0, middle.start) + lower.slice(middle.end), "my edit. another edit.");
+  assert.equal(summarySentenceRange("Already edited out.", "live translation ai"), null);
+  assert.equal(summarySentenceRange("Built fast systems.", "fast system"), null);
+  assert.deepEqual(summarySentenceRange("My live translation AI.", "live translation ai"), { start: 0, end: 23 });
 });
