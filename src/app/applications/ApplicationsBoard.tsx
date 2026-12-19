@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useMemo, useRef } from "react";
+import ApplicationTools from "./ApplicationTools";
 import AllApplications, { useApplicationList } from "./AllApplications";
 import NeedsYou from "./NeedsYou";
 import { needsYou, type Need } from "@/lib/needsYou";
@@ -735,7 +736,8 @@ export default function ApplicationsBoard() {
         const body = await res.json().catch(() => ({}));
         if (cancelled) return;
         if (!res.ok) {
-          setEventsError(res.status === 401 ? "" : "Couldn't load your next steps, so each application shows its saved status.");
+          if (res.status === 401) setSessionExpired(true);
+          setEventsError(res.status === 401 ? SESSION_EXPIRED : "Couldn't load your next steps, so each application shows its saved status.");
           return;
         }
         setEvents((body.events ?? []) as PlanEvent[]);
@@ -1682,12 +1684,37 @@ export default function ApplicationsBoard() {
   }
 
   // The radar's Open: the row, in a view that holds it, with the panel that sets its date.
+  function revealTable() {
+    list.reveal();
+    requestAnimationFrame(() => document.getElementById("all-applications")?.scrollIntoView());
+  }
+
+  function openView(view: "wins" | "closed") {
+    setWins(view === "wins");
+    if (view === "closed") setTab("closed");
+    setTabPicked(true);
+    setAttention(null);
+    setQuery("");
+    setPeriodFilter("all");
+    setStyleFilter("all");
+    setSpreadsheet(false);
+    setPanel(null);
+    revealTable();
+  }
+
   function openNeed(item: Need) {
     const row = rows.find(r => r.id === item.id);
     if (!row) return;
     const event = events.find(e => e.id === item.eventId);
     if (event) {
       setEventForm({type: "edit", event, application: row});
+      return;
+    }
+    showRow(row, item.stamp === "DEADLINE" ? "edit" : "notes");
+  }
+
+  function showRow(row: Application, kind: "edit" | "notes") {
+    if (!row) {
       return;
     }
     setAttention(null);
@@ -1697,7 +1724,7 @@ export default function ApplicationsBoard() {
     setPeriodFilter("all");
     setStyleFilter("all");
     list.reveal();
-    const kind = item.stamp === "DEADLINE" ? "edit" : "notes";
+
     if (panel?.id !== row.id || panel.kind !== kind) togglePanel(row, kind);
     requestAnimationFrame(() => document.getElementById("status-" + row.id)?.closest("tr")?.scrollIntoView({block:"start"}));
   }
@@ -2692,7 +2719,7 @@ export default function ApplicationsBoard() {
   const reopenRows = rows.filter(isAsking);
   // The "Just saved" line's row, once the rows hold it.
   const savedRow = justSaved ? rows.find((r) => r.id === justSaved.id) ?? null : null;
-  const tabs: (TabChoice | "wins")[] = [...visibleTabs(counts, tabNow === "all" ? null : tabNow), ...(spreadsheet ? (["all"] as const) : []), "wins"];
+  const tabs: (TabChoice | "wins")[] = [...visibleTabs(counts, tabNow === "all" ? null : tabNow), ...(spreadsheet ? (["all"] as const) : [])];
   const winsOpen = wins && !attention && !searchTerm;
   // The Screening and Interview tabs are pages of their own: their title, their summary, Live and Closed.
   const stageTabNow: StageTab | null = !winsOpen && !attention && !searchTerm && !sheetMode && (tabNow === "screening" || tabNow === "interview") ? tabNow : null;
@@ -2717,7 +2744,7 @@ export default function ApplicationsBoard() {
   );
   const outcomeBtn = hasRows && (
     <Button ref={outcomeButton} variant="secondary" onClick={() => setOutcomeOpen((o) => !o)} disabled={sessionExpired} aria-expanded={outcomeOpen} data-apps-outcome>
-      Log outcome
+      Log an outcome
     </Button>
   );
   const addBtn = <Button onClick={startNewRow} disabled={newRow !== null || sessionExpired} data-apps-add>Add application</Button>;
@@ -2805,7 +2832,7 @@ export default function ApplicationsBoard() {
       </div>
     </>
   );
-  const appsBar = hasRows && <ApplicationsBar {...{phone, stageTabsEl, searchEl, filterEls, exportBtn, cleanupBtn}} />;
+  const appsBar = hasRows && <ApplicationsBar {...{phone, stageTabsEl, searchEl, filterEls}} />;
   // "Today (n)" (lib/todaySection): the red strip and the cards in one section. The strip counts
   // what is due across every row, so like the cards it waits for the full list: a count from the
   // first page alone would understate it.
@@ -2852,44 +2879,6 @@ export default function ApplicationsBoard() {
     <main className="page">
       <div className="container appsContainer">
         <ApplicationsHeading>{hasRows && addBtn}</ApplicationsHeading>
-        {fullLoaded && <NeedsYou items={needs} onOpen={openNeed} />}
-        <details>
-          <summary>More</summary>
-          {stageTabNow ? <span data-stage-summary>{stageSummary(rows, stageTabNow, counts[stageTabNow]).text}</span> : summary}
-          {outcomeBtn}{!phone && exportBtn}{!phone && cleanupBtn}
-        </details>
-
-        {daily && (
-          <DailyTargetsStrip
-            daily={daily}
-            logging={outreachLogging}
-            onLog={(kind) => {
-              setOutreachLogging(kind);
-              void fetch("/api/outreach-log", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ kind, logged_by: "you" }),
-              })
-                .then(async (res) => {
-                  const data = await res.json().catch(() => ({}));
-                  if (!res.ok) {
-                    setNotice(typeof data.error === "string" ? data.error : "Could not log that.");
-                    return;
-                  }
-                  setServerCounts((current) => {
-                    if (!current?.daily) return current;
-                    const next = { ...current.daily };
-                    if (kind === "linkedin_invite") next.linkedin_invites_today = (next.linkedin_invites_today ?? 0) + 1;
-                    else next.linkedin_dms_today = (next.linkedin_dms_today ?? 0) + 1;
-                    return { ...current, daily: next };
-                  });
-                  setNotice(kind === "linkedin_invite" ? "LinkedIn invite logged." : "LinkedIn DM logged.");
-                })
-                .catch(() => setNotice("Could not log that."))
-                .finally(() => setOutreachLogging(null));
-            }}
-          />
-        )}
 
         {/* Right under the title, so it is on screen on a phone too. Matching needs every row. */}
         {outcomeOpen && hasRows && (
@@ -2916,6 +2905,9 @@ export default function ApplicationsBoard() {
           />
         )}
 
+        {sessionExpired && !pageError && !actionError && <p role="alert" className="keyError">
+          {SESSION_EXPIRED} <Link href="/auth/login?next=/applications">Sign in</Link>
+        </p>}
         {pageError && (
           <p role="alert" className="keyError">
             {pageError}
@@ -2928,27 +2920,7 @@ export default function ApplicationsBoard() {
           </p>
         )}
 
-        {/* Interviews & deadlines (Chunk JH-1): at the very top, always visible, reading events
-            so a booked interview is never missing even when its row is at the wrong stage. It
-            needs every row, so it waits for the full list like the radar below it. */}
-        {hasRows && (
-          <InterviewsPanel
-            items={fullLoaded ? upcoming : []}
-            busyId={movingEvent}
-            onMove={(item) => void moveToStage(item)}
-            onStatusChange={(eventId, status) => {
-              void trackedFetch("/api/events", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: eventId, status }) }).then(() => {
-                setStageRefresh((n) => n + 1);
-              });
-            }}
-            onReschedule={(item) => {
-              const ev = events.find((e) => e.id === item.event_id);
-              const row = rows.find((r) => r.id === item.application_id);
-              if (ev && row) setEventForm({ type: "edit", event: ev, application: row });
-            }}
-          />
-        )}
-        {todaySection}
+
 
         {/* The application /app saved last (lib/justSaved), its CV and letter one click away.
             Gone once the full list says the row no longer exists. */}
@@ -3071,6 +3043,7 @@ export default function ApplicationsBoard() {
           <EmptyApplications />
         )}
 
+        {fullLoaded && <NeedsYou items={needs} onOpen={openNeed} />}
         {(hasRows || newRow) && <AllApplications total={fullLoaded ? rows.length : serverCounts?.total ?? rows.length}
           open={list.open} toggle={list.toggle}>
         {appsBar}
@@ -3106,7 +3079,7 @@ export default function ApplicationsBoard() {
         )}
 
         {winsOpen ? (
-          <div id="appsPanelRegion" role="tabpanel" aria-labelledby="stage-tab-wins">
+          <div id="appsPanelRegion" role="tabpanel" aria-label="Wins">
             <WinsView rows={rows} showStyle={isOwner} />
           </div>
         ) : !sheetMode ? (
@@ -3574,16 +3547,86 @@ export default function ApplicationsBoard() {
                 <button type="button" className="appsActionBtn" onClick={() => goToPage(sheet.page + 1)} disabled={sheet.page === sheet.pages}>Next →</button>
               </nav>
             )}
-            <SheetToggle spreadsheet={spreadsheet} onToggle={() => {
-              if (spreadsheet && tabNow === "all") setTab(null);
-              setSpreadsheet(v => !v);
-              setPanel(null);
-            }} />
+
           </div>
         )}
 
         </AllApplications>}
+        {hasRows && <ApplicationTools>
+          <div className="toolButtons">
+            {outcomeBtn}
+            <button className="linkBtn" onClick={() => openView("wins")}>Wins</button>
+            <button className="linkBtn" onClick={() => openView("closed")}>Closed jobs</button>
+            <label>Company rules
+              <select value="" onChange={e => {
+                const row = rows.find(r => r.id === e.target.value);
+                if (row) showRow(row, "notes");
+              }}>
+                <option value="" disabled>Choose application</option>
+                {rows.map(row => <option key={row.id} value={row.id}>{row.company_name} · {row.role}</option>)}
+              </select>
+            </label>
+            {cleanupBtn}{exportBtn}
+            <SheetToggle spreadsheet={spreadsheet} onToggle={() => {
+              if (spreadsheet && tabNow === "all") setTab(null);
+              setWins(false);
+              setSpreadsheet(v => !v);
+              setPanel(null);
+              revealTable();
+            }} />
+          </div>
+          {stageTabNow ? <span data-stage-summary>{stageSummary(rows, stageTabNow, counts[stageTabNow]).text}</span> : summary}
+        {daily && (
+          <DailyTargetsStrip
+            daily={daily}
+            logging={outreachLogging}
+            onLog={(kind) => {
+              setOutreachLogging(kind);
+              void fetch("/api/outreach-log", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ kind, logged_by: "you" }),
+              })
+                .then(async (res) => {
+                  const data = await res.json().catch(() => ({}));
+                  if (!res.ok) {
+                    setNotice(typeof data.error === "string" ? data.error : "Could not log that.");
+                    return;
+                  }
+                  setServerCounts((current) => {
+                    if (!current?.daily) return current;
+                    const next = { ...current.daily };
+                    if (kind === "linkedin_invite") next.linkedin_invites_today = (next.linkedin_invites_today ?? 0) + 1;
+                    else next.linkedin_dms_today = (next.linkedin_dms_today ?? 0) + 1;
+                    return { ...current, daily: next };
+                  });
+                  setNotice(kind === "linkedin_invite" ? "LinkedIn invite logged." : "LinkedIn DM logged.");
+                })
+                .catch(() => setNotice("Could not log that."))
+                .finally(() => setOutreachLogging(null));
+            }}
+          />
+        )}
+        {hasRows && (
+          <InterviewsPanel
+            items={fullLoaded ? upcoming : []}
+            busyId={movingEvent}
+            onMove={(item) => void moveToStage(item)}
+            onStatusChange={(eventId, status) => {
+              void trackedFetch("/api/events", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: eventId, status }) }).then(() => {
+                setStageRefresh((n) => n + 1);
+              });
+            }}
+            onReschedule={(item) => {
+              const ev = events.find((e) => e.id === item.event_id);
+              const row = rows.find((r) => r.id === item.application_id);
+              if (ev && row) setEventForm({ type: "edit", event: ev, application: row });
+            }}
+          />
+        )}
+        {todaySection}
         <ApplicationInsights {...{insights, scoreOutcome, insightsNote, lanes, withoutCv, withoutJd, isOwner}} />
+        </ApplicationTools>}
       </div>
 
       {eventForm && (

@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
-export default function ApplicationsBar({phone, stageTabsEl, searchEl, filterEls, exportBtn, cleanupBtn}: {
-  phone: boolean; stageTabsEl: ReactNode; searchEl: ReactNode; filterEls: ReactNode; exportBtn: ReactNode; cleanupBtn: ReactNode;
+export default function ApplicationsBar({phone, stageTabsEl, searchEl, filterEls}: {
+  phone: boolean; stageTabsEl: ReactNode; searchEl: ReactNode; filterEls: ReactNode;
 }) {
   return phone ? (
     <div className="appsBar appsBar--phone" data-apps-bar="phone">
@@ -9,8 +9,6 @@ export default function ApplicationsBar({phone, stageTabsEl, searchEl, filterEls
       {stageTabsEl}
       <div className="appsTools appsTools--more">
         {filterEls}
-        {exportBtn}
-        {cleanupBtn}
       </div>
     </div>
   ) : (
