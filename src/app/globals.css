@@ -2863,10 +2863,10 @@ button.claimChip:focus-visible { outline: none; box-shadow: var(--focus-ring); }
   .appBarActions.open .appBarAccount { display:block; }
   .appBarActions.open .account-letter { display:none; }
   .appBarActions.open .account-label { display:inline; }
-  .appBarActions.open .appBarInitial, .appBarActions.open .appBarMore > button {
+  .appBarActions.open > a.customizeLink, .appBarActions.open .appBarInitial, .appBarActions.open .appBarMore > button {
     width:100%; height:auto; min-height:44px; display:flex; justify-content:flex-start;
     padding:var(--space-2) var(--space-3); border:0; border-top:1px solid var(--border-card);
-    border-radius:0; background:transparent; color:var(--text-subtle); font:inherit; font-size:var(--text-sm);
+    border-radius:0; background:transparent; color:var(--text-subtle); font:inherit; font-size:var(--text-sm); font-weight:500; align-items:center;
   }
   .appBarActions.open button[aria-haspopup]::after { content:"+"; margin-left:auto; }
   .appBarActions.open button[aria-expanded="true"]::after { content:"−"; }
