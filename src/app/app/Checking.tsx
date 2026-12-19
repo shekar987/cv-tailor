@@ -24,9 +24,10 @@ export function jobVerdict(view: TailorView) {
   const stretch = gateRead === "long_shot" || shownTriage?.verdict === "review" || view.seniorityBlocks || view.gapBlocks;
   const stamp = skip ? "Skip" : stretch ? "Stretch" : "Apply";
   const sponsorship = gateVerdicts.find(g => g.gate.category === "sponsorship" && g.verdict === "hard");
+  const match = gateExtras.evidence?.items.find(item => item.evidence?.trim());
   const reason = sponsorship?.reason || gateVerdicts.find(g => g.verdict === (skip ? "hard" : "soft"))?.reason ||
-    shownTriage?.reasons[0] || (view.seniorityBlocks && gateExtras?.seniority?.reason) ||
-    (skip ? "Check the job requirements before applying." : stretch ? "Your CV may not cover every requirement." : "No obvious barriers found.");
+    ((skip || stretch) && shownTriage?.reasons[0]) || (view.seniorityBlocks && gateExtras?.seniority?.reason) ||
+    (skip ? "Check the job requirements before applying." : stretch ? "Your CV may not cover every requirement." : match ? `Your CV shows ${match.term}.` : "We found nothing in this advert that rules you out.");
   return { stamp, reason: reason.split(/(?<=[.!?])\s/)[0], items: gateExtras?.evidence?.items.slice(0, 4) ?? [] };
 }
 

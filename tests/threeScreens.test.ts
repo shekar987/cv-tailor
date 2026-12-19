@@ -17,7 +17,7 @@ test("Which job has one input, one action and the free balance", () => {
 });
 
 import Checking, { jobVerdict } from "../src/app/app/Checking.tsx";
-const checked = { ...view, gateVerdicts: [], gateRead: "apply", gateExtras: { evidence: { items: ["Python","SQL","React","AWS","Java"].map((term,i)=>({term, evidence:i ? null : "Used Python."})) } } } as unknown as TailorView;
+const checked = { ...view, gateVerdicts: [], gateRead: "apply", jobDescription:"Python role", gateExtras: { companyHits:{jd:"Python role", hits:[]}, evidence: { items: ["Python","SQL","React","AWS","Java"].map((term,i)=>({term, evidence:i ? null : "Used Python."})) } } } as unknown as TailorView;
 const checking = (v: TailorView) => renderToStaticMarkup(createElement(Checking, { receipt:jobVerdict(v), choose:()=>{}, proceed:()=>{} }));
 test("check prints four requirements, evidence, and choices only for Skip", () => {
   const html = checking(checked);
@@ -36,7 +36,7 @@ test("check prints four requirements, evidence, and choices only for Skip", () =
 test("the existing sponsorship reason takes priority over other failures", () => {
   const reason = "This role won't sponsor a visa and your profile says you need sponsorship.";
   const gates = ["location","sponsorship"].map(category=>({gate:{category}, verdict:"hard",reason:category==="location"?"Location mismatch.":reason}));
-  assert.equal(jobVerdict({...checked, gateRead:"skip", gateVerdicts:gates as TailorView["gateVerdicts"]}).reason,reason);
+  assert.equal(jobVerdict({...checked, gateRead:"skip", gateVerdicts:gates as TailorView["gateVerdicts"]})?.reason,reason);
 });
 
 import DownloadButton from "../src/app/DownloadButton.tsx";
@@ -87,4 +87,24 @@ test("a missing CV offers a single setup link; a missing score does not compete 
   assert.match(html,/href="\/start"/);
   assert.equal(html.match(/<a /g)?.length,1);
   assert.doesNotMatch(readFileSync(new URL("../src/app/app/RunWarnings.tsx",import.meta.url),"utf8"),/partialIssues.join/);
+});
+
+import { checkOutcome, unchecked, autoContinue } from "../src/app/app/Checking.tsx";
+
+test("technical failures continue to CV without a stamp", () => {
+  for (const status of [0, 503, 200]) assert.equal(checkOutcome(status, {}), "continue");
+  assert.equal(autoContinue(unchecked), true);
+  const html = renderToStaticMarkup(createElement(Checking,{receipt:unchecked,choose(){},proceed(){}}));
+  assert.match(html,/Making your CV anyway/);
+  assert.doesNotMatch(html,/data-stamp|Apply|Stretch|Skip/);
+});
+test("limits and invalid inputs stop", () => {
+  for (const status of [400,401,413,429]) assert.equal(checkOutcome(status, {}), "stop");
+  assert.equal(checkOutcome(503,{errorType:"provider_limit"}),"stop");
+  assert.equal(autoContinue(jobVerdict({...checked,gateRead:"skip"})),false);
+});
+test("receipt uses CV evidence and belongs only to the checked text", () => {
+  assert.equal(jobVerdict(checked)?.reason,"Your CV shows Python.");
+  assert.equal(jobVerdict({...checked,jobDescription:"Another role"}),null);
+  assert.equal(jobVerdict({...checked,gateExtras:null}),null);
 });
