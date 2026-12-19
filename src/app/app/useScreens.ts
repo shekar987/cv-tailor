@@ -40,13 +40,16 @@ export function useScreens(view: TailorView) {
     return () => window.removeEventListener("popstate", pop);
   }, [go]);
   const [phase, setPhase] = useState<"idle" | "checking" | "review" | "running">("idle");
-  const [receipt, setReceipt] = useState<Receipt | null>(null);
+  const checkedText = useRef("");
+  const [saved, setReceipt] = useState<Receipt | null>(null);
+  const receipt = checkedText.current === view.jobDescription ? saved : null;
   const last = useRef<string | null>(null);
   const starting = useRef(false);
   const { tailorSessionId, result, loading } = view;
 
   async function check() {
     const id = ++request.current;
+    checkedText.current = view.jobDescription;
     setReceipt(null);
     go("check");
     setPhase("checking");
@@ -74,8 +77,15 @@ export function useScreens(view: TailorView) {
 
   // Capture the free check before a successful run clears its data.
   useEffect(() => {
-    if (phase === "review" && !receipt) setReceipt(jobVerdict(view));
-  }, [phase, receipt, view]);
+    if (screen !== "check") return;
+    if (checkedText.current !== view.jobDescription || (phase === "idle" && !receipt)) {
+      request.current++;
+      setPhase("idle");
+      go("job", "replace");
+    } else if (phase === "review" && !receipt) {
+      setReceipt(jobVerdict(view) ?? unchecked);
+    }
+  }, [screen, phase, receipt, view, go]);
 
   useEffect(() => {
     if (screen !== "check" || phase !== "review" || !autoContinue(receipt)) return;

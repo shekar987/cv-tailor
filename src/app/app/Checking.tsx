@@ -19,6 +19,7 @@ export function autoContinue(receipt: Receipt) {
 
 export function jobVerdict(view: TailorView) {
   const { gateRead, gateVerdicts, gateExtras, shownTriage } = view;
+  if (!view.jobDescription.trim() || gateExtras?.companyHits?.jd !== view.jobDescription) return null;
   const skip = gateRead === "skip" || shownTriage?.verdict === "skip" || view.companyBlocks;
   const stretch = gateRead === "long_shot" || shownTriage?.verdict === "review" || view.seniorityBlocks || view.gapBlocks;
   const stamp = skip ? "Skip" : stretch ? "Stretch" : "Apply";
