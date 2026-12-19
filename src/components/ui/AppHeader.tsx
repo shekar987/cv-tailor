@@ -250,7 +250,7 @@ export default function AppHeader({
         </div>
       )}
       {/* An account with no master CV: the first step, on every page that has no first-run state of its own. */}
-      {pathname !== "/app" && <FirstRunBanner />}
+      {pathname !== "/app" && pathname !== "/today" && <FirstRunBanner />}
     </header>
   );
 }

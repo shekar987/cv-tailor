@@ -1,8 +1,8 @@
-// Source-code checks for the simplified nav (JH-29, 8 Dec 2026).
+// Source-code checks for the simplified nav (JH-29, 19 Dec 2026).
 // AppHeader uses usePathname, useRouter and createClient, so static-markup
 // rendering is not practical; readFileSync checks follow the pattern in
 // tests/authForm.test.ts.
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 
@@ -48,4 +48,14 @@ describe("AppHeader nav (JH-29)", () => {
   it("active route uses aria-current driven by isCurrent(", () => {
     assert.match(src, /aria-current=\{isCurrent\(/, "aria-current driven by isCurrent not found");
   });
+});
+
+it("Today uses the same menu and keeps existing signed-in addresses", () => {
+  const today = readFileSync(new URL("../src/app/today/TodayBoard.tsx",import.meta.url),"utf8");
+  assert.match(today, /<AppHeader/);
+  assert.match(today, /href="\/agent"/);
+  for (const route of ["/today","/app","/applications","/interviews","/customize","/settings","/app/actions","/app/next","/agent"]) {
+    assert.ok(src.includes('href: "' + route + '"'));
+    assert.ok(existsSync(new URL("../src/app" + route + "/page.tsx",import.meta.url)),route);
+  }
 });
