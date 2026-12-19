@@ -1714,9 +1714,7 @@ export default function ApplicationsBoard() {
   }
 
   function showRow(row: Application, kind: "edit" | "notes") {
-    if (!row) {
-      return;
-    }
+
     setAttention(null);
     setWins(false);
     setSpreadsheet(false);

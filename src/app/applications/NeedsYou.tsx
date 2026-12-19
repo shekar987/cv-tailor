@@ -17,8 +17,8 @@ export default function NeedsYou({ items, onOpen }: { items: Need[]; onOpen: (it
         <div><strong>{item.company}</strong><span>{item.role}</span></div>
         <b>{item.stamp}</b>
         <time dateTime={item.date}>{reason[item.stamp]} {date}</time>
-        {item.prepHref ? <a href={item.prepHref} aria-label={`Prepare for ${item.company}`}>Open</a> :
-          <button onClick={() => onOpen(item)} aria-label={`Open ${item.company} — ${item.role}`}>Open</button>}
+        {item.prepHref ? <a href={item.prepHref} aria-label={`Prepare for ${item.company}`}>→</a> :
+          <button onClick={() => onOpen(item)} aria-label={`Open ${item.company} — ${item.role}`}>→</button>}
       </article>;
     })}
     {items.length > 5 && <button className="inlineLink" aria-expanded={all} onClick={() => setAll(!all)}>

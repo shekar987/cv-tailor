@@ -43,12 +43,12 @@
 .need time { font: 13px var(--jh-font-mono); }
 .need :is(a,button) {
   display: grid; place-items: center; color: inherit; background: none; cursor: pointer;
-  min-height: 44px; border: 1px solid var(--border-strong); border-radius: 6px; font-weight: 600;
+  font-size: 23px; min-height: 44px; border: 1px solid var(--border-strong); border-radius: 6px; font-weight: 600;
 }
 .need :is(a,button):hover { color: var(--jh-paper); background: var(--jh-ink); }
 @media (max-width: 640px) {
-  .need { grid-template-columns: minmax(0,1fr) auto; gap: 8px; }
-  .need :is(a,button) { min-width: 75px; }
+  .need { grid-template-columns: minmax(0,1fr) auto; gap: 4px; padding-block: 12px; }
+  .need :is(a,button) { min-width: 56px; justify-self: end; }
   .need b { justify-self: end; }
 }
 

@@ -5,7 +5,7 @@ import type { DueItem } from "./deadlines.ts";
 import type { UpcomingItem } from "./interviewsPanel.ts";
 
 type Row = ContactFields & {
-  id: string; role: string; company_name: string; closed_at?: string | null;
+  id: string; status: string; role: string; company_name: string; closed_at?: string | null;
   followup_date: string | null; pending_outcome?: unknown;
 };
 export type Need = {
