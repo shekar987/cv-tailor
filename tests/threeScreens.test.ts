@@ -32,3 +32,9 @@ test("check prints four requirements, evidence, and choices only for Skip", () =
   assert.match(skip, /Choose another job/);
   assert.match(skip, /Make it anyway/);
 });
+
+test("the existing sponsorship reason takes priority over other failures", () => {
+  const reason = "This role won't sponsor a visa and your profile says you need sponsorship.";
+  const gates = ["location","sponsorship"].map(category=>({gate:{category}, verdict:"hard",reason:category==="location"?"Location mismatch.":reason}));
+  assert.equal(jobVerdict({...checked, gateRead:"skip", gateVerdicts:gates as TailorView["gateVerdicts"]}).reason,reason);
+});
