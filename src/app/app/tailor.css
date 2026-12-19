@@ -72,3 +72,7 @@
 .tailor-more, .tailor-sheet { overflow-wrap:anywhere; }
 .tailor-more .resultsRail { position:static; max-height:none; }
 .tailor .inlineLink, .tailor .linkBtn { color:var(--jh-stamp-text); }
+
+@media (prefers-reduced-motion:reduce) {
+  .tailor *, .tailor *::before, .tailor *::after { animation:none !important; transition:none !important; scroll-behavior:auto; }
+}

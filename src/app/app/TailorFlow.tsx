@@ -40,6 +40,7 @@ export default function TailorFlow() {
           <JobFields view={view} check={flow.check} />
         <details className="tailor-more">
           <summary>More</summary>
+          {result && <button className="inlineLink" onClick={() => flow.go("ready")}>View my CV</button>}
           <Setup view={view} />
           <RunOptions view={view} />
           <RunErrors view={view} />
@@ -48,7 +49,15 @@ export default function TailorFlow() {
         </details>
         </div>
         <div hidden={flow.screen !== "check"}>
-          <Checking {...flow} />
+          {flow.idle && !view.loading ? (
+            <section className="tailor-sheet">
+              <Checking {...flow} busy />
+              <div className="tailor-row">
+                {result && <button className="tailor-primary" onClick={() => flow.go("ready")}>View my CV</button>}
+                <button className="inlineLink" onClick={() => flow.go("job")}>Back to the job</button>
+              </div>
+            </section>
+          ) : <Checking {...flow} />}
           <details className="tailor-more">
             <summary>More</summary>
             <Progress view={view} />

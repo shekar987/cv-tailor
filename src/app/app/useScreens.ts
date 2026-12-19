@@ -1,11 +1,44 @@
-import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { jobVerdict } from "./Checking";
 import type { TailorView } from "./useTailor";
 
 type Screen = "job" | "check" | "ready";
 
 export function useScreens(view: TailorView) {
-  const [screen, go] = useState<Screen>("job");
+  const [screen, setScreen] = useState<Screen>("job");
+  const current = useRef<Screen>("job");
+  const request = useRef(0);
+
+  const go = useCallback((next: Screen, mode: "push" | "replace" | "pop" = "push") => {
+    if (mode !== "pop") {
+      const method = mode === "push" ? "pushState" : "replaceState";
+      window.history[method]({ tailorScreen: next }, "", window.location.href);
+    }
+    current.current = next;
+    const paint = () => {
+      setScreen(next);
+      window.scrollTo({ top: 0, behavior: "instant" });
+    };
+    if (!document.startViewTransition || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      paint();
+    } else {
+      document.startViewTransition(() => {
+        if (current.current === next) flushSync(paint);
+      });
+    }
+  }, []);
+
+  useEffect(() => {
+    const pop = (event: PopStateEvent) => {
+      const target = event.state?.tailorScreen;
+      request.current++;
+      setPhase("idle");
+      go(target === "ready" || target === "check" ? target : "job", "pop");
+    };
+    window.addEventListener("popstate", pop);
+    return () => window.removeEventListener("popstate", pop);
+  }, [go]);
   const [phase, setPhase] = useState<"idle" | "checking" | "review" | "running">("idle");
   const [receipt, setReceipt] = useState<ReturnType<typeof jobVerdict> | null>(null);
   const last = useRef<string | null>(null);
@@ -13,14 +46,16 @@ export function useScreens(view: TailorView) {
   const { tailorSessionId, result, loading } = view;
 
   async function check() {
+    const id = ++request.current;
     setReceipt(null);
     go("check");
     setPhase("checking");
     const ok = await view.handlePreCheck();
+    if (id !== request.current) return;
     if (ok) setPhase("review");
     else {
       setPhase("idle");
-      go("job");
+      go("job", "replace");
     }
   }
 
@@ -50,18 +85,20 @@ export function useScreens(view: TailorView) {
   useEffect(() => {
     if (result && (tailorSessionId ?? "restored") !== last.current) {
       last.current = tailorSessionId ?? "restored";
-      go("ready");
+      if (current.current !== "job" || phase !== "running") {
+        go("ready", view.workspaceReady && !receipt ? "replace" : "push");
+      }
     } else if (!result && last.current) {
       last.current = null;
-      go("job");
-    } else if (screen === "check" && phase === "idle" && view.error) go("job");
-  }, [result, tailorSessionId, screen, phase, view.error]);
+      go("job", "replace");
+    } else if (screen === "check" && phase === "idle" && view.error) go("job", "replace");
+  }, [result, tailorSessionId, screen, phase, view.error, view.workspaceReady, receipt, go]);
 
   function choose() {
     setPhase("idle");
     setReceipt(null);
     view.startNewJob();
-    go("job");
+    go("job", "replace");
   }
-  return { screen, check, receipt, choose, proceed, busy: phase === "running", go };
+  return { screen, check, receipt, choose, proceed, busy: phase === "running", idle: phase === "idle", go };
 }

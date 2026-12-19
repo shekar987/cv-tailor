@@ -70,3 +70,14 @@ test("the game and recruiter visibility are nested under More", () => {
     assert.ok(tags.reduce((depth, tag) => depth + (tag === "<details" ? 1 : -1), 0) > 0);
   }
 });
+
+test("history keeps the editable document mounted and does not submit again", () => {
+  const flow = readFileSync(new URL("../src/app/app/TailorFlow.tsx",import.meta.url),"utf8");
+  const nav = readFileSync(new URL("../src/app/app/useScreens.ts",import.meta.url),"utf8");
+  assert.match(nav,/popstate/);
+  assert.match(nav,/prefers-reduced-motion/);
+  assert.match(nav,/startViewTransition/);
+  assert.match(flow,/hidden=\{flow.screen !== "ready"\}/);
+  assert.doesNotMatch(flow,/key=\{flow.screen\}/);
+});
+import { readFileSync } from "node:fs";
