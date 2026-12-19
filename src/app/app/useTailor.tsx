@@ -822,8 +822,10 @@ export function useTailor() {
       }, settings);
       if (route === "start") {
         rememberPendingJob(new URLSearchParams(window.location.search).get("job"));
-        router.replace("/start");
-        return;
+        if (stored?.text.trim()) {
+          router.replace("/start");
+          return;
+        }
       }
       setSetupReadFailed(route === "unknown");
       if (stored) {

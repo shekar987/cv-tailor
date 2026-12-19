@@ -3,8 +3,13 @@ import Badge from "@/components/ui/Badge";
 import { type TailorView, clip } from "./useTailor";
 
 export default function Quality({ view }: { view: TailorView }) {
-  const { quality, qualityIssues, overOnePage, recheckLatest } = view;
+  const { partialIssues, quality, qualityIssues, overOnePage, recheckLatest } = view;
   return (<>
+            {partialIssues.length > 0 && (
+              <div className="limitNotice" role="status">
+                {partialIssues.join(" ")} Tailoring the same job description again retries those steps. It counts as a new tailored CV.
+              </div>
+            )}
             {quality && qualityIssues > 0 && (
               <div className="limitNotice" role="status" data-quality-check>
                 <div className="limitNotice__title">Before you send</div>

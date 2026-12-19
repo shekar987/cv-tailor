@@ -38,7 +38,7 @@ export default function TailorFlow() {
         <AppHeader />
         <div hidden={flow.screen !== "job"}>
           <JobFields view={view} check={flow.check} />
-        <details className="tailor-more">
+        <details className="tailor-more" data-job-options>
           <summary>More</summary>
           {result && <button className="inlineLink" onClick={() => flow.go("ready")}>View my CV</button>}
           <Setup view={view} />
@@ -54,7 +54,6 @@ export default function TailorFlow() {
               <Checking {...flow} busy />
               <div className="tailor-row">
                 {result && <button className="tailor-primary" onClick={() => flow.go("ready")}>View my CV</button>}
-                <button className="inlineLink" onClick={() => flow.go("job")}>Back to the job</button>
               </div>
             </section>
           ) : <Checking {...flow} />}
@@ -67,7 +66,7 @@ export default function TailorFlow() {
         {!cvLoading && result && (
           <section hidden={flow.screen !== "ready"} className="tailor-sheet ready" ref={resultsRef}>
             <h1>Your CV is ready</h1>
-            {result.coverLetter && <p className="ready-status">CV and cover letter ready</p>}
+            <p className="ready-status">{result.coverLetter ? "CV and cover letter ready" : "No cover letter yet"}</p>
             <RunWarnings view={view} />
             {!!result.supportCheck?.unverified?.length && !result.supportCheck.skipped && (
               <details className="decision" data-honesty-warning>
@@ -80,6 +79,7 @@ export default function TailorFlow() {
               <Document view={view} />
               <details className="tailor-more" key={view.tailorSessionId}>
                 <summary>More for this job</summary>
+                <button className="inlineLink" onClick={() => flow.go("job")}>Edit the job</button>
                 <LetterTools view={view} />
                 <details><summary>Form answers</summary><FormAnswers facts={eligibility} /></details>
                 <details>
@@ -97,10 +97,9 @@ export default function TailorFlow() {
                   <p style={{whiteSpace:"pre-wrap"}}>{view.resultJd}</p>
                 </details>
                 <section aria-label="Company research">
-                  <Research view={view} />
+                  <Research view={view} onChoose={() => flow.go("job")} />
                   <Pitch view={view} />
                 </section>
-                <button className="inlineLink" onClick={() => flow.go("job")}>Back to the job</button>
               </details>
             </div>
           </section>

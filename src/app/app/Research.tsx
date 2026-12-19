@@ -8,7 +8,7 @@ import FormField from "@/components/ui/FormField";
 import StatusText from "@/components/ui/StatusText";
 import { type TailorView, FIT_TIER_META, FIT_COMPONENT_META, realValue } from "./useTailor";
 
-export default function Research({ view }: { view: TailorView }) {
+export default function Research({ view, onChoose }: { view: TailorView; onChoose?: () => void }) {
   const { masterCvText, companyUrl, setCompanyUrl, handleResearch, researchLoading, loading, usage, researchError, research, showAllOpenings, applyOpening, setShowAllOpenings, runColdOutreachTailor, isUnlimited, recipientName, setRecipientName, personalNote, setPersonalNote, handleExtra, extrasLoading, coldEmail, result, coldEmailError, coldEmailCheck, copyColdEmail, emailCopied } = view;
   return (<>
         {masterCvText && (
@@ -143,7 +143,7 @@ export default function Research({ view }: { view: TailorView }) {
                           <button
                             type="button"
                             className="openingBtn"
-                            onClick={() => applyOpening(o)}
+                            onClick={() => { applyOpening(o); onChoose?.(); }}
                             disabled={loading}
                             title="Use this job ad as the job description below"
                           >

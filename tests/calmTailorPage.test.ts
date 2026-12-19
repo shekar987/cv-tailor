@@ -28,11 +28,11 @@ function folded(src: string): string {
 }
 
 test("company research is collapsed by default and names the cost", () => {
-  assert.equal(RESEARCH_LABEL, "Optional: research this company (uses 1 tailored CV)");
+  assert.equal(RESEARCH_LABEL, "Company research (uses 1 CV)");
   const html = renderToStaticMarkup(createElement(ResearchDisclosure, null, "the form"));
   assert.match(html, /<details[^>]*data-company-research/);
   assert.doesNotMatch(html, /<details[^>]*\sopen[\s=>]/);
-  assert.match(html, /Optional: research this company \(uses 1 tailored CV\)/);
+  assert.match(html, /Company research \(uses 1 CV\)/);
   assert.match(html, /the form/);
   assert.match(page, /<ResearchDisclosure>/);
   assert.doesNotMatch(page, /<ResearchDisclosure[^>]*\sopen/);

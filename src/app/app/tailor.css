@@ -23,7 +23,7 @@
 .tailor [hidden] { display: none !important; }
 .tailor-sheet, .tailor-more { max-width: 720px; margin-inline: auto; }
 .tailor-sheet h1 { font: 700 clamp(44px,7vw,78px)/1 var(--jh-font-body); letter-spacing: -.055em; margin: 0 0 28px; }
-.tailor-sheet h1::after { content:""; display:inline-block; width:.16em; height:.16em; margin-left:.09em; background:var(--jh-stamp); }
+.tailor-sheet:not(:has(#jd)) h1::after { content:""; display:inline-block; width:.16em; height:.16em; margin-left:.09em; background:var(--jh-stamp); }
 .tailor-sheet textarea { width:100%; display:block; box-sizing:border-box; resize:vertical; background:var(--surface); border:1px solid var(--border-strong); color:var(--text); padding:clamp(16px,3vw,26px); font: 400 18px/1.55 var(--jh-font-body); border-radius:6px; }
 .tailor-sheet textarea::placeholder { color:var(--muted); }
 .tailor :focus-visible { outline:2px solid var(--jh-stamp-text); outline-offset:3px; }

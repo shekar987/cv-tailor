@@ -81,3 +81,10 @@ test("history keeps the editable document mounted and does not submit again", ()
   assert.doesNotMatch(flow,/key=\{flow.screen\}/);
 });
 import { readFileSync } from "node:fs";
+
+test("a missing CV offers a single setup link; a missing score does not compete with Download", () => {
+  const html = renderToStaticMarkup(createElement(JobFields, {view:{...view,masterCvText:""}}));
+  assert.match(html,/href="\/start"/);
+  assert.equal(html.match(/<a /g)?.length,1);
+  assert.doesNotMatch(readFileSync(new URL("../src/app/app/RunWarnings.tsx",import.meta.url),"utf8"),/partialIssues.join/);
+});

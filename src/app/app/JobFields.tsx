@@ -8,8 +8,9 @@ export default function JobFields({ view, check }: { view: TailorView; check?: (
   const busy = pending || view.loading || view.gateLoading || view.importing || cvLoading;
   const left = usage && !usage.unlimited ? Math.max(0, Math.min(usage.claudeLimit - usage.claudeUsed, usage.dailyLimit - usage.dailyUsed)) : null;
   const profile = !cvLoading && (!masterCvText || contactBlock);
-  const issue = profile ? contactBlock || "Add your CV first." : short ? "Paste the full job advert." :
-    importError?.message || error || gateError;
+  const issue = profile ? view.setupReadFailed ? "Could not load your CV." : contactBlock || "Add your CV first." : short ? "Paste the full job advert." :
+    importError?.message || (error && view.errorType === "user_limit" ? "You reached your limit." : error) ||
+    (gateError && "We could not check this job.");
 
   // Wait for an imported posting to replace its URL before reading the job.
   useEffect(() => {
@@ -34,7 +35,7 @@ export default function JobFields({ view, check }: { view: TailorView; check?: (
     <section className="tailor-sheet">
       <h1><label htmlFor="jd">Which job?</label></h1>
       <textarea id="jd" rows={7} value={jobDescription} disabled={busy}
-        placeholder="Paste a job link or the job description"
+        placeholder="Paste a link or job description"
         onChange={e => {
           setShort(false);
           view.setError("");
@@ -46,7 +47,12 @@ export default function JobFields({ view, check }: { view: TailorView; check?: (
         <button type="button" className="tailor-primary" disabled={busy || !!profile} onClick={submit}>Make my CV</button>
         {left !== null && <small data-usage-free>{left} free CV{left === 1 ? "" : "s"} left</small>}
       </div>
-      {issue && <p role="alert">{issue} {profile ? <a href="/customize">My CV</a> :
+      {issue && <p role="alert">{issue} {profile ? (view.setupReadFailed ? <a href="/app">Reload</a> :
+        masterCvText ? <a href="/customize">My CV</a> : <a href="/start">Add CV</a>) :
+        gateError || error ? <button className="inlineLink" onClick={() => {
+          const options = document.querySelector<HTMLDetailsElement>("[data-job-options]");
+          if (options) options.open = true;
+        }}>Options</button> :
         <a href="#jd">Edit job</a>}</p>}
     </section>
   );

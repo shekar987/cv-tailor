@@ -3,14 +3,14 @@ import Badge from "@/components/ui/Badge";
 import { type TailorView, supportSkippedText, clip } from "./useTailor";
 
 export default function RunWarnings({ view }: { view: TailorView }) {
-  const { staleRun, setJobDescription, resultJd, clearResult, partialIssues, result } = view;
+  const { staleRun, setJobDescription, resultJd, clearResult, result } = view;
   if (!result) return null;
   return (<>
             {staleRun && (
               <div className="limitNotice" role="alert" data-stale-jd>
                 <div className="limitNotice__title">The job description changed since this CV was tailored</div>
                 <div className="limitNotice__body">
-                  You cannot download until the text above matches the job description this CV was tailored for. (Applied still saves it with the job description it was tailored from.) Restore that text, or clear this result and tailor for the new job.
+                  You cannot download until the job text matches the job description this CV was tailored for. (Applied still saves it with the job description it was tailored from.) Restore that text, or clear this result and tailor for the new job.
                 </div>
                 <div className="limitNotice__cta" style={{ gap: "var(--space-2)" }}>
                   <Button type="button" variant="secondary" onClick={() => setJobDescription(resultJd ?? "")}>
@@ -20,11 +20,6 @@ export default function RunWarnings({ view }: { view: TailorView }) {
                     Clear this result
                   </Button>
                 </div>
-              </div>
-            )}
-            {partialIssues.length > 0 && (
-              <div className="limitNotice" role="status">
-                {partialIssues.join(" ")} Tailoring the same job description again retries those steps. It counts as a new tailored CV.
               </div>
             )}
             {result.supportCheck?.skipped && (
