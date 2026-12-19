@@ -104,7 +104,7 @@ type CvPreviewProps = {
   // The page target the downloads lay out to: 2 by default, 1 when the user
   // chose a one-page CV on Customize (lib/onePage trimmed the content to fit).
   targetPages?: 1 | 2;
-  // "I applied. Save to Applications" beside Download CV, outlined since Chunk 28
+  // "I applied. Save to Applications" below the preview, outlined since Chunk 28
   // (Download CV is the filled action: a new user downloads first). Plain values
   // only — the page handles the click on its wrapper ([data-applied]).
   appliedLabel?: string;
@@ -736,22 +736,6 @@ const CvPreview = React.forwardRef<CvPreviewHandle, CvPreviewProps>(function CvP
             </div>
           </span>
         )}
-        {trackerHref ? (
-          <Button href={trackerHref} variant="secondary" aria-label={`${(appliedLabel ?? "Saved to Applications").replace(/\s*✓$/, "")}. Open this application on Applications.`} data-applied-link>
-            {appliedLabel ?? "Saved to Applications ✓"}
-          </Button>
-        ) : (
-          appliedLabel && (
-            <Button type="button" variant="secondary" data-applied disabled={appliedDisabled} title={appliedTitle}>
-              {appliedLabel}
-            </Button>
-          )
-        )}
-        {newJobLabel && (
-          <Button type="button" variant="secondary" data-new-job>
-            {newJobLabel}
-          </Button>
-        )}
         {downloadsDisabled && downloadsDisabledReason && (
           <StatusText as="span" role="alert" data-download-blocked-reason>
             {downloadsDisabledReason}
@@ -843,6 +827,26 @@ const CvPreview = React.forwardRef<CvPreviewHandle, CvPreviewProps>(function CvP
           </React.Fragment>
         ))}
       </div>
+      {(trackerHref || appliedLabel || newJobLabel) && (
+        <div className="cvActions" style={{ marginTop: "var(--space-3)" }}>
+          {trackerHref ? (
+            <Button href={trackerHref} variant="secondary" aria-label={`${(appliedLabel ?? "Saved to Applications").replace(/\s*✓$/, "")}. Open this application on Applications.`} data-applied-link>
+              {appliedLabel ?? "Saved to Applications ✓"}
+            </Button>
+          ) : (
+            appliedLabel && (
+              <Button type="button" variant="secondary" data-applied disabled={appliedDisabled} title={appliedTitle}>
+                {appliedLabel}
+              </Button>
+            )
+          )}
+          {newJobLabel && (
+            <Button type="button" variant="secondary" data-new-job>
+              {newJobLabel}
+            </Button>
+          )}
+        </div>
+      )}
     </div>
   );
 });
