@@ -1,3 +1,4 @@
+import { generatedText } from "./generatedText.ts";
 // letterFromEvidence.ts — import-free
 //
 // A free, deterministic cover letter builder that uses only the user's own
@@ -216,7 +217,8 @@ export function buildLetterFromEvidence(
     paragraphs.push(`${regards}\n${name}`);
   }
 
-  const letter = paragraphs.join("\n\n");
+  const clean = (text: string) => generatedText(text, cvText);
+  const letter = paragraphs.map(clean).filter(Boolean).join("\n\n");
 
-  return { letter, sentences, rejectedIds };
+  return { letter, sentences: sentences.map(s => ({ ...s, text: clean(s.text) })).filter(s => s.text), rejectedIds };
 }

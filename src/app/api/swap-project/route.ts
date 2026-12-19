@@ -1,3 +1,4 @@
+import { generatedText } from "@/lib/generatedText";
 // "Swap" on /app (4 Nov 2026, Chunk 14): one other pool project written for this job, in
 // one model call, and nothing else re-run. Burst-limited and not metered, the policy of
 // /api/fix-claims, but on the wallet the user's next tailor would use: someone with no free
@@ -102,7 +103,7 @@ export async function POST(req: NextRequest) {
     const finished = applyRetiredToBullets({ "0": british }, normalizeRetiredClaims(body.retiredClaims)).projects["0"] as string[];
 
     return NextResponse.json({
-      project: { ...project, bullets: finished },
+      project: { ...project, bullets: finished.map(b => generatedText(b, cv)).filter(Boolean) },
       used: { cardId: card.id, name: card.name, pinned: card.pinned, matches: scored.chosen[0]?.matches ?? [] },
       techLeftOut: card.tech.filter((t) => isLearningTech(t, claims)),
       ...(modelError ? { modelError } : {}),

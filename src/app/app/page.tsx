@@ -17,7 +17,7 @@ import { findDuplicateApplication, sendConfirmReasons, statusLabel } from "@/lib
 import { createClient } from "@/lib/supabase/client";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import CvPreview, { type CvPreviewHandle } from "../CvPreview";
+import CvPreview, { applyPreviewPolish, type CvPreviewHandle } from "../CvPreview";
 import FormAnswers from "../FormAnswers";
 import LocalTailorPanel from "../LocalTailorPanel";
 import TriageBadge from "../TriageBadge";
@@ -710,7 +710,6 @@ export default function Home() {
   const [polishUndone, setPolishUndone] = useState<Set<number>>(new Set());
   // The summary and experience the polish was written onto, so Undo can put
   // the original text back by exact match.
-  const [polishBase, setPolishBase] = useState<{ summary: string; experience: string } | null>(null);
   // Reaches into CvPreview for the EDITED document when saving to the tracker.
   const previewRef = useRef<CvPreviewHandle>(null);
   const coverRef = useRef<CoverLetterPreviewHandle>(null);
@@ -2206,7 +2205,6 @@ export default function Home() {
     setPolishUndone(new Set());
     setPolishError("");
     setPolishProgress(null);
-    setPolishBase(null);
   }
 
   // Empty the workspace: result, its JD, session, gate and quality state.
@@ -3479,6 +3477,8 @@ export default function Home() {
                                 import("@/lib/browserAi/polish"),
                               ]);
                               const engine = await getOrLoadEngine((report) => setPolishProgress(report));
+                              // Only suggest changes to generated lines. Any edits made
+                              // before or during inference win at the live comparison.
                               const smResult = {
                                 sections: {
                                   summary: result.summary ?? "",
@@ -3492,7 +3492,6 @@ export default function Home() {
                                 isFreeMatch: true as const,
                                 coveredBy: result.coveredBy ?? {},
                               };
-                              const base = { summary: result.summary ?? "", experience: result.experience ?? "" };
                               const pr = await polishSmartMatch({
                                 engine,
                                 result: smResult,
@@ -3500,21 +3499,20 @@ export default function Home() {
                                 cvText: masterCvText,
                                 retiredClaims: preferences.retiredClaims ?? [],
                               });
-                              const applied = applyPolishedLines(base.summary, base.experience, pr.lines, new Set(), {
+                              const live = editedSections();
+                              const applied = applyPolishedLines(live.summary, live.experience, pr.lines, new Set(), {
                                 registry: claims,
                                 sources: [masterCvText, projectsPool],
                                 grafts: runGrafts,
-                                skills: result.skills ?? "",
-                                projects: result.projects,
-                                coverLetter: result.coverLetter ?? "",
+                                skills: live.skills,
+                                projects: live.projects,
+                                coverLetter: live.coverLetter,
                                 extraSources: [resultJd ?? jobDescription],
                                 skillsShape: STYLE_RULES[normalizeFormatStyle(result.formatStyle)].skills,
                               });
-                              setPolishBase(base);
+                              applyPreviewPolish(previewRef.current?.getRoot(), applied.lines);
                               setPolishResult({ ...pr, lines: applied.lines, keptCount: applied.lines.filter((line) => line.kept).length });
                               setPolishUndone(new Set());
-                              setResult((current) => (current ? { ...current, summary: applied.summary, experience: applied.experience } : current));
-                              setPreviewKey((k) => k + 1);
                             } catch (err) {
                               setPolishError(err instanceof Error ? err.message : "Local AI failed to start. Try again.");
                             } finally {
@@ -3553,23 +3551,24 @@ export default function Home() {
                                   className="linkBtn"
                                   style={{ marginTop: "var(--space-2)" }}
                                   onClick={() => {
-                                    if (!polishBase || !polishResult) return;
-                                    const next = new Set(polishUndone);
-                                    if (next.has(i)) next.delete(i);
-                                    else next.add(i);
-                                    setPolishUndone(next);
-                                    const applied = applyPolishedLines(polishBase.summary, polishBase.experience, polishResult.lines, next, {
+                                    const live = editedSections();
+                                    const change = undone ? { ...line } : { ...line, original: line.polished, polished: line.original };
+                                    const applied = applyPolishedLines(live.summary, live.experience, [change], new Set(), {
                                       registry: claims,
                                       sources: [masterCvText, projectsPool],
                                       grafts: runGrafts,
-                                      skills: result.skills ?? "",
-                                      projects: result.projects,
-                                      coverLetter: result.coverLetter ?? "",
+                                      skills: live.skills,
+                                      projects: live.projects,
+                                      coverLetter: live.coverLetter,
                                       extraSources: [resultJd ?? jobDescription],
                                       skillsShape: STYLE_RULES[normalizeFormatStyle(result.formatStyle)].skills,
                                     });
-                                    setResult((current) => (current ? { ...current, summary: applied.summary, experience: applied.experience } : current));
-                                    setPreviewKey((k) => k + 1);
+                                    applyPreviewPolish(previewRef.current?.getRoot(), applied.lines);
+                                    if (!applied.lines[0].kept) return;
+                                    const next = new Set(polishUndone);
+                                    if (undone) next.delete(i);
+                                    else next.add(i);
+                                    setPolishUndone(next);
                                   }}
                                 >
                                   {undone ? "Restore improvement" : "Undo"}

@@ -8,6 +8,7 @@
 
 import type { MLCEngineInterface } from "@mlc-ai/web-llm";
 import type { SmartMatchResult } from "../smartMatch.ts";
+import { generatedText } from "../generatedText.ts";
 import { checkClaims, extractFigures, type ClaimsRegistry, type GraftRule } from "../claims.ts";
 import { tailoredSectionsText } from "../atsMatch.ts";
 import type { SkillsShape } from "../formatStyles/ids.ts";
@@ -172,6 +173,7 @@ function validateLine(
   cvText: string,
   retiredClaims: readonly RetiredClaim[]
 ): { ok: boolean; fixed: string; reason?: string } {
+  rewritten = generatedText(rewritten, cvText);
   if (!rewritten || rewritten.trim().length === 0) {
     return { ok: false, fixed: original, reason: "empty output" };
   }
@@ -331,12 +333,14 @@ export function applyPolishedLines(
     if (nextSummary === line.original) {
       trialSummary = line.polished;
     } else {
-      const at = nextExperience.indexOf(line.original);
+      const rows = nextExperience.split("\n");
+      const at = rows.findIndex(row => row.replace(/^\s*[-*\u2022]\s*/, "").trim() === line.original);
       if (at === -1) {
-        out.push(line);
+        out.push({ ...line, kept: false, polished: line.original, reason: "edited in preview" });
         return;
       }
-      trialExperience = nextExperience.slice(0, at) + line.polished + nextExperience.slice(at + line.original.length);
+      rows[at] = rows[at].replace(line.original, () => line.polished);
+      trialExperience = rows.join("\n");
     }
     if (claims && introducesClaimViolation(nextSummary, nextExperience, trialSummary, trialExperience, claims)) {
       out.push({ ...line, kept: false, polished: line.original, reason: "claims check" });

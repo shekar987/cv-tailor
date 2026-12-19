@@ -363,20 +363,21 @@ describe("applyPolishedLines", () => {
     assert.equal(undone.experience, experience);
   });
 
-  test("the tailor page puts kept lines into the result the preview and download read", () => {
+  test("polish and undo update the editable preview in place for downloads", () => {
     const src = fs.readFileSync(new URL("../src/app/app/page.tsx", import.meta.url), "utf8");
     const buttonAt = src.indexOf("Polish on this laptop (free, private)");
     assert.ok(buttonAt > 0);
     const clickAt = src.lastIndexOf("onClick={async () => {", buttonAt);
     const handler = src.slice(clickAt, buttonAt);
     assert.match(handler, /applyPolishedLines\(/);
-    assert.match(handler, /setResult\(/);
-    assert.match(handler, /setPreviewKey\(/);
+    assert.match(handler, /applyPreviewPolish\(/);
+    assert.doesNotMatch(handler, /setPreviewKey\(/);
     const undoAt = src.indexOf('undone ? "Restore improvement" : "Undo"');
     const undoClick = src.lastIndexOf("onClick=", undoAt);
     const undoHandler = src.slice(undoClick, undoAt);
     assert.match(undoHandler, /applyPolishedLines\(/);
-    assert.match(undoHandler, /setResult\(/);
+    assert.match(undoHandler, /applyPreviewPolish\(/);
+    assert.doesNotMatch(undoHandler, /setPreviewKey\(/);
   });
 
   test("a kept line that adds a claim the CV cannot support is not written in", async () => {
@@ -419,4 +420,13 @@ describe("polish reset", () => {
       assert.match(src.slice(spot.index ?? 0, (spot.index ?? 0) + 48), /setResult\(fresh\);\s*clearPolish\(\)/);
     }
   });
+});
+
+test("polish skips a bullet edited while the model was running", async () => {
+  const { applyPolishedLines } = await import("../src/lib/browserAi/polish.ts");
+  const original = "Built 6 tools";
+  const live = "- Built 6 tools by hand\n- Edited another line";
+  const applied = applyPolishedLines("", live, [{ original, polished: "Delivered 6 tools", kept: true }]);
+  assert.equal(applied.experience, live);
+  assert.equal(applied.lines[0].kept, false);
 });

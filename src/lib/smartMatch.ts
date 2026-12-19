@@ -1,3 +1,4 @@
+import { generatedText, generatedProjects } from "./generatedText.ts";
 // Smart Match: deterministic CV reordering for a job description.
 // No AI call. No credit spent. Reorders the user's own bullets and skills
 // by keyword coverage — nothing is added or invented.
@@ -368,7 +369,12 @@ export function smartMatch(
     : coveredByFromRules(roles, kw, cvText, skills);
 
   return {
-    sections: { summary, skills, experience, projects: projectsOut },
+    sections: {
+      summary: generatedText(summary, cvText),
+      skills: generatedText(skills, cvText),
+      experience: generatedText(experience, cvText, "experience"),
+      projects: generatedProjects(projectsOut, cvText),
+    },
     coverage,
     gaps,
     evidenceIds,

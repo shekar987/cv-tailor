@@ -1,3 +1,4 @@
+import { generatedText, formatGeneratedDashes } from "./generatedText.ts";
 // Honesty gate: runs after generation and at download time (JH-6, 25 Nov 2026).
 // Checks three new guarantees that the tailor route's existing guards missed on 24 Nov:
 //   A. Availability claims ("available immediately", "can start now", "notice period")
@@ -220,9 +221,22 @@ function applyRetiredToProse(
 }
 
 export function honestyGate(input: HonestyGateInput): HonestyGateResult {
-  const { sections, masterCv, retiredClaims, allowedAvailabilitySentence, pinnedTexts } = input;
+  const { sections: raw, masterCv, retiredClaims, allowedAvailabilitySentence, pinnedTexts } = input;
   const removed: string[] = [];
   const blocked: string[] = [];
+  const evidence = [masterCv, allowedAvailabilitySentence].join("\n");
+  function clean(text: string, experience = false) {
+    text = formatGeneratedDashes(text, experience ? "experience" : "prose");
+    const result = generatedText(text, evidence);
+    if (result !== text) removed.push(text);
+    return result;
+  }
+  const sections = {
+    summary: clean(raw.summary), skills: clean(raw.skills), experience: clean(raw.experience, true),
+    coverLetter: clean(raw.coverLetter), projects: Object.fromEntries(
+      Object.entries(raw.projects).map(([key, items]) => [key, items.map(item => clean(item)).filter(Boolean)]),
+    ),
+  };
 
   // ── Step 1: Strip availability from all sections ─────────────────────────
 
