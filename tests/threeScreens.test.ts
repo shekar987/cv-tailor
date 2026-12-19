@@ -50,3 +50,13 @@ test("ready screen leads with a PDF download and a quiet Word choice", () => {
   assert.match(html,/>Download CV</);
   assert.match(html,/>Word</);
 });
+
+test("More contains each tool, while decisions stay above the preview", () => {
+  const source = tailorSource();
+  const more = source.slice(source.indexOf("More for this job"));
+  for (const tool of ["Cover letter", "Form answers","Checks","What the job asks for","Company research","Cold email","Interview practice"]) {
+    assert.ok(more.includes(tool), tool);
+  }
+  assert.ok(source.indexOf("data-fact-guard") < source.indexOf("<CvPreview\n"));
+  assert.match(source,/data-honesty-warning/);
+});

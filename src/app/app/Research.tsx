@@ -166,6 +166,12 @@ export default function Research({ view }: { view: TailorView }) {
                   </div>
                 )}
 
+              </Card>
+            )}
+            </ResearchDisclosure>
+            <details data-outreach>
+              <summary>Cold email</summary>
+              {!research ? <p>Research the company first.</p> : <>
                 {/* Cold outreach — a SEPARATE flow from the JD box: tailor
                     CV + cover letter straight from the research (no posted
                     job, no keyword gate), then draft the email to send with
@@ -175,7 +181,7 @@ export default function Research({ view }: { view: TailorView }) {
                     <div className="atsGroupLabel recs">Contact the company directly (no job advert needed)</div>
                     <p className="gateNote" style={{ marginBottom: "var(--space-3)" }}>
                       Tailors your CV and cover letter to {research.profile.company_name || "this company"}&apos;s
-                      real stack from the research — completely separate from the job-description box below.
+                      real stack from the research — completely separate from the job description.
                     </p>
                     <div className="gateActions">
                       <Button variant="secondary" onClick={runColdOutreachTailor} disabled={loading || researchLoading}>
@@ -259,9 +265,8 @@ export default function Research({ view }: { view: TailorView }) {
                     </p>
                   </div>
                 )}
-              </Card>
-            )}
-            </ResearchDisclosure>
+              </>}
+            </details>
           </Card>
         )}
   </>);

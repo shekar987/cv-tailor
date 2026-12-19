@@ -28,6 +28,8 @@ export default function RunWarnings({ view }: { view: TailorView }) {
               </div>
             )}
             {result.supportCheck?.skipped && (
+              <details className="decision" data-honesty-warning>
+                <summary>Check your cover letter before sending</summary>
               <div className="limitNotice" role="status" data-support-check data-support-skipped={result.supportCheck.skipped}>
                 <div className="limitNotice__title">The fact check did not run</div>
                 <div className="limitNotice__body">
@@ -51,6 +53,7 @@ export default function RunWarnings({ view }: { view: TailorView }) {
                   )}
                 </div>
               </div>
+              </details>
             )}
   </>);
 }

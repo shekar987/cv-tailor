@@ -65,3 +65,10 @@
 }
 .ready .tailor-more { margin-top:0; }
 .ready .tailor-more > summary { color:var(--text); }
+
+.tailor .decision { margin:12px 0; border-left:3px solid var(--jh-stamp); padding:10px 14px; background:var(--surface); }
+.tailor .decision summary { color:var(--jh-stamp-text); cursor:pointer; font-weight:600; }
+.tailor-more details { border-top:1px solid var(--border); min-width:0; }
+.tailor-more, .tailor-sheet { overflow-wrap:anywhere; }
+.tailor-more .resultsRail { position:static; max-height:none; }
+.tailor .inlineLink, .tailor .linkBtn { color:var(--jh-stamp-text); }

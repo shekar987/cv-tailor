@@ -51,8 +51,8 @@ export default function Review({ view }: { view: TailorView }) {
               </div>
             )}
             {factGuardList.length > 0 && (
-              <div className="limitNotice factGuardNotice" role="status" data-fact-guard>
-                <div className="limitNotice__title">Check these before you download</div>
+              <details className="decision" data-honesty-warning data-fact-guard>
+                <summary>{factGuardList.some(n => n.kind === "liftedPhrases") ? "Is this wording true for you?" : "Check these changes"}</summary>
                 {factGuardList.map((notice) => (
                   <div key={notice.kind} className="factGuardNotice__group" data-fact-guard-kind={notice.kind}>
                     <p className="limitNotice__body">{notice.label}</p>
@@ -95,7 +95,7 @@ export default function Review({ view }: { view: TailorView }) {
                     </ul>
                   </div>
                 ))}
-              </div>
+              </details>
             )}
 
             {/* Focus leaving either editable preview re-runs the claim check

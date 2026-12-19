@@ -21,17 +21,6 @@ export default function ResultContext({ view }: { view: TailorView }) {
                     </span>
                   )}
                 </span>
-                <button
-                  type="button"
-                  className="inlineLink"
-                  onClick={() => {
-                    const jd = document.getElementById("jd");
-                    jd?.scrollIntoView({ behavior: "smooth", block: "center" });
-                    (jd as HTMLTextAreaElement | null)?.focus({ preventScroll: true });
-                  }}
-                >
-                  Back to the job description ↑
-                </button>
               </div>
             )}
   </>);

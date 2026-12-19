@@ -8,9 +8,11 @@ export default function LetterTools({ view }: { view: TailorView }) {
   const { result, freeLetterError, runFreeLetter, freeLetterLoading, startFreePractice, freePracticeQuestions, setFreePracticeQuestions, previewKey, coverRef, displayProfile, letterBlocked, letterReason, letterUnchecked, letterAttested, setAttestedFor, tailorSessionId } = view;
   if (!result) return null;
   return (<>
+            <details>
+              <summary>Cover letter</summary>
+              {!result.coverLetter && !result.isFreeMatch && <p>No letter was returned for this job.</p>}
               {result.isFreeMatch && !result.coverLetter && (
                 <div className="inputCard" style={{ marginTop: "var(--space-6)" }}>
-                  <h2 className="clHeading">Cover Letter</h2>
                   <p className="cardNote" style={{ marginBottom: "var(--space-4)" }}>
                     Built only from your CV. Nothing invented.
                   </p>
@@ -21,28 +23,11 @@ export default function LetterTools({ view }: { view: TailorView }) {
                     <Button onClick={runFreeLetter} disabled={freeLetterLoading} data-letter-smart>
                       {freeLetterLoading ? "Writing…" : "Write letter free"}
                     </Button>
-                    <Button variant="secondary" onClick={startFreePractice} data-free-practice>
-                      Practice interview free
-                    </Button>
                   </div>
                 </div>
               )}
-              {freePracticeQuestions && (
-                <FreePractice
-                  questions={freePracticeQuestions}
-                  company={realValue(result.analysis?.company_name) || undefined}
-                  onDone={() => setFreePracticeQuestions(null)}
-                  startImmediately
-                />
-              )}
               {result.coverLetter && (
                 <>
-                  <div className="actions">
-                    <Button variant="secondary" onClick={startFreePractice} data-free-practice>
-                      Practice interview free
-                    </Button>
-                  </div>
-                  <h2 className="clHeading">Cover Letter</h2>
                   <CoverLetterPreview
                     key={previewKey}
                     ref={coverRef}
@@ -63,5 +48,20 @@ export default function LetterTools({ view }: { view: TailorView }) {
                   />
                 </>
               )}
+            </details>
+            <details>
+              <summary>Interview practice</summary>
+                    <Button variant="secondary" onClick={startFreePractice} data-free-practice>
+                      Practice interview free
+                    </Button>
+              {freePracticeQuestions && (
+                <FreePractice
+                  questions={freePracticeQuestions}
+                  company={realValue(result.analysis?.company_name) || undefined}
+                  onDone={() => setFreePracticeQuestions(null)}
+                  startImmediately
+                />
+              )}
+            </details>
   </>);
 }

@@ -59,19 +59,38 @@ export default function TailorFlow() {
             <h1>Your CV is ready</h1>
             {result.coverLetter && <p className="ready-status">CV and cover letter ready</p>}
             <RunWarnings view={view} />
+            {!!result.supportCheck?.unverified?.length && !result.supportCheck.skipped && (
+              <details className="decision" data-honesty-warning>
+                <summary>Check unverified wording</summary>
+                {result.supportCheck.unverified.map((text, i) => <p key={i}>{text}</p>)}
+              </details>
+            )}
             <Review view={view} />
             <div onBlur={onPreviewBlur} onClick={onPreviewClick} onInput={onPreviewInput}>
               <Document view={view} />
               <details className="tailor-more" key={view.tailorSessionId}>
                 <summary>More for this job</summary>
                 <LetterTools view={view} />
-                <FormAnswers facts={eligibility} />
-                <ResultContext view={view} />
-                <Quality view={view} />
-                <Pitch view={view} />
-                <ProjectTools view={view} />
-                <ResultChecks view={view} />
-                <Visibility view={view} />
+                <details><summary>Form answers</summary><FormAnswers facts={eligibility} /></details>
+                <details>
+                  <summary>Checks</summary>
+                  <Quality view={view} />
+                  <ProjectTools view={view} />
+                  <ResultChecks view={view} />
+                  <Visibility view={view} />
+                </details>
+                <details>
+                  <summary>What the job asks for</summary>
+                  <ResultContext view={view} />
+                  {result.evidence?.items?.map(({term, evidence}, i) =>
+                    <p key={i}><strong>{term}</strong> {evidence || "Not in your CV yet"}</p>)}
+                  <p style={{whiteSpace:"pre-wrap"}}>{view.resultJd}</p>
+                </details>
+                <section aria-label="Company research">
+                  <Research view={view} />
+                  <Pitch view={view} />
+                </section>
+                <button className="inlineLink" onClick={() => flow.go("job")}>Back to the job</button>
               </details>
             </div>
           </section>
