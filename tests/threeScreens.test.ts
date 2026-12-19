@@ -1,0 +1,90 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import JobFields from "../src/app/app/JobFields.tsx";
+import type { TailorView } from "../src/app/app/useTailor";
+const view = { usage: { claudeLimit: 3, claudeUsed: 1, dailyLimit: 3, dailyUsed: 0 }, changeJobDescription: () => {}, jobDescription: "", masterCvText: "Alex" } as unknown as TailorView;
+
+test("Which job has one input, one action and the free balance", () => {
+  const html = renderToStaticMarkup(createElement(JobFields, { view }));
+  assert.match(html, /Which job\?/);
+  assert.match(html, /Make my CV/);
+  assert.match(html, /2 free CVs left/);
+  assert.equal(html.match(/<(?:input|textarea)\b/g)?.length, 1);
+  assert.equal(html.match(/<button/g)?.length, 1);
+  assert.doesNotMatch(html, /pre-check|provider|application forms|research|keyword|game/i);
+});
+
+import Checking, { jobVerdict } from "../src/app/app/Checking.tsx";
+const checked = { ...view, gateVerdicts: [], gateRead: "apply", gateExtras: { evidence: { items: ["Python","SQL","React","AWS","Java"].map((term,i)=>({term, evidence:i ? null : "Used Python."})) } } } as unknown as TailorView;
+const checking = (v: TailorView) => renderToStaticMarkup(createElement(Checking, { receipt:jobVerdict(v), choose:()=>{}, proceed:()=>{} }));
+test("check prints four requirements, evidence, and choices only for Skip", () => {
+  const html = checking(checked);
+  assert.match(html, /Checking the job/);
+  assert.match(html, /Apply/);
+  assert.match(html, /Used Python/);
+  assert.match(html, /Not in your CV yet/);
+  assert.match(html, /AWS/);
+  assert.doesNotMatch(html, /Java|Make it anyway|Download|score|game/i);
+  assert.match(checking({...checked, gateRead:"long_shot"}), /Stretch/);
+  const skip = checking({...checked, gateRead:"skip"});
+  assert.match(skip, /Choose another job/);
+  assert.match(skip, /Make it anyway/);
+});
+
+test("the existing sponsorship reason takes priority over other failures", () => {
+  const reason = "This role won't sponsor a visa and your profile says you need sponsorship.";
+  const gates = ["location","sponsorship"].map(category=>({gate:{category}, verdict:"hard",reason:category==="location"?"Location mismatch.":reason}));
+  assert.equal(jobVerdict({...checked, gateRead:"skip", gateVerdicts:gates as TailorView["gateVerdicts"]}).reason,reason);
+});
+
+import DownloadButton from "../src/app/DownloadButton.tsx";
+import { tailorSource } from "./support/tailorSource.ts";
+test("ready screen leads with a PDF download and a quiet Word choice", () => {
+  const page = tailorSource();
+  assert.match(page,/Your CV is ready/);
+  assert.match(page,/CV and cover letter ready/);
+  assert.match(page,/More for this job/);
+  const html = renderToStaticMarkup(createElement(DownloadButton,{label:"Download CV",primary:true,compact:true,onPdf(){},onWord(){}}));
+  assert.match(html,/>Download CV</);
+  assert.match(html,/>Word</);
+});
+
+test("More contains each tool, while decisions stay above the preview", () => {
+  const source = tailorSource();
+  const more = source.slice(source.indexOf("More for this job"));
+  for (const tool of ["Cover letter", "Form answers","Checks","What the job asks for","Company research","Cold email","Interview practice"]) {
+    assert.ok(more.includes(tool), tool);
+  }
+  assert.ok(source.indexOf("data-fact-guard") < source.indexOf("<CvPreview\n"));
+  assert.match(source,/data-honesty-warning/);
+});
+
+test("the game and recruiter visibility are nested under More", () => {
+  const source = tailorSource();
+  for (const marker of ["<TailorProgressCard", "Your recruiter search visibility"]) {
+    const before = source.slice(0,source.indexOf(marker));
+    assert.ok(before.lastIndexOf('className="tailor-more"') > before.lastIndexOf('<Checking '));
+    const tags = before.match(/<\/?details\b/g) ?? [];
+    assert.ok(tags.reduce((depth, tag) => depth + (tag === "<details" ? 1 : -1), 0) > 0);
+  }
+});
+
+test("history keeps the editable document mounted and does not submit again", () => {
+  const flow = readFileSync(new URL("../src/app/app/TailorFlow.tsx",import.meta.url),"utf8");
+  const nav = readFileSync(new URL("../src/app/app/useScreens.ts",import.meta.url),"utf8");
+  assert.match(nav,/popstate/);
+  assert.match(nav,/prefers-reduced-motion/);
+  assert.match(nav,/startViewTransition/);
+  assert.match(flow,/hidden=\{flow.screen !== "ready"\}/);
+  assert.doesNotMatch(flow,/key=\{flow.screen\}/);
+});
+import { readFileSync } from "node:fs";
+
+test("a missing CV offers a single setup link; a missing score does not compete with Download", () => {
+  const html = renderToStaticMarkup(createElement(JobFields, {view:{...view,masterCvText:""}}));
+  assert.match(html,/href="\/start"/);
+  assert.equal(html.match(/<a /g)?.length,1);
+  assert.doesNotMatch(readFileSync(new URL("../src/app/app/RunWarnings.tsx",import.meta.url),"utf8"),/partialIssues.join/);
+});

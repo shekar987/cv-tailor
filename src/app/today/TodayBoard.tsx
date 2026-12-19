@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import Link from "next/link";
-import LogoMark from "@/components/ui/LogoMark";
+import AppHeader from "@/components/ui/AppHeader";
 import {
   groupToday,
   logAppliedBody,
@@ -12,14 +12,6 @@ import {
   type TodayRow,
   type TodayView,
 } from "@/lib/todayView";
-
-const NAV = [
-  { href: "/today", label: "Today" },
-  { href: "/app", label: "Tailor" },
-  { href: "/applications", label: "Applications" },
-  { href: "/interviews", label: "Interviews" },
-  { href: "/customize", label: "My CV" },
-];
 
 const EMPTY: TodayView = { apply: [], stretch: [], skipped: [] };
 
@@ -136,7 +128,6 @@ export default function TodayBoard({ jobs }: Props) {
   const [phase, setPhase] = useState<"loading" | "ready" | "empty" | "error">(
     jobs ? (queuedCount(seeded) === 0 ? "empty" : "ready") : "loading",
   );
-  const [menuOpen, setMenuOpen] = useState(false);
   const [whyOpen, setWhyOpen] = useState(false);
   const [applied, setApplied] = useState<Record<string, boolean>>({});
   const [thumpId, setThumpId] = useState<string | null>(null);
@@ -210,28 +201,7 @@ export default function TodayBoard({ jobs }: Props) {
 
   return (
     <div className="td-root-inner">
-      <header className="td-header">
-        <Link href="/app/next" className="td-brand" aria-label="Jobhuntz home">
-          <LogoMark size={32} decorative />
-          <span>Jobhuntz</span>
-        </Link>
-        <button
-          type="button"
-          className="td-menu"
-          aria-expanded={menuOpen}
-          aria-controls="today-nav"
-          onClick={() => setMenuOpen((open) => !open)}
-        >
-          {menuOpen ? "Close" : "Menu"}
-        </button>
-        <nav id="today-nav" className={menuOpen ? "td-nav open" : "td-nav"} aria-label="Main">
-          {NAV.map((item) => (
-            <Link key={item.href} href={item.href} aria-current={item.href === "/today" ? "page" : undefined} onClick={() => setMenuOpen(false)}>
-              {item.label}
-            </Link>
-          ))}
-        </nav>
-      </header>
+      <AppHeader />
 
       <main className="td-main">
         {phase === "loading" ? <p className="td-status">Checking your jobs…</p> : null}

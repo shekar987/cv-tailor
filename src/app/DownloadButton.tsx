@@ -13,6 +13,7 @@ export default function DownloadButton({
   disabledReason,
   label = "Download",
   primary = false,
+  compact = false,
 }: {
   onPdf: () => void;
   onWord: () => void;
@@ -21,6 +22,7 @@ export default function DownloadButton({
   disabledReason?: string;
   label?: string;
   primary?: boolean;
+  compact?: boolean;
 }) {
   const held = busy || disabled;
   const reason = disabled && !busy ? disabledReason : undefined;
@@ -37,7 +39,7 @@ export default function DownloadButton({
         aria-label={busy ? `Generating the ${label} PDF` : `${label} as PDF`}
         data-download="pdf"
       >
-        {busy ? "Generating…" : "Download PDF"}
+        {busy ? "Generating…" : compact ? "Download CV" : "Download PDF"}
       </Button>
       <Button
         type="button"
@@ -50,7 +52,7 @@ export default function DownloadButton({
         aria-label={busy ? `Generating the ${label} Word document` : `${label} as Word`}
         data-download="word"
       >
-        {busy ? "Generating…" : "Download Word"}
+        {busy ? "Generating…" : compact ? "Word" : "Download Word"}
       </Button>
     </div>
   );

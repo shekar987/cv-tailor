@@ -8,7 +8,7 @@ import { Children, useEffect, useState, type ReactNode } from "react";
 import Button from "@/components/ui/Button";
 import { progressAt } from "@/lib/games/pick";
 
-export const RESEARCH_LABEL = "Optional: research this company (uses 1 tailored CV)";
+export const RESEARCH_LABEL = "Company research (uses 1 CV)";
 
 // Collapsed until the user opens it. Uncontrolled, so a typed URL and a
 // result they just asked for stay open across the re-render.

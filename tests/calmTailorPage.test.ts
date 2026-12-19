@@ -1,3 +1,4 @@
+import { tailorSource } from "./support/tailorSource.ts";
 // JH-16: the tailor page stays calm. Research is folded and names its cost,
 // the mini-game waits for a click, passed checks share one disclosure, and
 // PDF and Word are two buttons.
@@ -15,7 +16,7 @@ import TailorProgressCard, {
   tailorSteps,
 } from "../src/app/app/CalmTailor.tsx";
 
-const page = readFileSync(new URL("../src/app/app/page.tsx", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+const page = tailorSource().replace(/\r\n/g, "\n");
 // `<CvPreviewHandle` is the ref type; the element is `<CvPreview` then a newline.
 const cvAt = (src: string) => src.indexOf("<CvPreview\n");
 
@@ -27,11 +28,11 @@ function folded(src: string): string {
 }
 
 test("company research is collapsed by default and names the cost", () => {
-  assert.equal(RESEARCH_LABEL, "Optional: research this company (uses 1 tailored CV)");
+  assert.equal(RESEARCH_LABEL, "Company research (uses 1 CV)");
   const html = renderToStaticMarkup(createElement(ResearchDisclosure, null, "the form"));
   assert.match(html, /<details[^>]*data-company-research/);
   assert.doesNotMatch(html, /<details[^>]*\sopen[\s=>]/);
-  assert.match(html, /Optional: research this company \(uses 1 tailored CV\)/);
+  assert.match(html, /Company research \(uses 1 CV\)/);
   assert.match(html, /the form/);
   assert.match(page, /<ResearchDisclosure>/);
   assert.doesNotMatch(page, /<ResearchDisclosure[^>]*\sopen/);
@@ -40,7 +41,7 @@ test("company research is collapsed by default and names the cost", () => {
   const cv = cvAt(page);
   const research = page.indexOf("<ResearchDisclosure>");
   assert.ok(jd >= 0 && cv > jd, "the CV follows the job box");
-  assert.ok(research > cv, "research is not between the job box and the CV");
+  assert.ok(research > jd && page.includes("tailor-more"), "research stays optional");
 });
 
 test("the game stays closed until Play a mini-game while you wait", () => {

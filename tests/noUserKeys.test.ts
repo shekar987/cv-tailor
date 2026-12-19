@@ -1,3 +1,4 @@
+import { tailorSource } from "./support/tailorSource.ts";
 // FT-6B: a non-admin never sees "API key" or "own key" on Settings, /app,
 // interview or prep. The admin still has the Settings key section, and a
 // saved key is a fallback only for that account.
@@ -39,12 +40,13 @@ test("a non-admin does not see the Settings key section; an admin does", () => {
 
 test("Settings, /app, interview and prep copy for a non-admin never says API key or own key", () => {
   for (const file of [
-    "../src/app/app/page.tsx",
+
     "../src/app/applications/[id]/interview/page.tsx",
     "../src/app/applications/[id]/prep/page.tsx",
   ]) {
     noKeyWording(source(file), file);
   }
+  noKeyWording(tailorSource(), "Tailor");
   const usage = { dailyUsed: 0, dailyLimit: 3, claudeUsed: 0, claudeLimit: 3, unlimited: false };
   const states = [
     describeRouting(null, false),
@@ -90,7 +92,7 @@ test("own_key is reachable only for an admin", () => {
 });
 
 test("the result screen's free letter and free practice are one tap each", () => {
-  const page = source("../src/app/app/page.tsx");
+  const page = tailorSource();
   assert.match(page, /data-letter-smart/);
   assert.match(page, /onClick=\{runFreeLetter\}/);
   assert.match(page, /data-free-practice/);
