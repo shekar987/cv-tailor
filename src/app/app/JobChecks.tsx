@@ -239,9 +239,6 @@ export default function JobChecks({ view }: { view: TailorView }) {
                   </div>
                 )}
                 <div className="gateActions">
-                  <Button variant={gateRead === "skip" || seniorityBlocks || gapBlocks || companyBlocks ? "secondary" : "primary"} onClick={() => void runFullTailor()} disabled={loading}>
-                    {loading ? (smartMode ? "Matching…" : "Tailoring…") : smartMode || !(gateRead === "skip" || seniorityBlocks || gapBlocks || companyBlocks) ? "Tailor my CV →" : "Tailor anyway (uses 1 tailored CV) →"}
-                  </Button>
                   {variants && variants.variants.length > 0 && (
                     <span className="providerPick" data-variant-pick={variantPick.variant?.id ?? "none"}>
                       <label htmlFor="variantSelect">Headline</label>

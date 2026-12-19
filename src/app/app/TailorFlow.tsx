@@ -43,6 +43,7 @@ export default function TailorFlow() {
           <Setup view={view} />
           <RunOptions view={view} />
           <RunErrors view={view} />
+          {view.gateError && <JobChecks view={view} />}
           <Research view={view} />
         </details>
         </div>
@@ -50,10 +51,10 @@ export default function TailorFlow() {
           <Checking {...flow} />
           <details className="tailor-more">
             <summary>More</summary>
+            <Progress view={view} />
             <JobChecks view={view} />
           </details>
         </div>
-        <Progress view={view} />
         {!cvLoading && result && (
           <section hidden={flow.screen !== "ready"} className="tailor-sheet ready" ref={resultsRef}>
             <h1>Your CV is ready</h1>

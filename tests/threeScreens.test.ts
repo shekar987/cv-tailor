@@ -60,3 +60,13 @@ test("More contains each tool, while decisions stay above the preview", () => {
   assert.ok(source.indexOf("data-fact-guard") < source.indexOf("<CvPreview\n"));
   assert.match(source,/data-honesty-warning/);
 });
+
+test("the game and recruiter visibility are nested under More", () => {
+  const source = tailorSource();
+  for (const marker of ["<TailorProgressCard", "Your recruiter search visibility"]) {
+    const before = source.slice(0,source.indexOf(marker));
+    assert.ok(before.lastIndexOf('className="tailor-more"') > before.lastIndexOf('<Checking '));
+    const tags = before.match(/<\/?details\b/g) ?? [];
+    assert.ok(tags.reduce((depth, tag) => depth + (tag === "<details" ? 1 : -1), 0) > 0);
+  }
+});
