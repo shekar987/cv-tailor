@@ -1,3 +1,4 @@
+import { tailorSource } from "./support/tailorSource.ts";
 // JH-16: the tailor page stays calm. Research is folded and names its cost,
 // the mini-game waits for a click, passed checks share one disclosure, and
 // PDF and Word are two buttons.
@@ -15,7 +16,7 @@ import TailorProgressCard, {
   tailorSteps,
 } from "../src/app/app/CalmTailor.tsx";
 
-const page = readFileSync(new URL("../src/app/app/page.tsx", import.meta.url), "utf8").replace(/\r\n/g, "\n");
+const page = tailorSource().replace(/\r\n/g, "\n");
 // `<CvPreviewHandle` is the ref type; the element is `<CvPreview` then a newline.
 const cvAt = (src: string) => src.indexOf("<CvPreview\n");
 

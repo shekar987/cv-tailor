@@ -1,3 +1,4 @@
+import { tailorSource } from "./support/tailorSource.ts";
 // Mobile layout contract for /today (JH-25). A 375px screen stacks the sidebar
 // and hides the meta column, and nothing on the board uses a fixed width that
 // would push documentElement.scrollWidth past 375.
@@ -8,7 +9,7 @@ import assert from "node:assert/strict";
 const css = readFileSync(new URL("../src/app/today/today.css", import.meta.url), "utf8");
 const page = readFileSync(new URL("../src/app/today/page.tsx", import.meta.url), "utf8");
 const board = readFileSync(new URL("../src/app/today/TodayBoard.tsx", import.meta.url), "utf8");
-const app = readFileSync(new URL("../src/app/app/page.tsx", import.meta.url), "utf8");
+const app = tailorSource();
 const header = readFileSync(new URL("../src/components/ui/AppHeader.tsx", import.meta.url), "utf8");
 const proxy = readFileSync(new URL("../src/lib/supabase/proxy.ts", import.meta.url), "utf8");
 const stencil = readFileSync(new URL("../src/app/fonts/bigShouldersStencil.ts", import.meta.url), "utf8");

@@ -1,3 +1,4 @@
+import { tailorSource } from "./support/tailorSource.ts";
 /**
  * Unit tests for src/lib/browserAi/polish.ts
  *
@@ -283,7 +284,7 @@ function dynamicImportIndexes(src: string, spec: string): number[] {
 
 describe("browser AI loads only after a click", () => {
   test("the tailor page does not import @mlc-ai/web-llm until the polish button is clicked", () => {
-    const src = fs.readFileSync(new URL("../src/app/app/page.tsx", import.meta.url), "utf8");
+    const src = tailorSource();
     assert.equal(src.includes("@mlc-ai/web-llm"), false, "the page must not name the model package");
     assert.equal(staticWebLlmImporter("src/app/app/page.tsx"), null, "a static import must not reach web-llm");
     for (const spec of valueImportSpecs(src)) {
@@ -364,7 +365,7 @@ describe("applyPolishedLines", () => {
   });
 
   test("polish and undo update the editable preview in place for downloads", () => {
-    const src = fs.readFileSync(new URL("../src/app/app/page.tsx", import.meta.url), "utf8");
+    const src = tailorSource();
     const buttonAt = src.indexOf("Polish on this laptop (free, private)");
     assert.ok(buttonAt > 0);
     const clickAt = src.lastIndexOf("onClick={async () => {", buttonAt);
@@ -396,7 +397,7 @@ describe("applyPolishedLines", () => {
   });
 
   test("the tailor page passes the claims sources into the apply step", () => {
-    const page = fs.readFileSync(new URL("../src/app/app/page.tsx", import.meta.url), "utf8");
+    const page = tailorSource();
     const polish = fs.readFileSync(new URL("../src/lib/browserAi/polish.ts", import.meta.url), "utf8");
     assert.match(polish, /checkClaims\(/);
     const buttonAt = page.indexOf("Polish on this laptop (free, private)");
@@ -408,7 +409,7 @@ describe("applyPolishedLines", () => {
 
 describe("polish reset", () => {
   test("a new job and a new tailored CV clear the polish result", () => {
-    const src = fs.readFileSync(new URL("../src/app/app/page.tsx", import.meta.url), "utf8");
+    const src = tailorSource();
     assert.match(src, /function clearPolish\(\) \{[^}]*setPolishResult\(null\)/);
     const clearRun = src.slice(src.indexOf("function clearRun()"), src.indexOf("function clearResult()"));
     assert.match(clearRun, /clearPolish\(\)/);

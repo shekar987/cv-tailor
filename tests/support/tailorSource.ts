@@ -1,0 +1,7 @@
+import { readFileSync } from "node:fs";
+
+// Read the split page in rendering order for source-level contracts.
+export function tailorSource() {
+  const read = (name: string) => readFileSync(new URL("../../src/app/app/" + name + ".tsx", import.meta.url), "utf8");
+  return [read("useTailor"), read("page").replace(/<(\w+) view=\{view\} \/>/g, (_, name) => read(name))].join("\n");
+}
