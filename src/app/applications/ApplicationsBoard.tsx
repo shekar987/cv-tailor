@@ -1,6 +1,8 @@
 "use client";
 
 import { useState, useEffect, useMemo, useRef } from "react";
+import NeedsYou from "./NeedsYou";
+import { needsYou, type Need } from "@/lib/needsYou";
 import ApplicationsHeading from "./ApplicationsHeading";
 import ApplicationInsights, { laneStats } from "./ApplicationInsights";
 import EmptyApplications from "./EmptyApplications";
@@ -868,6 +870,8 @@ export default function ApplicationsBoard() {
   // The booked interviews / screenings / assessments across every row (lib/interviewsPanel):
   // read from events, so a booking on a wrong-stage or ended row still appears.
   const upcoming = useMemo(() => upcomingInterviews(rows, events, clock, tz), [rows, events, clock, tz]);
+  const needs = useMemo(() => needsYou(rows, radar, upcoming, clock, localIsoDate(new Date(clock))),
+    [rows, radar, upcoming, clock]);
   const [movingEvent, setMovingEvent] = useState<string | null>(null);
   // The ATS-only Applied rows past their third follow-up with no reply (lib/cadence): the
   // bulk "Close as No response" candidates, offered in the Today's-follow-ups view.
@@ -972,7 +976,8 @@ export default function ApplicationsBoard() {
   // Only PAGE_SIZE rows are painted at a time; search, filters, counts and the
   // export cover the whole set. A different filter/sort state starts at page 1.
   const pageKey = [tabNow, attention ?? "", listSort, styleFilter, periodFilter, sortKey, sortDir, sheetMode ? "sheet" : "list", searchTerm].join("\u0000");
-  const sheet = pageSlice(visible, paging.key === pageKey ? paging.page : 1);
+  const targeted = searchTerm && panel ? visible.findIndex(row => row.id === panel.id && row.company_name === searchTerm) : -1;
+  const sheet = pageSlice(visible, targeted >= 0 ? Math.floor(targeted / PAGE_SIZE) + 1 : paging.key === pageKey ? paging.page : 1);
   const pageRows = sheet.items;
   function goToPage(page: number) {
     setPaging({ key: pageKey, page });
@@ -1671,6 +1676,25 @@ export default function ApplicationsBoard() {
   }
 
   // The radar's Open: the row, in a view that holds it, with the panel that sets its date.
+  function openNeed(item: Need) {
+    const row = rows.find(r => r.id === item.id);
+    if (!row) return;
+    const event = events.find(e => e.id === item.eventId);
+    if (event) {
+      setEventForm({type: "edit", event, application: row});
+      return;
+    }
+    setAttention(null);
+    setWins(false);
+    setSpreadsheet(false);
+    setQuery(row.company_name);
+    setPeriodFilter("all");
+    setStyleFilter("all");
+    const kind = item.stamp === "DEADLINE" ? "edit" : "notes";
+    if (panel?.id !== row.id || panel.kind !== kind) togglePanel(row, kind);
+    requestAnimationFrame(() => document.getElementById("status-" + row.id)?.closest("tr")?.scrollIntoView({block:"start"}));
+  }
+
   function openDue(item: DueItem) {
     const row = rowsRef.current.find((r) => r.id === item.id);
     if (!row) return;
@@ -2819,6 +2843,7 @@ export default function ApplicationsBoard() {
     <main className="page">
       <div className="container appsContainer">
         <ApplicationsHeading>{hasRows && addBtn}</ApplicationsHeading>
+        {fullLoaded && <NeedsYou items={needs} onOpen={openNeed} />}
         <details>
           <summary>More</summary>
           {stageTabNow ? <span data-stage-summary>{stageSummary(rows, stageTabNow, counts[stageTabNow]).text}</span> : summary}

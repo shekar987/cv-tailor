@@ -26,3 +26,28 @@
   background: var(--jh-ink); color: var(--jh-paper); border: none;
   padding: 13px 20px; border-radius: 8px; min-height: 46px;
 }
+
+.needs h2, .allToggle { font: 600 24px/1.3 var(--jh-font-body); letter-spacing: -.025em; }
+.needs h2 { margin: 0 0 12px; }
+.need {
+  display: grid; grid-template-columns: minmax(0,1fr) 120px 154px 70px;
+  align-items: center; gap: 16px; padding: 17px 0; border-top: 1px solid var(--jh-line);
+}
+.need strong, .need span { display: block; overflow-wrap: anywhere; }
+.need strong { font-size: 20px; }
+.need span { color: var(--jh-skip); }
+.need b {
+  color: var(--jh-stamp-text); border: 2px solid; padding: 4px 8px;
+  font: 900 21px/1 var(--jh-font-stamp); justify-self: start; transform: rotate(-3deg);
+}
+.need time { font: 13px var(--jh-font-mono); }
+.need :is(a,button) {
+  display: grid; place-items: center; color: inherit; background: none; cursor: pointer;
+  min-height: 44px; border: 1px solid var(--border-strong); border-radius: 6px; font-weight: 600;
+}
+.need :is(a,button):hover { color: var(--jh-paper); background: var(--jh-ink); }
+@media (max-width: 640px) {
+  .need { grid-template-columns: minmax(0,1fr) auto; gap: 8px; }
+  .need :is(a,button) { min-width: 75px; }
+  .need b { justify-self: end; }
+}
