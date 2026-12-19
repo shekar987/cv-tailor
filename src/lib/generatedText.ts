@@ -1,6 +1,14 @@
 // Only user-authored evidence can support a generated availability claim.
-const immediate = /\b(?:available[ \t]+immediately|immediately[ \t]+available)\b/i;
-const clause = /(?:\b(?:I am|I['\u2019]m|am|is|are)\s+)?\b(?:available[ \t]+immediately|immediately[ \t]+available)\b(?:\s+(?:for (?:a |an )?(?:(?:full|part)[ -]time )?(?:employment|work|roles?|positions?|opportunities)|to (?:start|join|begin)(?: work)?))?/i;
+// A claim is about the person ("I am available immediately"), never about their work
+// ("made data immediately available to 40 users").
+const ROLE = "engineer|developer|graduate|candidate|analyst|scientist|designer|manager|nurse|teacher|accountant|consultant|assistant|administrator|professional|student|specialist";
+const LEFT = `(?<=(?:^|[.,;:|!?(\\u2013\\u2022*-]|\\b(?:am|I['\\u2019]m|and|but|also|currently|now|${ROLE}))\\s*)`;
+const WORK = "\\s+(?:for (?:a |an )?(?:(?:full|part)[ -]time )?(?:employment|work|roles?|positions?|opportunities)|to (?:start|join|begin)(?: work)?)\\b";
+const WORDS = "\\b(?:available[ \\t]+immediately|immediately[ \\t]+available)\\b";
+const NOT_WORK = "(?!\\s+(?:to\\s+(?!start\\b|join\\b|begin\\b|work\\b|interview\\b)|after\\b|via\\b|through\\b|across\\b))";
+const CLAIM = `(?:${LEFT}${WORDS}${NOT_WORK}|${WORDS}(?=${WORK}))`;
+const immediate = new RegExp(CLAIM, "i");
+const clause = new RegExp(`(?:\\b(?:I am|I['\\u2019]m|am)\\s+)?${CLAIM}(?:${WORK})?`, "i");
 
 function cleanSentence(sentence: string): string {
   const match = clause.exec(sentence);
@@ -23,7 +31,25 @@ function cleanSentence(sentence: string): string {
   return cleanSentence(left + (/^\s*and\b/i.test(after) ? " and " : ", ") + right);
 }
 
-export function generatedText(text: string, evidence: string): string {
+type Part = "prose" | "headline" | "experience";
+
+// Date ranges stay together even if the model used the wrong dash.
+export function formatGeneratedDashes(text: string, part: Part = "prose"): string {
+  if (!text.includes("\u2014")) return text;
+  const lines = text.split("\n");
+  return lines.map((raw, i) => {
+    // A dash at either end of a line joins nothing: drop it.
+    const line = raw.replace(/^(\s*(?:[-*\u2022]\s+)?)\u2014\s*/, "$1").replace(/\s*\u2014\s*(?=[.!?]?\s*$)/, "");
+    const title = part === "headline" || (part === "experience" && !/^\s*[-*\u2022]/.test(line)
+      && (line.includes("|") || /\b(?:19|20)\d{2}\b/.test(line) || /^\s*[-*\u2022]|\b(?:19|20)\d{2}\b/.test(lines[i + 1] ?? "")));
+    return line.replace(/(\b(?:19|20)\d{2})\s*\u2014\s*(?=(?:19|20)\d{2}\b|present\b|[a-z]{3,9} (?:19|20)\d{2}\b)/gi, "$1 \u2013 ")
+      .replace(/(\b(?:0?[1-9]|1[0-2])\/(?:19|20)?\d{2})\s*\u2014\s*(?=(?:0?[1-9]|1[0-2])\/(?:19|20)?\d{2}\b|present\b)/gi, "$1 \u2013 ")
+      .replace(/[ \t]*\u2014[ \t]*/g, title ? " | " : ", ");
+  }).join("\n");
+}
+
+export function generatedText(text: string, evidence: string, part: Part = "prose"): string {
+  text = formatGeneratedDashes(text, part);
   if (!immediate.test(text) || immediate.test(evidence)) return text;
   return text.split("\n").map(line => {
     if (!immediate.test(line)) return line;

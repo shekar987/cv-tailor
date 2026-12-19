@@ -1,4 +1,4 @@
-import { generatedText, generatedProjects } from "@/lib/generatedText";
+import { generatedText, generatedProjects, formatGeneratedDashes } from "@/lib/generatedText";
 import { guardFacts, guardRoleStatus } from "@/lib/factGuard";
 import { honestyGate, type HonestyDoc } from "@/lib/honestyGate";
 import { checkSuggestions } from "@/lib/suggestionCheck";
@@ -90,7 +90,7 @@ import {
   type SupportFacts,
 } from "@/lib/supportCheck";
 import { jdCopyTerms, jdCopyProblems, jdCopyHits } from "@/lib/jdCopyGuard";
-import { normalizeLetter, capEmDashes, insertBeforeSignoff } from "@/lib/letterFormat";
+import { normalizeLetter, insertBeforeSignoff } from "@/lib/letterFormat";
 import { eligiblePointsBlock, checkInterestLine, tidyNumberedPoints, countNumberedPoints, insertIntoClose, protectedLetterLines, cleanLetterBannedWords } from "@/lib/letterStyle";
 import { reconcileAtsScore, renderBandBlock } from "@/lib/visibilityVerdict";
 import { applyFormatRules, formatRulesFor } from "@/lib/formatRules";
@@ -492,7 +492,7 @@ async function runPipeline(opts: {
             .filter((b): b is string => typeof b === "string")
             // A bullet that is only a link ("Live: … | GitHub: …") is drawn as the project's links line, once.
             .map((b) => stripLinkText(b))
-            .map((b) => (style.id === "careerset" ? capEmDashes(b, 0).text : b))
+            .map((b) => formatGeneratedDashes(b))
             .filter(Boolean)
         : [];
     }
@@ -899,7 +899,8 @@ async function runPipeline(opts: {
   // model; if a name is still unsupported, those sentences are dropped.
   // The letter's furniture (lib/letterFormat): a company addressed as a
   // person, a missing sign-off, a date line the model wrote.
-  const letterNormalized = normalizeLetter(dropRefusal(coverLetterRaw), {
+  const letterUndashed = dropRefusal(coverLetterRaw);
+  const letterNormalized = normalizeLetter(typeof letterUndashed === "string" ? formatGeneratedDashes(letterUndashed) : letterUndashed, {
     company: company || null,
     name: (profile as { name?: string } | null)?.name ?? null,
     teamSuffix: style.letter.teamSuffix,
@@ -1151,7 +1152,7 @@ async function runPipeline(opts: {
   }
   // The fact check's fixes may bring dashes back: UKJI allows at most one
   // em-dash, while CareerSet removes all em-dashes on the finished letter.
-  if (typeof coverLetter === "string") coverLetter = capEmDashes(coverLetter, style.id === "careerset" ? 0 : 1).text;
+  if (typeof coverLetter === "string") coverLetter = formatGeneratedDashes(coverLetter);
   if (preChanged.length || postChanged.length) {
     supportReport = supportReport
       ? { ...supportReport, changed: [...preChanged, ...supportReport.changed, ...postChanged] }
@@ -1435,7 +1436,7 @@ async function runPipeline(opts: {
     keywordUsage: usage(String(skillsFinal ?? ""), supportedTerms),
     summary: typeof summary === "string" ? clean(summary) : summary,
     skills: typeof skillsFinal === "string" ? clean(skillsFinal) : skillsFinal,
-    experience: typeof experienceFinal === "string" ? clean(experienceFinal) : experienceFinal,
+    experience: typeof experienceFinal === "string" ? generatedText(experienceFinal, evidenceText, "experience") : experienceFinal,
     projects: projectsFinal && typeof projectsFinal === "object"
       ? generatedProjects(projectsFinal as Record<string, string[]>, evidenceText) : projectsFinal,
     coverLetter: typeof coverLetter === "string" ? clean(coverLetter) : coverLetter,
@@ -1492,7 +1493,7 @@ async function runPipeline(opts: {
     // The header line under the name (lib/headline), built above: replaces the
     // extracted tagline for this run; the preview, both downloads and the
     // Applied snapshot all read it through the display profile.
-    headline: clean(headline),
+    headline: generatedText(headline, evidenceText, "headline"),
     ...(projectsPool ? { selectedProjects: selectedFinal } : {}),
     // Which cards a run used and why (lib/projectPool), for "Projects used" and Swap.
     ...(poolSelection

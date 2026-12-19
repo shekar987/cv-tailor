@@ -17,7 +17,7 @@ import { findDuplicateApplication, sendConfirmReasons, statusLabel } from "@/lib
 import { createClient } from "@/lib/supabase/client";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import CvPreview, { type CvPreviewHandle } from "../CvPreview";
+import CvPreview, { applyPreviewPolish, type CvPreviewHandle } from "../CvPreview";
 import FormAnswers from "../FormAnswers";
 import LocalTailorPanel from "../LocalTailorPanel";
 import TriageBadge from "../TriageBadge";
@@ -85,7 +85,6 @@ import FormField from "@/components/ui/FormField";
 import StatusText from "@/components/ui/StatusText";
 import Badge from "@/components/ui/Badge";
 import { formatDate } from "@/lib/formatDate";
-import { applyPreviewPolish } from "../CvPreview";
 import { applyPolishedLines } from "@/lib/browserAi/polish";
 import type { PolishResult } from "@/lib/browserAi/polish";
 
@@ -3478,9 +3477,15 @@ export default function Home() {
                                 import("@/lib/browserAi/polish"),
                               ]);
                               const engine = await getOrLoadEngine((report) => setPolishProgress(report));
-                              const base = editedSections();
+                              // Only suggest changes to generated lines. Any edits made
+                              // before or during inference win at the live comparison.
                               const smResult = {
-                                sections: { ...base, projects: {} },
+                                sections: {
+                                  summary: result.summary ?? "",
+                                  skills: result.skills ?? "",
+                                  experience: result.experience ?? "",
+                                  projects: {},
+                                },
                                 coverage: 0,
                                 gaps: result.gaps ?? [],
                                 evidenceIds: result.evidenceIds ?? [],

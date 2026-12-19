@@ -1,3 +1,4 @@
+import { generatedText } from "@/lib/generatedText";
 // "Fix it" on /app: makes the tailored CV and letter, AS EDITED in the
 // preview, pass the claims check — without another tailor and without
 // spending a tailor credit. lib/claimRepair does the work, cheapest first:
@@ -182,6 +183,11 @@ export async function POST(req: NextRequest) {
         model.provider = out.provider;
         model.fallback = out.fallback;
         const edits = normalizeRepairEdits(out.result, items);
+        for (const [id, replacement] of edits) {
+          const cleaned = generatedText(replacement, cv);
+          if (cleaned) edits.set(id, cleaned);
+          else edits.delete(id);
+        }
         const applied = applyModelEdits(cur, items, edits, (it, rep) => {
           if (!replacementPasses(rep, it.section, claims, sources, jd, grafts, shape)) return false;
           const names = it.section === "summary" || it.section === "coverLetter" ? openNameSources : cvNameSources;

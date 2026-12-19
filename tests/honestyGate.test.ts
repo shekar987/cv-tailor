@@ -247,3 +247,48 @@ test("immediate wording requires explicit user text, including in a generated cl
   assert.equal(generatedText("I am immediately available and keen to join.", ""), "I am keen to join.");
   assert.equal(generatedText("Available immediately. Built 9 tools.", ""), "Built 9 tools.");
 });
+
+test("six bullets and hand edits survive polish, availability cleanup and dash formatting", async () => {
+  const { applyPolishedLines } = await import("../src/lib/browserAi/polish.ts");
+  const bullets = ["Built 6 Python services", "Maintained 4 SQL views", "Wrote 9 React tests",
+    "Migrated 3 AWS queues", "Supported 7 releases", "Reviewed 5 APIs"];
+  const header = "Backend Engineer \u2014 North Mill | 2022 \u2013 2024";
+  const masterCv = [header, ...bullets.map(b => "- " + b)].join("\n");
+  const live = masterCv.replace("4 SQL views", "4 SQL views by hand");
+  const polish = applyPolishedLines("", live, [{
+    original: bullets[0], polished: "Built 6 Python services \u2014 for payments", kept: true,
+  }]);
+  const { sections } = honestyGate({ masterCv, sections: doc({
+    summary: "Engineer \u2014 Python. Immediately available.",
+    experience: polish.experience + ", available immediately.",
+    projects: { api: ["Shipped 2 tools \u2014 in Go"] },
+    coverLetter: "I write SQL \u2014 and Python. Available immediately.",
+  }) });
+  assert.equal(sections.experience, [
+    "Backend Engineer | North Mill | 2022 \u2013 2024",
+    "- Built 6 Python services, for payments", "- Maintained 4 SQL views by hand",
+    ...bullets.slice(2, 5).map(b => "- " + b), "- Reviewed 5 APIs.",
+  ].join("\n"));
+  assert.equal(sections.summary, "Engineer, Python.");
+  assert.equal(sections.coverLetter, "I write SQL, and Python.");
+  assert.deepEqual(sections.projects.api, ["Shipped 2 tools, in Go"]);
+  assert.equal(masterCv, [header, ...bullets.map(b => "- " + b)].join("\n"));
+});
+
+test("headline separators, dates and paired prose dashes use distinct punctuation", async () => {
+  const { generatedText } = await import("../src/lib/generatedText.ts");
+  assert.equal(generatedText("Engineer \u2014 Python", "", "headline"), "Engineer | Python");
+  assert.equal(generatedText("2022 \u2014 2024", ""), "2022 \u2013 2024");
+  assert.equal(generatedText("Built tools \u2014 including APIs \u2014 in Go.", ""), "Built tools, including APIs, in Go.");
+});
+
+test("availability cleanup leaves work bullets alone and stray dashes vanish", async () => {
+  const { generatedText } = await import("../src/lib/generatedText.ts");
+  for (const kept of ["Made data immediately available to 40 users", "- Made reports available immediately after close",
+    "Made dashboards searchable and immediately available to staff", "Responded immediately to 12 incidents"]) {
+    assert.equal(generatedText(kept, ""), kept);
+  }
+  assert.equal(generatedText("Python engineer available immediately for full-time work.", ""), "Python engineer.");
+  assert.equal(generatedText("\u2014 Built tools \u2014.", ""), "Built tools.");
+  assert.equal(generatedText("06/2022 \u2014 05/2024", "", "experience"), "06/2022 \u2013 05/2024");
+});

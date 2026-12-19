@@ -372,7 +372,7 @@ export function smartMatch(
     sections: {
       summary: generatedText(summary, cvText),
       skills: generatedText(skills, cvText),
-      experience: generatedText(experience, cvText),
+      experience: generatedText(experience, cvText, "experience"),
       projects: generatedProjects(projectsOut, cvText),
     },
     coverage,
