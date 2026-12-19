@@ -418,7 +418,7 @@ function newRowError(d: NewRow): string {
   return "";
 }
 
-export default function ApplicationsPage() {
+export default function ApplicationsBoard() {
   const [rows, setRows] = useState<Application[]>([]);
   // "What's working": progression by score band, eligibility read, role and
   // company, aggregated server-side over every row. Collapsed by default;
@@ -2687,7 +2687,7 @@ export default function ApplicationsPage() {
       Log outcome
     </Button>
   );
-  const addBtn = <Button onClick={startNewRow} disabled={newRow !== null || sessionExpired} data-apps-add>+ Add application</Button>;
+  const addBtn = <Button onClick={startNewRow} disabled={newRow !== null || sessionExpired} data-apps-add>Add application</Button>;
   // The page's bar in pieces, because a phone orders them differently (Chunk 27): the search box,
   // then the tabs, then the two filters; a wider screen has the tabs beside all three tools.
   const stageTabsEl = (
@@ -2818,8 +2818,12 @@ export default function ApplicationsPage() {
   return (
     <main className="page">
       <div className="container appsContainer">
-        <ApplicationsHeading {...{phone, addBtn, outcomeBtn, exportBtn, cleanupBtn}}
-          summary={stageTabNow ? <span data-stage-summary>{stageSummary(rows, stageTabNow, counts[stageTabNow]).text}</span> : summary} />
+        <ApplicationsHeading>{hasRows && addBtn}</ApplicationsHeading>
+        <details>
+          <summary>More</summary>
+          {stageTabNow ? <span data-stage-summary>{stageSummary(rows, stageTabNow, counts[stageTabNow]).text}</span> : summary}
+          {outcomeBtn}{!phone && exportBtn}{!phone && cleanupBtn}
+        </details>
 
         {daily && (
           <DailyTargetsStrip

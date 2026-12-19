@@ -1,0 +1,28 @@
+[data-look="verdict"].applications {
+  --bg: var(--jh-paper);
+  --surface: var(--jh-paper-2);
+  --surface-2: #ebe6dc;
+  --surface-3: #e3ddcf;
+  --text: var(--jh-ink);
+  --muted: var(--jh-skip);
+  --text-subtle: #514b43;
+  --border: var(--jh-line);
+  --border-card: var(--jh-line);
+  --border-strong: #928a7e;
+  --amber: var(--jh-stamp-text);
+  --amber-bright: #962909;
+  --font-sans: var(--jh-font-body);
+  color-scheme: light;
+  background: var(--bg);
+  color: var(--text);
+  min-height: 100svh;
+  font-family: var(--jh-font-body);
+}
+.applications .page { background: transparent; padding-top: 0; }
+.applications .appsContainer { max-width: 1100px; }
+.applications .appHeader { margin-bottom: 28px; }
+.applications .pageTitle { font: 700 clamp(32px,5vw,58px)/1 var(--jh-font-body); letter-spacing: -.045em; }
+.applications [data-apps-add], .applications .emptyApply {
+  background: var(--jh-ink); color: var(--jh-paper); border: none;
+  padding: 13px 20px; border-radius: 8px; min-height: 46px;
+}
