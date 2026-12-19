@@ -66,3 +66,12 @@
 
 .noApplications { display: grid; justify-items: start; gap: 22px; font-size: 20px; }
 .noApplications .emptyApply { font-size: 16px; font-weight: 600; text-decoration: none; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .need b { animation: needs-land 340ms cubic-bezier(.2,.9,.3,1.3) both; }
+}
+@keyframes needs-land {
+  from { transform: rotate(-10deg) scale(1.55); opacity: 0; }
+  75% { transform: rotate(-3deg) scale(.94); opacity: 1; }
+  to { transform: rotate(-3deg) scale(1); }
+}

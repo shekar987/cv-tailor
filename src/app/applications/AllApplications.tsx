@@ -1,3 +1,4 @@
+import { flushSync } from "react-dom";
 import { useEffect, useState, type ReactNode } from "react";
 import { openInitially } from "@/lib/needsYou";
 
@@ -13,7 +14,11 @@ export function useApplicationList(ready: boolean, due: number) {
 
   function toggle() {
     const next = !open;
-    setOpen(next);
+    if (document.startViewTransition && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      document.startViewTransition(() => flushSync(() => setOpen(next)));
+    } else {
+      setOpen(next);
+    }
     try { localStorage.setItem(key, next ? "open" : "closed"); } catch { /* session only */ }
   }
   return { open: !!open, toggle, reveal: () => setOpen(true) };
