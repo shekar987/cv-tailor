@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useMemo, useRef } from "react";
+import AllApplications, { useApplicationList } from "./AllApplications";
 import NeedsYou from "./NeedsYou";
 import { needsYou, type Need } from "@/lib/needsYou";
 import ApplicationsHeading from "./ApplicationsHeading";
@@ -612,6 +613,7 @@ export default function ApplicationsBoard() {
     // (?saved=<id>), or opened soon after the save, the page opens on the tab that holds it.
     const params = new URLSearchParams(window.location.search);
     const linkedSaved = params.get("saved");
+    if (linkedSaved || params.has("status")) list.reveal();
     // Read once: a reload, or Back from a prep page, must not pin the tab again.
     if (linkedSaved) {
       params.delete("saved");
@@ -872,6 +874,10 @@ export default function ApplicationsBoard() {
   const upcoming = useMemo(() => upcomingInterviews(rows, events, clock, tz), [rows, events, clock, tz]);
   const needs = useMemo(() => needsYou(rows, radar, upcoming, clock, localIsoDate(new Date(clock))),
     [rows, radar, upcoming, clock]);
+  const list = useApplicationList(fullLoaded && eventsSettled, needs.length);
+  useEffect(() => {
+    if (attention || panel || newRow || savedFromLink || wins || spreadsheet) list.reveal();
+  }, [attention, panel, newRow, savedFromLink, wins, spreadsheet]);
   const [movingEvent, setMovingEvent] = useState<string | null>(null);
   // The ATS-only Applied rows past their third follow-up with no reply (lib/cadence): the
   // bulk "Close as No response" candidates, offered in the Today's-follow-ups view.
@@ -1690,6 +1696,7 @@ export default function ApplicationsBoard() {
     setQuery(row.company_name);
     setPeriodFilter("all");
     setStyleFilter("all");
+    list.reveal();
     const kind = item.stamp === "DEADLINE" ? "edit" : "notes";
     if (panel?.id !== row.id || panel.kind !== kind) togglePanel(row, kind);
     requestAnimationFrame(() => document.getElementById("status-" + row.id)?.closest("tr")?.scrollIntoView({block:"start"}));
@@ -1839,6 +1846,8 @@ export default function ApplicationsBoard() {
   // ── New row / delete ──────────────────────────────────────────────────────
 
   function startNewRow() {
+    list.reveal();
+    requestAnimationFrame(() => document.getElementById("all-applications")?.scrollIntoView());
     // The form lives in the list, not on Wins.
     setWins(false);
     cancelCell();
@@ -2918,9 +2927,7 @@ export default function ApplicationsBoard() {
             )}
           </p>
         )}
-        {/* On a phone the search box and the tabs come straight after the title (Chunk 27), and
-            what is due sits folded under them: "Today (n)". On a wider screen it stays on top, open. */}
-        {phone && appsBar}
+
         {/* Interviews & deadlines (Chunk JH-1): at the very top, always visible, reading events
             so a booked interview is never missing even when its row is at the wrong stage. It
             needs every row, so it waits for the full list like the radar below it. */}
@@ -2977,7 +2984,7 @@ export default function ApplicationsBoard() {
           </div>
         )}
 
-        {!phone && appsBar}
+
 
         {(flash || actionError) && (
           <div className="appsStatusLine">
@@ -3064,6 +3071,9 @@ export default function ApplicationsBoard() {
           <EmptyApplications />
         )}
 
+        {(hasRows || newRow) && <AllApplications total={fullLoaded ? rows.length : serverCounts?.total ?? rows.length}
+          open={list.open} toggle={list.toggle}>
+        {appsBar}
         {hasRows && viewLoading && !winsOpen && (
           <Card data-view-loading><Skeleton lines={3} label="Loading these applications" /></Card>
         )}
@@ -3572,6 +3582,7 @@ export default function ApplicationsBoard() {
           </div>
         )}
 
+        </AllApplications>}
         <ApplicationInsights {...{insights, scoreOutcome, insightsNote, lanes, withoutCv, withoutJd, isOwner}} />
       </div>
 

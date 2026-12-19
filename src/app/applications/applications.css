@@ -51,3 +51,10 @@
   .need :is(a,button) { min-width: 75px; }
   .need b { justify-self: end; }
 }
+
+.allToggle {
+  display: flex; align-items: center; justify-content: space-between; width: 100%;
+  cursor: pointer; background: transparent; color: inherit; padding: 20px 0;
+  border: 0; border-block: 1px solid var(--jh-line); margin: 16px 0;
+}
+#all-applications { scroll-margin-top: 75px; }
