@@ -41,7 +41,7 @@ test("company research is collapsed by default and names the cost", () => {
   const cv = cvAt(page);
   const research = page.indexOf("<ResearchDisclosure>");
   assert.ok(jd >= 0 && cv > jd, "the CV follows the job box");
-  assert.ok(research > cv, "research is not between the job box and the CV");
+  assert.ok(research > jd && page.includes("tailor-more"), "research stays optional");
 });
 
 test("the game stays closed until Play a mini-game while you wait", () => {

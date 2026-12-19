@@ -1,0 +1,39 @@
+[data-look="verdict"].tailor {
+  --bg: var(--jh-paper);
+  --surface: var(--jh-paper-2);
+  --surface-2: #ebe6dc;
+  --surface-3: #e3ddcf;
+  --text: var(--jh-ink);
+  --muted: var(--jh-skip);
+  --text-subtle: #514b43;
+  --border: var(--jh-line);
+  --border-card: var(--jh-line);
+  --border-strong: #928a7e;
+  --amber: var(--jh-stamp-text);
+  --amber-bright: #962909;
+  --font-sans: var(--jh-font-body);
+  color-scheme: light;
+  min-height: 100svh;
+  background: var(--bg);
+  color: var(--text);
+}
+.tailor .page { background: transparent; padding-top: 0; }
+.tailor .appHeader { margin-bottom: clamp(24px,7vh,84px); }
+.tailor .appBarSticky::before { animation: none; opacity: 1; }
+.tailor [hidden] { display: none !important; }
+.tailor-sheet, .tailor-more { max-width: 720px; margin-inline: auto; }
+.tailor-sheet h1 { font: 700 clamp(44px,7vw,78px)/1 var(--jh-font-body); letter-spacing: -.055em; margin: 0 0 28px; }
+.tailor-sheet h1::after { content:""; display:inline-block; width:.16em; height:.16em; margin-left:.09em; background:var(--jh-stamp); }
+.tailor-sheet textarea { width:100%; display:block; box-sizing:border-box; resize:vertical; background:var(--surface); border:1px solid var(--border-strong); color:var(--text); padding:clamp(16px,3vw,26px); font: 400 18px/1.55 var(--jh-font-body); border-radius:6px; }
+.tailor-sheet textarea::placeholder { color:var(--muted); }
+.tailor :focus-visible { outline:2px solid var(--jh-stamp-text); outline-offset:3px; }
+.tailor-row { display:flex; flex-wrap:wrap; align-items:center; gap:16px; margin-top:22px; }
+.tailor-row small { font: 500 12px var(--jh-font-mono); color:var(--muted); }
+.tailor-primary { border:1px solid var(--text); background:var(--text); color:var(--bg); border-radius:4px; padding:14px 24px; font:700 18px var(--jh-font-body); cursor:pointer; }
+.tailor-primary:hover { box-shadow:3px 3px var(--jh-stamp); }
+.tailor-primary:disabled { opacity:.55; cursor:wait; }
+.tailor-more { margin-top:20px; border-top:1px solid var(--border); }
+.tailor-more summary { padding-block:15px; cursor:pointer; font-weight:600; }
+.tailor-more > summary { color:var(--muted); }
+.tailor-sheet [role=alert] { margin-top:12px; color:var(--jh-stamp-text); }
+.tailor-sheet a { text-decoration:underline; }

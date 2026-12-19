@@ -1956,7 +1956,7 @@ export function useTailor() {
         source: typeof data.source === "string" && data.source in SOURCE_LABELS ? SOURCE_LABELS[data.source as JobSource] : "the link",
       };
       if (
-        jobDescription.trim() &&
+        jobDescription.trim() && jobDescription.trim() !== url &&
         jobDescription.trim() !== job.description.trim() &&
         !(await confirm({
           title: "Replace the job description?",
@@ -1969,6 +1969,7 @@ export function useTailor() {
       }
       changeJobDescription(job.description);
       setImportedJob(job);
+      return true;
     } catch {
       setImportError({ message: IMPORT_FAILED, detail: "" });
     } finally {
@@ -2415,6 +2416,8 @@ export function useTailor() {
   const missSplit = splitMisses(Array.isArray(result?.atsScore?.misses) ? result.atsScore.misses : [], beforeAfter);
 
   return {
+    setError,
+    setGateError,
     omittedCount,
     cvLoading,
     setupReadFailed,
