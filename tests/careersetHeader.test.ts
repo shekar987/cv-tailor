@@ -139,8 +139,7 @@ test("supportSentences skips a style's furniture in the summary and the letter, 
   assert.deepEqual(got.map((s) => s.sentence), [
     "Full stack engineer with two years at Northgate.",
     "I am applying for the Engineer role at Acme.",
-    "1.",
-    "Python: I built services in Python at Northgate.",
+    "1. Python: I built services in Python at Northgate.",
   ]);
   const plain = supportSentences(summary, letter, { projects: [], paidWork: "" });
   assert.equal(plain.length, got.length + 3, "without the hook every sentence is checked, as UKJI does");

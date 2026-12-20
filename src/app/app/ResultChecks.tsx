@@ -8,14 +8,16 @@ import { fallbackNotice } from "@/lib/fallbackRoute";
 import Button from "@/components/ui/Button";
 import Badge from "@/components/ui/Badge";
 import { type TailorView, clip, skillLinesNotice, fastCheckText } from "./useTailor";
+import { filterUnverifiedSentences } from "@/lib/supportCheck";
 
 export default function ResultChecks({ view }: { view: TailorView }) {
   const { jobDescription, result, isUnlimited, styleLabel, graduateLayout, setStandardOrderFor, tailorSessionId, styleCheck, recheckLatest } = view;
   if (!result) return null;
+  const unverified = filterUnverifiedSentences(result.supportCheck?.unverified);
   return (<>
             <LocalTailorPanel jobDescription={jobDescription} paidSummary={result.summary ?? ""} />
             <ChecksPassed>
-            {result.supportCheck && !result.supportCheck.skipped && (result.supportCheck.changed.length > 0 || result.supportCheck.unverified.length > 0) && (
+            {result.supportCheck && !result.supportCheck.skipped && (result.supportCheck.changed.length > 0 || unverified.length > 0) && (
               <div className="limitNotice" role="status" data-support-check>
                 <div className="limitNotice__title">Checked against your main CV</div>
                 <div className="limitNotice__body">
@@ -24,13 +26,13 @@ export default function ResultChecks({ view }: { view: TailorView }) {
                     {result.supportCheck.changed.length === 0 ? "" : result.supportCheck.changed.length === 1 ? "One said" : `${result.supportCheck.changed.length} said`}
                     {result.supportCheck.changed.length > 0 ? " something it doesn't show:" : ""}
                   </p>
-                  {result.supportCheck.unverified.length > 0 && (
+                  {unverified.length > 0 && (
                     <p className="fitEvidence" data-support-unverified>
-                      {result.supportCheck.unverified.length === 1 ? "One sentence" : `${result.supportCheck.unverified.length} sentences`}
-                      {" "}the check could not trace to a line of your CV — read {result.supportCheck.unverified.length === 1 ? "it" : "them"} yourself before sending:{" "}
-                      {result.supportCheck.unverified.map((s, i) => (
+                      {unverified.length === 1 ? "One sentence" : `${unverified.length} sentences`}
+                      {" "}the check could not trace to a line of your CV — read {unverified.length === 1 ? "it" : "them"} yourself before sending:{" "}
+                      {unverified.map((s, i) => (
                         <span key={i} className="changesView__diff">
-                          &ldquo;{clip(s)}&rdquo;{i < result.supportCheck!.unverified.length - 1 ? " · " : ""}
+                          &ldquo;{clip(s)}&rdquo;{i < unverified.length - 1 ? " · " : ""}
                         </span>
                       ))}
                     </p>

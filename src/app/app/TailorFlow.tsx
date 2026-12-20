@@ -23,12 +23,14 @@ import ProjectTools from "./ProjectTools";
 import LetterTools from "./LetterTools";
 import ResultChecks from "./ResultChecks";
 import Visibility from "./Visibility";
+import { filterUnverifiedSentences } from "@/lib/supportCheck";
 import Research from "./Research";
 
 export default function TailorFlow() {
   const view = useTailor();
   const flow = useScreens(view);
   const { workspaceReady, cvLoading, setupReadFailed, handleImport, result, resultsRef, onPreviewBlur, onPreviewClick, onPreviewInput, eligibility, gameRun, closeGame, confirmDialog } = view;
+  const unverifiedLines = filterUnverifiedSentences(result?.supportCheck?.unverified);
   return (
     <main className="page">
       <div className="container container--ruled">
@@ -68,10 +70,10 @@ export default function TailorFlow() {
             <h1>Your CV is ready</h1>
             <p className="ready-status">{result.coverLetter ? "CV and cover letter ready" : "No cover letter yet"}</p>
             <RunWarnings view={view} />
-            {!!result.supportCheck?.unverified?.length && !result.supportCheck.skipped && (
+            {unverifiedLines.length > 0 && !result.supportCheck?.skipped && (
               <details className="decision" data-honesty-warning>
                 <summary>Check unverified wording</summary>
-                {result.supportCheck.unverified.map((text, i) => <p key={i}>{text}</p>)}
+                {unverifiedLines.map((text, i) => <p key={i}>{text}</p>)}
               </details>
             )}
             <Review view={view} />

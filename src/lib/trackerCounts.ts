@@ -73,10 +73,20 @@ function onDay(date: string | null | undefined, today: string): boolean {
   return !!date && date.slice(0, 10) === today;
 }
 
-// A line stamped today that says a follow-up went out. "Follow-up cleared when marked"
-// is the tracker closing a date, not a message sent.
+// Stamps can be "28 Nov 2026 09:00" or "[28 Nov 2026]". A mailbox
+// review or a completed reminder isn't evidence of a sent message.
 const FOLLOWUP_SENT_RE =
   /\bfollow[- ]?ups?\b[^.!\n]{0,48}\b(?:sent|emailed|replied|done)\b|\b(?:sent|emailed)\b[^.!\n]{0,48}\bfollow[- ]?ups?\b/i;
+const NOT_SENT_RE =
+  /\b(?:not|never|nothing|unsent|wasn't|wasn’t|didn't|didn’t|no (?:chase|message|email|follow[- ]?ups?)|follow[- ]?up reminder|cleared when marked)\b/i;
+
+function confirmsFollowup(line: string): boolean {
+  // Check each clause separately, so "Follow-up sent. No reply yet." counts.
+  return line.split(/[.!?;]+/).some((part) => {
+    const clause = part.replace(/\bGmail Sent\b/gi, "");
+    return FOLLOWUP_SENT_RE.test(clause) && !NOT_SENT_RE.test(clause);
+  });
+}
 
 export function followupsSentToday(rows: readonly { notes?: string | null }[], today: string): number {
   const label = dayMonthYear(today);
@@ -84,8 +94,9 @@ export function followupsSentToday(rows: readonly { notes?: string | null }[], t
   for (const row of rows) {
     for (const line of (row.notes ?? "").split("\n")) {
       const text = line.trim();
-      if (!text.startsWith(label) || /cleared when marked/i.test(text)) continue;
-      if (FOLLOWUP_SENT_RE.test(text)) n++;
+      const stamp = text.startsWith("[") ? "[" + label + "]" : label;
+      if (!text.startsWith(stamp) || /\d/.test(text.charAt(stamp.length))) continue;
+      if (confirmsFollowup(text.slice(stamp.length))) n++;
     }
   }
   return n;

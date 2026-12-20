@@ -17,6 +17,7 @@ import {
   mergedProjects,
   isMergeProblem,
   isPlaceholderProblem,
+  filterUnverifiedSentences,
 } from "../src/lib/supportCheck.ts";
 import { degreesInProgress } from "../src/lib/headline.ts";
 import { normalizeLetter, capEmDashes, insertBeforeSignoff } from "../src/lib/letterFormat.ts";
@@ -273,4 +274,17 @@ test("a held degree of the same family but another subject is not the one in pro
   assert.equal(fixHeldDegrees("I hold an MSc in Computer Science, graduating January 2027.", inProgress).text, "I am completing an MSc in Computer Science, graduating January 2027.");
   assert.ok(statesDegreeAsHeld("I have a Master's in Computer Science.", inProgress));
   assert.equal(narrationProblem("Software Developer with two years' production experience, recently building React apps at Acme."), null);
+});
+
+test("numbered cover-letter lines stay attached to their sentence and bare list numbers never reach unverified", () => {
+  const numbered = "Dear Acme team,\n1. APIs: Built REST services in FastAPI.\n2. Caching: Cut query times by 30%.\n3.\nThank you for your time.";
+  const s = supportSentences("", numbered);
+  assert.deepEqual(
+    s.map((x) => x.sentence),
+    ["1. APIs: Built REST services in FastAPI.", "2. Caching: Cut query times by 30%."]
+  );
+  assert.deepEqual(
+    filterUnverifiedSentences(["Claim needing review.", "", "   ", "1.", "2.", "3)", "4"]),
+    ["Claim needing review."]
+  );
 });
