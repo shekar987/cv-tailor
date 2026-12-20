@@ -83,6 +83,7 @@ import {
   fixHeldDegrees,
   statesDegreeAsHeld,
   dropRepeatedSentences,
+  filterUnverifiedSentences,
   mergedProjects,
   MAX_SUPPORT_SENTENCES_FAST,
   type SupportReport,
@@ -1112,10 +1113,12 @@ async function runPipeline(opts: {
       // the model's own "unverified" verdicts, every kept sentence it never
       // saw, and — when the check did not run — every kept sentence.
       const standing = (d: (typeof decisions)[number]) => (d.action === "rewrite" && d.replacement ? d.replacement : d.action === "remove" ? null : d.sentence);
-      const unverified = decisions
-        .filter((d) => d.action === "unverified" || (d.action !== "remove" && (!ran || !sentIds.has(d.id))))
-        .map(standing)
-        .filter((x): x is string => !!x);
+      const unverified = filterUnverifiedSentences(
+        decisions
+          .filter((d) => d.action === "unverified" || (d.action !== "remove" && (!ran || !sentIds.has(d.id))))
+          .map(standing)
+          .filter((x): x is string => !!x)
+      );
       supportReport = ran ? { checked: verdicts.size, changed, unverified } : { checked: 0, changed, unverified, skipped: "failed", reason };
     }
   }

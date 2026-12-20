@@ -256,3 +256,33 @@ test("a catch-all address and a company contacted in 90 days are not emailed", (
   const old = coldLeadDecision({ company: "Northwind", verify: "VERIFIED_MAILBOX" }, [{ company: "Northwind", on: "2026-01-01" }], TODAY);
   assert.equal(old.mayEmail, true);
 });
+
+test("shared inbox reviews do not create follow-up sends", () => {
+  const notes = [
+    "T+7 reviewed against Gmail Sent. Generic inbox only. No chase, no follow-up sent. Cleared reminder dated 28 Nov.",
+    "Email application to a shared inbox verified in Gmail Sent. Retired 27 Nov follow-up reminder, no chase sent.",
+    "Follow-up not sent",
+    "No follow-up was sent",
+    "Checked Gmail Sent for a follow-up.",
+    "Follow-up reminder done",
+    "Follow-up: nothing sent",
+  ];
+  for (const note of notes) {
+    const rows = [{ status: "applied", notes: "28 Nov 2026 | " + note, followup_date: null }];
+    assert.equal(dailyTargets(rows, TODAY).followups_sent_today, 0, note);
+  }
+});
+
+test("bracketed and plain day stamps count only confirmed follow-ups", () => {
+  const notes = [
+    "[28 Nov 2026] Final follow-up (T+21) sent in the same Gmail thread; no further follow-ups planned.",
+    "28 Nov 2026 16:10 Sent T+7 follow-up in thread.",
+    "[27 Nov 2026] Follow-up sent",
+    "28 Nov 2026 | No chase sent. Follow-up emailed to Sam.",
+    "28 Nov 2026 | Follow-up sent. No reply yet.",
+    "28 Nov 20261 follow-up sent",
+  ].join("\n");
+  const rows = [{ status: "applied", notes, followup_date: null }];
+  assert.equal(dailyTargets(rows, TODAY).followups_sent_today, 4);
+  assert.equal(dailyTargets([{ ...rows[0], notes: "[28 Nov 2026] Final follow-up (T+21) sent" }], TODAY).followups_sent_today, 1);
+});

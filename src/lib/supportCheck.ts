@@ -94,11 +94,27 @@ const SALUTATION_RE = /^dear\b/i;
 const SIGNOFF_RE = /^(?:kind|best|warm|warmest)\s+regards,?$|^regards,?$|^yours\s+(?:sincerely|faithfully|truly),?$|^sincerely,?$|^thank\s+you,?$|^many\s+thanks,?$/i;
 const DATE_LINE_RE = /^\d{1,2}(?:st|nd|rd|th)?\s+[A-Z][a-z]+\s+\d{4}$|^[A-Z][a-z]+\s+\d{1,2},?\s+\d{4}$/;
 
+const BARE_LIST_MARKER_RE = /^\d{1,2}[.)]?$/;
+
 function sentencesOfLine(line: string): string[] {
-  return line
+  const trimmed = line.trim();
+  if (!trimmed || BARE_LIST_MARKER_RE.test(trimmed)) return [];
+  const m = trimmed.match(/^(\d{1,2}[.)]\s+)(.+)$/);
+  const prefix = m ? m[1] : "";
+  const body = m ? m[2] : trimmed;
+  const parts = body
     .split(/(?<=[.!?])\s+(?=[A-Z0-9"“(£$€])/)
     .map((s) => s.trim())
-    .filter(Boolean);
+    .filter((s) => Boolean(s) && !BARE_LIST_MARKER_RE.test(s));
+  if (prefix && parts.length > 0) parts[0] = prefix + parts[0];
+  return parts;
+}
+
+/** Drop empty strings and bare list numbers ("1.", "2)") from unverified lines. */
+export function filterUnverifiedSentences(items: readonly string[] | null | undefined): string[] {
+  return (items ?? [])
+    .map((s) => s.trim())
+    .filter((s) => s.length > 0 && !BARE_LIST_MARKER_RE.test(s));
 }
 
 // The sentences to check, with stable ids ("s1" summary, "l1" letter). The
