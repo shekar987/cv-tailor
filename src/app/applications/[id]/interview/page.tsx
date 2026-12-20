@@ -4,6 +4,7 @@ import { use, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import type { TalkingHead } from "@/vendor/talkinghead/talkinghead.mjs";
 import { getUsage, type Usage } from "@/lib/usage";
+import PracticeStart from "./PracticeStart";
 import AppHeader from "@/components/ui/AppHeader";
 import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
@@ -129,7 +130,7 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
     if (voiceChoice === "silent") return silentVoice;
     if (voiceChoice === "kokoro" && kokoroVoice) return kokoroVoice;
     if (typeof window !== "undefined" && !window.speechSynthesis) return silentVoice;
-    return browserVoices ? browserVoice(pickBrowserVoice(browserVoices, persona.gender)) : null;
+    return browserVoices ? browserVoice(pickBrowserVoice(browserVoices, persona.gender)) : silentVoice;
   }, [voiceChoice, kokoroVoice, browserVoices, persona.gender]);
   const kokoroPending = voiceChoice === "kokoro" && !kokoroVoice;
 
@@ -141,10 +142,10 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
       try {
         const [appRes, listRes] = await Promise.all([
           fetch(`/api/applications?id=${encodeURIComponent(id)}`),
-          fetch(`/api/interview?applicationId=${encodeURIComponent(id)}`),
+          fetch(`/api/interview?applicationId=${encodeURIComponent(id)}`).catch(() => null),
         ]);
         const app = await appRes.json().catch(() => ({}));
-        const list = await listRes.json().catch(() => ({}));
+        const list = await listRes?.json().catch(() => ({})) ?? {};
         if (!active) return;
         if (appRes.status === 401) { setLoad("expired"); return; }
         if (appRes.status === 404) { setLoad("missing"); return; }
@@ -679,13 +680,7 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
                     </Card>}
 
                     {noAi ? (
-                      <Card variant="ruled" className="interviewStart">
-                        <p className="cvHelp">Free practice. We check the shape of your answer (STAR), not whether it is right.</p>
-                        <p className="cvHelp">5 questions built from your job description and CV — no AI, no credits used.</p>
-                        <div className="actions">
-                          <Button onClick={startFree} data-free-practice-start>Start practice</Button>
-                        </div>
-                      </Card>
+                      <PracticeStart startFree={startFree} />
                     ) : (
                       <Card variant="ruled" className="interviewStart">
                         {renderError()}
@@ -696,6 +691,7 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
                           <Button onClick={start} disabled={starting || quotaExhausted || errorType === "needs_migration" || !voice} data-interview-start>
                             {starting ? "Preparing your interviewer…" : "Start interview · counts as 1 tailored CV"}
                           </Button>
+                          <Button variant="secondary" disabled={starting} onClick={startFree}>Start free practice</Button>
                           {remaining !== null && !usage?.unlimited && <span className="cvHelp">{remaining} left today</span>}
                         </div>
                         {quotaExhausted && <p className="cvHelp">You have reached today&apos;s limit of 3. You can start an interview tomorrow.</p>}

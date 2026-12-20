@@ -1,0 +1,13 @@
+.agenda { overflow-wrap: anywhere; }
+.nextBooking { border-block: 2px solid #15130f; padding: 28px 0; margin-bottom: 24px; }
+.nextBooking strong { color: #b5320f; font: 900 21px var(--jh-font-stamp); text-transform: uppercase; letter-spacing: .1em; }
+.nextBooking h2 { font-size: clamp(2rem, 6vw, 4rem); line-height: 1.05; margin: 12px 0; }
+.nextBooking p { font: 1rem var(--jh-font-mono); margin: 0 0 24px; }
+.agenda summary { cursor: pointer; padding: 16px 0; color: #b5320f; font-weight: 600; }
+.practicePicker { display: grid; gap: 12px; justify-items: start; margin: 16px 0; }
+.practicePicker label, .practicePicker select { width: 100%; min-width: 0; display: block; }
+.practicePicker select { padding: 10px; margin-top: 8px; font: inherit; }
+@media (prefers-reduced-motion: no-preference) {
+  .nextBooking { animation: booking-in .22s ease-out; }
+  @keyframes booking-in { from { opacity: 0; transform: translateY(5px); } }
+}

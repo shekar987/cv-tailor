@@ -4,143 +4,108 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import AppHeader from "@/components/ui/AppHeader";
 import Button from "@/components/ui/Button";
-import Card from "@/components/ui/Card";
-import SectionHeading from "@/components/ui/SectionHeading";
-import EmptyState from "@/components/ui/EmptyState";
 import Skeleton from "@/components/ui/Skeleton";
-import StatusText from "@/components/ui/StatusText";
-import { ROUNDS, type InterviewType } from "@/lib/interviewTypes";
-import { statusLabel } from "@/lib/tracker";
-import { formatDate } from "@/lib/formatDate";
-
-// /interviews — every mock interview and every prep pack across the tracker,
-// in one place (30 Sep audit, Phase 7). Both are made from a tracker row, so
-// each line links back to that row's prep or interview page. Two free reads,
-// no model call.
-
-const PAGE_TAGLINE = "Every mock interview and every interview pack, across all your applications.";
-
-type InterviewRow = {
-  id: string;
-  application_id: string;
-  type: string;
-  status: string;
-  created_at: string;
-  finished_at: string | null;
-  readout: { band: string; label: string; passed?: number; total?: number } | null;
-  application: { company_name: string; role: string } | { company_name: string; role: string }[] | null;
-};
-type PrepRow = { id: string; company_name: string; role: string; status: string; prep_generated_at?: string | null };
-
-function appOf(row: InterviewRow): { company_name: string; role: string } | null {
-  const a = row.application;
-  if (!a) return null;
-  return Array.isArray(a) ? a[0] ?? null : a;
-}
+import { interviewAgenda } from "@/lib/interviewAgenda";
+import type { PanelEvent } from "@/lib/interviewsPanel";
+import History, { type InterviewRow, type PrepRow } from "./History";
+import { readBookings } from "./bookings";
+import "./agenda.css";
 
 export default function InterviewsPage() {
+  const [events, setEvents] = useState<PanelEvent[] | null>(null);
+  const [rows, setRows] = useState<PrepRow[] | null>(null);
   const [interviews, setInterviews] = useState<InterviewRow[] | null>(null);
-  const [packs, setPacks] = useState<PrepRow[] | null>(null);
-  const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+  const [partial, setPartial] = useState(false);
+  const [now, setNow] = useState(Date.now);
+  const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [job, setJob] = useState("");
 
   useEffect(() => {
     let active = true;
-    async function run() {
-      try {
-        const [ivRes, appRes] = await Promise.all([fetch("/api/interview"), fetch("/api/applications")]);
-        const iv = await ivRes.json().catch(() => ({}));
-        const apps = await appRes.json().catch(() => ({}));
-        if (!active) return;
-        if (ivRes.status === 401 || appRes.status === 401) {
-          setError("Your session has expired — sign in again to see your interviews.");
-          return;
-        }
-        if (!ivRes.ok) setError(iv.error || "Could not load your interviews.");
-        else {
-          setInterviews(Array.isArray(iv.interviews) ? (iv.interviews as InterviewRow[]) : []);
-          if (iv.errorType === "needs_migration" && typeof iv.warning === "string") setNotice(iv.warning);
-        }
-        if (appRes.ok) {
-          const rows = Array.isArray(apps.applications) ? (apps.applications as PrepRow[]) : [];
-          setPacks(rows.filter((r) => !!r.prep_generated_at).sort((a, b) => (b.prep_generated_at ?? "").localeCompare(a.prep_generated_at ?? "")));
-        } else setPacks([]);
-      } catch {
-        if (active) setError("Couldn't reach the server. Check your connection and try again.");
-      }
-    }
-    void run();
-    return () => {
-      active = false;
-    };
+    const clock = setInterval(() => setNow(Date.now()), 30000);
+    readBookings().then(result => {
+      if (active) { setEvents(result.events); setPartial(result.partial); }
+    }).catch(() => { if (active) setPartial(true); });
+    fetch("/api/applications").then(async res => {
+      const data = await res.json();
+      if (!res.ok || !Array.isArray(data.applications)) throw new Error();
+      if (active) setRows(data.applications);
+    }).catch(() => { if (active) { setRows([]); setNotice("Could not load application details."); } });
+    fetch("/api/interview").then(async res => {
+      const data = await res.json();
+      if (!active) return;
+      if (!res.ok || !Array.isArray(data.interviews)) throw new Error();
+      setInterviews(data.interviews);
+      if (data.warning) setError(data.warning);
+    }).catch(() => { if (active) setError("Could not load mock interviews."); });
+    return () => { active = false; clearInterval(clock); };
   }, []);
 
-  const loading = interviews === null && !error;
+  async function answer(id: string, status: "done" | "cancelled") {
+    setBusy(true);
+    setFailed(false);
+    try {
+      const res = await fetch("/api/events", { method: "PUT", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id, status }) });
+      if (!res.ok || (await res.json()).event?.status !== status) throw new Error();
+      setEvents(list => list && list.filter(e => e.id !== id));
+    } catch { setFailed(true); }
+    finally { setBusy(false); }
+  }
 
-  return (
-    <main className="page">
-      <div className="container container--narrow">
-        <AppHeader title="Interviews" tagline={PAGE_TAGLINE} />
-        {error && <StatusText role="alert">{error}</StatusText>}
-        {notice && <div className="limitNotice" role="status">{notice}</div>}
+  const { next, past, pending } = interviewAgenda(rows ?? [], events ?? [], now);
+  const first = next[0];
+  const packs = rows && rows.filter(r => r.prep_generated_at).sort((a,b) => b.prep_generated_at!.localeCompare(a.prep_generated_at!));
+  const chosen = job || rows?.find(r => r.id === first?.application)?.id || rows?.[0]?.id;
+  const practice = rows?.length ? <div className="practicePicker">
+    <label>Mock interview
+      <select value={chosen} onChange={e => setJob(e.target.value)}>
+        {rows.map(r => <option value={r.id} key={r.id}>{r.company_name} · {r.role}</option>)}
+      </select>
+    </label>
+    <Button variant={first ? "secondary" : "primary"} href={`/applications/${chosen}/interview`}>Practise</Button>
+  </div> : <Link href="/applications">Choose an application to practise</Link>;
 
-        <Card variant="ruled" data-interviews-list>
-          <SectionHeading folio={1}>Mock interviews</SectionHeading>
-          {loading ? (
-            <Skeleton lines={3} label="Loading your interviews" />
-          ) : !interviews || interviews.length === 0 ? (
-            <EmptyState title="No mock interviews yet" actions={<Button href="/applications">Open your applications list</Button>}>
-              Each application has an Interview button. Pick the UK round, and an interviewer built from that job and your CV asks the questions out loud. Each interview counts as 1 tailored CV.
-            </EmptyState>
-          ) : (
-            <ul className="interviewPast" data-interview-rows>
-              {interviews.map((iv) => {
-                const app = appOf(iv);
-                const round = ROUNDS[iv.type as InterviewType]?.label ?? iv.type;
-                return (
-                  <li key={iv.id}>
-                    <span>
-                      <strong>{app ? `${app.company_name} — ${app.role}` : "Application deleted"}</strong> · {round} · {formatDate(iv.created_at)}
-                    </span>
-                    {iv.readout ? (
-                      <span className="interviewBand" data-band={iv.readout.band}>{iv.readout.label}</span>
-                    ) : (
-                      <span className="cvHelp">{iv.status === "active" ? "Not finished" : "No feedback"}</span>
-                    )}
-                    <Link href={`/applications/${iv.application_id}/interview`} className="inlineLink">
-                      Open
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </Card>
+  const outcome = (item: typeof past[number]) => <details key={item.id}>
+            <summary>{item.company} · {item.when}</summary>
+            <Button disabled={busy} variant="secondary" onClick={() => answer(item.id, "done")}>Went ahead</Button>
+            <Button disabled={busy} variant="ghost" onClick={() => answer(item.id, "cancelled")}>Cancelled</Button>
+          </details>;
 
-        <Card variant="ruled" data-prep-list>
-          <SectionHeading folio={2}>Interview packs</SectionHeading>
-          {packs === null && !error ? (
-            <Skeleton lines={3} label="Loading your interview packs" />
-          ) : !packs || packs.length === 0 ? (
-            <EmptyState title="No interview packs yet" actions={<Button href="/applications">Open your applications list</Button>}>
-              Each application has a Prep button: the likely questions for that job with answers built only from your CV, each line traced back to it.
-            </EmptyState>
-          ) : (
-            <ul className="interviewPast" data-prep-rows>
-              {packs.map((p) => (
-                <li key={p.id}>
-                  <span>
-                    <strong>{p.company_name} — {p.role}</strong> · built {formatDate(p.prep_generated_at)} · {statusLabel(p.status)}
-                  </span>
-                  <Link href={`/applications/${p.id}/prep`} className="inlineLink">
-                    Open
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
-      </div>
-    </main>
-  );
+  return <main className="page">
+    <div className="container container--narrow agenda">
+      <AppHeader title="Interviews" />
+      {partial && <p role="alert">Some bookings may be missing. <button onClick={() => location.reload()}>Retry</button></p>}
+      {notice && <p role="alert">{notice}</p>}
+      {!events && !partial ? <Skeleton lines={3} label="Loading interviews" /> : <>
+        {first ? <section className="nextBooking">
+          <strong>Up next</strong>
+          <h2>{first.company}</h2>
+          <p>{first.when}</p>
+          <Button href={first.application ? `/applications/${first.application}/prep` : "/applications"}>{first.application ? "Prepare" : "Choose a job to prepare"}</Button>
+        </section> : !partial && !past.length && <>
+          <p>No upcoming interviews.</p>
+          {rows && practice}
+        </>}
+        {failed && <p role="alert">Could not save your answer. Please try again.</p>}
+        {past.length > 0 && <section>
+          <h2>What happened?</h2>
+          {past.slice(0, 1).map(outcome)}
+        </section>}
+        <details>
+          <summary>More{next.length > 1 && ` · ${next.length - 1} later`}</summary>
+          {next.slice(1).map(item => <p key={item.id}>{item.company} · {item.when}{" "}
+            {item.application && <Link href={`/applications/${item.application}/prep`}>Prepare</Link>}</p>)}
+          {past.length > 1 && <h3>What happened?</h3>}
+          {past.slice(1).map(outcome)}
+          {pending.map(item => <p key={item.id}>{item.company} · To book · {item.when}</p>)}
+          {(first || past.length > 0 || partial) && rows && practice}
+          <History interviews={interviews} packs={packs} error={error} notice="" />
+        </details>
+      </>}
+    </div>
+  </main>;
 }

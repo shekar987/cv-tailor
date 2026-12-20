@@ -1,0 +1,27 @@
+[data-look="verdict"].paperPage {
+  --bg: var(--jh-paper);
+  --surface: var(--jh-paper-2);
+  --surface-2: #ebe6dc;
+  --surface-3: #e3ddcf;
+  --text: var(--jh-ink);
+  --muted: var(--jh-skip);
+  --text-subtle: #514b43;
+  --border: var(--jh-line);
+  --border-card: var(--jh-line);
+  --border-strong: #928a7e;
+  --amber: var(--jh-stamp-text);
+  --amber-bright: #962909;
+  --font-sans: var(--jh-font-body);
+  color-scheme: light;
+  background: var(--bg);
+  color: var(--text);
+  min-height: 100svh;
+  font-family: var(--jh-font-body);
+}
+.paperPage .page { background: transparent; padding-top: 0; }
+
+.paperPage .pageTitle { font: 700 clamp(32px,5vw,52px)/1 var(--jh-font-body); letter-spacing: -.045em; }
+.paperPage .cta:not(.secondary, .ghost, .danger) {
+  background: var(--jh-ink); color: var(--jh-paper); border: 0; min-height: 46px; padding: 12px 24px;
+}
+.paperPage .cta:not(.secondary, .ghost, .danger):hover { background: var(--jh-stamp-text); }

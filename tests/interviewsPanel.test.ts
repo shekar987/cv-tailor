@@ -174,3 +174,28 @@ test("dueWithin excludes the panel's kinds, so nothing is listed twice", () => {
   const without = dueWithin(dueRows, now, 48, "Europe/London", dueEvents);
   assert.equal(without.filter((i) => i.kind === "event").length, 1, "without the exclusion it would show");
 });
+
+import { interviewAgenda } from "../src/lib/interviewAgenda.ts";
+
+test("agenda retains closed, distant, standalone and missing-row bookings without a date cut-off", () => {
+  const { next, past, pending } = interviewAgenda(rows, [...events,
+    { ...events[0], id: "solo", application_id: null, title: "Solo", kind: "video" },
+    { ...events[0], id: "off", status: "cancelled" },
+  ], now);
+  assert.deepEqual(next.map(x => x.id), ["e-bp", "e-orphan", "solo", "e-mz", "e-far"]);
+  assert.equal(next[0].company, "bp");
+  assert.equal(next[2].company, "Solo");
+  assert.equal(past.length, 0);
+  assert.equal(pending[0].id, "e-el");
+});
+
+test("still in progress and UK date-only bookings stay ahead of past interviews", () => {
+  const { next, past } = interviewAgenda(rows, [
+    { ...events[0], starts_at: "2026-11-20T08:45Z" },
+    { ...events[1], starts_at: "2026-11-20", date_only: true },
+    { ...events[4], starts_at: "2026-11-20T08:30Z", ends_at: "2026-11-20T08:50Z" },
+  ], now);
+  assert.deepEqual(next.map(x => x.id).sort(), ["e-bp", "e-mz"]);
+  assert.deepEqual(past.map(x => x.id), ["e-far"]);
+  assert.doesNotMatch(next.find(x => x.id === "e-mz")!.when, /00:00/);
+});
