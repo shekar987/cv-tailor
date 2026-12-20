@@ -1,3 +1,5 @@
+import Paper from "../Paper";
+import "./cv.css";
 import type { Metadata } from "next";
 
 // The page itself is a client component, so its title lives here. Behind
@@ -10,5 +12,5 @@ export const metadata: Metadata = {
 };
 
 export default function Layout({ children }: { children: React.ReactNode }) {
-  return children;
+  return <Paper>{children}</Paper>;
 }

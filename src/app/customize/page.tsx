@@ -3,10 +3,12 @@
 import { basicGroups, confirmSkill, suggestedBasics } from "@/lib/tailorSupport";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
+import CvEditor from "./CvEditor";
+import SavedTools from "./SavedTools";
+import { cvChecks, RTW_CHECK } from "@/lib/cvChecks";
 import { createClient } from "@/lib/supabase/client";
 import {
-  getMasterCV,
+  readMasterCV,
   saveMasterCV,
   clearMasterCV,
   saveProjectsPool,
@@ -15,7 +17,7 @@ import {
   saveClaims,
   saveVariants,
   savePreferences,
-  getProfile,
+  readProfile,
   saveProfile,
   clearProfile,
   importFromLocalStorageIfNeeded,
@@ -93,7 +95,6 @@ import {
 import { projectFacts } from "@/lib/evidenceMap";
 import { taglineRoles } from "@/lib/roleTitle";
 import { classificationDisagrees, CLASS_LABEL } from "@/lib/knockouts";
-import CvUpload from "../CvUpload";
 import AppHeader from "@/components/ui/AppHeader";
 import { formatDate } from "@/lib/formatDate";
 import Button from "@/components/ui/Button";
@@ -222,6 +223,10 @@ function contactFixText(raw: unknown): string {
 // project's guidance is not to add dependencies for small problems. Native
 // HTML5 drag handles the mouse; the ↑/↓ buttons cover keyboard, screen readers
 // and touch, which drag alone would not.
+function scrollMode() {
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
+}
+
 export default function CustomizePage() {
   const router = useRouter();
   const [order, setOrder] = useState<SectionId[]>(DEFAULT_SECTION_ORDER);
@@ -243,6 +248,11 @@ export default function CustomizePage() {
   const [cvDraft, setCvDraft] = useState("");
   const [editingCv, setEditingCv] = useState(false);
   const [cvSavedAt, setCvSavedAt] = useState<number | null>(null);
+  const more = useRef<HTMLDetailsElement>(null);
+  function revealTools() {
+    if (more.current) more.current.open = true;
+  }
+  const [cvReadFailed, setCvReadFailed] = useState(false);
   const [cvLoading, setCvLoading] = useState(true);
   const [cvError, setCvError] = useState("");
   // Set when a CV is populated from an uploaded file, so the user is told to
@@ -392,25 +402,27 @@ export default function CustomizePage() {
     if (id === "project-links" && !linkCheckRan.current) void checkSavedLinks(prefsRef.current.projectLinks);
     // Scrolling to the header is safe before the expansion paints: a section
     // grows downward, so its own top doesn't move.
-    document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    document.getElementById(id)?.scrollIntoView({ behavior: scrollMode(), block: "start" });
   }
   // The right-to-work question (Chunk 29): the first-run guide's "Change your answer" and
   // a link to /customize#eligibility-rtw open Eligibility and put focus on the one select.
   // The body paints after the open, so the focus waits two frames.
   function openRtwQuestion() {
+    revealTools();
     setOpenSections((prev) => (prev.has("eligibility") ? prev : new Set(prev).add("eligibility")));
     requestAnimationFrame(() =>
       requestAnimationFrame(() => {
         const el = document.getElementById(RTW_QUESTION_ID);
-        el?.scrollIntoView({ behavior: "smooth", block: "center" });
+        el?.scrollIntoView({ behavior: scrollMode(), block: "center" });
         el?.focus({ preventScroll: true });
       })
     );
   }
-  // Step 1's "Check your details": Your details is always open; focus lands on the confirm.
+  // Put focus on the section so users can check it before confirming.
   function checkDetails() {
-    document.getElementById("your-details")?.scrollIntoView({ behavior: "smooth", block: "start" });
-    document.getElementById("details-confirm")?.focus({ preventScroll: true });
+    revealTools();
+    document.getElementById("your-details")?.scrollIntoView({ behavior: scrollMode(), block: "start" });
+    document.getElementById("your-details")?.focus({ preventScroll: true });
   }
   const [retiredDraft, setRetiredDraft] = useState("");
   // Preferences are written whole, so a write starts from the latest of what is stored,
@@ -601,7 +613,14 @@ export default function CustomizePage() {
         if (active) setLoading(false);
       }
 
-      let stored = await getMasterCV();
+      const result = await readMasterCV();
+      if (!active) return;
+      if (result.readFailed) {
+        setCvReadFailed(true);
+        setCvLoading(false);
+        return;
+      }
+      let stored = result.data;
       if (!stored) {
         // First login, or user hasn't saved a CV yet — check localStorage for
         // a one-time migration of any pre-auth CV.
@@ -623,7 +642,8 @@ export default function CustomizePage() {
       }
       setCvLoading(false);
 
-      const p = await getProfile();
+      const { data: p, readFailed } = await readProfile();
+      if (active && readFailed) setProfileError("Could not load your details. Reload this page before making changes.");
       if (active) {
         setProfile(p);
         setProfileLoading(false);
@@ -676,6 +696,7 @@ export default function CustomizePage() {
         const hash = decodeURIComponent(window.location.hash.slice(1));
         if (hash === RTW_QUESTION_ID) openRtwQuestion();
         else if (hash && Object.prototype.hasOwnProperty.call(FOLIO, hash)) {
+          if (hash !== "master-cv") revealTools();
           if (hash !== "master-cv" && hash !== "your-details") setOpenSections((prev) => (prev.has(hash) ? prev : new Set(prev).add(hash)));
           requestAnimationFrame(() => document.getElementById(hash)?.scrollIntoView({ block: "start" }));
         }
@@ -1115,6 +1136,11 @@ export default function CustomizePage() {
   }
 
   function handleEditCv() {
+    setConfirmReplace(false);
+    setUploadNotice(null);
+    setCvError("");
+    if (more.current) more.current.open = false;
+    requestAnimationFrame(() => document.getElementById("cv")?.focus());
     setCvDraft(masterCvText);
     setEditingCv(true);
   }
@@ -1123,6 +1149,8 @@ export default function CustomizePage() {
     // Destructive and irreversible — reached only through the inline two-step
     // confirm below, so no blocking window.confirm here.
     setConfirmReplace(false);
+    if (more.current) more.current.open = false;
+    setProfileError("");
     // Reset UI immediately so the user doesn't wait for the DB delete
     setProfile(null);
     setMasterCvText("");
@@ -1243,20 +1271,47 @@ export default function CustomizePage() {
   const claimsUnconfirmed = countUnconfirmed(claims);
   const orderIsCustom = order.join() !== DEFAULT_SECTION_ORDER.join();
   const poolLength = poolDraft.trim().length;
+  const rtw = eligLoaded && !settingsReadFailed && !settingsMissing ? savedElig.rightToWork.status : null;
+  const checks = profileLoading || profileError ? [] : cvChecks(profile, extractionIssues.map(issue => issue.label), rtw);
 
   return (
     <main className="page">
       <div className="container container--ruled cstContainer">
-        <AppHeader
-          title="My CV"
-          tagline="Your main CV, your details, and how each tailored CV looks."
-        />
+        <AppHeader title="My CV" />
+        <section id="master-cv" className="cvFront" aria-label="Main CV">
+          {cvReadFailed ? (
+            <p role="alert">Could not load your CV. <Button onClick={() => location.reload()}>Retry</Button></p>
+          ) : cvLoading ? <Skeleton lines={3} label="Loading your CV" /> : editingCv ? (
+            <CvEditor {...{ cvDraft, setCvDraft, cvError, setCvError, uploadNotice, setUploadNotice,
+              extracting, handleSaveCv, masterCvText, setEditingCv }} />
+          ) : (
+            <>
+              <div className="cvFrontActions">
+                <div>
+                  {profileError && <p role="alert">Could not verify your details. See More.</p>}
+                  {checks.map(line => (
+                    <button key={line} type="button" className="cvCheck"
+                      onClick={line === RTW_CHECK ? openRtwQuestion : checkDetails}>
+                      {line}
+                    </button>
+                  ))}
+                </div>
+                <Button onClick={handleEditCv}>Edit CV</Button>
+              </div>
+              <article className="cvPaper" aria-label="Saved CV">{masterCvText}</article>
+            </>
+          )}
+        </section>
         {settingsReadFailed && (
           <div className="limitNotice" role="alert" data-settings-read-failed>
             We couldn&apos;t read your saved settings. What you see may be out of date, and changes won&apos;t save until you reload the page.
           </div>
         )}
 
+        {!cvReadFailed && <details ref={more} className="cvMore" onToggle={e => {
+          if (!e.currentTarget.open) setConfirmReplace(false);
+        }}>
+          <summary>More</summary>
         <div className="cstLayout">
           <nav className="cstNav" aria-label="Sections">
             {NAV_GROUPS.map((g) => (
@@ -1279,99 +1334,7 @@ export default function CustomizePage() {
           </nav>
 
           <div className="cstMain">
-        <Card id="master-cv">
-          {cvLoading ? (
-            <>
-              <SectionHeading folio={FOLIO["master-cv"]}>Main CV</SectionHeading>
-              <Skeleton lines={3} label="Loading your CV" />
-            </>
-          ) : editingCv ? (
-            <FormField
-              label="Main CV"
-              htmlFor="cv"
-              help="Add your full CV once. We save it in your account and use it for every job. After that you only paste the job description on the Tailor page."
-            >
-              <CvUpload
-                disabled={extracting}
-                onExtracted={(text, meta) => {
-                  // Populate the SAME textarea the paste flow uses. Nothing is
-                  // saved yet — the user reviews and edits, then hits Save.
-                  // Markdown cleanup applies to uploads too (.md files arrive
-                  // through the plain-text path).
-                  setCvDraft(stripMarkdown(text));
-                  setCvError("");
-                  setUploadNotice(
-                    `Text read from ${meta.filename} (${meta.characters.toLocaleString()} characters). ` +
-                    `Check it below before saving — PDFs and Word files can lose formatting, so fix any run-together ` +
-                    `lines or missing headings now.`
-                  );
-                }}
-              />
-
-              <div className="orDivider"><span>or paste it below</span></div>
-
-              {uploadNotice && (
-                <p className="uploadNotice" role="status">{uploadNotice}</p>
-              )}
-
-              <Textarea
-                id="cv"
-                value={cvDraft}
-                onChange={(e) => {
-                  setCvDraft(e.target.value);
-                  if (uploadNotice) setUploadNotice(null);
-                }}
-                placeholder="Paste your full CV here…"
-                rows={10}
-                disabled={extracting}
-              />
-              <p className={"charCount" + (cvDraft.length > MAX_CV_CHARS ? " over" : "")} aria-live="polite">
-                {cvDraft.length.toLocaleString()} / {MAX_CV_CHARS.toLocaleString()}
-              </p>
-              <div className="actions">
-                <Button onClick={handleSaveCv} disabled={extracting}>
-                  {extracting ? "Saving…" : "Save my CV"}
-                </Button>
-                {masterCvText && (
-                  <Button variant="secondary" onClick={() => setEditingCv(false)} disabled={extracting}>Cancel</Button>
-                )}
-                {cvError && <StatusText as="span" role="alert">{cvError}</StatusText>}
-              </div>
-            </FormField>
-          ) : (
-            <>
-            <SectionHeading folio={FOLIO["master-cv"]}>Main CV</SectionHeading>
-            <div className="cvSavedRow">
-              <div>
-                <div className="cvSavedLabel">✓ Main CV saved</div>
-                {cvSavedAt && (
-                  <div className="cvSavedMeta">Last updated {formatDate(cvSavedAt)}</div>
-                )}
-              </div>
-              <div className="cvSavedActions">
-                {confirmReplace ? (
-                  <>
-                    <StatusText as="span">Delete your main CV and the details we read from it? Your project list is kept.</StatusText>
-                    <Button variant="ghost" className="keyRemove" onClick={handleClearCv}>
-                      Yes, replace
-                    </Button>
-                    <Button variant="ghost" onClick={() => setConfirmReplace(false)}>Keep it</Button>
-                  </>
-                ) : (
-                  <>
-                    <Button variant="secondary" onClick={handleEditCv}>Edit</Button>
-                    <Button variant="ghost" onClick={() => setConfirmReplace(true)}>Replace</Button>
-                  </>
-                )}
-              </div>
-            </div>
-            <p className="cvSavedMeta profileFactsLink">
-              <Link href="/profile" className="inlineLink" data-profile-facts-link>Your profile facts →</Link>{" "}
-              the numbers and skills behind every tailored CV, each traced to a line of this CV.
-            </p>
-            </>
-          )}
-        </Card>
+        {!!masterCvText && !editingCv && <SavedTools {...{ cvSavedAt, confirmReplace, setConfirmReplace, handleClearCv, handleEditCv }} />}
 
         {/* Eligibility — the form questions that get an application rejected
             before the CV is read. Compared by the pre-check on /app. */}
@@ -1731,7 +1694,7 @@ export default function CustomizePage() {
           )}
         </CollapsibleSection>
 
-        <Card id="your-details">
+        <Card id="your-details" tabIndex={-1}>
           <SectionHeading folio={FOLIO["your-details"]}>
             Your details {extracting && <span className="cvSavedMeta">(reading your CV…)</span>}
           </SectionHeading>
@@ -1750,10 +1713,7 @@ export default function CustomizePage() {
                       <button
                         type="button"
                         className="inlineLink"
-                        onClick={() => {
-                          document.getElementById("first-run")?.scrollIntoView({ behavior: "smooth", block: "center" });
-                          document.querySelector<HTMLElement>("[data-first-run-rtw]")?.focus({ preventScroll: true });
-                        }}
+                        onClick={openRtwQuestion}
                         data-details-next
                       >
                         answer the right-to-work question
@@ -2557,6 +2517,7 @@ export default function CustomizePage() {
         )}
           </div>
         </div>
+        </details>}
       </div>
     </main>
   );

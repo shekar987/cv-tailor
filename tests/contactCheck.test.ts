@@ -69,3 +69,18 @@ test("mergeProfileEdits: a stored 'Gmail' gives way to a fresh address; a good t
   assert.deepEqual(mergeProfileEdits(current, fresh), { name: "Jane", email: "jane@example.com", phone: "07700 900123", linkedin: "linkedin.com/in/jane", github: "github.com/jane" });
   assert.equal(mergeProfileEdits({ email: "Gmail" }, { email: "Email" }).email, "Gmail", "a fresh read that also fails changes nothing");
 });
+
+import { cvChecks } from "../src/lib/cvChecks.ts";
+
+test("My CV reports missing details without supplying a name, email or optional phone", () => {
+  assert.deepEqual(cvChecks({ name: " ", email: "", detailsConfirmedAt: null }, [], null),
+    ["Add your name", "Add your email"]);
+  assert.deepEqual(cvChecks(null, [], null), ["Check your details"]);
+});
+
+test("My CV only asks about known gaps and never assumes a work status", () => {
+  const saved = { name: "Ada", email: "ada@example.org", detailsConfirmedAt: "2026-12-01" };
+  assert.deepEqual(cvChecks(saved, [], null), []);
+  assert.deepEqual(cvChecks(saved, ["Education"], "unknown"), ["Check Education", "Add right to work"]);
+  assert.deepEqual(cvChecks({ ...saved, email: "Gmail" }, [], "full"), ["Check your email"]);
+});

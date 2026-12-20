@@ -1,0 +1,25 @@
+.cvFront, .cvMore > summary {
+  max-width: 800px;
+  margin-inline: auto;
+  overflow-wrap: anywhere;
+}
+.cvFrontActions { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
+.cvFrontActions .cta { flex-shrink: 0; }
+.cvCheck, .cvMore > summary {
+  background: none; border: none; color: var(--jh-stamp-text); cursor: pointer;
+  font: 600 1rem/1.4 var(--jh-font-body); text-align: left;
+}
+.cvCheck { display: block; padding: 5px 0; }
+.cvCheck:hover, .cvMore > summary:hover { text-decoration: underline; }
+.cvMore > summary { padding-block: 18px; }
+.cvPaper {
+  background: var(--jh-paper-2); white-space: pre-wrap; padding: clamp(20px, 5vw, 56px);
+  font: 1rem/1.55 var(--jh-font-body); box-shadow: 0 2px 8px #15130f14;
+  border-top: 3px solid var(--jh-ink);
+}
+.cvPaper::first-line { font-weight: 700; font-size: 1.35rem; }
+.cvMore .cstMain { min-width: 0; overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: no-preference) {
+  .cvPaper { animation: cv-arrive .24s ease-out; }
+  @keyframes cv-arrive { from { opacity: 0; transform: translateY(5px); } }
+}
