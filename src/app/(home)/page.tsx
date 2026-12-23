@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import LogoMark from "@/components/ui/LogoMark";
 import { MAX_JD_CHARS } from "@/lib/limits";
 import { rememberPendingJob } from "@/lib/startRouting";
@@ -22,9 +22,17 @@ function WinStamp() {
 export default function HomePage() {
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
+  const [missingJob, setMissingJob] = useState(false);
+
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    rememberPendingJob(inputRef.current?.value ?? null);
+    const job = inputRef.current?.value ?? "";
+    if (!job.trim()) {
+      setMissingJob(true);
+      inputRef.current?.focus();
+      return;
+    }
+    rememberPendingJob(job);
     window.location.href = SIGNUP_URL;
   }
 
@@ -76,7 +84,11 @@ export default function HomePage() {
                 className="jh-input hp-job-input"
                 placeholder="Job link or description"
                 autoComplete="off"
+                aria-invalid={missingJob || undefined}
+                aria-describedby={missingJob ? "hp-job-error" : undefined}
+                onChange={event => { if (event.target.value.trim()) setMissingJob(false); }}
               />
+              {missingJob && <span id="hp-job-error" role="alert">Paste a job link or description first</span>}
             </div>
             <button type="submit" className="jh-btn jh-btn--primary">
               Get the verdict
