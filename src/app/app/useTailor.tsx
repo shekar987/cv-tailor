@@ -1057,13 +1057,15 @@ export function useTailor() {
       return null;
     }
     const registry = normalizeClaims(settings.claims) ?? seedClaimsFromCv(cv.data.text);
-    const cards = normalizePreferences(settings.preferences).projectCards;
+    const preferences = normalizePreferences(settings.preferences);
+    setPreferences(preferences);
+    const cards = preferences.projectCards;
     const pool = cards.length ? cardsToPoolText(cards) : cv.data.projectsPool ?? "";
     setMasterCvText(cv.data.text);
     setClaims(registry);
     setProjectsPool(pool);
     setProfile(details.data);
-    return {masterCvText:cv.data.text,claims:registry,profile:details.data,projectsPool:pool,
+    return {masterCvText:cv.data.text,claims:registry,profile:details.data,projectsPool:pool,preferences,
       contactBlock:details.data ? contactBlockMessage(checkContact(details.data)) : ""};
   }
 
@@ -1306,7 +1308,7 @@ export function useTailor() {
     if (loading) return null;
     const latest = await latestInputs();
     if (!latest) return null;
-    const {masterCvText,claims,profile,projectsPool,contactBlock} = latest;
+    const {masterCvText,claims,profile,projectsPool,contactBlock,preferences} = latest;
     if (contactBlock) {
       setError(contactBlock);
       setErrorType("contact_invalid");
