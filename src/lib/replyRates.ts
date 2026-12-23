@@ -15,6 +15,9 @@ export type Rate = { source: string; sent: number | null; replies: number };
 
 export function rateLine({ source, sent, replies }: Rate) {
   if (sent === null) return source + " · Unavailable";
+  if (source === "LinkedIn" && replies === 0 && sent >= 5) {
+    return source + " · " + sent + " sent, replies not recorded";
+  }
   const rate = sent < 5 ? "Not enough yet" : Math.round(100 * replies / sent) + "%";
   return [source, replies + "/" + sent, rate].join(" · ");
 }

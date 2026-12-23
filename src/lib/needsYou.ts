@@ -4,7 +4,7 @@ import { isFollowupDueToday } from "./followupsDue.ts";
 import { isClosed } from "./closing.ts";
 import type { DueItem } from "./deadlines.ts";
 import { DAY_MS, DEFAULT_TIMEZONE, dayKey } from "./planTime.ts";
-import { PANEL_KINDS, type UpcomingItem } from "./interviewsPanel.ts";
+import { BOOKING_KINDS, type UpcomingItem } from "./interviewsPanel.ts";
 
 type Row = ContactFields & {
   id: string; status: string; role: string; company_name: string; closed_at?: string | null;
@@ -53,12 +53,12 @@ export function needsYou(rows: readonly Row[], radar: readonly DueItem[], upcomi
   // The panel omits distant bookings. They still protect the job from a stale reminder.
   for (const event of events) {
     if (!event.application_id || !["scheduled", "to_book"].includes(event.status)) continue;
-    const call = event.kind === "call" || event.kind === "networking";
-    if (!call && !PANEL_KINDS.includes(event.kind)) continue;
+    if (!BOOKING_KINDS.includes(event.kind)) continue;
     const at = event.starts_at ?? event.due_at;
     if (!at) continue;
     const date = event.date_only ? at.slice(0, 10) : at;
-    offer(event.application_id, date, "PREPARE", event.id, call ? undefined : `/applications/${event.application_id}/prep`);
+    const noPrepHref = event.kind === "call" || event.kind === "networking";
+    offer(event.application_id, date, "PREPARE", event.id, noPrepHref ? undefined : `/applications/${event.application_id}/prep`);
   }
   for (const row of rows) {
     if (isClosed(row)) continue;

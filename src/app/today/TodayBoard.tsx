@@ -226,7 +226,7 @@ export default function TodayBoard({ jobs }: Props) {
       <summary>More</summary>
       <section className="td-card">
         <h2>Recorded replies · last 30 days</h2>
-        <p>Replies / sent</p>
+        <p>Replies / sent · any reply, including a rejection, counts.</p>
         {rates ? rates.map(rate => <p key={rate.source}>{rateLine(rate)}</p>)
           : <p>{ratesFailed || jobs ? "Could not load reply rates." : "Loading…"}</p>}
       </section>
