@@ -3,7 +3,8 @@ import { isReplyOwed, type ContactFields } from "./tracker.ts";
 import { isFollowupDueToday } from "./followupsDue.ts";
 import { isClosed } from "./closing.ts";
 import type { DueItem } from "./deadlines.ts";
-import type { UpcomingItem } from "./interviewsPanel.ts";
+import { DAY_MS, DEFAULT_TIMEZONE, dayKey } from "./planTime.ts";
+import { PANEL_KINDS, type UpcomingItem } from "./interviewsPanel.ts";
 
 type Row = ContactFields & {
   id: string; status: string; role: string; company_name: string; closed_at?: string | null;
@@ -12,34 +13,64 @@ type Row = ContactFields & {
 export type Need = {
   id: string; company: string; role: string; date: string;
   stamp: "REPLY" | "FOLLOW UP" | "PREPARE" | "DEADLINE";
+  urgent: boolean; older: boolean;
   prepHref?: string; eventId?: string;
 };
 
-// The radar and scheduled panel already apply their own windows. A booking can
-// belong to a closed row, so keep it even when the stored stage is behind.
+const priority = { PREPARE: 0, DEADLINE: 1, REPLY: 2, "FOLLOW UP": 3 };
+function compare(a: Need, b: Need) {
+  return priority[a.stamp] - priority[b.stamp] ||
+    (Date.parse(a.date) - Date.parse(b.date)) * (a.stamp === "FOLLOW UP" ? -1 : 1);
+}
+
 export function needsYou(rows: readonly Row[], radar: readonly DueItem[], upcoming: readonly UpcomingItem[], now: number, today: string, events: readonly PlanEvent[] = []) {
   const byId = new Map(rows.map(row => [row.id, row]));
   const first = new Map<string, Need>();
+  const horizon = now + 2 * DAY_MS;
+  const ukToday = dayKey(now, DEFAULT_TIMEZONE);
+  const cutoff = Date.parse(today) - 14 * DAY_MS;
+  const booked = new Set<string>();
+  const byEvent = new Map(events.map(event => [event.id, event]));
   function offer(id: string, date: string | null | undefined, stamp: Need["stamp"], eventId?: string, prepHref?: string) {
     const row = byId.get(id);
-    if (!row || !date || !Number.isFinite(Date.parse(date))) return;
+    if (!row || !date) return;
+    const at = Date.parse(date);
+    if (!Number.isFinite(at)) return;
+    const timed = date.length > 10;
+    const future = timed ? at >= now : date >= ukToday;
+    if (stamp === "PREPARE" && future) booked.add(id);
+    if (stamp === "FOLLOW UP" && booked.has(id)) return;
+    const urgent = future && at <= horizon && stamp !== "REPLY";
+    if ((stamp === "PREPARE" || stamp === "DEADLINE") && !urgent) return;
+    const older = stamp === "FOLLOW UP" && at < cutoff;
+    const item = { id, date, stamp, eventId, prepHref, urgent, older, company: row.company_name, role: row.role };
     const prior = first.get(id);
-    if (prior && Date.parse(prior.date) <= Date.parse(date)) return;
-    first.set(id, { id, date, stamp, eventId, prepHref, company: row.company_name, role: row.role });
+    if (!prior || compare(item, prior) < 0) first.set(id, item);
+  }
+
+  for (const item of upcoming) offer(item.application_id, item.at, "PREPARE", item.event_id, item.prepHref);
+
+  // The panel omits distant bookings. They still protect the job from a stale reminder.
+  for (const event of events) {
+    if (!event.application_id || !["scheduled", "to_book"].includes(event.status)) continue;
+    const call = event.kind === "call" || event.kind === "networking";
+    if (!call && !PANEL_KINDS.includes(event.kind)) continue;
+    const at = event.starts_at ?? event.due_at;
+    if (!at) continue;
+    const date = event.date_only ? at.slice(0, 10) : at;
+    offer(event.application_id, date, "PREPARE", event.id, call ? undefined : `/applications/${event.application_id}/prep`);
   }
   for (const row of rows) {
     if (isClosed(row)) continue;
     if (isReplyOwed(row, now)) offer(row.id, row.last_contact_at, "REPLY");
     if (isFollowupDueToday(row, today)) offer(row.id, row.followup_date, "FOLLOW UP");
   }
-  const byEvent = new Map(events.map(event => [event.id, event]));
   for (const item of radar) {
     const event = item.event_id && byEvent.get(item.event_id);
     const followUp = item.kind === "followup" || (event && event.kind === "follow_up");
-    offer(item.id, item.due_at, followUp ? "FOLLOW UP" : "DEADLINE", item.event_id);
+    offer(item.id, item.date_only ? item.due_at.slice(0, 10) : item.due_at, followUp ? "FOLLOW UP" : "DEADLINE", item.event_id);
   }
-  for (const item of upcoming) offer(item.application_id, item.at, "PREPARE", item.event_id, item.prepHref);
-  return [...first.values()].sort((a,b) => Date.parse(a.date) - Date.parse(b.date));
+  return [...first.values()].sort(compare);
 }
 
 export function openInitially(saved: string | null, count: number, linked: boolean) {

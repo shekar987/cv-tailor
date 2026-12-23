@@ -25,11 +25,11 @@ test("one due matches Today, remembered and linked views take priority", () => {
   assert.equal(openInitially("closed",0,false),false);
   assert.equal(openInitially("closed",1,true),true);
 });
-test("12 due show five, oldest first, with the real total", () => {
+test("12 due show five, newest first, with the real total", () => {
   const rows = Array.from({length:12},(_,i)=>({...row,id:String(i),followup_date:"2026-12-"+(10+i%10)}));
   const items = collect(rows.reverse());
   assert.equal(items.length,todayCount([],rows.map(r=>r.id)));
-  assert.equal(items[0].date,"2026-12-10");
+  assert.equal(items[0].date,"2026-12-19");
   const html = renderToStaticMarkup(createElement(NeedsYou,{items,onOpen(){}}));
   assert.equal(html.match(/data-need=/g)?.length,5);
   assert.match(html,/Show all 12/);
@@ -67,5 +67,47 @@ test("the same scheduled events as the radar distinguish follow-ups from deadlin
   const radar = dueWithin(jobs,now,48,"Europe/London",events,new Set(PANEL_KINDS));
   const items = needsYou(jobs,radar,[],now,day,events);
   assert.equal(items.length,todayCount(radar,[]));
-  assert.deepEqual(items.map(i=>[i.eventId,i.stamp]),[["a","FOLLOW UP"],["b","DEADLINE"]]);
+  assert.deepEqual(items.map(i=>[i.eventId,i.stamp]),[["b","DEADLINE"],["a","FOLLOW UP"]]);
+});
+
+test("bookings win over 583 old reminders, then deadlines, replies and recent reminders", () => {
+  const backlog = Array.from({length:583}, (_,i)=>({...row,id:String(i),followup_date:"2026-11-01"}));
+  const jobs = [...backlog, {...row,id:"deadline",next_deadline:day+"T13:00Z"},
+    {...row,id:"reply",last_contact_from:"them",last_contact_at:"2026-12-16T11:00Z"},
+    {...row,id:"recent"}, {...row,id:"edge",followup_date:"2026-12-05"}];
+  const events: PlanEvent[] = (["assessment","screening_call","interview","interview"] as const)
+    .map((kind,i)=>({kind,application_id:String(i),id:"e"+i,title:"Meeting",status:"scheduled",
+      starts_at:new Date(now+[48,22,30,49][i]*3600000).toISOString()}));
+  const radar = dueWithin(jobs,now,48,"Europe/London",events,new Set(PANEL_KINDS));
+  const items = needsYou(jobs,radar,upcomingInterviews(jobs,events,now),now,day,events);
+  assert.deepEqual(items.filter(i=>!i.older).map(i=>i.id),["1","2","0","deadline","reply","recent","edge"]);
+  const html = renderToStaticMarkup(createElement(NeedsYou,{items,onOpen(){}}));
+  assert.match(html,/Sun.*10:00 UK/);
+  assert.match(html,/<details[^>]*><summary>Older follow-ups \(579\)/);
+  assert.match(html,/aria-label="Prepare for Oak">Open/);
+  assert.match(html,/aria-label="Open Oak — Engineer">Open/);
+  assert.equal(html.match(/data-urgent="true"/g)?.length,4);
+});
+
+test("a summer call displays British Summer Time and never a reminder", () => {
+  const start = Date.parse("2026-06-01T09:00Z");
+  const events: PlanEvent[] = [{id:"c",application_id:"1",kind:"call",title:"Call",status:"scheduled",starts_at:"2026-06-02T09:00Z"}];
+  const jobs = [{...row,followup_date:"2026-05-01"}];
+  const items = needsYou(jobs,dueWithin(jobs,start,48,"Europe/London",events),[],start,"2026-06-01",events);
+  assert.equal(items[0].stamp,"PREPARE");
+  assert.match(renderToStaticMarkup(createElement(NeedsYou,{items,onOpen(){}})),/Tue.*10:00 UK/);
+});
+
+test("the full list uses the existing exact count even when rows are capped", () => {
+  const board = readFileSync(new URL("../src/app/applications/ApplicationsBoard.tsx",import.meta.url),"utf8");
+  assert.match(board,/total: typeof data.total === "number" \? data.total/);
+  assert.match(board,/<AllApplications total=\{applicationTotal \?\?/);
+  assert.equal(board.match(/data-close-no-response-confirm/g)?.length,1);
+});
+
+test("a distant booking protects a reminder even beyond the panel, a cancelled one does not", () => {
+  const event: PlanEvent = {id:"later",application_id:row.id,kind:"interview",title:"Final",
+    starts_at:"2027-01-11T12:00Z",status:"scheduled"};
+  assert.deepEqual(needsYou([row],[],[],now,day,[event]),[]);
+  assert.equal(needsYou([row],[],[],now,day,[{...event,status:"cancelled"}])[0].stamp,"FOLLOW UP");
 });

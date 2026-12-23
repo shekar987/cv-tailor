@@ -391,7 +391,7 @@ const EMPTY_LIST_FIELDS = { cv_reference: null, salary: null, followup_date: nul
 type RowText = { job_description?: string | null; notes?: string | null; notes_version?: string | null; gates?: unknown };
 
 // The full list (?all=1, the list exactly as it always was); `query` asks for one page instead.
-async function fetchApplications(query = "?all=1"): Promise<{ rows: Application[] } | { error: string; expired?: boolean }> {
+async function fetchApplications(query = "?all=1"): Promise<{ rows: Application[]; total: number } | { error: string; expired?: boolean }> {
   const { ok, status, data } = await api("GET", undefined, query);
   if (status === 401) return { error: SESSION_EXPIRED, expired: true };
   if (!ok) return { error: data.error || "Could not load your applications." };
@@ -399,7 +399,7 @@ async function fetchApplications(query = "?all=1"): Promise<{ rows: Application[
   // read as null again here.
   // The API answers in its own spelling (lib/tracker API_STATUS); this page works in keys.
   const rows = ((data.applications as Application[] | undefined) ?? []).map((r) => ({ ...r, status: normalizeStatus(r.status) ?? r.status }));
-  return { rows: rows.map((r) => ({ ...EMPTY_LIST_FIELDS, ...r })) };
+  return { total: typeof data.total === "number" ? data.total : rows.length, rows: rows.map((r) => ({ ...EMPTY_LIST_FIELDS, ...r })) };
 }
 
 // Salary is free text ("£65,000", "$120k–$140k", "12 LPA"); sort on the first
@@ -423,6 +423,7 @@ function newRowError(d: NewRow): string {
 }
 
 export default function ApplicationsBoard() {
+  const [applicationTotal, setApplicationTotal] = useState<number | null>(null);
   const [rows, setRows] = useState<Application[]>([]);
   // "What's working": progression by score band, eligibility read, role and
   // company, aggregated server-side over every row. Collapsed by default;
@@ -667,6 +668,7 @@ export default function ApplicationsBoard() {
       if (stale && tries < 4) return loadFull(tries + 1);
       fullLoadedRef.current = true;
       setRows(result.rows);
+      setApplicationTotal(result.total);
       setFullLoaded(true);
       setLoaded(true);
       if (stale && !lateReread) {
@@ -885,9 +887,9 @@ export default function ApplicationsBoard() {
     if (attention || panel || newRow || savedFromLink || wins || spreadsheet) list.reveal();
   }, [attention, panel, newRow, savedFromLink, wins, spreadsheet]);
   const [movingEvent, setMovingEvent] = useState<string | null>(null);
-  // The ATS-only Applied rows past their third follow-up with no reply (lib/cadence): the
-  // bulk "Close as No response" candidates, offered in the Today's-follow-ups view.
-  const closeCandidates = useMemo(() => closeNoResponseCandidates(rows, localIsoDate(new Date(clock))), [rows, clock]);
+  const olderIds = useMemo(() => new Set(needs.filter(item => item.older).map(item => item.id)), [needs]);
+  const closeCandidates = useMemo(() => closeNoResponseCandidates(rows, localIsoDate(new Date(clock)))
+    .filter(row => olderIds.has(row.id)), [rows, clock, olderIds]);
   // The number beside "Today": the 48-hour list, plus the follow-ups due today it does not hold.
   const todayTotal = useMemo(() => {
     const today = localIsoDate(new Date(clock));
@@ -1184,7 +1186,7 @@ export default function ApplicationsBoard() {
       if (message) failures.push(`${row.company_name}: ${message}`);
     }
     const result = await fetchApplications();
-    if ("rows" in result) setRows(result.rows);
+    if ("rows" in result) { setRows(result.rows); setApplicationTotal(result.total); }
     setBulkReady("dismissed");
     if (failures.length) setActionError(failures.join(" · "));
     else showFlash(`Moved ${notSubmitted.length} application${notSubmitted.length === 1 ? "" : "s"} to Ready to submit.`);
@@ -1195,7 +1197,7 @@ export default function ApplicationsBoard() {
   // undo. This is what makes the overdue follow-up backlog — the 344 the dashboard showed —
   // drop. Never a live or human-replied row: lib/cadence holds the guard.
   async function bulkCloseNoResponse() {
-    const targets = closeNoResponseCandidates(rowsRef.current, todayLocal());
+    const targets = closeNoResponseCandidates(rowsRef.current, todayLocal()).filter(row => olderIds.has(row.id));
     if (targets.length === 0) return;
     setClosingNoResponse(true);
     const note = closeNoResponseNote(todayLocal());
@@ -1928,7 +1930,7 @@ export default function ApplicationsBoard() {
       return;
     }
     const result = await fetchApplications();
-    if ("rows" in result) setRows(result.rows);
+    if ("rows" in result) { setRows(result.rows); setApplicationTotal(result.total); }
     setNewRow(null);
     setSavingNew(false);
     showFlash("Application added.");
@@ -1967,6 +1969,7 @@ export default function ApplicationsBoard() {
       setActionError(status === 401 ? SESSION_EXPIRED : data.error || "Could not delete that application.");
     } else {
       setRows((rs) => rs.filter((r) => r.id !== id));
+      setApplicationTotal(total => total === null ? null : Math.max(0, total - 1));
       if (panel?.id === id) setPanel(null);
       if (editingRef.current?.id === id) cancelCell();
       showFlash("Deleted.");
@@ -2997,7 +3000,7 @@ export default function ApplicationsBoard() {
             onClose={() => setCleanupOpen(false)}
             onApplied={async () => {
               const result = await fetchApplications();
-              if ("rows" in result) setRows(result.rows);
+              if ("rows" in result) { setRows(result.rows); setApplicationTotal(result.total); }
               setStageRefresh((n) => n + 1);
             }}
           />
@@ -3035,32 +3038,31 @@ export default function ApplicationsBoard() {
           </div>
         )}
 
-        {/* Today's follow-ups: clear the ATS-only backlog in one confirmed move (Chunk JH-1). */}
-        {attention === "today" && fullLoaded && closeCandidates.length > 0 && !closeDismissed && (
-          <div className="limitNotice" role="status" data-close-no-response={closeCandidates.length}>
-            <p>
-              {closeCandidates.length === 1
-                ? "1 application has had no reply after the full follow-up cadence."
-                : `${closeCandidates.length} applications have had no reply after the full follow-up cadence.`}{" "}
-              Close them as <strong>No reply</strong> to clear the backlog — interviews, screenings and anyone who replied are never touched.
-            </p>
-            <div className="actions">
-              <Button variant="secondary" onClick={bulkCloseNoResponse} disabled={closingNoResponse} data-close-no-response-confirm>
-                {closingNoResponse ? "Closing…" : `Close ${closeCandidates.length} as No reply`}
-              </Button>
-              <button type="button" className="inlineLink" onClick={() => setCloseDismissed(true)} disabled={closingNoResponse}>
-                Not now
-              </button>
-            </div>
-          </div>
-        )}
-
         {!hasRows && !newRow && !pageError && (
           <EmptyApplications />
         )}
 
-        {fullLoaded && !newRow && <NeedsYou items={needs} onOpen={openNeed} />}
-        {(hasRows || newRow) && <AllApplications total={fullLoaded ? rows.length : serverCounts?.total ?? rows.length}
+        {fullLoaded && !newRow && <NeedsYou items={needs} onOpen={openNeed}>
+          {!eventsError && closeCandidates.length > 0 && !closeDismissed && (
+            <div className="limitNotice" role="status" data-close-no-response={closeCandidates.length}>
+              <p>
+                {closeCandidates.length === 1
+                  ? "1 application has had no reply by the third follow-up date."
+                  : `${closeCandidates.length} applications have had no reply by the third follow-up date.`}{" "}
+                This leaves interviews, screenings and replies alone.
+              </p>
+              <div className="actions">
+                <Button variant="secondary" onClick={bulkCloseNoResponse} disabled={closingNoResponse} data-close-no-response-confirm>
+                  {closingNoResponse ? "Closing…" : `Close ${closeCandidates.length} as No reply`}
+                </Button>
+                <button type="button" className="inlineLink" onClick={() => setCloseDismissed(true)} disabled={closingNoResponse}>
+                  Not now
+                </button>
+              </div>
+            </div>
+          )}
+        </NeedsYou>}
+        {(hasRows || newRow) && <AllApplications total={applicationTotal ?? serverCounts?.total ?? rows.length}
           open={list.open} toggle={list.toggle}>
         {!newRow && targeted < 0 && appsBar}
         {hasRows && viewLoading && !winsOpen && (

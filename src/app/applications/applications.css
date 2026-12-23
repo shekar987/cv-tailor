@@ -37,13 +37,15 @@
 .need strong { font-size: 20px; }
 .need span { color: var(--jh-skip); }
 .need b {
-  color: var(--jh-stamp-text); border: 2px solid; padding: 4px 8px;
+  color: #6B655B; border: 2px solid; padding: 4px 8px;
   font: 900 21px/1 var(--jh-font-stamp); justify-self: start; transform: rotate(-3deg);
 }
+.need b[data-urgent="true"] { color: var(--jh-stamp-text); }
+.olderNeeds > summary { cursor: pointer; padding-block: 14px; font-weight: 600; }
 .need time { font: 13px var(--jh-font-mono); }
 .need :is(a,button) {
   display: grid; place-items: center; color: inherit; background: none; cursor: pointer;
-  font-size: 23px; min-height: 44px; border: 1px solid var(--border-strong); border-radius: 6px; font-weight: 600;
+  font-size: 16px; min-height: 44px; border: 1px solid var(--border-strong); border-radius: 6px; font-weight: 600;
 }
 .need :is(a,button):hover { color: var(--jh-paper); background: var(--jh-ink); }
 @media (max-width: 640px) {
