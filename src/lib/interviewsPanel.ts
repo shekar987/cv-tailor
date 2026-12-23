@@ -20,6 +20,10 @@ import { findClashes, type ClashableEvent } from "./eventClashes.ts";
 // The event kinds this panel owns. A plain "deadline", a "follow_up", a networking call or
 // a "screening_questions" form stays on the radar.
 export const PANEL_KINDS: readonly string[] = ["interview", "screening_call", "assessment", "take_home", "video", "work_trial"];
+
+// All bookable event kinds — includes call and networking so /interviews and needsYou always agree.
+export const BOOKING_KINDS: readonly string[] = [...PANEL_KINDS, "call", "networking"];
+
 const OPEN: ReadonlySet<string> = new Set(["scheduled", "to_book"]);
 
 export const KIND_LABELS: Record<string, string> = {
@@ -29,6 +33,8 @@ export const KIND_LABELS: Record<string, string> = {
   take_home: "Take-home",
   video: "Video interview",
   work_trial: "Work trial",
+  call: "Call",
+  networking: "Networking",
 };
 
 // The stored stage a kind implies, and a linear rank so "is the row behind the booking?"

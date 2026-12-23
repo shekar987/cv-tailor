@@ -40,17 +40,18 @@ export type OrderableQuery = {
  * pass for the whole tracker.
  */
 export async function readApplicationPages<Row = Record<string, unknown>>(
-  freshQuery: () => OrderableQuery
+  freshQuery: () => OrderableQuery,
+  maxRows = MAX_APPLICATIONS
 ): Promise<{ rows: Row[]; error: null } | { rows: null; error: ReadError }> {
   const rows: Row[] = [];
-  for (let from = 0; from < MAX_APPLICATIONS; from += LIST_PAGE_SIZE) {
+  for (let from = 0; from < maxRows; from += LIST_PAGE_SIZE) {
     const res = await freshQuery()
       .order("date_applied", { ascending: false })
       .order("created_at", { ascending: false })
       // created_at is shared by rows inserted together; without a unique last
       // key a row could repeat or vanish across a page boundary.
       .order("id", { ascending: true })
-      .range(from, from + LIST_PAGE_SIZE - 1);
+      .range(from, Math.min(maxRows, from + LIST_PAGE_SIZE) - 1);
     if (res.error) return { rows: null, error: res.error };
     const page = (res.data as Row[] | null) ?? [];
     rows.push(...page);

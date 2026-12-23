@@ -22,9 +22,13 @@ export default function RunWarnings({ view }: { view: TailorView }) {
                 </div>
               </div>
             )}
-            {result.supportCheck?.skipped && (
-              <details className="decision" data-honesty-warning>
-                <summary>Check your cover letter before sending</summary>
+  </>);
+}
+
+export function LetterWarning({ view }: { view: TailorView }) {
+  const { result } = view;
+  if (!result?.supportCheck?.skipped) return null;
+  return (
               <div className="limitNotice" role="status" data-support-check data-support-skipped={result.supportCheck.skipped}>
                 <div className="limitNotice__title">The fact check did not run</div>
                 <div className="limitNotice__body">
@@ -48,7 +52,5 @@ export default function RunWarnings({ view }: { view: TailorView }) {
                   )}
                 </div>
               </div>
-              </details>
-            )}
-  </>);
+  );
 }

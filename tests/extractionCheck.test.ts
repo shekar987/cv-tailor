@@ -96,3 +96,26 @@ test("restoreProjectQualifiers: the CV line's bracketed qualifier comes back; a 
   assert.equal(restoreProjectQualifiers("Ledgerly (a billing side project for freelancers)\n- Built a billing pipeline.", ["Ledgerly"]).names[0], "Ledgerly (a billing side project for freelancers)");
   assert.deepEqual(restoreProjectQualifiers("", ["RideX"]).names, ["RideX"]);
 });
+
+import { savedEducation } from "../src/lib/cvChecks.ts";
+import { readFileSync } from "node:fs";
+
+test("both My CV summaries keep the saved degree and note without inferring a class", () => {
+  const entry = { degree: "BEng (Hons)  Computing", institution: "Uni", dates: "2024", note: "First Class Honours" };
+  assert.equal(savedEducation([entry]), "BEng (Hons)  Computing — First Class Honours — Uni — 2024");
+  assert.equal(savedEducation([{ ...entry, note: "" }]), "BEng (Hons)  Computing — Uni — 2024");
+  assert.equal(savedEducation([{ ...entry, degree: "MSc — 2:1", note: "with Distinction" }]), "MSc — 2:1 — with Distinction — Uni — 2024");
+  const page = readFileSync(new URL("../src/app/customize/page.tsx", import.meta.url), "utf8");
+  assert.equal(page.match(/savedEducation\(profile.education\)/g)?.length, 2);
+});
+
+test("reading the same CV again cannot invent or lose a saved class", () => {
+  const education = [{ degree: "BA (Hons)", note: "", institution: "London", dates: "2023" },
+    { degree: "BSc", note: "First Class", institution: "Leeds", dates: "2020" }];
+  const fresh = { education: [{ ...education[1], note: "" }, { ...education[0], degree: "BA First Class" },
+    { degree: "MA", note: "", institution: "York", dates: "2024" }] };
+  assert.deepEqual(mergeProfileEdits({ education }, fresh).education, [education[1], education[0], fresh.education[2]]);
+  assert.deepEqual(mergeProfileEdits({ education: [] }, fresh), fresh);
+  assert.deepEqual(mergeProfileEdits({ education }, { education: [] }).education, education);
+  assert.deepEqual(mergeProfileEdits({ education }, { education: [...education, education[0]] }).education, education);
+});

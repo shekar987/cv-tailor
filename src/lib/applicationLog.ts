@@ -356,7 +356,7 @@ export type PrecheckResult = {
 };
 
 /** source "cold-email", or a role that starts "Cold email" (the hand-logged title). */
-function isColdEmailRow(row: { source?: string | null; role?: string | null }): boolean {
+export function isColdEmailRow(row: { source?: string | null; role?: string | null }): boolean {
   const source = typeof row.source === "string" ? row.source.trim().toLowerCase().replace(/_/g, "-") : "";
   if (source === "cold-email") return true;
   const role = typeof row.role === "string" ? row.role.trim().toLowerCase().replace(/-/g, " ").replace(/\s+/g, " ") : "";

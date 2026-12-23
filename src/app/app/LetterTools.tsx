@@ -8,7 +8,7 @@ export default function LetterTools({ view }: { view: TailorView }) {
   const { result, freeLetterError, runFreeLetter, freeLetterLoading, startFreePractice, freePracticeQuestions, setFreePracticeQuestions, previewKey, coverRef, displayProfile, letterBlocked, letterReason, letterUnchecked, letterAttested, setAttestedFor, tailorSessionId } = view;
   if (!result) return null;
   return (<>
-            <details>
+            <details id="cover-letter">
               <summary>Cover letter</summary>
               {!result.coverLetter && !result.isFreeMatch && <p>No letter was returned for this job.</p>}
               {result.isFreeMatch && !result.coverLetter && (

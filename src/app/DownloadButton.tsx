@@ -54,6 +54,16 @@ export default function DownloadButton({
       >
         {busy ? "Generating…" : compact ? "Word" : "Download Word"}
       </Button>
+      {compact && <a className="inlineLink" href="#cover-letter" onClick={event => {
+        const letter = document.getElementById("cover-letter");
+        if (!(letter instanceof HTMLDetailsElement)) return;
+        event.preventDefault();
+        const more = letter.parentElement?.closest("details");
+        if (more) more.open = true;
+        letter.open = true;
+        letter.querySelector("summary")?.focus({ preventScroll: true });
+        letter.scrollIntoView({ block: "start", behavior: "instant" });
+      }}>Cover letter</a>}
     </div>
   );
 }

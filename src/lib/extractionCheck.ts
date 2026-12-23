@@ -152,6 +152,22 @@ export function mergeProfileEdits<T extends Record<string, unknown>>(current: T 
     if (curBad.has(k) && !freshBad.has(k) && typeof fresh[k] === "string" && (fresh[k] as string).trim()) continue;
     out[k] = cur;
   }
+  // A repeat read can find new qualifications. Keep the saved wording for
+  // each existing one. If matching is ambiguous, keep the original list.
+  if (Array.isArray(current.education) && current.education.length) {
+    const saved = current.education;
+    const next = Array.isArray(fresh.education) ? [...fresh.education] : [];
+    const used = new Set<number>();
+    for (const entry of saved) {
+      const matches = next.flatMap((candidate, index) =>
+        !used.has(index) && candidate?.institution === entry?.institution && candidate?.dates === entry?.dates
+          ? [index] : []);
+      if (matches.length !== 1) break;
+      used.add(matches[0]);
+      next[matches[0]] = entry;
+    }
+    out.education = used.size === saved.length ? next : saved;
+  }
   return out as T;
 }
 

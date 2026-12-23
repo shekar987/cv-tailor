@@ -23,3 +23,4 @@
   .cvPaper { animation: cv-arrive .24s ease-out; }
   @keyframes cv-arrive { from { opacity: 0; transform: translateY(5px); } }
 }
+.cvMore :is(.extractRow, .detailsConfirm__row) dd { white-space: pre-wrap; overflow-wrap: anywhere; }

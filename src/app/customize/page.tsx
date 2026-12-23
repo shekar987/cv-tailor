@@ -5,7 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import CvEditor from "./CvEditor";
 import SavedTools from "./SavedTools";
-import { cvChecks, RTW_CHECK } from "@/lib/cvChecks";
+import { cvChecks, savedEducation, RTW_CHECK } from "@/lib/cvChecks";
 import { createClient } from "@/lib/supabase/client";
 import {
   readMasterCV,
@@ -1189,9 +1189,7 @@ export default function CustomizePage() {
       });
       const data = await res.json().catch(() => ({}));
       if (res.ok && data.profile) {
-        // Non-destructive: the eight contact fields keep whatever the user
-        // has now (their edits included); the structured sections take the
-        // fresh read.
+        // Keep saved contact edits and degree wording on a repeat read.
         const merged = mergeProfileEdits(profile, data.profile as Profile);
         setProfile(merged);
         setContactFixNote(contactFixText(data.contactFixes));
@@ -1736,10 +1734,7 @@ export default function CustomizePage() {
                       ["Location", profile.location],
                       [
                         "Education",
-                        profile.education
-                          .map((e) => [e.degree, e.institution, e.dates].filter(Boolean).join(", "))
-                          .filter(Boolean)
-                          .join(" · "),
+                        savedEducation(profile.education),
                       ],
                     ] as const).map(([label, value]) => (
                       <div key={label} className="detailsConfirm__row">
@@ -1807,9 +1802,7 @@ export default function CustomizePage() {
                       <div className="extractRow">
                         <dt>Education ({profile.education.length})</dt>
                         <dd>
-                          {profile.education
-                            .map((e) => [e.degree, e.institution].filter(Boolean).join(" — "))
-                            .join(" · ")}
+                          {savedEducation(profile.education)}
                         </dd>
                       </div>
                     )}
