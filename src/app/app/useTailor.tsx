@@ -272,6 +272,7 @@ function roleTitleOf(analysis: unknown): string | undefined {
 
 // What /api/analyze returns beside the keyword pre-check.
 type GateExtras = {
+  sponsorNote?: string | null;
   required: AtsMatchResult | null;
   knockouts: { profileSet: boolean; verdicts: GateVerdict[]; read: { read: GateRead; reason: string } } | null;
   duplicateOf: { id: string; company_name: string; role: string; date_applied: string }[] | null;
@@ -1172,6 +1173,7 @@ export function useTailor() {
           knockouts: data.knockouts ?? null,
           fallback: data.fallback ?? null,
           duplicateOf: Array.isArray(data.duplicateOf) && data.duplicateOf.length > 0 ? data.duplicateOf : null,
+          sponsorNote: company && typeof data.sponsorNote === "string" ? data.sponsorNote : null,
           companyHits: { jd: jobDescription, hits: companyHits },
           companyWindow: fromServer ?? localWindow,
           seniority: data.seniority && typeof data.seniority === "object" && typeof data.seniority.reason === "string" ? (data.seniority as SeniorityFit) : null,
