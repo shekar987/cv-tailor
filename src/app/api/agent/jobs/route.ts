@@ -16,19 +16,19 @@ export const maxDuration = 300;
 
 const MAX_URLS_PER_REQUEST = 50;
 
-import { availableFeed, feedSlots, selectBatch } from "@/lib/agent/feedStore";
+import { readFeed, feedSlots, selectBatch, type Feed } from "@/lib/agent/feedStore";
 import type { SignedIn } from "@/lib/routeAuth";
 import { readOutcomes } from "@/lib/agent/outcomes";
 import { claimRetry, needsCheck, readControls, updateControls } from "@/lib/agent/controls";
 
-async function dailyFeed({ supabase, userId }: SignedIn) {
+async function dailyFeed({ supabase, userId }: SignedIn): Promise<Feed> {
   const policy = await readControls(supabase, userId);
-  if (policy.blocked) return [];
+  if (policy.blocked) return {apply: [], skipped: []};
   const { count } = await supabase.from("apply_events").select("id", { count: "exact", head: true })
     .eq("user_id", userId).eq("step", "extension_start")
     .gte("ts", new Date().toISOString().slice(0,10) + "T00:00:00Z").throwOnError();
   const freeCVs = await freeFeedSlots(supabase, userId);
-  return availableFeed(supabase, userId, feedSlots(policy.cap - policy.sent, count ?? 10, freeCVs));
+  return readFeed(supabase, userId, feedSlots(policy.cap - policy.sent, count ?? 10, freeCVs));
 }
 
 type QueueMode = "dry_run" | "submit";
@@ -69,7 +69,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const batch = body.feed === true ? selectBatch(await dailyFeed(caller), lines) : null;
+    const batch = body.feed === true ? selectBatch((await dailyFeed(caller)).apply, lines) : null;
     if (body.feed === true && !batch)
       return NextResponse.json({ error: "Your matches have changed. Refresh before filling." }, { status: 409 });
 
@@ -208,8 +208,11 @@ export async function GET(request: NextRequest) {
     const { supabase, userId } = caller;
 
     if (request.nextUrl.searchParams.has("feed")) {
-      const feed = (await dailyFeed(caller)).map(({ url, title, company, location }) => ({ url, title, company, location }));
-      return NextResponse.json({ feed }, { headers: { "Cache-Control": "private, no-store" } });
+      const {apply, skipped, message} = await dailyFeed(caller);
+      const preview = ({ url, title, company, location, verdict, reason }: Feed["apply"][number]) =>
+        ({ url, title, company, location, verdict, reason });
+      return NextResponse.json({ feed: apply.map(preview), skipped: skipped.map(preview), message },
+        { headers: { "Cache-Control": "private, no-store" } });
     }
     const timeline = request.nextUrl.searchParams.get("timeline");
     if (timeline) {

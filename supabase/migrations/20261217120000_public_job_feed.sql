@@ -1,13 +1,16 @@
 -- Public postings only. User eligibility and fit are never stored here.
 create table public.public_job_feed (
-  url text primary key check (length(url) between 1 and 2000),
+  url text not null check (length(url) <= 2000 and url ~ '^https://[A-Za-z0-9.-]+(/[^[:space:]]*)?$'),
   board text not null check (board in ('greenhouse','lever','ashby')),
   slug text not null,
+  external_id text not null,
+  primary key (board, slug, external_id),
   company text not null,
   title text not null,
   location text not null,
   description text not null,
   posted_at timestamptz,
+  first_seen_at timestamptz not null default now(),
   refreshed_at timestamptz not null default now()
 );
 create index public_job_feed_refresh on public.public_job_feed (board, slug, refreshed_at);

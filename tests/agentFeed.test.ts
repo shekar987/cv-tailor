@@ -117,7 +117,7 @@ test("job history, projects and saved roles count without treating a bullet as a
 });
 
 test("rank all pages by overlap then newest, using only this account's saved roles and CV", async () => {
-  const { availableFeed } = await import("../src/lib/agent/feedStore.ts");
+  const { availableFeed, readFeed } = await import("../src/lib/agent/feedStore.ts");
   const postings = Array.from({length:52}, (_,i) => ({
     ...advert("Software Engineer", i < 50 ? "Python SQL React" : text),
     url:"https://jobs.lever.co/demo/"+i,
@@ -144,6 +144,12 @@ test("rank all pages by overlap then newest, using only this account's saved rol
   });
   for (const user of ["variant","headline","other","empty"]) {
     const jobs = await availableFeed(db(user) as never,user,2);
+    const result = await readFeed(db(user) as never,user,2);
+    if (user === "other") {
+      assert.match(result.message ?? "", /No new UK jobs/);
+      assert.ok(result.skipped.length && result.skipped.every(item=>item.verdict === "Skip" && item.reason));
+    } else if (user === "empty") assert.match(result.message ?? "", /need your CV/);
+    else assert.ok(result.apply.every(item=>item.verdict === "Apply" && item.reason));
     assert.deepEqual(jobs.map(j=>j.url),["variant","headline"].includes(user)?postings.slice(50).map(j=>j.url):[]);
   }
 });
@@ -172,3 +178,140 @@ for (const title of ["Product Engineer","Forward Deployed Engineer","Founding En
   "LLM Engineer","Generative AI Engineer","Applied AI Engineer","API Engineer"]) {
   test("software accepts " + title, () => assert.ok(matches(advert(title),{},[],software)));
 }
+
+import { readFileSync } from "node:fs";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { readBoard, type Board } from "../src/lib/agent/feed.ts";
+
+test("the public feed keys adverts by provider identity and keeps first sight on a URL change", () => {
+  const sql = readFileSync("supabase/migrations/20261217120000_public_job_feed.sql","utf8");
+  assert.match(sql,/primary key \(board, slug, external_id\)/i);
+  assert.match(sql,/first_seen_at timestamptz not null default now\(\)/);
+  assert.match(sql,/url .*\^https:\/\//);
+  assert.match(sql,/enable row level security/);
+  assert.match(sql,/grant select on public.public_job_feed to authenticated/);
+  assert.equal(advert(title).external_id,id);
+});
+
+test("the 30-day cutoff prefers publication and never uses refresh time", () => {
+  const now = Date.parse("2026-12-20T00:00Z");
+  const boundary = new Date(now - 30*86400000).toISOString();
+  const older = new Date(Date.parse(boundary)-1).toISOString();
+  const check = (first_seen_at:string, posted_at:string|null) =>
+    matches({...advert(title),first_seen_at,posted_at},{},[],software,[],now);
+  assert.ok(check(boundary,null));
+  assert.ok(!check(older,null));
+  assert.ok(!check(boundary,older));
+  assert.ok(check(older,boundary));
+});
+
+const demo: Board = {source:"greenhouse",slug:"demo",company:"Demo"};
+test("malformed, partial and paginated reads never count as a complete employer", async () => {
+  for (const payload of [{jobs:[{}]}, {jobs:[greenhouse.jobs[0],null]}, {jobs:[],meta:{total:2}}, {jobs:[],next:"page2"}, {jobs:[],error:"busy"}, {jobs:[],success:false}, {jobs:[],has_more:true}, {jobs:[],meta:{next_page:2}}])
+    await assert.rejects(readBoard(demo, async()=>Response.json(payload)));
+  await assert.rejects(readBoard(demo,async()=>Response.json(greenhouse,{status:206})));
+  await assert.rejects(readBoard(demo,async()=>Response.json(greenhouse,{headers:{Link:'<page>; rel="next"'}})));
+});
+
+test("refresh isolates failed reads and writes, prunes only complete employers, and preserves first sight", async () => {
+  const {refreshFeed} = await import("../src/lib/agent/feedStore.ts");
+  assert.ok(refreshFeed.length >= 2, "the test must be able to supply the board list");
+  const boards = ["down","partial","broken","empty","demo"].map(slug=>({...demo,slug}));
+  const deletes: string[] = [];
+  const writes: Record<string,unknown>[] = [];
+  const db = {from(table:string) {
+    assert.equal(table,"public_job_feed");
+    const filters:Record<string,string> = {};
+    let rows:Record<string,unknown>[] | undefined;
+    return {
+      upsert(data:Record<string,unknown>[],opts:{onConflict:string}) {
+        assert.equal(opts.onConflict,"board,slug,external_id");
+        rows=data; return this;
+      },
+      delete(){return this;}, eq(k:string,v:string){filters[k]=v;return this;},
+      lt(k:string,v:string){filters[k]=v;return this;}, abortSignal(){return this;},
+      throwOnError(){
+        if(rows){
+          if(rows[0].slug==="broken"){
+            if (rows.length < 50) throw Error("last batch failed");
+            return;
+          }
+          writes.push(...rows);
+        } else {
+          assert.equal(filters.board,"greenhouse");
+          assert.ok(Date.parse(filters.refreshed_at));
+          deletes.push(filters.slug);
+        }
+      }
+    };
+  }};
+  const get = async (url: RequestInfo | URL) => {
+    if(String(url).includes("/down/")) return new Response(null,{status:429});
+    if(String(url).includes("/broken/")) return Response.json({jobs:Array.from({length:51},(_,i)=>({...greenhouse.jobs[0],id:i+1}))});
+    if(String(url).includes("/partial/")) return Response.json({jobs:[...greenhouse.jobs,{}]});
+    return Response.json(String(url).includes("/empty/") ? {jobs:[]} : greenhouse);
+  };
+  const waits:number[]=[];
+  const result = await refreshFeed(db as never,boards,get,async ms=>{waits.push(ms);});
+  assert.deepEqual(result,{stored:1,failed:["down","partial","broken"]});
+  assert.deepEqual(deletes,["empty","demo"]);
+  assert.equal(writes[0].external_id,id);
+  assert.ok(!("first_seen_at" in writes[0]));
+  assert.equal(waits.length,4);
+  assert.ok(waits.every(ms=>ms>=1000));
+});
+
+test("daily routes reject missing authorization and split all boards within Hobby limits",async()=>{
+  const {GET,maxDuration} = await import("../src/app/api/cron/job-feed/[part]/route.ts");
+  const {feedBoards} = await import("../src/lib/agent/feedStore.ts");
+  const {employers} = await import("../src/lib/agent/employers.ts");
+  const paths = JSON.parse(readFileSync("vercel.json","utf8")).crons;
+  const all = [];
+  for(const {path,schedule} of paths){
+    const part = path.split("/").pop();
+    assert.match(schedule,/^0 \d+ \* \* \*$/);
+    const res = await GET(new Request("https://example.org"+path),{params:Promise.resolve({part})});
+    assert.equal(res.status,401);
+    const group = feedBoards(part);
+    assert.ok(group.length*11 < maxDuration && maxDuration<=300);
+    all.push(...group);
+  }
+  assert.deepEqual(all,employers);
+  assert.deepEqual(feedBoards("invalid"),[]);
+});
+
+test("the feed explains both decisions and never lets skipped adverts into the batch",async()=>{
+  const {feedVerdict} = await import("../src/lib/agent/feedMatch.ts");
+  const {selectBatch} = await import("../src/lib/agent/feedStore.ts");
+  const decide = feedVerdict(software,[],{},[],Date.now());
+  const job = advert(title);
+  const yes = decide(job);
+  const no = decide({...job,title:"HR Manager"});
+  assert.equal(yes.verdict,"Apply");
+  const duplicate = feedVerdict(software,[],{},[{company:job.company,date_applied:new Date().toISOString()}],Date.now())(job);
+  assert.equal(duplicate.verdict,"Skip");
+  assert.match(duplicate.reason,/90 days/);
+  assert.equal(no.verdict,"Skip");
+  for(const item of [yes,no]) {assert.ok(item.reason);assert.doesNotMatch(item.reason,/[%\n]/);}
+  assert.equal(selectBatch([{...job,...no}],[job.url]),null);
+});
+
+test("missing or empty storage keeps the old screen, no matches offer a single paste button",async()=>{
+  const {readFeed} = await import("../src/lib/agent/feedStore.ts");
+  const {default: JobFeed} = await import("../src/app/agent/JobFeed.tsx");
+  const render = (data:React.ComponentProps<typeof JobFeed>["data"]) =>
+    renderToStaticMarkup(createElement(JobFeed,{data,preparing:false,disabled:false,onFill(){}}));
+  for (const from of [()=>{throw {code:"PGRST205"};},()=>({
+    select(){return this;},gte(){return this;},order(){return this;},range(){return this;},throwOnError(){return {data:[]};}
+  })]) assert.equal(render(await readFeed({from} as never,"demo",3)),"");
+  const job = {...advert(title),verdict:"Skip" as const,reason:"Requires clearance."};
+  const empty = render({apply:[],skipped:[job],message:"No roles match your CV today."});
+  assert.match(empty,/No roles match your CV today\./);
+  assert.match(empty,/Paste a job link/);
+  assert.equal(empty.match(/<button/g)?.length,1);
+  const html = render({apply:[{...job,verdict:"Apply",reason:"Three skills match."}],skipped:[job]});
+  assert.match(html,/Apply.*Three skills match/);
+  assert.match(html,/Skip.*Requires clearance/);
+  assert.doesNotMatch(html,/%/);
+});

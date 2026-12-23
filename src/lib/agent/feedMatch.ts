@@ -1,4 +1,5 @@
 import { feedEvidence } from "./feedEvidence.ts";
+import { skipLabel } from "../todayView.ts";
 import { runFitGate } from "../fitGate.ts";
 import { compareGates, detectGates, normalizeEligibility } from "../knockouts.ts";
 import { classifySeniority, seniorityFit } from "../seniority.ts";
@@ -25,22 +26,32 @@ export function matches(job: Posting, settings: unknown, existingApps: Past[], c
 }
 
 export function matchScore(cvText: string, targets: readonly string[], settings: unknown, existingApps: Past[], now: number) {
-  const overlap = feedEvidence(cvText || "", targets);
-  return (job: Posting) => {
-    const score = overlap(job.title, job.description);
-    return score >= 3 && eligible(job, settings, existingApps, now) ? score : 0;
-  };
+  const decide = feedVerdict(cvText, targets, settings, existingApps, now);
+  return (job: Posting) => decide(job).score;
 }
 
-function eligible(job: Posting, settings: unknown, existingApps: Past[], now: number) {
-  if (!ukOnly([job]).length || (job.posted_at && Date.parse(job.posted_at) < now - 30 * 86400000)) return false;
-  if (existingApps.some(app => Date.parse(app.date_applied) >= now - 90 * 86400000 &&
-      companyNamesMatch(app.company, job.company))) return false;
+function skip(reason: string) {
+  return { verdict: "Skip" as const, score: 0, reason: reason.replace(/\s+/g, " ").trim() };
+}
+
+export function feedVerdict(cvText: string, targets: readonly string[], settings: unknown, existingApps: Past[], now: number) {
+  const overlap = feedEvidence(cvText || "", targets);
   const eligibility = normalizeEligibility(settings);
-  const fit = seniorityFit(classifySeniority(job.description, job.title), eligibility.yearsExperience, eligibility);
-  if (fit.fits === false) return false;
-  const jobText = job.title + "\n" + job.description;
-  const gate = runFitGate({ jobText, ats: job.board, existingApps });
-  if (gate.verdict !== "strong") return false;
-  return !compareGates(detectGates(jobText), eligibility).some(item => item.verdict === "hard");
+  return (job: Posting) => {
+    const date = job.posted_at ?? job.first_seen_at;
+    if (date && Date.parse(date) < now - 30 * 86400000) return skip("This advert is over 30 days old.");
+    if (!ukOnly([job]).length) return skip("The location is outside the UK.");
+    const score = overlap(job.title, job.description);
+    if (score < 3) return skip("We couldn’t match both the role and three skills in your CV.");
+    if (existingApps.some(app => Date.parse(app.date_applied) >= now - 90 * 86400000 &&
+        companyNamesMatch(app.company, job.company))) return skip("You applied to this employer in the last 90 days.");
+    const fit = seniorityFit(classifySeniority(job.description, job.title), eligibility.yearsExperience, eligibility);
+    if (fit.fits === false) return skip(fit.reason.split(". ")[0] + ".");
+    const jobText = job.title + "\n" + job.description;
+    const gate = runFitGate({ jobText, ats: job.board, existingApps });
+    if (gate.verdict !== "strong") return skip(skipLabel(gate.reasons[0]));
+    const hard = compareGates(detectGates(jobText), eligibility).find(item => item.verdict === "hard");
+    if (hard) return skip(skipLabel(hard.reason));
+    return { verdict: "Apply" as const, score, reason: `The role and ${score} skills match your CV.` };
+  };
 }

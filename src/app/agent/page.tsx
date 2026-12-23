@@ -15,6 +15,7 @@ import { createClient } from "@/lib/supabase/client";
 import { ATS_LABELS, type Ats } from "@/lib/agent/ats";
 import { workerPresence } from "@/lib/agent/deviceStatus";
 import { formatDate } from "@/lib/formatDate";
+import JobFeed, { type DailyJobs } from "./JobFeed";
 import { FieldsDrawer, type ObserverData } from "./FieldsDrawer";
 
 import { claimExpiry, claimRetry, eventLabel, needsCheck } from "@/lib/agent/controls";
@@ -490,21 +491,21 @@ export default function AgentPage() {
     await applyJobs([row]);
   }
 
-  type Match = { url: string; title: string; company: string; location: string };
-  const [feed, setFeed] = useState<Match[]>([]);
+  const [daily, setDaily] = useState<DailyJobs>({apply: [], skipped: []});
+  const feed = daily.apply;
   const [preparing, setPreparing] = useState(false);
   const [applying, setApplying] = useState(false);
   const loaded = jobs !== null;
   useEffect(() => {
     if (!loaded || policy.blocked || preparing || applying || needsMigration) {
-      setFeed([]);
+      setDaily({apply: [], skipped: []});
       return;
     }
     const controller = new AbortController();
     fetch("/api/agent/jobs?feed=1", { signal: controller.signal, cache: "no-store" })
       .then(response => response.ok ? response.json() : null)
-      .then(data => { if (!controller.signal.aborted) setFeed(data?.feed ?? []); })
-      .catch(() => { if (!controller.signal.aborted) setFeed([]); });
+      .then(data => { if (!controller.signal.aborted) setDaily({apply: data?.feed ?? [], skipped: data?.skipped ?? [], message: data?.message}); })
+      .catch(() => { if (!controller.signal.aborted) setDaily({apply: [], skipped: []}); });
     return () => controller.abort();
   }, [loaded, policy.blocked, policy.cap, policy.sent, preparing, applying, needsMigration, queuing]);
 
@@ -672,21 +673,8 @@ export default function AgentPage() {
           </div>
         </Card>
 
-        {(preparing || feed.length > 0) && (
-          <Card variant="ruled">
-            <h2>{preparing ? "Preparing your applications…" :
-              "Ready for you today: " + feed.length + (feed.length === 1 ? " job" : " jobs") + " you can win"}</h2>
-            {feed.map(item => (
-              <p key={item.url} style={{ overflowWrap: "anywhere" }}>
-                <a href={item.url} target="_blank" rel="noopener noreferrer">{item.title}</a>
-                {" · "}{item.company} · {item.location}
-              </p>
-            ))}
-            <p className="cvHelp">Free tailoring. Forms stop before sending unless you enabled Submit for real in Chrome.</p>
-            <Button type="button" disabled={!extConnected || policy.blocked || applying || preparing}
-              onClick={() => void fillFeed()}>Tailor and fill all</Button>
-          </Card>
-        )}
+        <JobFeed data={daily} preparing={preparing} disabled={!extConnected || policy.blocked || applying}
+          onFill={() => void fillFeed()} />
 
         {/* The live queue */}
         <Card variant="ruled" data-queue-table>
