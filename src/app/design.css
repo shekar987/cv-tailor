@@ -719,6 +719,7 @@
 }
 
 [data-look="verdict"] .jh-input::placeholder { color: var(--jh-ink-muted); }
+[data-look="verdict"] .jh-input:focus-visible { background: var(--jh-paper); }
 
 [data-look="verdict"] .jh-btn:focus-visible,
 [data-look="verdict"] .jh-input:focus-visible,
