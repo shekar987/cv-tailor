@@ -3,7 +3,7 @@ import { guardFacts, guardRoleStatus } from "@/lib/factGuard";
 import { honestyGate, type HonestyDoc } from "@/lib/honestyGate";
 import { checkSuggestions } from "@/lib/suggestionCheck";
 import { TOP_PROJECT_BULLETS, alignWritten, capPoolBullets, cardsToPoolText, dropToFit, normalizePoolSettings, poolCardLinks, poolDropMessage, poolPinnedOverflowMessage, selectCards, type PoolCard, type PoolSelection, type PoolSettings } from "@/lib/projectPool";
-import { applyRetired, applyRetiredToBullets, findRetired, mergeReports, locateRetired, type RetiredClaim, type RetiredReport, type RetiredLocation } from "@/lib/retiredClaims";
+import { finishWording, editWording, findRetired, mergeReports, locateRetired, type RetiredClaim, type RetiredReport, type RetiredLocation } from "@/lib/retiredClaims";
 import { projectLabels, withProjectLabels } from "@/lib/projectLabels";
 import { NextRequest, NextResponse } from "next/server";
 import { signedIn, unauthorized, readJsonBody, invalidBody } from "@/lib/routeAuth";
@@ -666,7 +666,7 @@ async function runPipeline(opts: {
     : { headline: builtHeadline.headline, replaced: null };
   // The user's list holds on the header line too (lib/retiredClaims). Its report is kept
   // (JH-4): a "Java (Headline)" removal used to be made but never shown.
-  const headlineRetired = applyRetired(taglineGuard.headline, retiredClaims);
+  const headlineRetired = editWording("Headline", taglineGuard.headline, retiredClaims);
   const headline = headlineRetired.text;
   let pageFitReport: PageFitReport | null = null;
   let poolFitMessage: string | null = null;
@@ -1214,7 +1214,7 @@ async function runPipeline(opts: {
   const retiredLocated: RetiredLocation[] = [...locateRetired("Headline", headlineRetired.report)];
   retiredReports.push(headlineRetired.report);
   if (typeof coverLetter === "string") {
-    const r = applyRetired(coverLetter, retiredClaims);
+    const r = editWording("Cover letter", coverLetter, retiredClaims);
     coverLetter = r.text;
     retiredReports.push(r.report);
     retiredLocated.push(...locateRetired("Cover letter", r.report));
@@ -1290,28 +1290,28 @@ async function runPipeline(opts: {
     letterCheck.points = { found: countNumberedPoints(coverLetter), expected: style.letter.points, ...pointsTidy };
   }
   if (typeof summary === "string") {
-    const r = applyRetired(summary, retiredClaims);
+    const r = editWording("Summary", summary, retiredClaims);
     summary = r.text;
     retiredReports.push(r.report);
     retiredLocated.push(...locateRetired("Summary", r.report));
   }
   if (typeof skillsFinal === "string") {
-    const r = applyRetired(skillsFinal, retiredClaims);
+    const r = editWording("Skills", skillsFinal, retiredClaims);
     skillsFinal = r.text;
     retiredReports.push(r.report);
     retiredLocated.push(...locateRetired("Skills", r.report));
   }
   if (typeof experienceFinal === "string") {
-    const r = applyRetired(experienceFinal, retiredClaims);
+    const r = editWording("Experience", experienceFinal, retiredClaims);
     experienceFinal = r.text;
     retiredReports.push(r.report);
     retiredLocated.push(...locateRetired("Experience", r.report));
   }
   if (projectsFinal && typeof projectsFinal === "object") {
-    const r = applyRetiredToBullets(projectsFinal as Record<string, unknown>, retiredClaims);
+    const r = finishWording({projects: projectsFinal as Record<string, string[]>}, retiredClaims);
     projectsFinal = r.projects;
-    retiredReports.push(r.report);
-    retiredLocated.push(...locateRetired("Projects", r.report));
+    retiredReports.push(r.retiredClaims);
+    retiredLocated.push(...r.retiredClaims.locations);
     if (projectsPool) selectedFinal = selectedFinal.map((p, i) => ({ ...p, bullets: ((r.projects[String(i)] as string[] | undefined) ?? p.bullets) }));
   }
   const finalSections = { summary, skills: skillsFinal, experience: experienceFinal, projects: projectsFinal };
@@ -1429,6 +1429,20 @@ async function runPipeline(opts: {
     console.error("Final claims repair failed:", e instanceof Error ? e.message : String(e));
   }
 
+  // Grounding can restore original CV wording. Apply the user's list last.
+  const finished = finishWording({
+    headline: generatedText(headline, evidenceText, "headline"),
+    summary: typeof summary === "string" ? clean(summary) : "",
+    skills: typeof skillsFinal === "string" ? clean(skillsFinal) : "",
+    experience: typeof experienceFinal === "string" ? generatedText(experienceFinal, evidenceText, "experience") : "",
+    projects: projectsFinal && typeof projectsFinal === "object"
+      ? generatedProjects(projectsFinal as Record<string, string[]>, evidenceText) : {},
+    coverLetter: typeof coverLetter === "string" ? clean(coverLetter) : "",
+  }, retiredClaims);
+  if (projectsPool) selectedFinal = selectedFinal.map((p, i) => ({
+    ...p, bullets: finished.projects[String(i)] ?? p.bullets,
+  }));
+
   return {
     analysis,
     research,
@@ -1437,12 +1451,7 @@ async function runPipeline(opts: {
     formatStyle: style.id,
     styleCheck,
     keywordUsage: usage(String(skillsFinal ?? ""), supportedTerms),
-    summary: typeof summary === "string" ? clean(summary) : summary,
-    skills: typeof skillsFinal === "string" ? clean(skillsFinal) : skillsFinal,
-    experience: typeof experienceFinal === "string" ? generatedText(experienceFinal, evidenceText, "experience") : experienceFinal,
-    projects: projectsFinal && typeof projectsFinal === "object"
-      ? generatedProjects(projectsFinal as Record<string, string[]>, evidenceText) : projectsFinal,
-    coverLetter: typeof coverLetter === "string" ? clean(coverLetter) : coverLetter,
+    ...finished,
     atsScore,
     claimCheck,
     claimsLeftOut,
@@ -1471,10 +1480,10 @@ async function runPipeline(opts: {
     factGuard: factGuard.report,
     // lib/retiredClaims: what the user's list changed, and what it could not fix.
     retiredClaims: {
-      ...mergeReports(...retiredReports),
-      remaining: findRetired([finalText, typeof coverLetter === "string" ? coverLetter : ""].join("\n"), retiredClaims),
+      ...mergeReports(...retiredReports, finished.retiredClaims),
+      remaining: finished.retiredClaims.remaining,
       // Where each removal/replacement acted, for the result notice (JH-4).
-      locations: retiredLocated,
+      locations: [...retiredLocated, ...finished.retiredClaims.locations],
     },
     // lib/honestyGate (JH-6): lines removed by the availability / retired pass and
     // figures or pinned bullets that need the user's attention.
@@ -1493,10 +1502,6 @@ async function runPipeline(opts: {
       experience: typeof sections.experience === "string" ? diffAgainstMaster(sections.experience, masterRoles) : null,
       projects: projectsPool ? [] : diffProjects(sections.projects, (profile as { projects?: { name?: string; originalBullets?: string[] }[] } | null)?.projects),
     },
-    // The header line under the name (lib/headline), built above: replaces the
-    // extracted tagline for this run; the preview, both downloads and the
-    // Applied snapshot all read it through the display profile.
-    headline: generatedText(headline, evidenceText, "headline"),
     ...(projectsPool ? { selectedProjects: selectedFinal } : {}),
     // Which cards a run used and why (lib/projectPool), for "Projects used" and Swap.
     ...(poolSelection

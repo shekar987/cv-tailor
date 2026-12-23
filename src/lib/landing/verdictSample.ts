@@ -14,10 +14,8 @@ export interface VerdictCard {
   evidence?: string[];
 }
 
-export interface ScanCard {
-  id: string;
-  title: string;
-  company: string;
+// The one-off scan is decorative. The verdict is available immediately.
+export interface ScanCard extends VerdictCard {
   scanning: true;
 }
 
@@ -87,5 +85,9 @@ export const SAMPLE_CARDS: BoardCard[] = [
     company: "Meridian Stack",
     location: "London",
     scanning: true,
+    tags: ["React", "TypeScript"],
+    verdict: "APPLY",
+    reason: "Your CV shows React and TypeScript",
+    evidence: ["Built a dashboard with React and TypeScript, Fernhill Labs, 2024"],
   },
 ];

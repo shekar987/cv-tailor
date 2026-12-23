@@ -3,7 +3,6 @@ import { LetterWarning } from "./RunWarnings";
 import { filterUnverifiedSentences } from "@/lib/supportCheck";
 import { removeSummarySentence } from "../CvPreview";
 import { summarySentenceRange, factGuardItemKey } from "@/lib/factGuard";
-import { neverSayNotice, normalizeRetiredLocations } from "@/lib/retiredClaims";
 import Button from "@/components/ui/Button";
 import StatusText from "@/components/ui/StatusText";
 import { type TailorView } from "./useTailor";
@@ -45,14 +44,9 @@ export default function Review({ view }: { view: TailorView }) {
             )}
             {!!result?.retiredClaims && (result.retiredClaims.replaced.length > 0 || result.retiredClaims.removed.length > 0) && (
               <div className="limitNotice" role="status" data-retired-notice>
-                {(() => {
-                  // The located line names where each item went ("OpenAI API (Skills)"), JH-4;
-                  // a run from before carries no locations, so fall back to the plain line.
-                  const located = normalizeRetiredLocations(result.retiredClaims.locations);
-                  const removedLine = neverSayNotice(located) || (result.retiredClaims.removed.length > 0 ? `Removed because you asked us never to say it: ${result.retiredClaims.removed.join("; ")}.` : "");
-                  const replacedLine = result.retiredClaims.replaced.length > 0 ? `From your list on My CV: ${result.retiredClaims.replaced.map((r) => `"${r.from}" now reads "${r.to}"`).join("; ")}.` : "";
-                  return [removedLine, replacedLine].filter(Boolean).join(" ");
-                })()}
+                Left out as requested — {[...new Set([
+                  ...result.retiredClaims.removed, ...result.retiredClaims.replaced.map(r => r.from),
+                ])].join(", ")}.
               </div>
             )}
             <DownloadChecks groups={factGuardList} lines={lines} letter={letter}>

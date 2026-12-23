@@ -3,6 +3,8 @@
 // Returns the same CV document shape the preview and downloads already use.
 import { supported, usage, placeSkills } from "@/lib/tailorSupport";
 import { normalizeClaims } from "@/lib/claims";
+import { finishWording } from "@/lib/retiredClaims";
+import { documentRules } from "@/lib/documentGuard";
 import { NextRequest, NextResponse } from "next/server";
 import { signedIn, unauthorized, readJsonBody, invalidBody, declaresMoreThan, payloadTooLarge } from "@/lib/routeAuth";
 import { checkBurstLimit } from "@/lib/apiRateLimit";
@@ -62,14 +64,16 @@ export async function POST(req: NextRequest) {
   const keywords = rawKeywords.filter((k: unknown): k is string => typeof k === "string");
   const terms = supported(cvText, normalizeClaims(body.claims),keywords.slice(0,80));
   result.sections.skills = placeSkills(result.sections.skills,terms,false);
+  const { rules } = await documentRules(caller);
+  const finished = finishWording(result.sections, rules);
   const atsScore =
     keywords.length > 0
       ? (() => {
           const textToScore = [
-            result.sections.summary,
-            result.sections.skills,
-            result.sections.experience,
-            ...Object.values(result.sections.projects).flat(),
+            finished.summary,
+            finished.skills,
+            finished.experience,
+            ...Object.values(finished.projects).flat(),
           ].join("\n");
           const r = matchAtsKeywords(textToScore, keywords);
           return { matched: r.matched, total: r.total, matchedKeywords: r.matchedKeywords, missedKeywords: r.missedKeywords };
@@ -78,13 +82,9 @@ export async function POST(req: NextRequest) {
 
   return NextResponse.json({
     // Wire format CvPreview and downloads already consume:
-    summary: result.sections.summary,
-    skills: result.sections.skills,
-    experience: result.sections.experience,
-    projects: result.sections.projects,
-    coverLetter: "",
+    ...finished,
     // Smart Match extras:
-    keywordUsage: usage(result.sections.skills,terms),
+    keywordUsage: usage(finished.skills,terms),
     isFreeMatch: true,
     coverage: result.coverage,
     gaps: result.gaps,

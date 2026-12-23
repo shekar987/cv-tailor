@@ -218,3 +218,23 @@ test("only explicitly unread open assessment invitations older than 48 hours app
     { ...invite, prep_notes: "not unread" }, { ...invite, created_at: "bad" }], rows, now), [{id:"e-gg", company:"Google"}]);
   assert.deepEqual(unreadAssessments([invite], rows, now - 1), []);
 });
+
+test("agenda labels each booking and shows saved UK end times, including overnight", () => {
+  const kinds = ["assessment","take_home","work_trial","call","screening_call","interview","video","networking"];
+  const bookings = kinds.map(kind => ({ ...events[0], kind, title: "Call with Sam", starts_at: "2027-07-20T09:00Z", ends_at: "2027-07-20T09:45Z" }));
+  const { next } = interviewAgenda(rows, bookings, now);
+  assert.deepEqual(next.map(x => x.label), ["Test","Test","Work trial","Call","Call","Interview","Interview","Call"]);
+  assert.match(next[0].when, /10:00–10:45/);
+  assert.match(interviewAgenda(rows,[{...bookings[0], ends_at:"2027-07-21T01:00Z"}],now).next[0].when, /21 Jul.*02:00/);
+});
+
+test("call and networking reminders stay off both agenda lists while real calls remain", () => {
+  for (const kind of ["networking","call"]) {
+    const reminder = { ...events[0], kind, title:"LinkedIn: check X replied" };
+    const real = { ...reminder, id:"real", title:"Call with recruiter" };
+    const {next,past} = interviewAgenda(rows,[reminder, {...reminder, starts_at:"2026-11-19T14:00Z"},
+      {...real, starts_at:"", due_at:events[0].starts_at}, real, {...real, starts_at:"2026-11-19T14:00Z"}], now);
+    assert.deepEqual(next.map(i=>i.id),["real"]);
+    assert.deepEqual(past.map(i=>i.id),["real"]);
+  }
+});

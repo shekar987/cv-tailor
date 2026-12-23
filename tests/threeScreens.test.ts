@@ -135,3 +135,25 @@ test("the compact toolbar links straight to the existing letter even on hold", (
   assert.match(html,/>Word<.*href="#cover-letter".*>Cover letter</);
   assert.match(tailorSource(),/id="cover-letter"/);
 });
+
+test("register information appears only with the verdict and cannot change Apply or Skip", () => {
+  const sponsorNote = "On the UK sponsor register (checked 23 December 2026)";
+  assert.doesNotMatch(checking(checked), /sponsor register|Open Government Licence/);
+  for (const gateRead of ["apply", "skip"] as const) {
+    const input = {...checked, gateRead, gateExtras: {...checked.gateExtras!, sponsorNote}};
+    assert.equal(jobVerdict(input)?.stamp, gateRead === "apply" ? "Apply" : "Skip");
+    assert.ok(checking(input).includes(sponsorNote));
+    assert.match(checking(input), /Contains public sector information licensed under the Open Government Licence v3.0\./);
+  }
+});
+
+test("Tailor sends the same saved wording preferences it just loaded with the CV", () => {
+  const source = readFileSync(new URL("../src/app/app/useTailor.tsx",import.meta.url),"utf8");
+  const read = source.slice(source.indexOf("async function latestInputs"),source.indexOf("async function handlePreCheck"));
+  assert.match(read,/const preferences = normalizePreferences\(settings.preferences\)/);
+  assert.match(read,/setPreferences\(preferences\)/);
+  assert.match(read,/return \{[^}]*preferences/);
+  const run = source.slice(source.indexOf("async function executeTailor"),source.indexOf("async function applySmartMatch"));
+  assert.match(run,/const \{[^}]*preferences[^}]*\} = latest;/);
+  assert.match(run,/JSON.stringify\(\{[^]*\n\s*preferences,/);
+});

@@ -53,10 +53,12 @@ test("the rewrite reads on the sentence it was asked for", () => {
   assert.equal(r.text, "Used idempotent workers, processing each event idempotently under duplicate delivery");
 });
 
-test("a job title is replaced in its header line, and an education line with similar words is left alone", () => {
+test("a job title stays in its header even with an explicit replacement, and education stays untouched", () => {
   const experience = "Lead Engineer (Placement) | Acme University | Jun 2026 – Present\n• Built it\nMSc Computing (with Placement) | Acme University | 2025";
   const r = applyRetired(experience, RULES);
-  assert.equal(r.text, "Research Assistant, Web (Acme Tool) | Acme University | Jun 2026 – Present\n• Built it\nMSc Computing (with Placement) | Acme University | 2025");
+  assert.equal(r.text, experience);
+  assert.deepEqual(r.report.replaced, []);
+  assert.deepEqual(findRetired(r.text, RULES), ["Lead Engineer (Placement)"]);
 });
 
 test("with no replacement: the sentence goes, the bullet goes when nothing else is in it", () => {
@@ -148,4 +150,145 @@ test("reports merge without repeats, and the message names what is held", () => 
   const merged = mergeReports({ replaced: [{ from: "a", to: "b" }], removed: ["c"] }, { replaced: [{ from: "a", to: "b" }], removed: ["c", "d"] });
   assert.deepEqual(merged, { replaced: [{ from: "a", to: "b" }], removed: ["c", "d"] });
   assert.match(retiredBlockMessage(["sharded platform architecture"]), /"sharded platform architecture"/);
+});
+
+import { finishWording } from "../src/lib/retiredClaims.ts";
+
+test("finished wording keeps surrounding evidence and removes a literal trailing plus in every section", () => {
+  const rules = parseRetiredClaims("Available immediately\nProduct+");
+  const output = finishWording({
+    headline: "Engineer | AVAILABLE immediately",
+    summary: "Available immediately. Built APIs with Product+ and Python.",
+    experience: "• Cut latency 30% using PRODUCT+ and SQL.\n• Built Productive tools.",
+    skills: "Languages: Python, Product+, C++",
+    projects: {0: ["Used Product+ and Docker to test APIs.", "Product+"]},
+    coverLetter: "Dear team,\nI built APIs using Product+. Available immediately.\nRegards"
+  },rules);
+  assert.equal(output.headline, "Engineer");
+  assert.equal(output.summary, "Built APIs with Python.");
+  assert.equal(output.experience, "• Cut latency 30% using SQL.\n• Built Productive tools.");
+  assert.equal(output.skills, "Languages: Python, C++");
+  assert.deepEqual(output.projects, {0:["Used Product+ and Docker to test APIs."]});
+  assert.equal(output.coverLetter, "Dear team,\nI built APIs.\nRegards");
+  assert.deepEqual(output.retiredClaims.removed.sort(), ["Available immediately","Product+"]);
+  assert.deepEqual(output.retiredClaims.remaining, ["Product+"]);
+});
+
+test("a final pass honours user replacements, preserves unrelated text and protects headers", () => {
+  const output = finishWording({experience:"Engineer Product+ | Acme | 2025\n• Built JavaScript tools with Java.",
+    summary:"C++ developer", skills:"SQL, Product+"},parseRetiredClaims("Product+\nJava => Kotlin"));
+  assert.equal(output.experience,"Engineer Product+ | Acme | 2025\n• Built JavaScript tools with Kotlin.");
+  assert.equal(output.summary,"C++ developer");
+  assert.equal(output.skills,"SQL");
+});
+
+test("omitting availability leaves no empty sentence, bullet or stranded introduction", () => {
+  const out = finishWording({summary:"I am available immediately. I build APIs.",
+    experience:"• Available immediately.\n• Shipped APIs. Available immediately.",
+    coverLetter:"I build APIs. I am available immediately."},parseRetiredClaims("Available immediately"));
+  assert.equal(out.summary,"I build APIs.");
+  assert.equal(out.experience,"• Shipped APIs.");
+  assert.equal(out.coverLetter,"I build APIs.");
+});
+const excluded = "AssetGuard+\nAssetGuard\nAvailable immediately\nJava";
+type Example = [field: "experience" | "summary" | "coverLetter" | "skills" | "headline", before: string, after: string | null, rules?: string];
+// null means keep the original and block download until the user edits it.
+const examples: Example[] = [
+  ["experience", "• Cut deployment time by 40% on AssetGuard+ using Docker.", "• Cut deployment time by 40% using Docker."],
+  ["experience", "• Led AssetGuard+ and cut downtime by 15%.", null],
+  ["experience", "• Worked on AssetGuard for two years.", "• Worked for two years."],
+  ["experience", "• Reduced AssetGuard's query time by 30%.", null],
+  ["coverLetter", "At AssetGuard+ I cut defects by 20%.", "I cut defects by 20%."],
+  ["summary", "My work on AssetGuard cut query time.", "My work cut query time."],
+  ["summary", "I am based in London. Available immediately for hybrid roles in London.", "I am based in London."],
+  ["coverLetter", "I can start as I am available immediately.", "I can start."],
+  ["summary", "I build JavaScript and Java apps.", null],
+  ["skills", "Products: AssetGuard+", ""],
+  ["experience", "Engineer | AssetGuard+ | 2022 – Present", null],
+  ["summary", "AssetGuard+ reduced latency by 30%.", null],
+  ["experience", "• Built AssetGuard for 12 teams.", null],
+  ["experience", "• Built AssetGuard for 12 teams.", "• Built the dashboard for 12 teams.", "AssetGuard => the dashboard"],
+  ["skills", "Tools: JavaScript, JAVA, Go", "Tools: JavaScript, Go"],
+  ["headline", "Backend engineer | AVAILABLE IMMEDIATELY", "Backend engineer"],
+  ["coverLetter", "I improved AssetGuard+’s test suite.", null],
+  ["experience", "• Maintained AssetGuard+ for 3 years.", null, "Maintained AssetGuard+ for 3 years"],
+  ["experience", "Java Developer | Acme | 2023 – 2025", null, "Java => Kotlin\n2023 => 2024"],
+  ["summary", "I write Python. Available immediately.", "I write Python."],
+];
+
+for (const [field, before, after, custom] of examples) {
+  test("own wording — " + before, () => {
+    const rules = parseRetiredClaims(custom ?? excluded);
+    const result = finishWording({[field]: before}, rules);
+    assert.equal(result[field], after ?? before);
+    const remaining = findRetired(result[field], rules);
+    assert.deepEqual(result.retiredClaims.remaining, remaining);
+    assert.equal(remaining.length > 0, after === null);
+    if (after === null) {
+      assert.match(retiredBlockMessage(remaining), /Edit it in the preview/);
+      assert.deepEqual(result.retiredClaims.removed, []);
+      assert.deepEqual(result.retiredClaims.replaced, []);
+    } else {
+      assert.ok(result.retiredClaims.locations.length);
+    }
+    assert.equal(finishWording({[field]:result[field]}, rules)[field], result[field]);
+  });
+}
+
+test("project bullets keep numbers and unsafe objects, including mixed case and a trailing plus", () => {
+  const lines = ["Designed ASSETGUARD+ for 3 teams.", "AssetGuard+ cut costs by 50%.", "Cut costs by 15% on AssetGuard+."];
+  const out = finishWording({projects: {0: lines}}, parseRetiredClaims(excluded));
+  assert.deepEqual(out.projects[0], [lines[0], lines[1], "Cut costs by 15%."]);
+  assert.ok(out.retiredClaims.remaining.includes("AssetGuard+"));
+});
+
+test("headers cannot be replaced, including separate title, employer and date lines", () => {
+  const rules = parseRetiredClaims("Engineer => Developer\nAssetGuard+ => Other\n2023 => 2024");
+  for (const experience of ["Engineer — AssetGuard+\t2023 – Present", "Engineer\nAssetGuard+\n2023 – Present\n• Built services.",
+    "@@JOB@@Engineer | AssetGuard+ | 2023", "Engineer | AssetGuard+"]) {
+    const out = finishWording({experience},rules);
+    assert.equal(out.experience,experience);
+    assert.ok(out.retiredClaims.remaining.length);
+  }
+});
+
+test("the preview profile cannot silently drop a blocked headline or rewrite a date", () => {
+  const rules = parseRetiredClaims("Java\n2024 => 2026");
+  const profile = {tagline:"Java engineer", education:[{dates:"2024"}]};
+  assert.deepEqual(applyRetiredToProfile(profile, rules), profile);
+});
+
+test("download guard returns 422 for retained wording in headers, headlines and letters", async () => {
+  const {cvBodyText, retiredRefusal} = await import("../src/lib/documentGuard.ts");
+  const rules = parseRetiredClaims(excluded);
+  for (const text of [
+    cvBodyText({experience:"Engineer | AssetGuard+ | 2024"}),
+    cvBodyText({profile:{tagline:"Java engineer"}}),
+    "I developed AssetGuard+.",
+  ]) {
+    const response = retiredRefusal(text, rules);
+    assert.equal(response?.status,422);
+    assert.equal((await response!.json()).errorType,"retired_claim");
+  }
+  assert.equal(retiredRefusal("I build JavaScript apps.",rules),null);
+});
+
+test("an experience header with a bullet marker is still immutable", () => {
+  const experience = "• Engineer | AssetGuard+ | 2023 – 2024";
+  const out = finishWording({experience},parseRetiredClaims("AssetGuard+ => Team"));
+  assert.equal(out.experience,experience);
+  assert.ok(out.retiredClaims.remaining.length);
+});
+
+test("a short replacement cannot cut into a longer, unreplaced product name", () => {
+  const out = finishWording({summary:"AssetGuard+ reduced costs."},parseRetiredClaims("AssetGuard+\nAssetGuard => Team"));
+  assert.equal(out.summary, "AssetGuard+ reduced costs.");
+  assert.ok(out.retiredClaims.remaining.length);
+});
+
+test("Smart Match keeps the other tool and employer in generated evidence", () => {
+  const out = finishWording({summary:"I build software with Product+ and Go.",
+    coverLetter:"At Acme, I built APIs using Product+ and Go."},parseRetiredClaims("Product+"));
+  assert.equal(out.summary,"I build software with Go.");
+  assert.equal(out.coverLetter,"At Acme, I built APIs using Go.");
 });
