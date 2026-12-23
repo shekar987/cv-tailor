@@ -74,7 +74,7 @@ const CANONICAL: [RegExp, string][] = [
   [/\biac\b/g, "infrastructure as code"],
 ];
 
-function canonicalize(lower: string): string {
+export function canonicalize(lower: string): string {
   let out = lower;
   for (const [re, to] of CANONICAL) out = out.replace(re, to);
   return out;

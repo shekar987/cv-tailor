@@ -176,3 +176,17 @@ export function taglineRoles(tagline: unknown): string[] {
     .map((s) => s.trim())
     .filter((s) => s && ROLE_NOUN_RE.test(s) && s.split(/\s+/).length <= 6);
 }
+
+export function roleFamily(title: string) {
+  const families = [
+    ["frontend", /front[- ]?end|react|web developer/i],
+    ["backend", /back[- ]?end|server.side/i],
+    ["full stack", /full[- ]?stack/i],
+    ["data", /data|analytics|machine learning|\bAI\b/i],
+    ["platform", /devops|cloud|platform|infrastructure|reliability/i],
+    ["testing", /test|quality assurance|\bQA\b/i],
+    ["mobile", /mobile|android|iOS/i],
+    ["software", /software|developer|programmer/i],
+  ] as const;
+  return families.find(([, pattern]) => pattern.test(title))?.[0] ?? "other";
+}

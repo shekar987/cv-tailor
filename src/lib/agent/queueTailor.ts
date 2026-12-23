@@ -18,6 +18,7 @@ import { normalizeFormatStyle } from "@/lib/formatStyles/ids";
 import { isImportFetchHost } from "@/lib/importJob/parse";
 import { readJobFromAnyUrl, type PageFetcher } from "@/lib/importJob/readJob";
 import type { JobFetcher } from "@/lib/importJob/fetchJob";
+import type { Posting } from "./feed";
 import { runFitGate } from "@/lib/fitGate";
 import { normalizeEligibility } from "@/lib/knockouts";
 import { CLAUDE_LIFETIME_LIMIT, DAILY_TAILOR_LIMIT } from "@/lib/limits";
@@ -109,14 +110,22 @@ function budgetFromProfile(row: {
   };
 }
 
+export async function freeFeedSlots(supabase: Supabase, userId: string) {
+  const profile = await supabase.from("profiles").select("tailor_count,tailor_count_reset_at")
+    .eq("id", userId).maybeSingle().throwOnError();
+  if (!profile.data) return 0;
+  const { budget } = budgetFromProfile(profile.data, false);
+  return Math.max(0, budget.dailyLimit - budget.dailyUsed);
+}
+
 function nameFrom(profileName: string, masterCv: string): string {
   if (profileName.trim()) return profileName.trim().slice(0, 80);
   const line = masterCv.split("\n").map((l) => l.trim()).find((l) => l && !/^[A-Z\s]{4,}$/.test(l));
   return (line ?? "Candidate").slice(0, 80);
 }
 
-async function loadContext(supabase: Supabase, userId: string): Promise<TailorContext> {
-  const admin = await sessionIsAdmin(supabase);
+async function loadContext(supabase: Supabase, userId: string, freeOnly = false): Promise<TailorContext> {
+  const admin = !freeOnly && await sessionIsAdmin(supabase);
   const [cvRes, profileRes, settingsRes, appsRes, profRes, ownKey] = await Promise.all([
     supabase.from("master_cvs").select("text").eq("user_id", userId).maybeSingle(),
     supabase.from("cv_profiles").select("data").eq("user_id", userId).maybeSingle(),
@@ -157,7 +166,7 @@ async function loadContext(supabase: Supabase, userId: string): Promise<TailorCo
     eligibility: normalizeEligibility(settings.eligibility),
     preferences,
     profile,
-    budget,
+    budget: freeOnly ? { ...budget, aiCredit: false, hasOwnKey: false, unlimited: false } : budget,
     resetAt,
     existingApps,
   };
@@ -399,13 +408,16 @@ export async function tailorQueuedJob(
   job: QueueJob,
   ctx: TailorContext,
   force = false,
+  feedJob?: Posting,
 ): Promise<void> {
   if (!ctx.masterCv.trim()) {
     await logEvent(supabase, userId, job.id, "warn", "cv_skipped", "Save your main CV on My CV before a tailored CV can be made.", {});
     return;
   }
 
-  const posting = await readPosting(userId, job.job_url);
+  const posting = feedJob
+    ? { company: feedJob.company, role: feedJob.title, text: feedJob.description }
+    : await readPosting(userId, job.job_url);
   if (!posting) {
     await logEvent(supabase, userId, job.id, "warn", "cv_skipped", "Couldn't read that posting, so no tailored CV was attached.", {});
     return;
@@ -437,13 +449,16 @@ export async function tailorQueuedJob(
   await writeOutcome(supabase, userId, job, company || "Company", role || "Role", result, waitUntil);
 }
 
-export async function tailorNewJobs(supabase: Supabase, userId: string, jobs: QueueJob[]): Promise<void> {
-  const queued = jobs.filter((job) => job.status === "queued");
+export async function tailorNewJobs(supabase: Supabase, userId: string, jobs: QueueJob[], feed?: Posting[]): Promise<void> {
+  // A feed row stays off the worker queue until the CV passes the same checks as a pasted link.
+  const queued = jobs.filter(job => feed
+    ? job.status === "needs_review" && feed.some(item => item.url === job.job_url)
+    : job.status === "queued");
   if (queued.length === 0) return;
-  const ctx = await loadContext(supabase, userId);
+  const ctx = await loadContext(supabase, userId, !!feed);
   for (const job of queued) {
     try {
-      await tailorQueuedJob(supabase, userId, job, ctx, false);
+      await tailorQueuedJob(supabase, userId, job, ctx, false, feed?.find(item => item.url === job.job_url));
     } catch (err) {
       console.error("agent tailor failed:", err instanceof Error ? err.message : "unknown");
     }

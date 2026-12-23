@@ -1,21 +1,8 @@
+import { roleFamily } from "./roleTitle.ts";
 import { addDays } from "./planTime.ts";
 import { normalizeStatus } from "./tracker.ts";
 
 type Confirmed = { id: string; status: string; role: string; notes: string | null; date_applied: string };
-
-function family(title: string) {
-  const families = [
-    ["frontend", /front[- ]?end|react|web developer/i],
-    ["backend", /back[- ]?end|server.side/i],
-    ["full stack", /full[- ]?stack/i],
-    ["data", /data|analytics|machine learning|\bAI\b/i],
-    ["platform", /devops|cloud|platform|infrastructure|reliability/i],
-    ["testing", /test|quality assurance|\bQA\b/i],
-    ["mobile", /mobile|android|iOS/i],
-    ["software", /software|developer|programmer/i],
-  ] as const;
-  return families.find(([, pattern]) => pattern.test(title))?.[0] ?? "other";
-}
 
 function rates(rows: Confirmed[]) {
   const statuses = rows.map(r => normalizeStatus(r.status));
@@ -47,7 +34,7 @@ export function autoApplyStats(confirmed: Confirmed[], today: string) {
     total: rates(rows),
     byFit: split(row => detail(row)?.[1] ?? "unknown"),
     byBoard: split(row => detail(row)?.[2] ?? "unknown"),
-    byFamily: split(row => family(row.role)),
+    byFamily: split(row => roleFamily(row.role)),
   };
 }
 
