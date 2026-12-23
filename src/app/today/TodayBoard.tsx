@@ -1,5 +1,6 @@
 "use client";
 
+import { rateLine, type Rate } from "@/lib/replyRates";
 import { unreadAssessments } from "@/lib/interviewAgenda";
 import { useEffect, useState } from "react";
 import { flushSync } from "react-dom";
@@ -205,6 +206,38 @@ export default function TodayBoard({ jobs }: Props) {
     }
   }
 
+  const [rates, setRates] = useState<Rate[] | null>(null);
+  const [ratesFailed, setRatesFailed] = useState(false);
+  async function loadRates(event: React.SyntheticEvent<HTMLDetailsElement>) {
+    if (!event.currentTarget.open || jobs) return;
+    setRatesFailed(false);
+    try {
+      const response = await fetch("/api/applications/reply-rates", { cache: "no-store" });
+      if (!response.ok) throw new Error();
+      setRates(await response.json());
+    } catch {
+      setRates(null);
+      setRatesFailed(true);
+    }
+  }
+
+  const more = (
+    <details className="td-more" onToggle={loadRates}>
+      <summary>More</summary>
+      <section className="td-card">
+        <h2>Recorded replies · last 30 days</h2>
+        <p>Replies / sent</p>
+        {rates ? rates.map(rate => <p key={rate.source}>{rateLine(rate)}</p>)
+          : <p>{ratesFailed || jobs ? "Could not load reply rates." : "Loading…"}</p>}
+      </section>
+      <section className="td-card">
+        <h2>Before anything is sent</h2>
+        <p>You see every form. Nothing goes without your OK.</p>
+      </section>
+      <p className="td-soon">Fill forms: coming soon</p>
+    </details>
+  );
+
   return (
     <div className="td-root-inner">
       <AppHeader />
@@ -284,17 +317,11 @@ export default function TodayBoard({ jobs }: Props) {
                   </ul>
                 ) : null}
               </section>}
-              <details className="td-more">
-                <summary>More</summary>
-                <section className="td-card">
-                  <h2>Before anything is sent</h2>
-                  <p>You see every form. Nothing goes without your OK.</p>
-                </section>
-                <p className="td-soon">Fill forms: coming soon</p>
-              </details>
+              {more}
             </aside>
           </div>
         ) : null}
+        {phase === "empty" && more}
       </main>
     </div>
   );
