@@ -38,7 +38,7 @@ export function jobVerdict(view: TailorView) {
   const reason = sponsorship?.reason || gateVerdicts.find(g => g.verdict === (skip ? "hard" : "soft"))?.reason ||
     ((skip || stretch) && shownTriage?.reasons[0]) || (view.seniorityBlocks && gateExtras?.seniority?.reason) ||
     (skip ? "Check the job requirements before applying." : stretch ? "Your CV may not cover every requirement." : match ? `Your CV shows ${match.term}.` : "We found nothing in this advert that rules you out.");
-  return { stamp, reason: reason.split(/(?<=[.!?])\s/)[0], items: gateExtras?.evidence?.items.slice(0, 4) ?? [] };
+  return { stamp, sponsorNote: gateExtras.sponsorNote, reason: reason.split(/(?<=[.!?])\s/)[0], items: gateExtras?.evidence?.items.slice(0, 4) ?? [] };
 }
 
 export default function Checking({ receipt, choose, proceed, busy }: {
@@ -55,6 +55,10 @@ export default function Checking({ receipt, choose, proceed, busy }: {
           {receipt.stamp && <strong data-stamp={receipt.stamp}>{receipt.stamp}</strong>}
           <p>{receipt.reason}</p>
         </div>
+        {"sponsorNote" in receipt && receipt.sponsorNote && <div className="gateNote">
+          <p>{receipt.sponsorNote}</p>
+          <small>Contains public sector information licensed under the Open Government Licence v3.0.</small>
+        </div>}
         {!autoContinue(receipt) && !busy && <div className="tailor-row">
           <button className="tailor-primary" onClick={choose}>Choose another job</button>
           <button className="inlineLink" onClick={proceed}>Make it anyway</button>

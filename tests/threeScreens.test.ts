@@ -135,3 +135,14 @@ test("the compact toolbar links straight to the existing letter even on hold", (
   assert.match(html,/>Word<.*href="#cover-letter".*>Cover letter</);
   assert.match(tailorSource(),/id="cover-letter"/);
 });
+
+test("register information appears only with the verdict and cannot change Apply or Skip", () => {
+  const sponsorNote = "On the UK sponsor register (checked 23 December 2026)";
+  assert.doesNotMatch(checking(checked), /sponsor register|Open Government Licence/);
+  for (const gateRead of ["apply", "skip"] as const) {
+    const input = {...checked, gateRead, gateExtras: {...checked.gateExtras!, sponsorNote}};
+    assert.equal(jobVerdict(input)?.stamp, gateRead === "apply" ? "Apply" : "Skip");
+    assert.ok(checking(input).includes(sponsorNote));
+    assert.match(checking(input), /Contains public sector information licensed under the Open Government Licence v3.0\./);
+  }
+});
