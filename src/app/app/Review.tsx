@@ -1,3 +1,6 @@
+import DownloadChecks from "./DownloadChecks";
+import { LetterWarning } from "./RunWarnings";
+import { filterUnverifiedSentences } from "@/lib/supportCheck";
 import { removeSummarySentence } from "../CvPreview";
 import { summarySentenceRange, factGuardItemKey } from "@/lib/factGuard";
 import { neverSayNotice, normalizeRetiredLocations } from "@/lib/retiredClaims";
@@ -8,6 +11,8 @@ import { type TailorView } from "./useTailor";
 export default function Review({ view }: { view: TailorView }) {
   const { appliedError, appliedConfirm, appliedState, handleApplied, setAppliedConfirm, appliedNotice, result, factGuardList, setFactGuardOk, factGuardRun, previewRef, editedAfterSave, appliedResult } = view;
   if (!result) return null;
+  const lines = result.supportCheck?.skipped ? [] : filterUnverifiedSentences(result.supportCheck?.unverified);
+  const letter = view.letterUnchecked && !view.letterAttested;
   return (<>
             {/* The Applied button itself sits in the preview's toolbar beside
                 Download (plain props; its click is delegated on the wrapper
@@ -50,9 +55,11 @@ export default function Review({ view }: { view: TailorView }) {
                 })()}
               </div>
             )}
-            {factGuardList.length > 0 && (
-              <details className="decision" data-honesty-warning data-fact-guard>
-                <summary>{factGuardList.some(n => n.kind === "liftedPhrases") ? "Is this wording true for you?" : "Check these changes"}</summary>
+            <DownloadChecks groups={factGuardList} lines={lines} letter={letter}>
+              {letter && <LetterWarning view={view} />}
+              {factGuardList.length > 0 && (
+              <div data-fact-guard>
+                <strong>{factGuardList.some(n => n.kind === "liftedPhrases") ? "Is this wording true for you?" : "Check these changes"}</strong>
                 {factGuardList.map((notice) => (
                   <div key={notice.kind} className="factGuardNotice__group" data-fact-guard-kind={notice.kind}>
                     <p className="limitNotice__body">{notice.label}</p>
@@ -95,8 +102,9 @@ export default function Review({ view }: { view: TailorView }) {
                     </ul>
                   </div>
                 ))}
-              </details>
-            )}
+              </div>
+              )}
+            </DownloadChecks>
 
             {/* Focus leaving either editable preview re-runs the claim check
                 on the edited text (focusout bubbles; the previews stay memo'd

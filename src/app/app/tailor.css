@@ -76,3 +76,5 @@
 @media (prefers-reduced-motion:reduce) {
   .tailor *, .tailor *::before, .tailor *::after { animation:none !important; transition:none !important; scroll-behavior:auto; }
 }
+.ready .cvActions > .dlWrap { max-width: 100%; flex-shrink: 1; }
+.ready #cover-letter { scroll-margin-top: 80px; }
