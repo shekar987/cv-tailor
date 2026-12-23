@@ -9,6 +9,7 @@ import {
   logAppliedBody,
   londonToday,
   todayDateLine,
+  todaySummary,
   type TodayRow,
   type TodayView,
 } from "@/lib/todayView";
@@ -68,12 +69,11 @@ function JobRow({
     <li className="td-row" style={{ "--td-i": index } as React.CSSProperties}>
       <div className="td-copy">
         <h2 className="td-title">{row.title}</h2>
-        <p className="td-where">{whereLine(row)}</p>
+        <p className="td-where">{whereLine(row)}{row.age && ` · ${row.age}`}</p>
         <p className="td-chip">{row.evidence}</p>
       </div>
       <div className="td-meta">
         {row.board ? <span>{row.board}</span> : null}
-        {row.age ? <span>{row.age}</span> : null}
       </div>
       <span
         className={`td-stamp td-stamp--${mode}${thump ? " td-stamp--thump" : ""}`}
@@ -167,7 +167,6 @@ export default function TodayBoard({ jobs }: Props) {
   const rows = [...view.apply.map((row) => ({ row, stretch: false })), ...view.stretch.map((row) => ({ row, stretch: true }))];
   const skippedCount = view.skipped.reduce((n, item) => n + item.count, 0);
   const total = view.apply.length + view.stretch.length + skippedCount;
-  const wins = view.apply.length;
 
   async function logApplied(row: TodayRow) {
     if (loggingId || applied[row.id]) return;
@@ -234,15 +233,7 @@ export default function TodayBoard({ jobs }: Props) {
           <div className="td-layout">
             <section>
               <p className="td-date jh-meta">{todayDateLine()}</p>
-              <h1 className="td-h1">
-                <span
-                  className="jh-count"
-                  style={{ "--jh-count-to": wins } as React.CSSProperties}
-                  aria-label={String(wins)}
-                />
-                {" "}jobs you can win today
-              </h1>
-              <p className="td-sub">From {total} jobs. {skippedCount} skipped, each with a reason.</p>
+              <h1 className="td-h1">{todaySummary(total, skippedCount)}</h1>
               <ul className="td-list">
                 {rows.map(({ row, stretch }, index) => (
                   <JobRow
@@ -262,7 +253,7 @@ export default function TodayBoard({ jobs }: Props) {
               </ul>
             </section>
             <aside className="td-side">
-              <section className="td-card" aria-label="Skipped jobs">
+              {skippedCount > 0 && <section className="td-card" aria-label="Skipped jobs">
                 <h2>{skippedCount} skipped</h2>
                 <button
                   type="button"
@@ -274,7 +265,6 @@ export default function TodayBoard({ jobs }: Props) {
                 </button>
                 {whyOpen ? (
                   <ul className="td-reasons">
-                    {view.skipped.length === 0 ? <li>Nothing was skipped.</li> : null}
                     {view.skipped.map((item) => (
                       <li key={item.reason}>
                         <span>{item.reason}</span>
@@ -283,12 +273,15 @@ export default function TodayBoard({ jobs }: Props) {
                     ))}
                   </ul>
                 ) : null}
-              </section>
-              <section className="td-card">
-                <h2>Before anything is sent</h2>
-                <p>You see every form. Nothing goes without your OK.</p>
-              </section>
-              <p className="td-soon">Fill forms: coming soon</p>
+              </section>}
+              <details className="td-more">
+                <summary>More</summary>
+                <section className="td-card">
+                  <h2>Before anything is sent</h2>
+                  <p>You see every form. Nothing goes without your OK.</p>
+                </section>
+                <p className="td-soon">Fill forms: coming soon</p>
+              </details>
             </aside>
           </div>
         ) : null}

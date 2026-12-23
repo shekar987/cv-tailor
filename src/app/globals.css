@@ -5390,15 +5390,12 @@ button.inlineLink { margin-block: -8px; }
 
 .hp-h1 {
   margin: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 28px;
+  text-wrap: balance;
   max-width: 100%;
   font-family: var(--font-familjen-grotesk), sans-serif;
   font-weight: 700;
   font-size: clamp(2rem, 5vw, 3rem);
-  line-height: 1.05;
+  line-height: 1.2;
   color: var(--jh-ink);
   overflow-wrap: break-word;
 }
@@ -5408,8 +5405,11 @@ button.inlineLink { margin-block: -8px; }
   max-width: 100%;
 }
 
-/* Own line, under the headline. The thump stays near scale 1 so the stamp
-   never sits over the words. Reduced motion keeps that end state. */
+.hp-ending {
+  display: inline-block;
+  white-space: nowrap;
+}
+
 @keyframes hp-win-thump {
   0% { transform: scale(1) rotate(-7deg); }
   40% { transform: scale(1.04) rotate(-7deg); }
@@ -5418,12 +5418,12 @@ button.inlineLink { margin-block: -8px; }
 }
 
 [data-look="verdict"] .hp-h1 .hp-win-stamp {
-  display: block;
-  width: max-content;
-  max-width: 100%;
+  display: inline-flex;
+  vertical-align: middle;
+  font-size: 1em;
   margin: 0;
   transform: scale(1) rotate(-7deg);
-  transform-origin: left top;
+  transform-origin: center;
   animation: hp-win-thump var(--jh-motion-thump) var(--jh-motion-thump-ease) forwards;
 }
 
@@ -5459,14 +5459,14 @@ button.inlineLink { margin-block: -8px; }
 }
 
 .hp-label {
-  font-size: 0.75rem;
+  font-size: 0.9375rem;
   font-weight: 500;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
+  text-transform: none;
   color: var(--jh-ink-muted);
 }
 
 .hp-job-input {
+  resize: vertical;
   width: 100%;
   min-width: 0;
   max-width: 100%;
@@ -5720,7 +5720,7 @@ button.inlineLink { margin-block: -8px; }
 .vb-card:last-child { border-bottom: none; }
 
 @media (prefers-reduced-motion: reduce) {
-  .vb-card { animation: none; }
+  .vb-card, .vb-card .vb-scan-line { animation: none; }
 }
 
 .vb-card--skip { opacity: 0.7; }
@@ -5797,7 +5797,7 @@ button.inlineLink { margin-block: -8px; }
 .vb-scanning-label {
   font-family: var(--font-jetbrains-mono, monospace);
   font-size: 0.6875rem;
-  color: var(--jh-skip-line);
+  color: var(--jh-skip);
   font-style: italic;
 }
 
@@ -5805,12 +5805,14 @@ button.inlineLink { margin-block: -8px; }
 [data-look="verdict"] .vb-card .jh-stamp {
   flex-shrink: 0;
   max-width: 100%;
-  cursor: pointer;
-  transition: transform 80ms ease;
   animation-fill-mode: forwards;
 }
-.vb-card .jh-stamp:hover { transform: scale(1.05) rotate(-7deg); }
-.vb-card .jh-stamp:active { transform: scale(0.97) rotate(-7deg); }
+.vb-card button.jh-stamp { cursor: pointer; }
+@media (prefers-reduced-motion: no-preference) {
+  .vb-card button.jh-stamp { transition: transform 80ms ease; }
+  .vb-card button.jh-stamp:hover { transform: scale(1.05) rotate(-7deg); }
+  .vb-card button.jh-stamp:active { transform: scale(0.97) rotate(-7deg); }
+}
 .vb-card .jh-stamp:focus-visible {
   outline: 2px solid var(--jh-stamp);
   outline-offset: 3px;
@@ -5889,7 +5891,6 @@ button.inlineLink { margin-block: -8px; }
 
   .hp-h1 {
     font-size: 64px;
-    gap: 40px;
   }
 
   [data-look="verdict"] .hp-h1 .hp-win-stamp {
@@ -5922,6 +5923,11 @@ button.inlineLink { margin-block: -8px; }
     max-width: 100%;
   }
 }
+@media (max-width: 480px) {
+  .hp-h1 { font-size: clamp(36px, 12vw, 52px); }
+  [data-look="verdict"] .hp-h1 .hp-win-stamp { font-size: 1.15em; }
+}
+
 /* Apply board */
 .applyBoard .appBar + * { min-width:0; }
 .applyBoard [data-ext-card] { padding-block:18px; }

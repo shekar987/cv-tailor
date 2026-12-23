@@ -332,6 +332,12 @@
   letter-spacing: 0.06em;
 }
 
+.td-more > summary {
+  cursor: pointer;
+  padding-block: 12px;
+  font-weight: 600;
+}
+
 .td-soon {
   margin: 16px 0 0;
   font-size: 13px;

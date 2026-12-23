@@ -116,3 +116,10 @@ describe("job prefill", () => {
     assert.equal(jobForPrefill(job, storage), job);
   });
 });
+
+it("distinguishes pasted job descriptions from single links", async () => {
+  const { isJobLink } = await import("../src/lib/startRouting.ts");
+  assert.equal(isJobLink("https://example.com/jobs/12"), true);
+  assert.equal(isJobLink("Software engineer\nUK, full time"), false);
+  assert.equal(isJobLink("https://example.com/jobs/12\nPython required"), false);
+});

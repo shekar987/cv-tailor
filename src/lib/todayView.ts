@@ -148,14 +148,18 @@ function boardName(ats: unknown): string {
   return noPercent(name);
 }
 
+export function todaySummary(total: number, skipped: number) {
+  return `${total} ${total === 1 ? "job" : "jobs"} checked, ${skipped} skipped.`;
+}
+
 function ageOf(created: unknown, now: Date): string {
   const raw = text(created);
   if (!raw) return "";
   const then = Date.parse(raw);
   if (!Number.isFinite(then)) return "";
   const days = Math.floor((now.getTime() - then) / DAY_MS);
-  if (days < 1) return "TODAY";
-  return `${days}D`;
+  if (days < 1) return "Posted today";
+  return `Posted ${days} ${days === 1 ? "day" : "days"} ago`;
 }
 
 function rowFrom(job: Record<string, unknown>, gate: Gate | null, reasons: string[], now: Date): TodayRow {
@@ -172,7 +176,7 @@ function rowFrom(job: Record<string, unknown>, gate: Gate | null, reasons: strin
     evidence: evidenceChip(job, gate),
     reasons: reasons.map(noPercent),
     board: boardName(job.ats),
-    age: ageOf(job.created_at, now),
+    age: ageOf(job.posted_at ?? job.created_at, now),
   };
 }
 

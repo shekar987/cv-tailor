@@ -75,7 +75,7 @@ test("strong goes to apply, stretch to stretch, skip is grouped by the label bef
   assert.equal(grouped.apply[0].jobUrl, "https://jobs.example.com/northwind/software-engineer");
   assert.equal(grouped.apply[0].evidence, "Python · Campus ledger project");
   assert.equal(grouped.apply[0].board, "Greenhouse");
-  assert.equal(grouped.apply[0].age, "TODAY");
+  assert.equal(grouped.apply[0].age, "Posted today");
 
   assert.deepEqual(
     grouped.stretch.map((row) => row.id),
@@ -241,4 +241,18 @@ test("the date line is uppercase and has no percentage", () => {
   assert.match(line, /DECEMBER/);
   assert.match(line, /2026/);
   assert.equal(line.includes("%"), false);
+});
+
+test("posting age uses plain words, including one day and unknown dates", () => {
+  const age = (created_at: string) => groupToday([{created_at,fit_gate:{verdict:"strong"}}],NOW).apply[0].age;
+  assert.equal(age("2026-12-12T12:00Z"),"Posted 1 day ago");
+  assert.equal(age("2026-11-19T12:00Z"),"Posted 24 days ago");
+  assert.equal(age(""),"");
+});
+
+test("the summary counts every job checked with correct grammar", async () => {
+  const { todaySummary } = await import("../src/lib/todayView.ts");
+  assert.equal(todaySummary(1,0),"1 job checked, 0 skipped.");
+  assert.equal(todaySummary(2,1),"2 jobs checked, 1 skipped.");
+  assert.equal(todaySummary(0,0),"0 jobs checked, 0 skipped.");
 });

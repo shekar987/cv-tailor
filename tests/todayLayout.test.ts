@@ -117,3 +117,10 @@ describe("todayLayout (JH-25)", () => {
     assert.match(app, /function JobQueryPrefill/);
   });
 });
+
+it("counts checked jobs including stretches and hides sending details under More", () => {
+  assert.match(board, /todaySummary\(total, skippedCount\)/);
+  assert.match(board, /<details[^>]*>\s*<summary>More<\/summary>[^]*Before anything is sent[^]*Fill forms: coming soon[^]*<\/details>/);
+  assert.doesNotMatch(board, /jobs you can win today/);
+  assert.match(board, /className="td-where"[^]*row.age[^]*className="td-meta"/);
+});

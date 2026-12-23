@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRef } from "react";
 import LogoMark from "@/components/ui/LogoMark";
+import { MAX_JD_CHARS } from "@/lib/limits";
 import { rememberPendingJob } from "@/lib/startRouting";
 import { verdictFontClass } from "../design/fonts.ts";
 import VerdictBoard from "./VerdictBoard.tsx";
@@ -12,14 +13,14 @@ const SIGNUP_URL = "/auth/login?mode=signup&next=%2Fstart";
 
 function WinStamp() {
   return (
-    <span className="jh-stamp jh-stamp--apply hp-win-stamp" aria-hidden="true">
-      WIN.
+    <span className="jh-stamp jh-stamp--apply hp-win-stamp">
+      win.
     </span>
   );
 }
 
 export default function HomePage() {
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
 
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -53,8 +54,7 @@ export default function HomePage() {
           <p className="hp-eyebrow jh-meta">For job seekers in the UK</p>
 
           <h1 className="hp-h1">
-            <span className="hp-h1-text">Applies only where you can</span>
-            <WinStamp />
+            <span className="hp-h1-text">Applies only where you <span className="hp-ending">can <WinStamp /></span></span>
           </h1>
 
           <p className="hp-sub">
@@ -65,15 +65,16 @@ export default function HomePage() {
           {/* Job-link form */}
           <form className="hp-form jh-controls" onSubmit={handleSubmit} noValidate>
             <div className="hp-form-row">
-              <label htmlFor="hp-job-link" className="jh-meta hp-label">
-                Paste a job link
+              <label htmlFor="hp-job-link" className="hp-label">
+                Paste a job link or description
               </label>
-              <input
+              <textarea
                 ref={inputRef}
                 id="hp-job-link"
-                type="url"
+                rows={2}
+                maxLength={MAX_JD_CHARS}
                 className="jh-input hp-job-input"
-                placeholder="https://jobs.example.com/software-engineer"
+                placeholder="Job link or description"
                 autoComplete="off"
               />
             </div>

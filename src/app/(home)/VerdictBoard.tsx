@@ -16,7 +16,6 @@ function stampDelay(index: number): string {
 function EvidencePanel({ card }: { card: VerdictCard }) {
   return (
     <div className="vb-because" role="region" aria-label="Why this verdict">
-      <p className="vb-reason">{card.reason}</p>
       {card.evidence && card.evidence.length > 0 && (
         <div className="vb-evidence">
           <span className="vb-evidence-label">From your CV (example)</span>
@@ -48,7 +47,7 @@ function CardItem({
           <span className="vb-title">{card.title}</span>
           <span className="vb-company">{card.company}</span>
         </div>
-        <span className="vb-scanning-label">reading…</span>
+        <span className="vb-scanning-label">Checking your CV…</span>
       </li>
     );
   }
@@ -74,17 +73,18 @@ function CardItem({
             </span>
           )}
         </div>
-        <button
+        {card.evidence?.length ? <button
           type="button"
           className={stampClass}
           style={{ animationDelay: stampDelay(index) }}
           aria-expanded={open}
-          aria-label={`${card.verdict}: ${card.reason}. ${open ? "Close" : "Open"} details`}
+          aria-label={`${card.verdict}: ${open ? "Hide" : "Show"} CV evidence for ${card.title}`}
           onClick={() => setOpen((v) => !v)}
         >
           {card.verdict}
-        </button>
+        </button> : <span className={stampClass}>{card.verdict}</span>}
       </div>
+      <p className="vb-reason">{card.reason}</p>
       {open && <EvidencePanel card={card} />}
     </li>
   );

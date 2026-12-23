@@ -86,10 +86,10 @@ describe("homeLayout (JH-23B)", () => {
     );
   });
 
-  it("the WIN stamp sits on its own line and reduced motion shows scale 1", () => {
+  it("the WIN stamp stays with can and reduced motion shows scale 1", () => {
     assert.match(
       css,
-      /\[data-look="verdict"\] \.hp-h1 \.hp-win-stamp\s*\{[^}]*display:\s*block/,
+      /\[data-look="verdict"\] \.hp-h1 \.hp-win-stamp\s*\{[^}]*display:\s*inline-flex/,
     );
     assert.match(
       css,
@@ -122,4 +122,12 @@ describe("homeLayout (JH-23B)", () => {
     const labels = page.match(/Coming soon/g) ?? [];
     assert.ok(labels.length >= 2, "each unreleased feature is labelled Coming soon");
   });
+});
+
+it("keeps can and win together and accepts pasted descriptions in normal case", () => {
+  assert.match(page, /className="hp-ending">can\s*<WinStamp/);
+  assert.match(css, /\.hp-ending\s*\{[^}]*white-space:\s*nowrap/);
+  assert.match(page, /className="hp-label">\s*Paste a job link or description/);
+  assert.match(css, /\.hp-label\s*\{[^}]*text-transform:\s*none/);
+  assert.match(page, /<textarea[^>]+id="hp-job-link"/);
 });

@@ -3,7 +3,7 @@ import { useState, useEffect, useMemo, useRef } from "react";
 import { readMasterCV, readProfile, getUserSettings, importFromLocalStorageIfNeeded, saveClaims, type Profile } from "@/lib/cvStore";
 import { checkOutcome } from "./Checking";
 import { jdQuality, summarizeGates, type Eligibility, type GateVerdict, type GateRead, type GatesSummary } from "@/lib/knockouts";
-import { jobForPrefill, rememberPendingJob, setupRoute } from "@/lib/startRouting";
+import { isJobLink, jobForPrefill, rememberPendingJob, setupRoute } from "@/lib/startRouting";
 import { normalizeProfile } from "@/lib/profile";
 import { companyNamesMatch } from "@/lib/companyMatch";
 import { findDuplicateApplication, sendConfirmReasons } from "@/lib/tracker";
@@ -1929,6 +1929,20 @@ export function useTailor() {
   async function handleImport(urlOverride?: string) {
     const url = (typeof urlOverride === "string" ? urlOverride : importUrl).trim();
     if (!url || importing) return;
+    // The home form can also pass a pasted description through setup.
+    if (typeof urlOverride === "string" && !isJobLink(url)) {
+      if (jobDescription.trim() && jobDescription.trim() !== url && !(await confirm({
+        title: "Replace the job description?",
+        message: "Replace the current job description with the one you pasted?",
+        confirmLabel: "Replace",
+        cancelLabel: "Keep mine",
+      }))) return;
+      setImportError(null);
+      setImportedJob(null);
+      setImportUrl("");
+      changeJobDescription(url.slice(0, MAX_JD_CHARS));
+      return true;
+    }
     if (typeof urlOverride === "string") setImportUrl(url);
     setImporting(true);
     setImportError(null);

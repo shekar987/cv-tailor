@@ -50,3 +50,7 @@ export function jobForPrefill(query: string | null, storage?: JobStorage): strin
     return "";
   }
 }
+
+export function isJobLink(job: string): boolean {
+  return /^https?:\/\/\S+$/i.test(job.trim());
+}

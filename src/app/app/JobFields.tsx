@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { isJobLink } from "@/lib/startRouting";
 import type { TailorView } from "./useTailor";
 
 export default function JobFields({ view, check }: { view: TailorView; check?: () => void }) {
@@ -22,7 +23,7 @@ export default function JobFields({ view, check }: { view: TailorView; check?: (
   async function submit() {
     if (busy || profile) return;
     const value = jobDescription.trim();
-    if (/^https?:\/\/\S+$/i.test(value)) {
+    if (isJobLink(value)) {
       if (!(await view.handleImport(value))) return;
     } else if (!value || !/\s/.test(value)) {
       setShort(true);

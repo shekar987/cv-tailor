@@ -67,3 +67,12 @@ describe("verdictSample", () => {
     assert.equal(scanning.length, 1, "Expected exactly 1 scanning card");
   });
 });
+
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import VerdictBoard from "../src/app/(home)/VerdictBoard.tsx";
+
+it("every completed example shows its reason without opening the stamp", () => {
+  const text = renderToStaticMarkup(createElement(VerdictBoard)).replace(/<[^>]*>/g, " ");
+  for (const card of SAMPLE_CARDS) if (!isScanCard(card)) assert.ok(text.includes(card.reason), card.id);
+});
