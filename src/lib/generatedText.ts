@@ -13,12 +13,12 @@ const clause = new RegExp(`(?:\\b(?:I am|I['\\u2019]m|am)\\s+)?${CLAIM}(?:${WORK
 function cleanSentence(sentence: string): string {
   const match = clause.exec(sentence);
   if (!match) return sentence;
-  const before = sentence.slice(0, match.index);
+  const before = sentence.slice(0, match.index).replace(/\s+(?:as|because)\s+$/i, "");
   const after = sentence.slice(match.index + match[0].length);
   const left = before.trimEnd().replace(/(?:[,;:|\u2014]\s*)?(?:\b(?:and|but|also)\s*)?$/i, "").trimEnd();
   const right = after.replace(/^\s*[,;:|\u2014]?\s*(?:(?:and|but|also)\s+)?/i, "");
   if (!left || /^[-*\u2022]$/.test(left)) {
-    if (!right || /^[.!?]+$/.test(right) || /^(?:ready to start|for this role|to start work)[.!?]?$/i.test(right)) return "";
+    if (!right || /^[.!?]+$/.test(right) || /^(?:ready to start|for (?:hybrid |remote |on-site )?(?:roles?|work|positions?)(?: in [\p{L} -]+)?|for this role|to start work)[.!?]?$/iu.test(right)) return "";
     let subject = "";
     if (/^I\b/i.test(match[0])) {
       if (/^(?:have|can|would|will|bring|offer|look|work|build|am|want|welcome)\b/i.test(right)) subject = "I ";

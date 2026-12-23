@@ -22,7 +22,7 @@ import { stripLinkText } from "@/lib/projectLinks";
 import { trimBoltOn } from "@/lib/quality";
 import { stripRightToWorkBullets } from "@/lib/rightToWorkText";
 import { applyBulletStyle } from "@/lib/stylePass";
-import { applyRetiredToBullets, normalizeRetiredClaims } from "@/lib/retiredClaims";
+import { finishWording, normalizeRetiredClaims } from "@/lib/retiredClaims";
 import { toBritishDeep } from "@/lib/britishSpelling";
 import { CLAUDE_LIFETIME_LIMIT, MAX_CV_CHARS, MAX_POOL_CHARS, CV_TOO_LONG, POOL_TOO_LONG } from "@/lib/limits";
 
@@ -100,7 +100,7 @@ export async function POST(req: NextRequest) {
     bullets = applyBulletStyle({ experience: "", projects: { "0": bullets } }, { render: style.render, lint: style.lint, limits: style.limits }, [], [project.name]).projects["0"] ?? bullets;
     if (body.onePage === true) bullets = bullets.slice(0, body.index === 0 ? TOP_PROJECT_BULLETS : OTHER_PROJECT_BULLETS);
     const british = toBritishDeep(bullets, [], { protect: new Set(`${card.name} ${card.label}`.split(/[\s|—–,()]+/).filter(Boolean)) }) as string[];
-    const finished = applyRetiredToBullets({ "0": british }, normalizeRetiredClaims(body.retiredClaims)).projects["0"] as string[];
+    const finished = finishWording({ projects: { "0": british } }, normalizeRetiredClaims(body.retiredClaims)).projects["0"] as string[];
 
     return NextResponse.json({
       project: { ...project, bullets: finished.map(b => generatedText(b, cv)).filter(Boolean) },

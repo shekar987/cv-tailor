@@ -168,6 +168,16 @@ test("a pinned bullet absent from all output sections is flagged in blocked", ()
 
 test("retired phrases are removed from summary and reported in removed", () => {
   const result = honestyGate({
+    sections: doc({summary: "I write tests. Open to relocation."}),
+    masterCv: "I write tests. Open to relocation.",
+    retiredClaims: [{phrase: "Open to relocation", replacement: null}],
+  });
+  assert.equal(result.sections.summary, "I write tests.");
+  assert.deepEqual(result.removed, ["Open to relocation"]);
+});
+
+test("a ruled-out title in a summary stays intact for review", () => {
+  const result = honestyGate({
     sections: doc({
       summary:
         "Research Assistant, AI and Full-Stack with three years of experience at Vanta Systems.",
@@ -177,14 +187,9 @@ test("retired phrases are removed from summary and reported in removed", () => {
     retiredClaims: [{ phrase: "Research Assistant, AI and Full-Stack", replacement: null }],
   });
 
-  assert.ok(
-    !result.sections.summary.includes("Research Assistant, AI and Full-Stack"),
-    "retired phrase should be gone from summary",
-  );
-  assert.ok(
-    result.removed.some((r) => /Research Assistant, AI and Full-Stack/i.test(r)),
-    `removed should mention the retired phrase, got: ${JSON.stringify(result.removed)}`,
-  );
+  assert.equal(result.sections.summary, "Research Assistant, AI and Full-Stack with three years of experience at Vanta Systems.");
+  assert.deepEqual(result.blocked, ["Research Assistant, AI and Full-Stack"]);
+  assert.deepEqual(result.removed, []);
 });
 
 // ── Extra: availability NOT stripped from other non-availability text ─────────
@@ -291,4 +296,29 @@ test("availability cleanup leaves work bullets alone and stray dashes vanish", a
   assert.equal(generatedText("Python engineer available immediately for full-time work.", ""), "Python engineer.");
   assert.equal(generatedText("\u2014 Built tools \u2014.", ""), "Built tools.");
   assert.equal(generatedText("06/2022 \u2014 05/2024", "", "experience"), "06/2022 \u2013 05/2024");
+});
+
+test("an excluded phrase cannot erase a numbered bullet or change a job header", () => {
+  const header = "Engineer | AssetGuard+ | 2022 – Present";
+  const bullet = "• Led AssetGuard+ and cut downtime by 15%.";
+  const second = "• Cut errors by 40%. Available immediately.";
+  const gate = honestyGate({sections:doc({experience: [header, bullet, second].join("\n"),
+    projects: {0: [bullet, second]}}), masterCv: [header, bullet, second].join("\n"),
+    retiredClaims: [{phrase:"AssetGuard+",replacement:null},{phrase:"Available immediately",replacement:null}]});
+  assert.equal(gate.sections.experience,[header,bullet,"• Cut errors by 40%."].join("\n"));
+  assert.deepEqual(gate.sections.projects[0],[bullet,"• Cut errors by 40%."]);
+  assert.ok(gate.blocked.includes("AssetGuard+"));
+});
+
+test("early availability cleanup does not leave hybrid-role or causal fragments", async () => {
+  const {generatedText} = await import("../src/lib/generatedText.ts");
+  assert.equal(generatedText("I am based in London. Available immediately for hybrid roles in London.", ""), "I am based in London.");
+  assert.equal(generatedText("I can start as I am available immediately.", ""), "I can start.");
+});
+
+test("keep the numbered achievement when a separate availability clause is unsupported", () => {
+  const bullet = "• Delivered 12 services; can start within 2 weeks.";
+  const result = honestyGate({sections:doc({experience:bullet,projects:{0:[bullet]}}),masterCv:"Delivered 12 services."});
+  assert.equal(result.sections.experience, "• Delivered 12 services.");
+  assert.deepEqual(result.sections.projects[0], ["• Delivered 12 services."]);
 });

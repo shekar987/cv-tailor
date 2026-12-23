@@ -21,6 +21,7 @@ import { precheckApplication } from "@/lib/applicationLog";
 import { MAX_TRACKED_APPLICATIONS, readApplicationPages, type OrderableQuery } from "@/lib/applicationRows";
 import { DEFAULT_TIMEZONE, dayKey } from "@/lib/planTime";
 
+const MAX_COMPANIES = 25;
 const PRECHECK_LIMIT = { limit: 60, windowSeconds: 60 };
 const WITH_SOURCE = "id, company_name, role, status, date_applied, created_at, source";
 const WITHOUT_SOURCE = "id, company_name, role, status, date_applied, created_at";
@@ -58,6 +59,12 @@ export async function GET(req: NextRequest) {
     const params = new URL(req.url).searchParams;
     // Repeat company and optionally role/domain in order. A single role applies to all.
     const companies = params.getAll("company").map(value => value.trim());
+    if (companies.length > MAX_COMPANIES) {
+      return NextResponse.json(
+        { error: `Send at most ${MAX_COMPANIES} companies per request.`, field: "company" },
+        { status: 400 }
+      );
+    }
     const roles = params.getAll("role").map(value => value.trim());
     const domains = params.getAll("domain").map(value => value.trim());
     if (!companies.length || !roles.length || [...companies,...roles].some(value => !value)) {

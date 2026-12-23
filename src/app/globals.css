@@ -5452,6 +5452,8 @@ button.inlineLink { margin-block: -8px; }
   max-width: 100%;
 }
 
+#hp-job-error { color: var(--jh-skip); font-size: 0.9375rem; }
+
 .hp-form-row {
   display: flex;
   flex-direction: column;
@@ -5705,6 +5707,7 @@ button.inlineLink { margin-block: -8px; }
 }
 
 .vb-card {
+  position: relative;
   padding: var(--space-3) var(--space-4);
   border-bottom: 1px solid var(--jh-line);
   background: var(--jh-paper-2);
@@ -5725,28 +5728,22 @@ button.inlineLink { margin-block: -8px; }
 
 .vb-card--skip { opacity: 0.7; }
 
-.vb-card--scanning {
-  position: relative;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-}
-
 .vb-scan-line {
   display: block;
   height: 2px;
   background: linear-gradient(90deg, var(--jh-line) 0%, var(--jh-stamp) 50%, var(--jh-line) 100%);
   background-size: 200% 100%;
-  animation: vb-scan 1.6s linear infinite;
+  animation: vb-scan 1.4s linear forwards;
+  top: 0;
   position: absolute;
   left: 0;
   right: 0;
-  opacity: 0.6;
+  opacity: 0;
 }
 
 @keyframes vb-scan {
-  from { background-position: 200% 0; }
-  to { background-position: -200% 0; }
+  from { background-position: 200% 0; opacity: 0.6; }
+  to { background-position: -200% 0; opacity: 0; }
 }
 
 .vb-card-top {
@@ -5792,13 +5789,6 @@ button.inlineLink { margin-block: -8px; }
   color: var(--jh-skip-line);
   display: block;
   margin-top: 2px;
-}
-
-.vb-scanning-label {
-  font-family: var(--font-jetbrains-mono, monospace);
-  font-size: 0.6875rem;
-  color: var(--jh-skip);
-  font-style: italic;
 }
 
 /* The verdict stamp button. Kept inside the card: a 375px row used to clip it. */
