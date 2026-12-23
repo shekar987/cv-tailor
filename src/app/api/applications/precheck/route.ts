@@ -16,8 +16,9 @@ import { NextRequest, NextResponse } from "next/server";
 import { signedIn, unauthorized } from "@/lib/routeAuth";
 import { checkBurstLimit } from "@/lib/apiRateLimit";
 import { MAX_COMPANY, MAX_ROLE } from "@/lib/applicationFields";
-import { precheckApplication, windowRowsFilter, windowStart, type LoggedRow } from "@/lib/applicationLog";
-import { readApplicationPages, type OrderableQuery } from "@/lib/applicationRows";
+import { earlierRows, employerDomain } from "@/lib/precheckHistory";
+import { precheckApplication } from "@/lib/applicationLog";
+import { MAX_TRACKED_APPLICATIONS, readApplicationPages, type OrderableQuery } from "@/lib/applicationRows";
 import { DEFAULT_TIMEZONE, dayKey } from "@/lib/planTime";
 
 const PRECHECK_LIMIT = { limit: 60, windowSeconds: 60 };
@@ -32,6 +33,8 @@ type DbRow = {
   date_applied: string | null;
   created_at: string | null;
   source?: string | null;
+  contact_email?: string | null;
+  notes?: string | null;
 };
 
 function isMissingColumn(err: { code?: string } | null): boolean {
@@ -53,39 +56,40 @@ export async function GET(req: NextRequest) {
     }
 
     const params = new URL(req.url).searchParams;
-    const company = (params.get("company") ?? "").trim();
-    const role = (params.get("role") ?? "").trim();
-    if (!company || !role) {
+    // Repeat company and optionally role/domain in order. A single role applies to all.
+    const companies = params.getAll("company").map(value => value.trim());
+    const roles = params.getAll("role").map(value => value.trim());
+    const domains = params.getAll("domain").map(value => value.trim());
+    if (!companies.length || !roles.length || [...companies,...roles].some(value => !value)) {
       return NextResponse.json({ error: "Send company and role." }, { status: 400 });
     }
-    if (company.length > MAX_COMPANY) {
+    if (companies.some(name => name.length > MAX_COMPANY)) {
       return NextResponse.json({ error: `Company name is too long (max ${MAX_COMPANY} characters).`, field: "company" }, { status: 400 });
     }
-    if (role.length > MAX_ROLE) {
+    if (roles.some(role => role.length > MAX_ROLE)) {
       return NextResponse.json({ error: `Role is too long (max ${MAX_ROLE} characters).`, field: "role" }, { status: 400 });
     }
+    if ((roles.length !== 1 && roles.length !== companies.length) ||
+        (domains.length && domains.length !== companies.length) || domains.some(d => d && !employerDomain(d))) {
+      return NextResponse.json({error:"Send one role or domain per company, leaving unknown domains blank."}, {status:400});
+    }
 
-    // The same window the log route reads: dated rows on or after the first day,
-    // plus undated rows created on or after it (counted from the day they were created).
+    // History spans all dates. The existing verdict still applies its own 90-day window.
     const today = dayKey(Date.now(), DEFAULT_TIMEZONE);
-    const from = windowStart(today);
-    const read = (columns: string) =>
-      readApplicationPages<DbRow>(
-        () =>
-          supabase
-            .from("applications")
-            .select(columns)
-            .eq("user_id", userId)
-            .or(windowRowsFilter(from)) as unknown as OrderableQuery
-      );
-    let recent = await read(WITH_SOURCE);
+    const read = (columns: string) => readApplicationPages<DbRow>(
+      () => supabase.from("applications").select(columns).eq("user_id", userId) as unknown as OrderableQuery,
+      MAX_TRACKED_APPLICATIONS
+    );
+    const needDomains = domains.some(Boolean) || companies.some(name => employerDomain(name));
+    let recent = await read(needDomains ? WITH_SOURCE + ", contact_email, notes" : WITH_SOURCE);
+    if (needDomains && recent.error && isMissingColumn(recent.error)) recent = await read(WITH_SOURCE + ", notes");
     if (recent.error && isMissingColumn(recent.error)) recent = await read(WITHOUT_SOURCE);
     if (recent.error) {
       console.error("applications precheck read error:", recent.error.code ?? "unknown");
       return NextResponse.json({ error: "Could not read your applications" }, { status: 500 });
     }
 
-    const rows: (LoggedRow & { source?: string | null })[] = recent.rows.map((row) => ({
+    const rows = recent.rows.map((row) => ({
       id: row.id,
       company_name: row.company_name ?? "",
       role: row.role ?? "",
@@ -93,8 +97,18 @@ export async function GET(req: NextRequest) {
       date_applied: row.date_applied,
       created_at: row.created_at,
       source: row.source ?? null,
+      contact_email: row.contact_email,
+      notes: row.notes,
     }));
-    return NextResponse.json(precheckApplication(rows, { company_name: company, role }, today));
+    const results = companies.map((company, index) => {
+      const role = roles[index] ?? roles[0];
+      const domain = employerDomain(domains[index] || company);
+      return { company, role, domain: domain || null, history: earlierRows(rows, company, domain),
+        ...precheckApplication(rows, {company_name: company, role}, today) };
+    });
+    const { history, verdict, matches, window_days, message } = results[0];
+    return NextResponse.json({ verdict, matches, window_days, message, history, results },
+      {headers: {"Cache-Control":"private, no-store"}});
   } catch (err) {
     console.error("applications precheck error:", err instanceof Error ? err.message : "Unknown error");
     return NextResponse.json({ error: "Could not read your applications" }, { status: 500 });

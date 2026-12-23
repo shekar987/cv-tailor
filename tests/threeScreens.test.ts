@@ -115,3 +115,23 @@ test("bad evidence never passes and a local Skip still asks", () => {
   assert.equal(checkOutcome(200,{...data,evidence:{items:[null]}}),"continue");
   assert.equal(autoContinue(localSkip),false);
 });
+
+test("one open review counts individual items, unchecked letters and unverified lines", async () => {
+  const {default: DownloadChecks} = await import("../src/app/app/DownloadChecks.tsx");
+  const render = (items:string[], lines:string[], letter:boolean) => renderToStaticMarkup(createElement(
+    DownloadChecks, {groups:[{items}],lines,letter}, "Keep or remove"));
+  assert.equal(render([],[],false),"");
+  assert.match(render([],["One"],false),/Check 1 thing before you download/);
+  const html = render(["A","B"],["C"],false);
+  assert.equal(html.match(/<details/g)?.length,1);
+  assert.match(html,/<details[^>]*open/);
+  assert.match(html,/Check 3 things before you download/);
+  assert.match(html,/Keep or remove/);
+  assert.match(render(["A"],[],true),/Check 2 things before you download/);
+});
+
+test("the compact toolbar links straight to the existing letter even on hold", () => {
+  const html = renderToStaticMarkup(createElement(DownloadButton,{primary:true,compact:true,disabled:true,onPdf(){},onWord(){}}));
+  assert.match(html,/>Word<.*href="#cover-letter".*>Cover letter</);
+  assert.match(tailorSource(),/id="cover-letter"/);
+});

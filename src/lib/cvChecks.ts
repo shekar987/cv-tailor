@@ -24,3 +24,9 @@ export function cvChecks(profile: Details | null, sections: string[], status: st
   if (status === "unknown") lines.push(RTW_CHECK);
   return lines;
 }
+
+// The eligibility selector is a separate answer. Never use it to rewrite education.
+export function savedEducation(entries: readonly import("./profile.ts").Education[]) {
+  return entries.map(e => [e.degree, e.note, e.institution, e.dates].filter(Boolean).join(" — "))
+    .filter(Boolean).join(" · ");
+}

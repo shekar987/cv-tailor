@@ -124,3 +124,26 @@ it("counts checked jobs including stretches and hides sending details under More
   assert.doesNotMatch(board, /jobs you can win today/);
   assert.match(board, /className="td-where"[^]*row.age[^]*className="td-meta"/);
 });
+
+import { replyRates, rateLine } from "../src/lib/replyRates.ts";
+
+it("counts each send once across 30 London dates and shows rates from five sends", () => {
+  const sent = { date_applied: "2026-03-02", status: "applied" };
+  const cold = { ...sent, source: "cold-email" };
+  const message = { kind: "linkedin_dm", logged_on: "2026-03-31" };
+  const rates = replyRates([
+    sent, sent, { ...sent, status: "submitted_unconfirmed" }, { ...sent, status: "interview", last_contact_from: "them" },
+    { ...sent, last_contact_from: "them" }, { ...sent, status: "saved" }, { ...sent, date_applied: "2026-03-01" },
+    cold, { ...sent, role: "Cold email to Acme", last_contact_from: "them" },
+  ], [message, { ...message, note: "no reply" }, { ...message, kind: "linkedin_invite", note: "Replied" },
+    { ...message, logged_on: "2026-04-01" }], "2026-03-31");
+  assert.deepEqual(rates.map(rateLine), [
+    "Application · 2/5 · 40%", "Cold email · 1/2 · Not enough yet", "LinkedIn · 1/3 · Not enough yet"
+  ]);
+  assert.match(board, /<summary>More<\/summary>[^]*Recorded replies[^]*rateLine[^]*<\/details>/);
+});
+
+it("distinguishes unavailable LinkedIn data from zero sends", () => {
+  assert.equal(rateLine(replyRates([], null, "2026-03-31")[2]), "LinkedIn · Unavailable");
+  assert.equal(rateLine(replyRates([], [], "2026-03-31")[2]), "LinkedIn · 0/0 · Not enough yet");
+});

@@ -4,5 +4,5 @@ import { readFileSync } from "node:fs";
 export function tailorSource() {
   const read = (name: string) =>
     readFileSync(new URL("../../src/app/app/" + name + ".tsx", import.meta.url), "utf8").replace(/\r\n/g, "\n");
-  return [read("useTailor"), read("TailorFlow").replace(/<(\w+) view=\{view\}[^\n]*?\/>/g, (_, name) => read(name))].join("\n");
+  return [read("useTailor"), read("DownloadChecks"), read("TailorFlow").replace(/<(\w+) view=\{view\}[^\n]*?\/>/g, (_, name) => read(name))].join("\n");
 }

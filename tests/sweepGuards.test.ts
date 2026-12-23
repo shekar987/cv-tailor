@@ -286,3 +286,49 @@ test("bracketed and plain day stamps count only confirmed follow-ups", () => {
   assert.equal(dailyTargets(rows, TODAY).followups_sent_today, 4);
   assert.equal(dailyTargets([{ ...rows[0], notes: "[28 Nov 2026] Final follow-up (T+21) sent" }], TODAY).followups_sent_today, 1);
 });
+
+import { mock } from "node:test";
+import { NextRequest } from "next/server";
+
+test("precheck batches name and website history beyond 2,000 rows without changing the 90-day decision", async () => {
+  const base = { company_name:"Other", role:"Developer", status:"Rejected", date_applied:"2020-02-01", created_at:null };
+  const records = [
+    {...base,id:"name",company_name:"The Oak Group Ltd"},
+    {...base,id:"email",contact_email:"jobs@careers.oak.co.uk"},
+    {...base,id:"near",contact_email:"jobs@fakeoak.co.uk"},
+    {...base,id:"another",company_name:"Pine",status:"Applied",date_applied:new Date().toISOString().slice(0,10)},
+    ...Array.from({length:2000},(_,i)=>({...base,id:String(i)})),
+    {...base,id:"url",notes:"Apply https://www.oak.co.uk/jobs/1"},
+  ];
+  let reads = 0;
+  const db = {from(table:string) {
+    assert.equal(table,"applications");
+    let owner = "";
+    return {
+      select(){ return this; }, order(){return this;}, or(){return this;},
+      eq(key:string,value:string){assert.equal(key,"user_id");owner=value;return this;},
+      range(a:number,b:number){assert.equal(owner,"owner");reads++;return {data:records.slice(a,b+1),error:null};},
+    };
+  }};
+  const auth = mock.module(new URL("../src/lib/routeAuth.ts",import.meta.url).href,{namedExports:{
+    signedIn:async()=>({userId:"owner",supabase:db}),unauthorized:()=>new Response(null,{status:401}),
+  }});
+  try {
+    const {GET} = await import("../src/app/api/applications/precheck/route.ts");
+    const get = (query:string)=>GET(new NextRequest("https://example.org/api/applications/precheck?"+query));
+    const response = await get("company=Oak&domain=https://www.oak.co.uk&role=Developer&company=Pine&domain=pine.com");
+    assert.equal(response.status,200);
+    const body = await response.json();
+    assert.equal(body.verdict,"ok");
+    assert.equal(body.window_days,90);
+    assert.deepEqual(body.matches,[]);
+    assert.equal(body.message,null);
+    assert.deepEqual(body.history.map((r:{id:string})=>r.id),["name","email","url"]);
+    assert.equal(body.results[1].verdict,"duplicate");
+    assert.equal(body.results[1].history[0].id,"another");
+    assert.equal(reads,3);
+    assert.doesNotMatch(JSON.stringify(body),/jobs@|Apply https/);
+    assert.equal((await get("company=Oak&role=Developer&domain=co.uk")).status,400);
+    assert.equal((await get("company=Oak&company=Pine&role=Developer&domain=oak.co.uk")).status,400);
+  } finally { auth.restore(); }
+});

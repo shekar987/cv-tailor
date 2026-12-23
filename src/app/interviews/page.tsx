@@ -56,7 +56,7 @@ export default function InterviewsPage() {
     finally { setBusy(false); }
   }
 
-  const { next, past, pending } = interviewAgenda(rows ?? [], events ?? [], now);
+  const { next, past, pending, warnings } = interviewAgenda(rows ?? [], events ?? [], now);
   const first = next[0];
   const packs = rows && rows.filter(r => r.prep_generated_at).sort((a,b) => b.prep_generated_at!.localeCompare(a.prep_generated_at!));
   const chosen = job || rows?.find(r => r.id === first?.application)?.id || rows?.[0]?.id;
@@ -81,13 +81,16 @@ export default function InterviewsPage() {
       {partial && <p role="alert">Some bookings may be missing. <button onClick={() => location.reload()}>Retry</button></p>}
       {notice && <p role="alert">{notice}</p>}
       {!events && !partial ? <Skeleton lines={3} label="Loading interviews" /> : <>
+        {rows && warnings.map(item => <p key={item.id} style={{ overflowWrap: "anywhere" }}>
+          <strong>{item.company}</strong> · {item.warning}
+        </p>)}
         {first ? <section className="nextBooking">
           <strong>Up next</strong>
           <h2>{first.company}</h2>
           <p>{first.when}</p>
           <Button href={first.application ? `/applications/${first.application}/prep` : "/applications"}>{first.application ? "Prepare" : "Choose a job to prepare"}</Button>
         </section> : !partial && !past.length && <>
-          <p>No upcoming interviews.</p>
+          <p>{pending.length ? "No confirmed interviews yet." : "No upcoming interviews."}</p>
           {rows && practice}
         </>}
         {failed && <p role="alert">Could not save your answer. Please try again.</p>}

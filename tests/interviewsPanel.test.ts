@@ -199,3 +199,21 @@ test("still in progress and UK date-only bookings stay ahead of past interviews"
   assert.deepEqual(past.map(x => x.id), ["e-far"]);
   assert.doesNotMatch(next.find(x => x.id === "e-mz")!.when, /00:00/);
 });
+
+import { unreadAssessments } from "../src/lib/interviewAgenda.ts";
+
+test("warn on missing confirmation or a full week without contact, only for open interviews", () => {
+  const contact = (days: number) => new Date(now - days * 86400000).toISOString();
+  const agenda = (days: number) => interviewAgenda([rows[3], { ...rows[1], last_contact_at: contact(days) }],
+    [events[1], events[3], events[6], { ...events[1], starts_at: contact(1) }], now);
+  assert.deepEqual(agenda(7).warnings.map(w => w.company), ["Monzo", "Ellipse"]);
+  assert.deepEqual(agenda(6.99).warnings.map(w => w.company), ["Ellipse"]);
+  assert.equal(interviewAgenda([], [{ ...events[1], created_at: contact(8) }], now).warnings.length, 1);
+});
+
+test("only explicitly unread open assessment invitations older than 48 hours appear", () => {
+  const invite = { ...events[2], created_at: new Date(now - 172800001).toISOString(), prep_notes: "[unread]" };
+  assert.deepEqual(unreadAssessments([invite, { ...invite, status: "done" }, { ...invite, kind: "interview" },
+    { ...invite, prep_notes: "not unread" }, { ...invite, created_at: "bad" }], rows, now), [{id:"e-gg", company:"Google"}]);
+  assert.deepEqual(unreadAssessments([invite], rows, now - 1), []);
+});
