@@ -70,7 +70,7 @@ export default function InterviewsPage() {
   </div> : <Link href="/applications">Choose an application to practise</Link>;
 
   const outcome = (item: typeof past[number]) => <details key={item.id}>
-            <summary>{item.company} · {item.when}</summary>
+            <summary>{item.company} · {item.label} · {item.when}</summary>
             <Button disabled={busy} variant="secondary" onClick={() => answer(item.id, "done")}>Went ahead</Button>
             <Button disabled={busy} variant="ghost" onClick={() => answer(item.id, "cancelled")}>Cancelled</Button>
           </details>;
@@ -82,16 +82,16 @@ export default function InterviewsPage() {
       {notice && <p role="alert">{notice}</p>}
       {!events && !partial ? <Skeleton lines={3} label="Loading interviews" /> : <>
         {rows && warnings.length > 0 && <section className="agendaWarnings">
-          <h3 className="agendaWarningsHeading">Date to confirm</h3>
+          <h3 className="agendaWarningsHeading">Check these bookings</h3>
           {warnings.map(item => <p key={item.id}>
             <strong>{item.company}</strong> · {item.warning}
-            {item.application && <>{" "}<Link href={`/applications/${item.application}`} className="inlineLink">Add the date</Link></>}
+            {item.application && !item.booked && <>{" "}<Link href={`/applications/${item.application}`} className="inlineLink">Add the date</Link></>}
           </p>)}
         </section>}
         {first ? <section className="nextBooking">
           <strong>Up next</strong>
           <h2>{first.company}</h2>
-          <p>{first.when}</p>
+          <p>{first.label} · {first.when}</p>
           <Button href={first.application ? `/applications/${first.application}/prep` : "/applications"}>{first.application ? "Prepare" : "Choose a job to prepare"}</Button>
         </section> : !partial && !past.length && <>
           <p>{pending.length ? "No confirmed interviews yet." : "No upcoming interviews."}</p>
@@ -104,11 +104,11 @@ export default function InterviewsPage() {
         </section>}
         <details>
           <summary>More{next.length > 1 && ` · ${next.length - 1} later`}</summary>
-          {next.slice(1).map(item => <p key={item.id}>{item.company} · {item.when}{" "}
+          {next.slice(1).map(item => <p key={item.id}>{item.company} · {item.label} · {item.when}{" "}
             {item.application && <Link href={`/applications/${item.application}/prep`}>Prepare</Link>}</p>)}
           {past.length > 1 && <h3>What happened?</h3>}
           {past.slice(1).map(outcome)}
-          {pending.map(item => <p key={item.id}>{item.company} · To book · {item.when}</p>)}
+          {pending.map(item => <p key={item.id}>{item.company} · {item.label} · To book · {item.when}</p>)}
           {(first || past.length > 0 || partial) && rows && practice}
           <History interviews={interviews} packs={packs} error={error} notice="" />
         </details>
