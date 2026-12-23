@@ -15,7 +15,7 @@ export async function readBookings(): Promise<{ events: PanelEvent[]; partial: b
     const { data: { user } } = await db.auth.getUser();
     if (!user) throw new Error();
     const { data, error } = await db.from("application_events")
-      .select("id,application_id,kind,title,status,starts_at,ends_at,due_at,date_only")
+      .select("id,application_id,kind,title,status,starts_at,ends_at,due_at,date_only,created_at")
       .eq("user_id", user.id).in("status", ["scheduled", "to_book"])
       .in("kind", ["interview", "video", "screening_call"]).limit(1000);
     if (!error && data) return { events: data, partial: false };

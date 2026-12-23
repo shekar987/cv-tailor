@@ -1,5 +1,6 @@
 "use client";
 
+import { unreadAssessments } from "@/lib/interviewAgenda";
 import { useEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import Link from "next/link";
@@ -123,6 +124,7 @@ type Props = {
 export default function TodayBoard({ jobs }: Props) {
   const seeded = jobs ? groupToday(jobs) : EMPTY;
   type Sent = { id: string; company_name: string; role: string; due: boolean; followup_date: string | null };
+  const [invites, setInvites] = useState<ReturnType<typeof unreadAssessments>>([]);
   const [recent, setRecent] = useState<Sent[]>([]);
   const [view, setView] = useState<TodayView>(seeded);
   const [phase, setPhase] = useState<"loading" | "ready" | "empty" | "error">(
@@ -138,6 +140,11 @@ export default function TodayBoard({ jobs }: Props) {
   useEffect(() => {
     if (jobs) return;
     let cancel = false;
+    fetch("/api/actions", { cache: "no-store" }).then(async res => {
+      if (!res.ok) return;
+      const data = await res.json();
+      if (!cancel) setInvites(unreadAssessments(data.events, data.applications, Date.now()));
+    }).catch(() => { /* The jobs list can still load. */ });
     (async () => {
       try {
         const res = await fetch("/api/agent/jobs");
@@ -203,6 +210,9 @@ export default function TodayBoard({ jobs }: Props) {
       <AppHeader />
 
       <main className="td-main">
+        {invites.map(invite => <p key={invite.id} style={{ overflowWrap: "anywhere" }}>
+          <a href="/applications">{invite.company} · Assessment invite unread for over 48 hours.</a>
+        </p>)}
         {phase === "loading" ? <p className="td-status">Checking your jobs…</p> : null}
         {phase === "error" ? (
           <p className="td-status" role="alert">We could not load your jobs. Refresh the page to try again.</p>
