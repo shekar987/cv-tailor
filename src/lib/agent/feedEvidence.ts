@@ -1,0 +1,89 @@
+import { canonicalize, matchAtsKeywords } from "../atsMatch.ts";
+import { parseMasterExperience } from "../bulletIds.ts";
+import { skillKey, skillsFromCv } from "../claims.ts";
+import { extractTools } from "../jd/rules.ts";
+import { coreTitle, roleFamily } from "../roleTitle.ts";
+import { normalizeVariants, ROLE_TYPE_LABEL } from "../variants.ts";
+
+export function savedRoles(variants: unknown, tagline: unknown, targets: unknown): string[] {
+  const saved = normalizeVariants(variants)?.variants ?? [];
+  const roles = saved.flatMap(v => [v.headline, ...v.roleTypes.filter(t => t !== "other").map(t => ROLE_TYPE_LABEL[t])]);
+  if (typeof tagline === "string") roles.push(tagline);
+  for (const value of Array.isArray(targets) ? targets : [targets]) {
+    if (typeof value === "string") roles.push(...value.split(/[,;\n]/));
+  }
+  return roles;
+}
+
+// Analytics splits software into subfields. A shared noun like "engineer" is never enough.
+function field(raw: string) {
+  const title = coreTitle(raw).toLowerCase().replace(/-/g, " ")
+    .replace(/^(?:(?:junior|graduate|senior|lead|principal|staff|entry level|trainee|associate|jr\.?)\s+)+/, "");
+  if (/^(?:(?:registered|general|clinical|community|mental health|paediatric|practice|district|staff)\s+)*nurse\b/.test(title))
+    return "nursing";
+  const group = roleFamily(title);
+  // "Software Engineer Recruiter" and "Software Engineering Manager" are other jobs.
+  const otherJob = /\b(?:recruit\w*|talent|sales|marketing|account|manager|teacher|lecturer|trainer)\b/.test(title);
+  if (otherJob) return title;
+  if (/^(?:back ?end|front ?end|full ?stack|software|web|mobile|ios|android|ai|ml|machine learning|artificial intelligence|applications?|api|product|founding|forward deployed|(?:generative|gen|applied) ai|llm|react|python|java|javascript|typescript|\.net|c#|c\+\+)(?: software| development)? (?:engineer(?:ing)?|developer|programmer)\b/.test(title)
+    || /^(?:developer|programmer|software engineering|back ?end|front ?end|full ?stack)$/.test(title))
+    return "software";
+  if (group === "platform" && /^(?:cloud|platform|devops|site reliability|infrastructure)(?: engineer(?:ing)?)?$/.test(title))
+    return "platform";
+  if (group === "data" && /^data engineer(?:ing)?$/.test(title)) return "data engineering";
+  // For unclassified occupations require the actual title, never a shared "other" bucket.
+  return title.length > 2 ? title : "";
+}
+
+const section = /^(?:(?:(?:work|professional|relevant) )?experience|work history|employment(?: history)?|career history|(?:personal |selected |key |side )?projects?|portfolio|(?:(?:technical|core|key|clinical) )?(?:skills|competencies|tools|technologies)|tech stack|education|qualifications|certifications?|training|summary|professional summary|profile|objective|interests|languages|awards|references|volunteering|about me)(?::\s*|$)/i;
+const learning = /^(?:currently\s+)?(?:learning|studying|training in)\b|\bcurrently (?:learning|studying)\b|\b(?:learning|studying)\s*:/i;
+
+// Collect listed skills plus named tools used in work or projects. Keep headings,
+// learning sections, profile prose and qualifications outside the skill evidence.
+export function feedEvidence(cv: string, targets: readonly string[]) {
+  const titles = [...targets, ...parseMasterExperience(cv).map(role => role.header)];
+  const listed: string[] = [], work: string[] = [];
+  let area = "header";
+  for (const raw of cv.split(/\r?\n/)) {
+    let line = raw.trim().replace(/^\*{2}|\*{2}$/g, "");
+    if (!line) continue;
+    const heading = section.exec(line)?.[0];
+    if (heading) {
+      area = /skills|competencies|tools|technologies|stack/i.test(heading) ? "skills"
+        : /experience|employment|history/i.test(heading) ? "work"
+        : /project|portfolio/i.test(heading) ? "projects" : "other";
+      line = line.slice(heading.length).trim();
+    }
+    const item = line.replace(/^[-*•]\s*/, "");
+    if (!item) continue;
+    if (learning.test(item)) {
+      if (/^(?:currently )?(learning|studying):?$/i.test(item)) area = "other";
+      continue;
+    }
+    if (area === "header" || area === "work") {
+      if (line === item && line.length <= 150 && !/[.!?]$/.test(line))
+        titles.push(line.replace(/^(?:headline|job title|role):\s*/i, "").split(/\s+at\s+|\s+@\s+/i)[0]);
+    }
+    if (area === "skills") listed.push(item);
+    else if ((area === "work" || area === "projects") && /^(?:tech(?:nologies)?|stack|tech stack|built with):/i.test(item))
+      listed.push(item);
+    if (area === "work" || area === "projects") work.push(line);
+  }
+  const fields = new Set(titles.flatMap(title => title.split(/[|·•;]|\s+\/\s+/)).map(field).filter(Boolean));
+  const evidence = [...listed,...work].join("\n");
+  const names = skillsFromCv(listed.map(item => "Skills: " + item.replace(/^[^:|·•;,]{1,40}:\s*/, ""))
+    .join("\n")).flatMap(skill => skill.name.split(/\s+and\s+/i));
+  const tools = extractTools(evidence).filter(tool => !/^(?:go|rest|express|notion|spring)$/i.test(tool));
+  const extra = matchAtsKeywords(evidence, ["SQL","C#","C++",".NET","CI/CD","triage","wound care",
+    "medication administration","patient care","infection prevention","phlebotomy","safeguarding"]).matchedKeywords;
+  const skills = new Map<string,string>();
+  for (const name of [...names,...tools,...extra]) {
+    const key = skillKey(canonicalize(name.toLowerCase()));
+    if (key) skills.set(key, name);
+  }
+  const keywords = [...skills.values()];
+  return (title: string, description: string) => {
+    if (!cv.trim() || keywords.length < 3 || !fields.has(field(title))) return 0;
+    return matchAtsKeywords(description, keywords).matched;
+  };
+}

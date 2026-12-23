@@ -1,0 +1,317 @@
+
+import test from "node:test";
+import assert from "node:assert/strict";
+import { parseBoard, boardUrl } from "../src/lib/agent/feed.ts";
+
+import { matches } from "../src/lib/agent/feedMatch.ts";
+const software = "Alex Green\nBackend Engineer\nSkills: Python, SQL, React, AWS";
+const nurse = "Alex Green\nRegistered Nurse\nSkills: triage, wound care, medication administration";
+const text = "Work alongside developers building and testing software with Python, SQL, React and AWS.";
+const title = "Graduate Software Engineer";
+const id = "8451";
+const greenhouse = {jobs:[{id, title, location:{name:"Bristol"}, content:"&lt;p&gt;" + text + "&lt;/p&gt;"}]};
+const lever = [{id,text:title,categories:{location:"Remote - UK"},descriptionPlain:text,createdAt:1780272000000}];
+const ashby = {jobs:[{id,title,location:"London",descriptionPlain:text,isListed:true,publishedAt:"2026-11-30T09:00:00Z"}]};
+test("fixed public endpoints and offline posting fixtures", () => {
+  for (const source of ["greenhouse","lever","ashby"] as const) {
+    const board = {source,slug:"demo",company:"Demo"};
+    assert.equal(new URL(boardUrl(board)).protocol,"https:");
+    const [job] = parseBoard(board,{greenhouse,lever,ashby}[source]);
+    assert.equal(job.title,title);
+    assert.ok(job.description.includes(text));
+    assert.equal(job.company,"Demo");
+    assert.equal(job.board,source);
+    if (source === "greenhouse") assert.equal(job.posted_at,null);
+    else assert.ok(job.posted_at);
+  }
+});
+test("unlisted Ashby jobs and invalid payloads never enter the feed", () => {
+  const board = {source:"ashby" as const,slug:"demo",company:"Demo"};
+  assert.deepEqual(parseBoard(board,{jobs:[{...ashby.jobs[0],isListed:false}]}),[]);
+  assert.throws(() => parseBoard(board,{error:"unavailable"}));
+});
+
+test("fifty distinct employer boards use documented HTTPS hosts", async () => {
+  const { employers } = await import("../src/lib/agent/employers.ts");
+  assert.equal(new Set(employers.map(boardUrl)).size,50);
+  assert.equal(new Set(employers.map(b => b.company)).size,50);
+  assert.equal(new Set(employers.map(b => b.source)).size,3);
+});
+
+test("UK only, including explicit remote UK, with one row per canonical URL", async () => {
+  const { ukOnly } = await import("../src/lib/agent/feedMatch.ts");
+  const [job] = parseBoard({source:"lever",slug:"demo",company:"Demo"},lever);
+  const places = ["London, Ontario","London, ON, Canada","Cambridge, MA","Remote","Remote EMEA","Birmingham, AL","Leeds","United Kingdom (Remote)","UK","Dublin"];
+  const jobs = places.map((location,i) => ({...job,location,url:job.url+i}));
+  assert.equal(ukOnly([job,job,...jobs]).length,4);
+});
+test("same job, different saved eligibility, with hard flags and duplicates excluded", async () => {
+  const [job] = parseBoard({source:"lever",slug:"demo",company:"Demo"},lever);
+  const role = {...job,posted_at:null,description:text+" We cannot provide visa sponsorship."};
+  assert.equal(matches(role,{rightToWork:{status:"needs_sponsorship"}},[],software),false);
+  assert.equal(matches(role,{rightToWork:{status:"full"}},[],software),true);
+  assert.equal(matches({...role,title:"Senior Software Engineer"},{earlyCareerOnly:true},[],software),false);
+  assert.equal(matches({...role,description:text+" Current SC clearance is required."},{clearance:{held:"none"}},[],software),false);
+  assert.equal(matches({...role,description:text+" A contract role."},{employmentTypes:["permanent"]},[],software),false);
+  assert.equal(matches(role,{},[{company:"Demo",date_applied:new Date().toISOString()}],software),false);
+});
+
+test("missing storage hides the feed without affecting the queue", async () => {
+  const { availableFeed } = await import("../src/lib/agent/feedStore.ts");
+  const unavailable = () => { throw {code:"42P01"}; };
+  assert.deepEqual(await availableFeed({from:unavailable} as never,"demo",3),[]);
+});
+
+test("an outdated batch never substitutes a different job or accepts an injected URL", async () => {
+  const { selectBatch } = await import("../src/lib/agent/feedStore.ts");
+  const jobs = parseBoard({source:"lever",slug:"demo",company:"Demo"},lever);
+  assert.deepEqual(selectBatch(jobs,[jobs[0].url]),jobs);
+  assert.equal(selectBatch(jobs,["https://other.invalid"]),null);
+  assert.equal(selectBatch(jobs,[jobs[0].url,jobs[0].url]),null);
+  assert.equal(selectBatch([], [jobs[0].url]),null);
+});
+
+test("daily feed only offers jobs that fit today's free CV and extension allowances", async () => {
+  const { feedSlots } = await import("../src/lib/agent/feedStore.ts");
+  assert.equal(feedSlots(4,9,5),1);
+  assert.equal(feedSlots(3,2,1),1);
+  assert.equal(feedSlots(3,2,0),0);
+  assert.equal(feedSlots(0,0,5),0);
+});
+
+const advert = (title: string, description = text) => ({
+  ...parseBoard({source:"lever",slug:"demo",company:"Demo"},lever)[0], title, description, posted_at:null,
+});
+for (const title of ["Software Engineer","Junior Backend Engineer","Full Stack Developer","AI Engineer","Graduate Software Engineer"]) {
+  test("software accepts " + title, () => assert.ok(matches(advert(title),{},[],software)));
+}
+for (const title of ["HR Manager","Account Executive","Sales Engineer","Mechanical Engineer","Product Designer",
+  "Data Centre Technician","Recruiter","Finance Analyst","Software Sales Engineer"]) {
+  test("software rejects " + title + " despite shared skills", () => {
+    assert.equal(matches(advert(title,"Work with a Software Engineer. "+text),{},[],software),false);
+  });
+}
+for (const title of ["Software Engineer","Staff Nurse"]) {
+  test("nursing CV versus " + title, () => {
+    const job = advert(title,"Experience in wound care, triage and medication administration.");
+    assert.equal(matches(job,{},[],nurse), title === "Staff Nurse");
+  });
+}
+test("three distinct skills must be evidenced outside the headline, summary, education and learning lines", () => {
+  const job = advert("Software Engineer");
+  for (const cv of ["","Backend Engineer | AWS\nSkills: Python, SQL",
+    "Backend Engineer\nSummary\nUsed AWS and React.\nSkills: Python, SQL\nEducation\nAWS, React",
+    "Backend Engineer\nSkills: Python, SQL\nCurrently learning: AWS, React",
+    "Backend Engineer\nSkills: Python, SQL\nLearning\nAWS, React",
+    "Backend Engineer\nSkills: React.js, React, Python"]) {
+    assert.equal(matches(job,{},[],cv,["Software Engineer"]),false,cv);
+  }
+  assert.equal(matches(advert(job.title,"Python, Python, SQL and MySQL"),{},[],software),false);
+});
+test("job history, projects and saved roles count without treating a bullet as a job title", () => {
+  const cv = "Experience\nBackend Engineer | Demo | 2022 - 2025\n- Used Python and SQL.\nProjects\n- Built tools with React.";
+  assert.ok(matches(advert("AI Engineer"),{},[],cv));
+  const skills = "Skills: AWS, Python, SQL\nProjects\n- Worked with a Software Engineer.";
+  assert.equal(matches(advert("Software Engineer"),{},[],skills),false);
+  assert.ok(matches(advert("Software Engineer"),{},[],skills,["Backend Engineer"]));
+});
+
+test("rank all pages by overlap then newest, using only this account's saved roles and CV", async () => {
+  const { availableFeed, readFeed } = await import("../src/lib/agent/feedStore.ts");
+  const postings = Array.from({length:52}, (_,i) => ({
+    ...advert("Software Engineer", i < 50 ? "Python SQL React" : text),
+    url:"https://jobs.lever.co/demo/"+i,
+    posted_at:new Date(Date.now()-i*3600000).toISOString(),
+  }));
+  const db = (id: string) => ({
+    from(table: string) {
+      let first = 0, last = 49, owner = "";
+      return {
+        select() {return this;}, gte(){return this;}, order(){return this;}, in(){return this;},
+        range(a:number,b:number){first=a;last=b;return this;},
+        eq(column:string,value:string){if(column==="user_id") owner=value;return this;},
+        maybeSingle(){return this;},
+        throwOnError() {
+          if (table === "public_job_feed") return {data:postings.slice(first,last+1).reverse()};
+          assert.equal(owner,id);
+          if (table === "master_cvs") return {data:{text:id==="empty" ? "" : "Skills: Python, SQL, React, AWS"}};
+          if (table === "cv_profiles") return {data:{data:{tagline:id==="headline" ? "Backend Engineer" : ""}}};
+          if (table === "user_settings") return {data:{variants:{variants:[{id:"demo",name:"Target",roleTypes:id==="other"||id==="headline"?[]:["backend"]}]}}};
+          return {data:[]};
+        },
+      };
+    },
+  });
+  for (const user of ["variant","headline","other","empty"]) {
+    const jobs = await availableFeed(db(user) as never,user,2);
+    const result = await readFeed(db(user) as never,user,2);
+    if (user === "other") {
+      assert.match(result.message ?? "", /No new UK jobs/);
+      assert.ok(result.skipped.length && result.skipped.every(item=>item.verdict === "Skip" && item.reason));
+    } else if (user === "empty") assert.match(result.message ?? "", /need your CV/);
+    else assert.ok(result.apply.every(item=>item.verdict === "Apply" && item.reason));
+    assert.deepEqual(jobs.map(j=>j.url),["variant","headline"].includes(user)?postings.slice(50).map(j=>j.url):[]);
+  }
+});
+
+test("inline learning labels, repeated tool names and unsupported summaries cannot supply a third skill", () => {
+  for (const evidence of [
+    "Skills: Python, SQL | Currently learning: AWS",
+    "Skills: Python, SQL | Learning: React",
+    "Skills: Python and SQL",
+    "Work Experience\n- Built services in Python, SQL, and Python.",
+    "Skills: Python, AWS, Amazon Web Services",
+    "Skills: Python, SQL\nLearning: React",
+  ]) assert.equal(matches(advert("Software Engineer"),{},[],"Backend Engineer\n"+evidence),false,evidence);
+});
+test("nursing experience remains eligible for staff nurse with a year of experience", () => {
+  const job = advert("Staff Nurse","Staff Nurse\nTriage, wound care, medication administration.");
+  assert.ok(matches(job,{yearsExperience:1},[],nurse));
+});
+
+for (const title of ["Software Engineer Recruiter","Software Developer Sales Manager","Software Engineering Manager",
+  "Software Engineer Talent Partner","Web Developer Marketing Lead"]) {
+  test("software rejects " + title + " that only starts like a software job", () =>
+    assert.equal(matches(advert(title),{},[],software),false));
+}
+for (const title of ["Product Engineer","Forward Deployed Engineer","Founding Engineer","Software Development Engineer",
+  "LLM Engineer","Generative AI Engineer","Applied AI Engineer","API Engineer"]) {
+  test("software accepts " + title, () => assert.ok(matches(advert(title),{},[],software)));
+}
+
+import { readFileSync } from "node:fs";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { readBoard, type Board } from "../src/lib/agent/feed.ts";
+
+test("the public feed keys adverts by provider identity and keeps first sight on a URL change", () => {
+  const sql = readFileSync("supabase/migrations/20261217120000_public_job_feed.sql","utf8");
+  assert.match(sql,/primary key \(board, slug, external_id\)/i);
+  assert.match(sql,/first_seen_at timestamptz not null default now\(\)/);
+  assert.match(sql,/url .*\^https:\/\//);
+  assert.match(sql,/enable row level security/);
+  assert.match(sql,/grant select on public.public_job_feed to authenticated/);
+  assert.equal(advert(title).external_id,id);
+});
+
+test("the 30-day cutoff prefers publication and never uses refresh time", () => {
+  const now = Date.parse("2026-12-20T00:00Z");
+  const boundary = new Date(now - 30*86400000).toISOString();
+  const older = new Date(Date.parse(boundary)-1).toISOString();
+  const check = (first_seen_at:string, posted_at:string|null) =>
+    matches({...advert(title),first_seen_at,posted_at},{},[],software,[],now);
+  assert.ok(check(boundary,null));
+  assert.ok(!check(older,null));
+  assert.ok(!check(boundary,older));
+  assert.ok(check(older,boundary));
+});
+
+const demo: Board = {source:"greenhouse",slug:"demo",company:"Demo"};
+test("malformed, partial and paginated reads never count as a complete employer", async () => {
+  for (const payload of [{jobs:[{}]}, {jobs:[greenhouse.jobs[0],null]}, {jobs:[],meta:{total:2}}, {jobs:[],next:"page2"}, {jobs:[],error:"busy"}, {jobs:[],success:false}, {jobs:[],has_more:true}, {jobs:[],meta:{next_page:2}}])
+    await assert.rejects(readBoard(demo, async()=>Response.json(payload)));
+  await assert.rejects(readBoard(demo,async()=>Response.json(greenhouse,{status:206})));
+  await assert.rejects(readBoard(demo,async()=>Response.json(greenhouse,{headers:{Link:'<page>; rel="next"'}})));
+});
+
+test("refresh isolates failed reads and writes, prunes only complete employers, and preserves first sight", async () => {
+  const {refreshFeed} = await import("../src/lib/agent/feedStore.ts");
+  assert.ok(refreshFeed.length >= 2, "the test must be able to supply the board list");
+  const boards = ["down","partial","broken","empty","demo"].map(slug=>({...demo,slug}));
+  const deletes: string[] = [];
+  const writes: Record<string,unknown>[] = [];
+  const db = {from(table:string) {
+    assert.equal(table,"public_job_feed");
+    const filters:Record<string,string> = {};
+    let rows:Record<string,unknown>[] | undefined;
+    return {
+      upsert(data:Record<string,unknown>[],opts:{onConflict:string}) {
+        assert.equal(opts.onConflict,"board,slug,external_id");
+        rows=data; return this;
+      },
+      delete(){return this;}, eq(k:string,v:string){filters[k]=v;return this;},
+      lt(k:string,v:string){filters[k]=v;return this;}, abortSignal(){return this;},
+      throwOnError(){
+        if(rows){
+          if(rows[0].slug==="broken"){
+            if (rows.length < 50) throw Error("last batch failed");
+            return;
+          }
+          writes.push(...rows);
+        } else {
+          assert.equal(filters.board,"greenhouse");
+          assert.ok(Date.parse(filters.refreshed_at));
+          deletes.push(filters.slug);
+        }
+      }
+    };
+  }};
+  const get = async (url: RequestInfo | URL) => {
+    if(String(url).includes("/down/")) return new Response(null,{status:429});
+    if(String(url).includes("/broken/")) return Response.json({jobs:Array.from({length:51},(_,i)=>({...greenhouse.jobs[0],id:i+1}))});
+    if(String(url).includes("/partial/")) return Response.json({jobs:[...greenhouse.jobs,{}]});
+    return Response.json(String(url).includes("/empty/") ? {jobs:[]} : greenhouse);
+  };
+  const waits:number[]=[];
+  const result = await refreshFeed(db as never,boards,get,async ms=>{waits.push(ms);});
+  assert.deepEqual(result,{stored:1,failed:["down","partial","broken"]});
+  assert.deepEqual(deletes,["empty","demo"]);
+  assert.equal(writes[0].external_id,id);
+  assert.ok(!("first_seen_at" in writes[0]));
+  assert.equal(waits.length,4);
+  assert.ok(waits.every(ms=>ms>=1000));
+});
+
+test("daily routes reject missing authorization and split all boards within Hobby limits",async()=>{
+  const {GET,maxDuration} = await import("../src/app/api/cron/job-feed/[part]/route.ts");
+  const {feedBoards} = await import("../src/lib/agent/feedStore.ts");
+  const {employers} = await import("../src/lib/agent/employers.ts");
+  const paths = JSON.parse(readFileSync("vercel.json","utf8")).crons;
+  const all = [];
+  for(const {path,schedule} of paths){
+    const part = path.split("/").pop();
+    assert.match(schedule,/^0 \d+ \* \* \*$/);
+    const res = await GET(new Request("https://example.org"+path),{params:Promise.resolve({part})});
+    assert.equal(res.status,401);
+    const group = feedBoards(part);
+    assert.ok(group.length*11 < maxDuration && maxDuration<=300);
+    all.push(...group);
+  }
+  assert.deepEqual(all,employers);
+  assert.deepEqual(feedBoards("invalid"),[]);
+});
+
+test("the feed explains both decisions and never lets skipped adverts into the batch",async()=>{
+  const {feedVerdict} = await import("../src/lib/agent/feedMatch.ts");
+  const {selectBatch} = await import("../src/lib/agent/feedStore.ts");
+  const decide = feedVerdict(software,[],{},[],Date.now());
+  const job = advert(title);
+  const yes = decide(job);
+  const no = decide({...job,title:"HR Manager"});
+  assert.equal(yes.verdict,"Apply");
+  const duplicate = feedVerdict(software,[],{},[{company:job.company,date_applied:new Date().toISOString()}],Date.now())(job);
+  assert.equal(duplicate.verdict,"Skip");
+  assert.match(duplicate.reason,/90 days/);
+  assert.equal(no.verdict,"Skip");
+  for(const item of [yes,no]) {assert.ok(item.reason);assert.doesNotMatch(item.reason,/[%\n]/);}
+  assert.equal(selectBatch([{...job,...no}],[job.url]),null);
+});
+
+test("missing or empty storage keeps the old screen, no matches offer a single paste button",async()=>{
+  const {readFeed} = await import("../src/lib/agent/feedStore.ts");
+  const {default: JobFeed} = await import("../src/app/agent/JobFeed.tsx");
+  const render = (data:React.ComponentProps<typeof JobFeed>["data"]) =>
+    renderToStaticMarkup(createElement(JobFeed,{data,preparing:false,disabled:false,onFill(){}}));
+  for (const from of [()=>{throw {code:"PGRST205"};},()=>({
+    select(){return this;},gte(){return this;},order(){return this;},range(){return this;},throwOnError(){return {data:[]};}
+  })]) assert.equal(render(await readFeed({from} as never,"demo",3)),"");
+  const job = {...advert(title),verdict:"Skip" as const,reason:"Requires clearance."};
+  const empty = render({apply:[],skipped:[job],message:"No roles match your CV today."});
+  assert.match(empty,/No roles match your CV today\./);
+  assert.match(empty,/Paste a job link/);
+  assert.equal(empty.match(/<button/g)?.length,1);
+  const html = render({apply:[{...job,verdict:"Apply",reason:"Three skills match."}],skipped:[job]});
+  assert.match(html,/Apply.*Three skills match/);
+  assert.match(html,/Skip.*Requires clearance/);
+  assert.doesNotMatch(html,/%/);
+});

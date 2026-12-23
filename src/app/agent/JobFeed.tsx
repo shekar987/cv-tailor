@@ -1,0 +1,36 @@
+import Button from "@/components/ui/Button";
+import Card from "@/components/ui/Card";
+import type { Feed } from "@/lib/agent/feedStore";
+
+type Advert = Pick<Feed["apply"][number], "title" | "url" | "company" | "location" | "verdict" | "reason">;
+export type DailyJobs = { apply: Advert[]; skipped: Advert[]; message?: string };
+
+function advert(item: Advert) {
+  return <p key={item.url} style={{ overflowWrap: "anywhere" }}>
+    <a href={item.url} target="_blank" rel="noopener noreferrer">{item.title}</a>
+    {" · "}{item.company} · {item.location}<br />
+    <strong>{item.verdict}</strong> — {item.reason}
+  </p>;
+}
+
+export default function JobFeed({data, preparing, disabled, onFill}: {
+  data: DailyJobs; preparing: boolean; disabled: boolean; onFill: () => void;
+}) {
+  if (preparing) return <Card variant="ruled" role="status">Preparing your applications…</Card>;
+  if (!data.apply.length && !data.message) return null;
+  return <Card variant="ruled">
+    <h2>Today’s jobs</h2>
+    {data.apply.length ? <>
+      {data.apply.map(advert)}
+      <p className="cvHelp">Free tailoring. Forms stop before sending unless you enabled Submit for real in Chrome.</p>
+      <Button type="button" disabled={disabled} onClick={onFill}>Tailor and fill all</Button>
+    </> : <>
+      <p>{data.message}</p>
+      <Button type="button" onClick={() => document.getElementById("agent-urls")?.focus()}>Paste a job link</Button>
+    </>}
+    {data.skipped.length > 0 && <details>
+      <summary style={{cursor:"pointer", paddingBlock:14}}>Why we skipped these jobs</summary>
+      {data.skipped.map(advert)}
+    </details>}
+  </Card>;
+}

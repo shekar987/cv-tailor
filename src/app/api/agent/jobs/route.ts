@@ -9,15 +9,27 @@ import { detectAts, normaliseJobUrl, isLinkedIn } from "@/lib/agent/ats";
 import { LINKEDIN_BLOCKED, LINKEDIN_BLOCKED_MESSAGE } from "@/lib/agent/guardrails";
 import { runFitGate } from "@/lib/fitGate";
 import { holdKind } from "@/lib/agent/perJobCv";
-import { confirmHeldJob, releaseExpiredCvWaits, tailorNewJobs, type QueueJob } from "@/lib/agent/queueTailor";
+import { freeFeedSlots, confirmHeldJob, releaseExpiredCvWaits, tailorNewJobs, type QueueJob } from "@/lib/agent/queueTailor";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
 
 const MAX_URLS_PER_REQUEST = 50;
 
+import { readFeed, feedSlots, selectBatch, type Feed } from "@/lib/agent/feedStore";
+import type { SignedIn } from "@/lib/routeAuth";
 import { readOutcomes } from "@/lib/agent/outcomes";
 import { claimRetry, needsCheck, readControls, updateControls } from "@/lib/agent/controls";
+
+async function dailyFeed({ supabase, userId }: SignedIn): Promise<Feed> {
+  const policy = await readControls(supabase, userId);
+  if (policy.blocked) return {apply: [], skipped: []};
+  const { count } = await supabase.from("apply_events").select("id", { count: "exact", head: true })
+    .eq("user_id", userId).eq("step", "extension_start")
+    .gte("ts", new Date().toISOString().slice(0,10) + "T00:00:00Z").throwOnError();
+  const freeCVs = await freeFeedSlots(supabase, userId);
+  return readFeed(supabase, userId, feedSlots(policy.cap - policy.sent, count ?? 10, freeCVs));
+}
 
 type QueueMode = "dry_run" | "submit";
 
@@ -45,7 +57,7 @@ export async function POST(req: NextRequest) {
     const body = await readJsonBody(req);
     if (!body) return invalidBody();
 
-    const mode: QueueMode = body.mode === "submit" ? "submit" : "dry_run";
+    const mode: QueueMode = body.feed !== true && body.mode === "submit" ? "submit" : "dry_run";
     const lines = splitUrls(body.urls).map((l) => l.trim()).filter(Boolean);
     if (lines.length === 0) {
       return NextResponse.json({ error: "Paste at least one job link." }, { status: 400 });
@@ -56,6 +68,10 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
+
+    const batch = body.feed === true ? selectBatch((await dailyFeed(caller)).apply, lines) : null;
+    if (body.feed === true && !batch)
+      return NextResponse.json({ error: "Your matches have changed. Refresh before filling." }, { status: 409 });
 
     // Classify each line. LinkedIn is rejected outright; everything else gets an
     // ATS tag (even "other"/"unknown"), and we dedupe within the paste by the
@@ -114,7 +130,8 @@ export async function POST(req: NextRequest) {
         type GateResult = { verdict: string; reasons: string[]; matched: number; total: number };
         const gateResults = new Map<string, GateResult>();
         const rows = toInsert.map((c) => {
-          const gate = runFitGate({ jobText: "", ats: c.ats, existingApps: [] });
+          const posting = batch?.find(item => item.url === c.job_url);
+          const gate = runFitGate({ jobText: posting?.description ?? "", ats: c.ats, existingApps: [] });
           gateResults.set(c.job_url_norm, gate);
           const status =
             gate.verdict === "skip"
@@ -128,7 +145,8 @@ export async function POST(req: NextRequest) {
             job_url_norm: c.job_url_norm,
             ats: c.ats,
             mode,
-            status,
+            status: posting && status === "queued" ? "needs_review" : status,
+            ...(posting ? { company: posting.company, role: posting.title } : {}),
           };
         });
         const { data, error: insErr } = await supabase.from("apply_jobs").insert(rows).select();
@@ -165,7 +183,7 @@ export async function POST(req: NextRequest) {
         }
         // A strong job gets its own CV. A stretch waits until the user taps it.
         if (Array.isArray(inserted) && inserted.length > 0) {
-          await tailorNewJobs(supabase, userId, inserted as QueueJob[]);
+          await tailorNewJobs(supabase, userId, inserted as QueueJob[], batch ?? undefined);
         }
       }
     }
@@ -189,6 +207,13 @@ export async function GET(request: NextRequest) {
     if (!caller) return unauthorized();
     const { supabase, userId } = caller;
 
+    if (request.nextUrl.searchParams.has("feed")) {
+      const {apply, skipped, message} = await dailyFeed(caller);
+      const preview = ({ url, title, company, location, verdict, reason }: Feed["apply"][number]) =>
+        ({ url, title, company, location, verdict, reason });
+      return NextResponse.json({ feed: apply.map(preview), skipped: skipped.map(preview), message },
+        { headers: { "Cache-Control": "private, no-store" } });
+    }
     const timeline = request.nextUrl.searchParams.get("timeline");
     if (timeline) {
       const events = [];
