@@ -76,3 +76,10 @@ it("every completed example shows its reason without opening the stamp", () => {
   const text = renderToStaticMarkup(createElement(VerdictBoard)).replace(/<[^>]*>/g, " ");
   for (const card of SAMPLE_CARDS) if (!isScanCard(card)) assert.ok(text.includes(card.reason), card.id);
 });
+
+it("all examples have a verdict and reason from first paint, with no perpetual loading label", () => {
+  const html = renderToStaticMarkup(createElement(VerdictBoard));
+  assert.equal(html.match(/class="vb-reason"/g)?.length, SAMPLE_CARDS.length);
+  assert.equal(html.match(/>(APPLY|SKIP|STRETCH)</g)?.length, SAMPLE_CARDS.length);
+  assert.doesNotMatch(html, /Checking your CV|Reading .*…/);
+});

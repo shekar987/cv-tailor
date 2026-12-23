@@ -39,25 +39,13 @@ function CardItem({
 }) {
   const [open, setOpen] = useState(false);
 
-  if (isScanCard(card)) {
-    return (
-      <li className="vb-card vb-card--scanning jh-card" aria-label={`Reading ${card.title} at ${card.company}…`}>
-        <span className="vb-scan-line" aria-hidden="true" />
-        <div className="vb-card-body">
-          <span className="vb-title">{card.title}</span>
-          <span className="vb-company">{card.company}</span>
-        </div>
-        <span className="vb-scanning-label">Checking your CV…</span>
-      </li>
-    );
-  }
-
   const isApply = card.verdict === "APPLY";
   const stampClass = isApply ? "jh-stamp jh-stamp--apply" : "jh-stamp jh-stamp--skip";
   const cardClass = isApply ? "vb-card vb-card--apply jh-card" : "vb-card vb-card--skip jh-card";
 
   return (
     <li className={cardClass}>
+      {isScanCard(card) && <span className="vb-scan-line" aria-hidden="true" />}
       <div className="vb-card-top">
         <div className="vb-card-body">
           <span className="vb-title">{card.title}</span>

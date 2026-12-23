@@ -131,3 +131,9 @@ it("keeps can and win together and accepts pasted descriptions in normal case", 
   assert.match(css, /\.hp-label\s*\{[^}]*text-transform:\s*none/);
   assert.match(page, /<textarea[^>]+id="hp-job-link"/);
 });
+
+it("an empty first click returns focus and stops before saving or navigating", () => {
+  const submit = page.slice(page.indexOf("function handleSubmit"),page.indexOf("return (",page.indexOf("function handleSubmit")));
+  assert.match(submit,/preventDefault\(\)[^]*if \(!job\.trim\(\)\)[^]*focus\(\)[^]*return;[^]*rememberPendingJob\(job\)[^]*window.location.href/);
+  assert.match(page,/aria-describedby=[^]*id="hp-job-error" role="alert">Paste a job link or description first/);
+});
