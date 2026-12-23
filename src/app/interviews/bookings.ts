@@ -1,4 +1,4 @@
-import type { PanelEvent } from "@/lib/interviewsPanel";
+import { BOOKING_KINDS, type PanelEvent } from "@/lib/interviewsPanel";
 
 export async function readBookings(): Promise<{ events: PanelEvent[]; partial: boolean }> {
   const response = await fetch("/api/events", { cache: "no-store" });
@@ -17,7 +17,7 @@ export async function readBookings(): Promise<{ events: PanelEvent[]; partial: b
     const { data, error } = await db.from("application_events")
       .select("id,application_id,kind,title,status,starts_at,ends_at,due_at,date_only,created_at")
       .eq("user_id", user.id).in("status", ["scheduled", "to_book"])
-      .in("kind", ["interview", "video", "screening_call"]).limit(1000);
+      .in("kind", [...BOOKING_KINDS]).limit(1000);
     if (!error && data) return { events: data, partial: false };
   } catch { /* Keep known bookings visible if the second read fails. */ }
   return { events, partial: true };

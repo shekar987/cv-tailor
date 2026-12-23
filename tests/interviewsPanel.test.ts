@@ -182,9 +182,10 @@ test("agenda retains closed, distant, standalone and missing-row bookings withou
     { ...events[0], id: "solo", application_id: null, title: "Solo", kind: "video" },
     { ...events[0], id: "off", status: "cancelled" },
   ], now);
-  assert.deepEqual(next.map(x => x.id), ["e-bp", "e-orphan", "solo", "e-mz", "e-far"]);
-  assert.equal(next[0].company, "bp");
-  assert.equal(next[2].company, "Solo");
+  assert.deepEqual(next.map(x => x.id), ["e-gg", "e-bp", "e-orphan", "solo", "e-mz", "e-far"]);
+  assert.equal(next[0].company, "Google");
+  assert.equal(next[1].company, "bp");
+  assert.equal(next[3].company, "Solo");
   assert.equal(past.length, 0);
   assert.equal(pending[0].id, "e-el");
 });

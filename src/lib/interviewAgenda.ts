@@ -1,11 +1,11 @@
 import { DEFAULT_TIMEZONE as uk, dayKey, formatWhen, HOUR_MS } from "./planTime.ts";
-import { KIND_LABELS, type PanelEvent, type PanelRow } from "./interviewsPanel.ts";
+import { BOOKING_KINDS, KIND_LABELS, type PanelEvent, type PanelRow } from "./interviewsPanel.ts";
 
 export function interviewAgenda(rows: (PanelRow & { last_contact_at?: string | null })[], events: (PanelEvent & { created_at?: string | null })[], now: number) {
   const companies = new Map(rows.map(row => [row.id, row]));
   const today = dayKey(now, uk);
   const items = events.filter(e =>
-    ["interview", "video", "screening_call"].includes(e.kind) &&
+    BOOKING_KINDS.includes(e.kind) &&
     ["scheduled", "to_book"].includes(e.status)
   ).map(e => {
     const at = Date.parse(e.starts_at || e.due_at || "");

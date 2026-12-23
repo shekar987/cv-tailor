@@ -81,9 +81,13 @@ export default function InterviewsPage() {
       {partial && <p role="alert">Some bookings may be missing. <button onClick={() => location.reload()}>Retry</button></p>}
       {notice && <p role="alert">{notice}</p>}
       {!events && !partial ? <Skeleton lines={3} label="Loading interviews" /> : <>
-        {rows && warnings.map(item => <p key={item.id} style={{ overflowWrap: "anywhere" }}>
-          <strong>{item.company}</strong> · {item.warning}
-        </p>)}
+        {rows && warnings.length > 0 && <section className="agendaWarnings">
+          <h3 className="agendaWarningsHeading">Date to confirm</h3>
+          {warnings.map(item => <p key={item.id}>
+            <strong>{item.company}</strong> · {item.warning}
+            {item.application && <>{" "}<Link href={`/applications/${item.application}`} className="inlineLink">Add the date</Link></>}
+          </p>)}
+        </section>}
         {first ? <section className="nextBooking">
           <strong>Up next</strong>
           <h2>{first.company}</h2>
