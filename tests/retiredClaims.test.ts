@@ -149,3 +149,42 @@ test("reports merge without repeats, and the message names what is held", () => 
   assert.deepEqual(merged, { replaced: [{ from: "a", to: "b" }], removed: ["c", "d"] });
   assert.match(retiredBlockMessage(["sharded platform architecture"]), /"sharded platform architecture"/);
 });
+
+import { finishWording } from "../src/lib/retiredClaims.ts";
+
+test("finished wording keeps surrounding evidence and removes a literal trailing plus in every section", () => {
+  const rules = parseRetiredClaims("Available immediately\nProduct+");
+  const output = finishWording({
+    headline: "Engineer | AVAILABLE immediately",
+    summary: "Available immediately. Built APIs with Product+ and Python.",
+    experience: "• Cut latency 30% using PRODUCT+ and SQL.\n• Built Productive tools.",
+    skills: "Languages: Python, Product+, C++",
+    projects: {0: ["Used Product+ and Docker to test APIs.", "Product+"]},
+    coverLetter: "Dear team,\nI built APIs using Product+. Available immediately.\nRegards"
+  },rules);
+  assert.equal(output.headline, "Engineer");
+  assert.equal(output.summary, "Built APIs with Python.");
+  assert.equal(output.experience, "• Cut latency 30% using SQL.\n• Built Productive tools.");
+  assert.equal(output.skills, "Languages: Python, C++");
+  assert.deepEqual(output.projects, {0:["Used Docker to test APIs."]});
+  assert.equal(output.coverLetter, "Dear team,\nI built APIs.\nRegards");
+  assert.deepEqual(output.retiredClaims.removed.sort(), ["Available immediately","Product+"]);
+  assert.deepEqual(output.retiredClaims.remaining, []);
+});
+
+test("a final pass honours user replacements, preserves unrelated text and cleans headers", () => {
+  const output = finishWording({experience:"Engineer Product+ | Acme | 2025\n• Built JavaScript tools with Java.",
+    summary:"C++ developer", skills:"SQL, Product+"},parseRetiredClaims("Product+\nJava => Kotlin"));
+  assert.equal(output.experience,"Engineer | Acme | 2025\n• Built JavaScript tools with Kotlin.");
+  assert.equal(output.summary,"C++ developer");
+  assert.equal(output.skills,"SQL");
+});
+
+test("omitting availability leaves no empty sentence, bullet or stranded introduction", () => {
+  const out = finishWording({summary:"I am available immediately. I build APIs.",
+    experience:"• Available immediately.\n• Shipped APIs. Available immediately.",
+    coverLetter:"I build APIs. I am available immediately."},parseRetiredClaims("Available immediately"));
+  assert.equal(out.summary,"I build APIs.");
+  assert.equal(out.experience,"• Shipped APIs.");
+  assert.equal(out.coverLetter,"I build APIs.");
+});

@@ -1977,7 +1977,7 @@ export default function CustomizePage() {
               <label className="label" htmlFor="retiredClaimsText">Wording your CV must never say</label>
               <p className="cvHelp cvHelpTight">
                 One phrase a line, up to {MAX_RETIRED_CLAIMS}. Write <code>phrase =&gt; what to say instead</code> to replace it; with nothing after
-                the arrow, the sentence or bullet that says it is removed. A tailored CV or letter that still says one can&apos;t be downloaded.
+                the arrow, we leave out that phrase and keep the rest of the bullet. A tailored CV or letter that still says one can&apos;t be downloaded.
               </p>
               <textarea
                 id="retiredClaimsText"

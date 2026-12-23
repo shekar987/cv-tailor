@@ -176,9 +176,9 @@ export type RetiredReport = { replaced: { from: string; to: string }[]; removed:
 /**
  * The text with each rule applied: a replacement where the rule gives one; otherwise
  * the list item, the sentence, or the bullet that says it goes. A job header is left
- * for the check to report.
+ * for the check to report. Generated documents use keepRest for local edits instead.
  */
-export function applyRetired(text: string, rules: readonly RetiredClaim[]): { text: string; report: RetiredReport } {
+export function applyRetired(text: string, rules: readonly RetiredClaim[], keepRest = false): { text: string; report: RetiredReport } {
   const report: RetiredReport = { replaced: [], removed: [] };
   let out = text ?? "";
   for (const rule of allRules(rules)) {
@@ -196,9 +196,9 @@ export function applyRetired(text: string, rules: readonly RetiredClaim[]): { te
       .split("\n")
       .flatMap((line) => {
         re.lastIndex = 0;
-        if (!re.test(line) || isHeaderLine(line)) return [line];
+        if (!re.test(line) || (!keepRest && isHeaderLine(line))) return [line];
         removed = true;
-        const trimmed = dropFromList(line, re) ?? dropSentences(line, re);
+        const trimmed = keepRest ? omitPhrase(line, re) : dropFromList(line, re) ?? dropSentences(line, re);
         return trimmed.trim() ? [trimmed] : [];
       })
       .join("\n");
@@ -208,7 +208,7 @@ export function applyRetired(text: string, rules: readonly RetiredClaim[]): { te
 }
 
 /** Project bullets, keyed by index: a bullet that says nothing else goes. */
-export function applyRetiredToBullets(projects: Record<string, unknown> | null | undefined, rules: readonly RetiredClaim[]): { projects: Record<string, unknown>; report: RetiredReport } {
+export function applyRetiredToBullets(projects: Record<string, unknown> | null | undefined, rules: readonly RetiredClaim[], keepRest = false): { projects: Record<string, unknown>; report: RetiredReport } {
   const report: RetiredReport = { replaced: [], removed: [] };
   const out: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(projects ?? {})) {
@@ -218,7 +218,7 @@ export function applyRetiredToBullets(projects: Record<string, unknown> | null |
     }
     out[key] = value.flatMap((bullet) => {
       if (typeof bullet !== "string") return [bullet];
-      const r = applyRetired(bullet, rules);
+      const r = applyRetired(bullet, rules, keepRest);
       report.replaced.push(...r.report.replaced);
       report.removed.push(...r.report.removed);
       return r.text.trim() ? [r.text] : [];
@@ -312,4 +312,67 @@ export function mergeReports(...reports: RetiredReport[]): RetiredReport {
 export function retiredBlockMessage(phrases: readonly string[]): string {
   const list = phrases.slice(0, 3).map((p) => `"${p}"`).join(", ");
   return `This still says ${list}, which your list on My CV rules out. Edit it in the preview, then download.`;
+}
+
+// Remove a phrase locally. Only trim punctuation or joining words touching the
+// gap, so a product in one clause cannot cost the rest of a bullet.
+function omitPhrase(line: string, re: RegExp): string {
+  re.lastIndex = 0;
+  const hits = [...line.matchAll(re)];
+  for (const hit of hits.reverse()) {
+    const start = hit.index!;
+    let left = line.slice(0, start);
+    let right = line.slice(start + hit[0].length);
+    if (left.endsWith("**") && right.startsWith("**")) {
+      left = left.slice(0, -2);
+      right = right.slice(2);
+    }
+    if (left.endsWith("(") && right.startsWith(")")) {
+      left = left.slice(0, -1);
+      right = right.slice(1);
+    }
+    if (/^\s*(?:[.!?]|$)/.test(right)) {
+      left = left.replace(/(^|[.!?]\s+)(?:I am|I['’]m)\s+$/i, "$1");
+    }
+    if (!right.trim()) {
+      left = left.replace(/(?:\s+(?:with|using|via|in|and|or)|\s*[,;|·–—])\s*$/i, "");
+    } else if (!left.trim() || /(?:^|[.!?:,;|•–—])\s*$/.test(left)) {
+      right = right.replace(/^\s*[,;|:.•–—-]?\s*(?:and\s+)?/i, "");
+    } else if (/^\s+(?:and|or)\s+/i.test(right) && !/\b(?:and|or)\s+$/i.test(left)) {
+      right = right.replace(/^\s+(?:and|or)\s+/i, "");
+    } else if (/^\s*(?:[.,;!?|]|$)/.test(right)) {
+      left = left.replace(/(?:\s+(?:with|using|via|in|and|or)|\s*[,;|·–—])\s*$/i, "");
+    }
+    if (/^\s*(?:[,.;!?]|$)/.test(right)) left = left.trimEnd();
+    if (/\s$/.test(left) && /^\s/.test(right)) right = right.trimStart();
+    line = left + right;
+  }
+  return line.trim() && !/^[\s*•.,;|:–—-]+$/.test(line) ? line : "";
+}
+
+type GeneratedSections = {
+  headline?: string; summary?: string; skills?: string; experience?: string;
+  projects?: Record<string, string[]>; coverLetter?: string;
+};
+
+// Run after any grounding, formatting or keyword injection that may restore CV text.
+export function finishWording(input: GeneratedSections, rules: readonly RetiredClaim[]) {
+  const reports: RetiredReport[] = [];
+  const locations: RetiredLocation[] = [];
+  function edit(where: RetiredWhere, text = "") {
+    const result = applyRetired(text, rules, true);
+    reports.push(result.report);
+    locations.push(...locateRetired(where, result.report));
+    return result.text;
+  }
+  const projects = Object.fromEntries(Object.entries(input.projects ?? {}).map(([id, lines]) =>
+    [id, lines.map(line => edit("Projects", line)).filter(Boolean)]));
+  const sections = {
+    headline: edit("Headline", input.headline), summary: edit("Summary", input.summary),
+    skills: edit("Skills", input.skills), experience: edit("Experience", input.experience),
+    coverLetter: edit("Cover letter", input.coverLetter), projects,
+  };
+  const text = [sections.headline, sections.summary, sections.skills, sections.experience,
+    ...Object.values(projects).flat(), sections.coverLetter].join("\n");
+  return {...sections, retiredClaims: {...mergeReports(...reports), locations, remaining: findRetired(text, rules)}};
 }

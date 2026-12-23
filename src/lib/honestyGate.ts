@@ -212,7 +212,7 @@ function applyRetiredToProse(
   removed: string[],
 ): string {
   if (!rules.length) return text;
-  const { text: out, report } = applyRetired(text, rules);
+  const { text: out, report } = applyRetired(text, rules, true);
   // report.removed contains the phrases that were removed (replacement === null).
   for (const phrase of report.removed) {
     removed.push(phrase);

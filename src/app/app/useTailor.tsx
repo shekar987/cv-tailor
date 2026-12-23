@@ -46,7 +46,7 @@ import PoolRunLine from "./PoolRunLine";
 import { cardsToPoolText, poolCardLinks, resolveCount, type PoolSettings } from "@/lib/projectPool";
 import { parseMasterExperience } from "@/lib/bulletIds";
 import { type ProjectUsed } from "./ProjectsUsed";
-import { applyRetiredToProfile, findRetired, retiredBlockMessage, type RetiredReport, type RetiredLocation } from "@/lib/retiredClaims";
+import { mergeReports, applyRetiredToProfile, findRetired, retiredBlockMessage, type RetiredReport, type RetiredLocation } from "@/lib/retiredClaims";
 import type { SkillLinesFix } from "@/lib/formatRules";
 import type { SeniorityFit } from "@/lib/seniority";
 import { isGraduateScheme, graduateSectionOrder } from "@/lib/graduateMode";
@@ -2017,7 +2017,13 @@ export function useTailor() {
         return;
       }
       if (typeof data.letter === "string" && data.letter.trim()) {
-        setResult({ ...result, coverLetter: data.letter });
+        const letterReport = data.retiredClaims;
+        const retiredClaims = letterReport ? {
+          ...mergeReports(result.retiredClaims ?? {removed: [], replaced: []}, letterReport),
+          remaining: letterReport.remaining,
+          locations: [...(result.retiredClaims?.locations ?? []), ...letterReport.locations],
+        } : result.retiredClaims;
+        setResult({ ...result, coverLetter: data.letter, retiredClaims });
       }
     } catch {
       setFreeLetterError("Could not reach the server. Check your connection.");
