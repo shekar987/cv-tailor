@@ -290,7 +290,7 @@ test("bracketed and plain day stamps count only confirmed follow-ups", () => {
 import { mock } from "node:test";
 import { NextRequest } from "next/server";
 
-test("precheck batches name and website history beyond 2,000 rows without changing the 90-day decision", async () => {
+test("precheck batches name and website history beyond 2,000 rows without changing the 90-day decision", async (t) => {
   const base = { company_name:"Other", role:"Developer", status:"Rejected", date_applied:"2020-02-01", created_at:null };
   const records = [
     {...base,id:"name",company_name:"The Oak Group Ltd"},
@@ -330,5 +330,21 @@ test("precheck batches name and website history beyond 2,000 rows without changi
     assert.doesNotMatch(JSON.stringify(body),/jobs@|Apply https/);
     assert.equal((await get("company=Oak&role=Developer&domain=co.uk")).status,400);
     assert.equal((await get("company=Oak&company=Pine&role=Developer&domain=oak.co.uk")).status,400);
+
+    await t.test("one company keeps the same response and 25 is accepted", async () => {
+      const single = await get("company=Oak&domain=oak.co.uk&role=Developer");
+      assert.equal(single.status, 200);
+      assert.deepEqual(await single.json(), {...body, results: [body.results[0]]});
+      const batch = await get("company=Oak&".repeat(25) + "role=Developer");
+      assert.equal(batch.status, 200);
+      assert.equal((await batch.json()).results.length, 25);
+    });
+    await t.test("26 companies are rejected before reading any application rows", async () => {
+      const before = reads;
+      const response = await get("company=Oak&".repeat(26) + "role=Developer");
+      assert.equal(response.status, 400);
+      assert.match((await response.json()).error, /25 companies/);
+      assert.equal(reads, before);
+    });
   } finally { auth.restore(); }
 });
