@@ -1,5 +1,7 @@
 // /api/tailor/letter-smart — Free cover letter from CV evidence.
 // No AI call. No credit spent. Signed-in users only, burst-rate-limited.
+import { finishWording } from "@/lib/retiredClaims";
+import { documentRules } from "@/lib/documentGuard";
 import { NextRequest, NextResponse } from "next/server";
 import {
   signedIn,
@@ -105,9 +107,14 @@ export async function POST(req: NextRequest) {
     template,
   });
 
+  const { rules } = await documentRules(caller);
+  const finished = finishWording({ coverLetter: result.letter }, rules);
   return NextResponse.json({
-    letter: result.letter,
-    sentences: result.sentences,
+    letter: finished.coverLetter,
+    retiredClaims: finished.retiredClaims,
+    sentences: result.sentences.map(sentence => ({
+      ...sentence, text: finishWording({coverLetter: sentence.text}, rules).coverLetter,
+    })).filter(sentence => sentence.text),
     rejectedIds: result.rejectedIds,
     isFreeMatch: true,
   });

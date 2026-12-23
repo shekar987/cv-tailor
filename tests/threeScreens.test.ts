@@ -146,3 +146,14 @@ test("register information appears only with the verdict and cannot change Apply
     assert.match(checking(input), /Contains public sector information licensed under the Open Government Licence v3.0\./);
   }
 });
+
+test("Tailor sends the same saved wording preferences it just loaded with the CV", () => {
+  const source = readFileSync(new URL("../src/app/app/useTailor.tsx",import.meta.url),"utf8");
+  const read = source.slice(source.indexOf("async function latestInputs"),source.indexOf("async function handlePreCheck"));
+  assert.match(read,/const preferences = normalizePreferences\(settings.preferences\)/);
+  assert.match(read,/setPreferences\(preferences\)/);
+  assert.match(read,/return \{[^}]*preferences/);
+  const run = source.slice(source.indexOf("async function executeTailor"),source.indexOf("async function applySmartMatch"));
+  assert.match(run,/const \{[^}]*preferences[^}]*\} = latest;/);
+  assert.match(run,/JSON.stringify\(\{[^]*\n\s*preferences,/);
+});

@@ -186,9 +186,11 @@ export function applyRetired(text: string, rules: readonly RetiredClaim[]): { te
     const re = phraseRe(rule.phrase);
     if (rule.replacement !== null) {
       const to = rule.replacement;
-      const source = out;
-      out = out.replace(re, (found: string, offset: number) => (insideReplacement(source, offset, rule) ? found : matchCase(to, found)));
-      report.replaced.push({ from: rule.phrase, to });
+      const before = out;
+      out = out.split("\n").map(line => isHeaderLine(line) ? line :
+        line.replace(re, (found, offset) => insideReplacement(line, offset, rule) ? found : matchCase(to, found))
+      ).join("\n");
+      if (out !== before) report.replaced.push({ from: rule.phrase, to });
       continue;
     }
     let removed = false;
@@ -229,7 +231,7 @@ export function applyRetiredToBullets(projects: Record<string, unknown> | null |
 
 // Addresses and names are never rewritten, and a project's name is the user's to edit in
 // the preview, where the check holds it.
-const NOT_DOCUMENT_TEXT: ReadonlySet<string> = new Set(["name", "email", "phone", "linkedin", "github", "website", "location", "links", "url", "version"]);
+const NOT_DOCUMENT_TEXT: ReadonlySet<string> = new Set(["name", "title", "employer", "dates", "date", "email", "phone", "linkedin", "github", "website", "location", "links", "url", "version"]);
 
 /**
  * What the preview does not let the user edit (the header line, a project's tech, the
@@ -240,7 +242,11 @@ export function applyRetiredToProfile<T>(value: T, rules: readonly RetiredClaim[
   const walk = (v: unknown): unknown => {
     if (typeof v === "string") return applyRetired(v, rules).text;
     if (Array.isArray(v)) return v.map(walk).filter((item) => item !== "");
-    if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, item]) => [k, NOT_DOCUMENT_TEXT.has(k) ? item : walk(item)]));
+    if (v && typeof v === "object") return Object.fromEntries(Object.entries(v).map(([k, item]) => {
+      if (NOT_DOCUMENT_TEXT.has(k)) return [k, item];
+      if (k === "tagline" && typeof item === "string") return [k, editWording("Headline", item, rules).text];
+      return [k, walk(item)];
+    }));
     return v;
   };
   return walk(value) as T;
@@ -312,4 +318,129 @@ export function mergeReports(...reports: RetiredReport[]): RetiredReport {
 export function retiredBlockMessage(phrases: readonly string[]): string {
   const list = phrases.slice(0, 3).map((p) => `"${p}"`).join(", ");
   return `This still says ${list}, which your list on My CV rules out. Edit it in the preview, then download.`;
+}
+
+// Generated documents use a small set of complete constructions. Anything
+// outside them stays in the preview for findRetired and the download guard.
+function wholeItem(text: string, re: RegExp): boolean {
+  const item = text.trim().replace(/^\*\*(.+)\*\*$/, "$1");
+  re.lastIndex = 0;
+  return re.exec(item)?.[0] === item;
+}
+
+function omitListItem(line: string, re: RegExp, skills: boolean): string {
+  const label = skills ? /^(?:\s*\*{0,2}[^:,|]{1,40}:\*{0,2}\s*)/.exec(line)?.[0] ?? "" : "";
+  const items = splitListItems(line.slice(label.length));
+  const kept = items.filter(({item}) => !wholeItem(item, re));
+  if (kept.length === items.length) return line;
+  if (!kept.length) return "";
+  return label + kept.map(({item, separator}, i) => item + (i + 1 < kept.length ? separator : "")).join("");
+}
+
+function omitSentencePart(sentence: string, re: RegExp): string {
+  const body = sentence.replace(/[.!?]$/, "");
+  if (wholeItem(body, re) || wholeItem(sentence, re)) return "";
+  re.lastIndex = 0;
+  const matches = [...sentence.matchAll(re)];
+  if (matches.length !== 1) return sentence;
+  const hit = matches[0];
+  const left = sentence.slice(0, hit.index);
+  const right = sentence.slice(hit.index! + hit[0].length);
+  if (/^['’+]/.test(right)) return sentence;
+
+  // Only a complete availability sentence or a subordinate clause can go.
+  if (/^(?:available[ -]+immediately|immediately[ -]+available)$/i.test(hit[0])
+      && /^(?: for (?:hybrid |remote |on-site )?(?:roles?|work|positions?)(?: in [\p{L} -]+)?)?[.!?]?$/iu.test(right)) {
+    if (/^(?:(?:I am|I['’]m) )?$/i.test(left)) return "";
+    const clause = /^(.+?)\s+(?:as|because) (?:I am|I['’]m) $/i.exec(left);
+    if (clause) return clause[1] + (right.match(/[.!?]$/)?.[0] ?? "");
+  }
+
+  // Initial adjunct with an independent first-person clause following it.
+  if (/^(?:At|On|With|Using) $/i.test(left) && /^,? I \w+/.test(right)) return right.replace(/^,? /, "");
+
+  // Only trim a prepositional phrase from a recognised, independent claim.
+  // Don't treat "Led X and ..." or "X cut ..." as lists of tools.
+  const prep = /^(.+?)\s+(on|with|using) $/i.exec(left);
+  if (!prep) return sentence;
+  const [, claim, preposition] = prep;
+  if (/^my work$/i.test(claim) && /^ (?:cut|reduced|improved|increased|saved|helped)\b/i.test(right)) return claim + right;
+  if (/^(?:I )?worked$/i.test(claim) && /^ for \S+ (?:years?|months?|weeks?)\b/i.test(right)) return claim + right;
+  const action = claim.replace(/^At [^,]+, (?=I )/i, "");
+  if (!/^(?:I )?(?:build|built|cut|deployed|designed|developed|delivered|improved|increased|maintained|reduced|saved|shipped|tested|wrote)\s+\S/i.test(action)
+      || /\b(?:a|an|the|and|or|by|for|to|of|in|on|with|using)$/i.test(claim)) return sentence;
+  if (/^(?:with|using)$/i.test(preposition) && /^ and [\w.+#-]+[.!?]?$/.test(right)) return left + right.slice(5);
+  if (/^(?:[.!?]?| (?:using|with|by|for) .+)$/i.test(right)) return claim + right;
+  return sentence;
+}
+
+function omitFromProse(line: string, re: RegExp): string {
+  const bullet = BULLET_RE.exec(line)?.[1] ?? "";
+  const pieces = line.slice(bullet.length).split(/(?<=[.!?])\s+(?=[A-Z])/);
+  const changed = pieces.map(sentence => omitSentencePart(sentence, re));
+  if (changed.every((piece, i) => piece === pieces[i])) return line;
+  const kept = changed.filter(Boolean);
+  return kept.length ? bullet + kept.join(" ") : "";
+}
+
+export function editWording(where: RetiredWhere, text: string, rules: readonly RetiredClaim[]) {
+  const report: RetiredReport = { replaced: [], removed: [] };
+  const ordered = allRules(rules);
+  const edited = text.split("\n").flatMap(line => {
+    if (!line.trim()) return [line];
+    // The experience section can have multi-line headers. Only marked
+    // bullets are editable there, even when a replacement was supplied.
+    if (isHeaderLine(line) || (where === "Experience" && (!BULLET_RE.test(line) || /[|\t]/.test(line)))) return [line];
+    let value = line;
+    for (const rule of ordered) {
+      if (!hasHit(value, rule)) continue;
+      const re = phraseRe(rule.phrase);
+      const to = rule.replacement;
+      const next = to !== null
+        ? value.replace(re, (found, offset) => {
+          if (value[offset + found.length] === "+" || insideReplacement(value, offset, rule)) return found;
+          return to;
+        })
+        : where === "Skills" || where === "Headline"
+          ? omitListItem(value, re, where === "Skills")
+          : omitFromProse(value, re);
+      if (next === value) continue;
+      // A number can be part of the rule itself. Keep all figures in a
+      // bullet, even when a supplied replacement would erase one.
+      if ((where === "Experience" || where === "Projects" || BULLET_RE.test(line))
+        && /\d/.test(value) && String(next.match(/\d+/g)) !== String(value.match(/\d+/g))) continue;
+      value = next;
+      if (to === null) report.removed.push(rule.phrase);
+      else report.replaced.push({from: rule.phrase, to});
+    }
+    return value.trim() ? [value] : [];
+  });
+  return {text: edited.join("\n"), report: mergeReports(report)};
+}
+
+type GeneratedSections = {
+  headline?: string; summary?: string; skills?: string; experience?: string;
+  projects?: Record<string, string[]>; coverLetter?: string;
+};
+
+// Run after any grounding, formatting or keyword injection that may restore CV text.
+export function finishWording(input: GeneratedSections, rules: readonly RetiredClaim[]) {
+  const reports: RetiredReport[] = [];
+  const locations: RetiredLocation[] = [];
+  function edit(where: RetiredWhere, text = "") {
+    const result = editWording(where, text, rules);
+    reports.push(result.report);
+    locations.push(...locateRetired(where, result.report));
+    return result.text;
+  }
+  const projects = Object.fromEntries(Object.entries(input.projects ?? {}).map(([id, lines]) =>
+    [id, lines.map(line => edit("Projects", line)).filter(Boolean)]));
+  const sections = {
+    headline: edit("Headline", input.headline), summary: edit("Summary", input.summary),
+    skills: edit("Skills", input.skills), experience: edit("Experience", input.experience),
+    coverLetter: edit("Cover letter", input.coverLetter), projects,
+  };
+  const text = [sections.headline, sections.summary, sections.skills, sections.experience,
+    ...Object.values(projects).flat(), sections.coverLetter].join("\n");
+  return {...sections, retiredClaims: {...mergeReports(...reports), locations, remaining: findRetired(text, rules)}};
 }

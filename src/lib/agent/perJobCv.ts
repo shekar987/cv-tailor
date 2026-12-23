@@ -19,7 +19,7 @@ import { jdCopyHits, jdCopyTerms } from "../jdCopyGuard.ts";
 import { buildLetterFromEvidence, type EvidenceSource } from "../letterFromEvidence.ts";
 import { DAILY_TAILOR_LIMIT } from "../limits.ts";
 import { normalizeStructuredProfile } from "../profile/schema.ts";
-import { applyRetired, type RetiredClaim } from "../retiredClaims.ts";
+import { findRetired, type RetiredClaim } from "../retiredClaims.ts";
 import { parseJdKeywords, smartMatch, type Project } from "../smartMatch.ts";
 
 export const NEEDS_YOUR_CHECK = "Needs your check";
@@ -284,11 +284,11 @@ export function reviewJobCv(input: {
   // The never-say list also runs inside the honesty gate. A phrase it could
   // not remove (no safe replacement, still present) is a flag, not a silent pass.
   if (retired.length > 0) {
-    const left = applyRetired(
+    const left = findRetired(
       [sections.summary, sections.skills, sections.experience, projectText, sections.coverLetter].join("\n"),
       retired,
     );
-    for (const phrase of left.report.removed) pushFlag(flags, phrase);
+    for (const phrase of left) pushFlag(flags, phrase);
   }
 
   return { sections, flaggedLines: flags };

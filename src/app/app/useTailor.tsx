@@ -46,7 +46,7 @@ import PoolRunLine from "./PoolRunLine";
 import { cardsToPoolText, poolCardLinks, resolveCount, type PoolSettings } from "@/lib/projectPool";
 import { parseMasterExperience } from "@/lib/bulletIds";
 import { type ProjectUsed } from "./ProjectsUsed";
-import { applyRetiredToProfile, findRetired, retiredBlockMessage, type RetiredReport, type RetiredLocation } from "@/lib/retiredClaims";
+import { editWording, mergeReports, applyRetiredToProfile, findRetired, retiredBlockMessage, type RetiredReport, type RetiredLocation } from "@/lib/retiredClaims";
 import type { SkillLinesFix } from "@/lib/formatRules";
 import type { SeniorityFit } from "@/lib/seniority";
 import { isGraduateScheme, graduateSectionOrder } from "@/lib/graduateMode";
@@ -1057,13 +1057,15 @@ export function useTailor() {
       return null;
     }
     const registry = normalizeClaims(settings.claims) ?? seedClaimsFromCv(cv.data.text);
-    const cards = normalizePreferences(settings.preferences).projectCards;
+    const preferences = normalizePreferences(settings.preferences);
+    setPreferences(preferences);
+    const cards = preferences.projectCards;
     const pool = cards.length ? cardsToPoolText(cards) : cv.data.projectsPool ?? "";
     setMasterCvText(cv.data.text);
     setClaims(registry);
     setProjectsPool(pool);
     setProfile(details.data);
-    return {masterCvText:cv.data.text,claims:registry,profile:details.data,projectsPool:pool,
+    return {masterCvText:cv.data.text,claims:registry,profile:details.data,projectsPool:pool,preferences,
       contactBlock:details.data ? contactBlockMessage(checkContact(details.data)) : ""};
   }
 
@@ -1235,10 +1237,11 @@ export function useTailor() {
   // there is one, else the server's check of the original output. Blocking
   // holds Download and Applied shut until an edit passes a re-check.
   const activeCheck: ClaimCheck | null = liveCheck ?? result?.claimCheck ?? null;
+  const previewHeadline = editWording("Headline", result?.headline || profile?.tagline || "", preferences.retiredClaims).text;
   const retiredNow = liveRetired ?? (result
     ? {
         cv: findRetired(
-          tailoredSectionsText(
+          previewHeadline + "\n" + tailoredSectionsText(
             { summary: result.summary, skills: result.skills, experience: result.experience, projects: result.projects },
             STYLE_RULES[normalizeFormatStyle(result.formatStyle)].skills
           ),
@@ -1306,7 +1309,7 @@ export function useTailor() {
     if (loading) return null;
     const latest = await latestInputs();
     if (!latest) return null;
-    const {masterCvText,claims,profile,projectsPool,contactBlock} = latest;
+    const {masterCvText,claims,profile,projectsPool,contactBlock,preferences} = latest;
     if (contactBlock) {
       setError(contactBlock);
       setErrorType("contact_invalid");
@@ -1633,7 +1636,7 @@ export function useTailor() {
       )
     );
     setLiveRetired({
-      cv: findRetired([cvText, ...(payload?.projectsMeta ?? []).map((p) => p.name)].join("\n"), preferences.retiredClaims),
+      cv: findRetired([payload?.profile?.tagline ?? previewHeadline, cvText, ...(payload?.projectsMeta ?? []).map((p) => p.name)].join("\n"), preferences.retiredClaims),
       letter: findRetired(letter ?? result.coverLetter ?? "", preferences.retiredClaims),
     });
     if (payload) {
@@ -2017,7 +2020,13 @@ export function useTailor() {
         return;
       }
       if (typeof data.letter === "string" && data.letter.trim()) {
-        setResult({ ...result, coverLetter: data.letter });
+        const letterReport = data.retiredClaims;
+        const retiredClaims = letterReport ? {
+          ...mergeReports(result.retiredClaims ?? {removed: [], replaced: []}, letterReport),
+          remaining: letterReport.remaining,
+          locations: [...(result.retiredClaims?.locations ?? []), ...letterReport.locations],
+        } : result.retiredClaims;
+        setResult({ ...result, coverLetter: data.letter, retiredClaims });
       }
     } catch {
       setFreeLetterError("Could not reach the server. Check your connection.");

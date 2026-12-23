@@ -20,7 +20,7 @@ import { generatedText, formatGeneratedDashes } from "./generatedText.ts";
 
 import { mentionsAvailability } from "./rightToWorkText.ts";
 import { extractFigures } from "./claims.ts";
-import { applyRetired, type RetiredClaim } from "./retiredClaims.ts";
+import { finishWording, type RetiredClaim } from "./retiredClaims.ts";
 
 export type HonestyDoc = {
   summary: string;
@@ -89,39 +89,21 @@ function stripAvailabilityFromProse(
   return collapsed.join("\n");
 }
 
-// Strip availability claims from a line-oriented section (skills / experience).
-// A whole line that mentions availability is removed.
-function stripAvailabilityFromLines(
-  text: string,
-  allowed: string | null | undefined,
-  removed: string[],
-): string {
-  const lines = (text ?? "").split("\n");
-  const kept = lines.filter((line) => {
-    if (!line.trim()) return true;
-    if (!mentionsAvailability(line)) return true;
-    // For line sections, if the allowed sentence matches the whole trimmed line exactly,
-    // keep it. Otherwise strip.
-    if (allowed && isAllowedSentence(line, allowed)) return true;
-    removed.push(line.trim());
-    return false;
-  });
-  return kept.join("\n");
-}
-
-// Strip availability claims from a list of bullet strings (project bullets).
-function stripAvailabilityFromBullets(
-  bullets: string[],
-  allowed: string | null | undefined,
-  removed: string[],
-): string[] {
-  return bullets.filter((b) => {
-    if (!b.trim()) return true;
-    if (!mentionsAvailability(b)) return true;
-    if (allowed && isAllowedSentence(b, allowed)) return true;
-    removed.push(b.trim());
-    return false;
-  });
+// Only discard an independent availability clause when a bullet also
+// contains a measurable achievement. Uncertain numbered lines need review.
+function checkLine(line: string, allowed: string | null | undefined, removed: string[], blocked: string[]) {
+  if (!mentionsAvailability(line) || (allowed && isAllowedSentence(line, allowed))) return line;
+  const clause = /^(.+?)(?:; |(?<=[.!?]) +)((?:I )?(?:can start|available |ready to start).*)$/i.exec(line);
+  if (clause && !mentionsAvailability(clause[1])) {
+    removed.push(clause[2]);
+    return clause[1] + (/[.!?]$/.test(clause[1]) ? "" : line.match(/[.!?]$/)?.[0] ?? "");
+  }
+  if (/\d/.test(line)) {
+    blocked.push(line);
+    return line;
+  }
+  removed.push(line);
+  return "";
 }
 
 // Check a single bullet's figures against the master CV. Returns the numeric
@@ -204,26 +186,14 @@ function checkPinnedBullets(
   }
 }
 
-// Apply retired claims to a prose string. Returns the cleaned text and reports
-// removed phrases (those replaced with null replacement) in `removed`.
-function applyRetiredToProse(
-  text: string,
-  rules: readonly RetiredClaim[],
-  removed: string[],
-): string {
-  if (!rules.length) return text;
-  const { text: out, report } = applyRetired(text, rules);
-  // report.removed contains the phrases that were removed (replacement === null).
-  for (const phrase of report.removed) {
-    removed.push(phrase);
-  }
-  return out;
-}
-
 export function honestyGate(input: HonestyGateInput): HonestyGateResult {
-  const { sections: raw, masterCv, retiredClaims, allowedAvailabilitySentence, pinnedTexts } = input;
-  const removed: string[] = [];
-  const blocked: string[] = [];
+  const { masterCv, retiredClaims, allowedAvailabilitySentence, pinnedTexts } = input;
+  // Resolve the user's own clauses before a generic availability filter can
+  // discard a line that also carries evidence.
+  const checked = retiredClaims?.length ? finishWording(input.sections, retiredClaims) : null;
+  const raw = checked ?? input.sections;
+  const removed: string[] = checked?.retiredClaims.removed.slice() ?? [];
+  const blocked: string[] = checked?.retiredClaims.remaining.slice() ?? [];
   const evidence = [masterCv, allowedAvailabilitySentence].join("\n");
   function clean(text: string, experience = false) {
     text = formatGeneratedDashes(text, experience ? "experience" : "prose");
@@ -241,31 +211,21 @@ export function honestyGate(input: HonestyGateInput): HonestyGateResult {
   // ── Step 1: Strip availability from all sections ─────────────────────────
 
   const summary = stripAvailabilityFromProse(sections.summary, allowedAvailabilitySentence, removed);
-  const skills = stripAvailabilityFromLines(sections.skills, allowedAvailabilitySentence, removed);
-  const experience = stripAvailabilityFromLines(sections.experience, allowedAvailabilitySentence, removed);
+  const checkBullet = (line: string) => checkLine(line, allowedAvailabilitySentence, removed, blocked);
+  const checkLines = (text: string) => text.split("\n").flatMap(line => {
+    const kept = checkBullet(line);
+    return kept || !line ? [kept] : [];
+  }).join("\n");
+  const skills = checkLines(sections.skills);
+  const experience = checkLines(sections.experience);
   const coverLetter = stripAvailabilityFromProse(sections.coverLetter, allowedAvailabilitySentence, removed);
 
   const projects: Record<string, string[]> = {};
   for (const [key, bullets] of Object.entries(sections.projects)) {
-    projects[key] = stripAvailabilityFromBullets(bullets, allowedAvailabilitySentence, removed);
+    projects[key] = bullets.map(checkBullet).filter(Boolean);
   }
 
-  // ── Step 2: Re-apply retired claims ──────────────────────────────────────
-
-  const rules = retiredClaims ?? [];
-
-  const cleanedSections: HonestyDoc = {
-    summary: applyRetiredToProse(summary, rules, removed),
-    skills: applyRetiredToProse(skills, rules, removed),
-    experience: applyRetiredToProse(experience, rules, removed),
-    projects: Object.fromEntries(
-      Object.entries(projects).map(([k, bullets]) => [
-        k,
-        bullets.map((b) => applyRetiredToProse(b, rules, removed)),
-      ]),
-    ),
-    coverLetter: applyRetiredToProse(coverLetter, rules, removed),
-  };
+  const cleanedSections: HonestyDoc = { summary, skills, experience, projects, coverLetter };
 
   // ── Step 3: Flag unsupported figures (does not remove) ───────────────────
 

@@ -44,6 +44,7 @@ export function cvBodyText(body: Record<string, unknown>): string {
   const projects = body.projects && typeof body.projects === "object" ? Object.values(body.projects as Record<string, unknown>).flat() : [];
   const meta = Array.isArray(body.projectsMeta) ? (body.projectsMeta as { name?: unknown }[]) : [];
   return [
+    text((body.profile as {tagline?: unknown} | null)?.tagline),
     text(body.summary),
     text(body.skills),
     text(body.experience),
