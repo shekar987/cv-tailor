@@ -141,7 +141,7 @@ const DEADLINE_SAVED_WITHOUT =
   "Saved without the applied-from address and deadline: run migration 20261110120000_safe_notes_cooldowns_deadlines.sql in the Supabase SQL editor.";
 // What GET ?due= reads: just enough for lib/deadlines, newest columns first.
 const DUE_LADDER = [
-  `id, company_name, role, status, followup_date, closed_at, ${DEADLINE_KEYS.join(", ")}`,
+  `id, company_name, role, status, last_contact_from, followup_date, closed_at, ${DEADLINE_KEYS.join(", ")}`,
   "id, company_name, role, status, followup_date, closed_at",
   "id, company_name, role, status, followup_date",
 ];
@@ -336,7 +336,7 @@ export async function GET(req: NextRequest) {
       // migration, and a failed read only leaves them out.
       const { data: eventRows, error: eventsError } = await supabase
         .from("application_events")
-        .select("id, application_id, title, status, due_at, starts_at, date_only")
+        .select("id, application_id, title, kind, status, due_at, starts_at, date_only")
         .eq("user_id", userId)
         .eq("status", "scheduled")
         .limit(2000);
@@ -417,7 +417,7 @@ export async function GET(req: NextRequest) {
         if (statuses) query = query.in("status", storedValuesFor(statuses));
         // The rows the page's "Follow-ups due today" counts (lib/followupsDue).
         if (dueBy) {
-          query = query.lte("followup_date", dueBy).in("status", storedValuesFor(LITE_DUE_STATUSES));
+          query = query.or("last_contact_from.is.null,last_contact_from.neq.them").lte("followup_date", dueBy).in("status", storedValuesFor(LITE_DUE_STATUSES));
           if (pendingFilter) query = query.or(liteDuePendingFilter());
         }
         return query.order("date_applied", { ascending: false }).order("created_at", { ascending: false }).order("id", { ascending: true });

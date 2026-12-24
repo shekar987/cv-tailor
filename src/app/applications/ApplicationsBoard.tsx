@@ -2700,6 +2700,7 @@ export default function ApplicationsBoard() {
   const viewLoading = !fullLoaded && visible.length === 0 && newRow === null;
   // One line under the title. In progress is what the tabs count, so it adds up with them.
   const fmt = (n: number) => n.toLocaleString("en-GB");
+  const trackedTotal = applicationTotal ?? serverCounts?.total ?? rows.length;
   const rejectedCount = rows.filter((r) => r.status === "rejected").length;
   const withdrawnCount = rows.filter((r) => r.status === "withdrawn").length;
   const ghostedCount = rows.filter((r) => r.status === "ghosted").length;
@@ -2708,7 +2709,7 @@ export default function ApplicationsBoard() {
     const server = serverCounts?.daily ?? null;
     if (!fullLoaded) return server;
     const fromRows = dailyTargets(
-      rows.map((r) => ({ status: r.status, source: r.source, date_applied: r.date_applied ?? null, followup_date: r.followup_date, notes: r.notes_preview ?? null })),
+      rows.map((r) => ({ status: r.status, source: r.source, last_contact_from: r.last_contact_from, date_applied: r.date_applied ?? null, followup_date: r.followup_date, notes: r.notes_preview ?? null })),
       todayKey
     );
     return {
@@ -2725,7 +2726,7 @@ export default function ApplicationsBoard() {
     </span>
   ) : hasRows ? (
     <span data-apps-summary>
-      <strong>{fmt(rows.length)}</strong> tracked · <strong>{fmt(counts.applied)}</strong> applied · <strong>{fmt(counts.screening + counts.interview + counts.assessment)}</strong> in progress · <strong>{fmt(rejectedCount)}</strong> rejected
+      <strong>{fmt(trackedTotal)}</strong> tracked · <strong>{fmt(counts.applied)}</strong> applied · <strong>{fmt(counts.screening + counts.interview + counts.assessment)}</strong> in progress · <strong>{fmt(rejectedCount)}</strong> rejected
     </span>
   ) : null;
   const tomorrowName = new Date(dueSoonCutoff(clock, tz) - 1).toLocaleDateString("en-GB", { weekday: "long", timeZone: tz });
@@ -2740,7 +2741,7 @@ export default function ApplicationsBoard() {
   const closedHere = stageTabNow ? closedRows(rows.filter((r) => (styleFilter === "all" || rowStyle(r.format_style) === styleFilter) && (!bounds || inPeriod(r, bounds.from, bounds.to))), stageTabNow) : [];
   const noFilters = periodFilter === "all" && styleFilter === "all";
   const viewLabel = !attention && searchTerm ? "across every tab" : attention === "saved" ? "just saved" : attention === "radar" ? `due in the next ${DUE_WINDOW_HOURS} hours` : attention === "reopen" ? "with new activity" : attention === "due" ? "due soon" : attention === "followups" ? "follow-ups due this week" : attention === "today" ? "follow-ups due today" : attention === "fix" ? "applications to fix" : attention === "referrals" ? "referral asks" : attention === "cold" ? "cold emails missing a follow-up date" : tabNow === "all" ? "all applications" : `in ${TAB_LABELS[tabNow]}`;
-  const viewTotal = !attention && searchTerm ? rows.length : attention === "saved" ? (savedRow ? 1 : 0) : attention === "radar" ? radarIds.size : attention === "reopen" ? reopenRows.length : attention === "due" ? attentionNumbers.dueSoonRows : attention === "followups" ? attentionNumbers.followups : attention === "today" ? dueTodayNumbers.total : attention === "fix" ? attentionNumbers.dataToFix : attention === "referrals" ? referralIds.size : attention === "cold" ? coldNoFollowup : tabNow === "all" ? rows.length : counts[tabNow];
+  const viewTotal = !attention && searchTerm ? rows.length : attention === "saved" ? (savedRow ? 1 : 0) : attention === "radar" ? radarIds.size : attention === "reopen" ? reopenRows.length : attention === "due" ? attentionNumbers.dueSoonRows : attention === "followups" ? attentionNumbers.followups : attention === "today" ? dueTodayNumbers.total : attention === "fix" ? attentionNumbers.dataToFix : attention === "referrals" ? referralIds.size : attention === "cold" ? coldNoFollowup : tabNow === "all" ? trackedTotal : counts[tabNow];
   const activeFilters = (periodFilter === "all" ? 0 : 1) + (styleFilter !== "all" ? 1 : 0) + (includePast ? 1 : 0) + (listSort !== "next" ? 1 : 0);
 
   // Only Add stays in the header. The other controls live in More.
@@ -2767,7 +2768,7 @@ export default function ApplicationsBoard() {
     <StageTabs
       tabs={tabs}
       counts={counts}
-      total={rows.length}
+      total={trackedTotal}
       wins={rows.filter(reachedScreening).length}
       selected={winsOpen ? "wins" : attention || searchTerm ? null : tabNow}
       panelId={winsOpen || (!sheetMode && visible.length > 0) ? "appsPanelRegion" : undefined}

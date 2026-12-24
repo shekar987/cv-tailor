@@ -31,11 +31,11 @@ export async function GET(req: NextRequest) {
 
     // pending_outcome for "Follow-ups due today" (an ending waiting on a row leaves it out);
     // a database without migration 20261104130000 is read without it.
-    type CountRow = { id: string; status: string; followup_date: string | null; pending_outcome?: unknown; date_applied?: string | null; source?: string | null; notes?: string | null };
+    type CountRow = { last_contact_from?: string | null; id: string; status: string; followup_date: string | null; pending_outcome?: unknown; date_applied?: string | null; source?: string | null; notes?: string | null };
     const readRows = (columns: string) => readApplicationPages<CountRow>(() => supabase.from("applications").select(columns) as unknown as OrderableQuery);
     // The tab counts read the stored status alone (Chunk JH-2), so events are no longer read here.
     // date_applied, source and notes feed the day's targets (confirmed, unconfirmed, cold emails, follow-ups sent).
-    const firstRead = await readRows("id, status, followup_date, pending_outcome, date_applied, source, notes");
+    const firstRead = await readRows("id, status, last_contact_from, followup_date, pending_outcome, date_applied, source, notes");
     const missing = !!firstRead.error && (firstRead.error.code === "42703" || firstRead.error.code === "PGRST204");
     const rowsRead = missing ? await readRows("id, status, followup_date, date_applied, source") : firstRead;
     if (rowsRead.error) {

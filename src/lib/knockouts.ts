@@ -93,6 +93,7 @@ export type Eligibility = {
   // right-to-work and availability sentence the app writes
   // (lib/rightToWorkText rightToWorkStatement).
   availability: { status: "now" | "from" | "unknown"; from: string | null };
+  salaryExpectation?: string;
   canWorkFullTime: "yes" | "no" | "unknown";
   // The user looks for junior and early-career roles only (5 Nov 2026): the
   // pre-check holds any posting that reads as mid-level or senior
@@ -170,6 +171,7 @@ export const EMPTY_ELIGIBILITY: Eligibility = {
   licences: [],
   employmentTypes: [],
   availability: { status: "unknown", from: null },
+  salaryExpectation: "",
   canWorkFullTime: "unknown",
   earlyCareerOnly: false,
   updatedAt: null,
@@ -241,6 +243,7 @@ export function normalizeEligibility(v: unknown): Eligibility {
     licences: strList(e.licences, 15, 80),
     employmentTypes,
     availability: { status: oneOf(av.status, ["now", "from", "unknown"] as const, "unknown"), from: ym(av.from) },
+    salaryExpectation: typeof e.salaryExpectation === "string" ? e.salaryExpectation.trim().slice(0, 200) : "",
     canWorkFullTime: oneOf(e.canWorkFullTime, ["yes", "no", "unknown"] as const, "unknown"),
     earlyCareerOnly: e.earlyCareerOnly === true,
     updatedAt: typeof e.updatedAt === "string" ? e.updatedAt : null,
@@ -263,6 +266,7 @@ export function isEligibilitySet(e: Eligibility): boolean {
     e.licences.length > 0 ||
     e.employmentTypes.length > 0 ||
     e.availability.status !== "unknown" ||
+    !!e.salaryExpectation?.trim() ||
     e.canWorkFullTime !== "unknown"
   );
 }
