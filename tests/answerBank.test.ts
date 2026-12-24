@@ -36,7 +36,7 @@ test("other Eligibility answers give their own true answers; unanswered gives no
 
 test("no consent or conviction answer exists in the bank", () => {
   const keys = buildAnswerBank(CAN_WORK_NOW).map((e) => e.key);
-  assert.deepEqual(keys, ["sponsorship", "sponsorship_future", "right_to_work", "visa_details", "start_date", "full_time"]);
+  assert.deepEqual(keys, ["sponsorship", "sponsorship_future", "right_to_work", "visa_details", "start_date", "full_time", "salary_expectation"]);
 });
 
 // ── matchQuestion: ten form questions ───────────────────────────────────────
@@ -150,4 +150,30 @@ test("start and future questions have separate answers for all permissions", () 
       assert.equal(answerFor(q, facts).answer, future, q);
     }
   }
+});
+
+import { normalizeEligibility } from "../src/lib/knockouts.ts";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import FormAnswers from "../src/app/FormAnswers.tsx";
+
+test("salary questions use the current user's optional saved text only", () => {
+  const salaryExpectation = "GBP 35,000 to 40,000";
+  const saved = normalizeEligibility({salaryExpectation});
+  for (const question of ["What are your salary expectations?", "Expected salary", "Desired salary", "What salary are you looking for?"]) {
+    assert.equal(QUESTION_BANK[normaliseQuestion(question)],"salary_expectation");
+    assert.equal(answerFor(question,saved).answer,salaryExpectation);
+    assert.equal(answerFor(question,normalizeEligibility({salaryExpectation:"  "})).answer,null);
+    assert.equal(answerFor(question,CAN_WORK_NOW).answer,null);
+    assert.equal(answerFor(question,null).answer,null);
+  }
+  assert.equal(matchQuestion("Notice period").key,"start_date");
+  assert.equal(answerFor("Current salary",saved).answer,null);
+});
+
+test("Form answers offers Copy for salary and a My CV prompt when unset", () => {
+  const render = (facts: AnswerFacts | null) => renderToStaticMarkup(createElement(FormAnswers,{facts}));
+  assert.match(render({...CAN_WORK_NOW,salaryExpectation:"Negotiable"}),/Negotiable[^]*data-copy-answer="salary_expectation"/);
+  assert.match(render(null),/Not set: add it on My CV/);
+  assert.doesNotMatch(render(CAN_WORK_NOW),/data-copy-answer="salary_expectation"/);
 });
