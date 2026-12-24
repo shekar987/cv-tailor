@@ -124,7 +124,7 @@ type Props = {
 
 export default function TodayBoard({ jobs }: Props) {
   const seeded = jobs ? groupToday(jobs) : EMPTY;
-  type Sent = { id: string; company_name: string; role: string; due: boolean; followup_date: string | null };
+  type Sent = { id: string; company_name: string; role: string; replied?: boolean; due: boolean; followup_date: string | null };
   const [invites, setInvites] = useState<ReturnType<typeof unreadAssessments>>([]);
   const [recent, setRecent] = useState<Sent[]>([]);
   const [view, setView] = useState<TodayView>(seeded);
@@ -256,7 +256,7 @@ export default function TodayBoard({ jobs }: Props) {
             {recent.map(item => (
               <p key={item.id}>
                 <Link href={"/applications?saved=" + item.id}>{item.company_name} · {item.role}</Link>
-                {" · "}{item.due ? "Follow-up due" : "Sent today"}
+                {" · "}{item.replied ? "Replied: your move" : item.due ? "Follow-up due" : "Sent today"}
                 {item.followup_date && (item.due ? " " : " · Follow up ") + item.followup_date}
               </p>
             ))}
