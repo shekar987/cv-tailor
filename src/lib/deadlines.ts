@@ -30,6 +30,7 @@ export type DueRow = {
   company_name: string;
   role?: string | null;
   status: unknown;
+  last_contact_from?: string | null;
   followup_date?: string | null;
   closed_at?: string | null;
   applied_from_email?: string | null;
@@ -173,6 +174,7 @@ export function dueWithin(
       });
     }
     for (const e of byApplication.get(row.id) ?? []) {
+      if (row.last_contact_from === "them" && e.kind === "follow_up") continue;
       const ms = Date.parse(e.due_at ?? e.starts_at ?? "");
       if (!Number.isFinite(ms) || ms > horizon || ms < earliest) continue;
       // The same deadline written on the row as well as in the plan is one item.
@@ -191,7 +193,7 @@ export function dueWithin(
       });
     }
     const followup = text(row.followup_date);
-    if (FOLLOWUP_STAGES.has(status) && /^\d{4}-\d{2}-\d{2}$/.test(followup) && followup <= lastDay && followup >= firstDay) {
+    if (row.last_contact_from !== "them" && FOLLOWUP_STAGES.has(status) && /^\d{4}-\d{2}-\d{2}$/.test(followup) && followup <= lastDay && followup >= firstDay) {
       const ms = zonedTimeToMs(followup, "09:00", tz);
       items.push({
         ...base,

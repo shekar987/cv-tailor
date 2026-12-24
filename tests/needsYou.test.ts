@@ -111,3 +111,23 @@ test("a distant booking protects a reminder even beyond the panel, a cancelled o
   assert.deepEqual(needsYou([row],[],[],now,day,[event]),[]);
   assert.equal(needsYou([row],[],[],now,day,[{...event,status:"cancelled"}])[0].stamp,"FOLLOW UP");
 });
+
+test("a fresh reply stops reminders on Applications and Today without hiding a deadline", async () => {
+  const { dueWithin } = await import("../src/lib/deadlines.ts");
+  const { onToday } = await import("../src/lib/agent/outcomes.ts");
+  const { isFollowupDueToday } = await import("../src/lib/followupsDue.ts");
+  const { isFollowupDueThisWeek } = await import("../src/lib/tracker.ts");
+  const reply = { ...row, date_applied:"2026-12-10", last_contact_from:"them", last_contact_at:day+"T11:58:00Z" };
+  assert.equal(onToday(reply, day), false);
+  assert.equal(isFollowupDueToday(reply, day), false);
+  assert.equal(isFollowupDueThisWeek(reply, day), false);
+  assert.deepEqual(dueWithin([reply], now), []);
+  const stale = dueWithin([row], now);
+  const items = needsYou([reply], stale, [], now, day);
+  const html = renderToStaticMarkup(createElement(NeedsYou,{items,onOpen(){}}));
+  assert.match(html, /Replied: your move/);
+  assert.doesNotMatch(html, /FOLLOW UP/);
+  assert.equal(needsYou([{...reply, last_contact_at:null}], [], [], now, day)[0].stamp, "REPLY");
+  const deadline = { ...reply, next_deadline:day+"T16:00:00Z" };
+  assert.deepEqual(dueWithin([deadline], now).map(item => item.kind), ["deadline"]);
+});

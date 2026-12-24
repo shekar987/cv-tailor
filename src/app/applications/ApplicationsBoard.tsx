@@ -2708,7 +2708,7 @@ export default function ApplicationsBoard() {
     const server = serverCounts?.daily ?? null;
     if (!fullLoaded) return server;
     const fromRows = dailyTargets(
-      rows.map((r) => ({ status: r.status, source: r.source, date_applied: r.date_applied ?? null, followup_date: r.followup_date, notes: r.notes_preview ?? null })),
+      rows.map((r) => ({ status: r.status, source: r.source, last_contact_from: r.last_contact_from, date_applied: r.date_applied ?? null, followup_date: r.followup_date, notes: r.notes_preview ?? null })),
       todayKey
     );
     return {

@@ -1,5 +1,5 @@
 import type { PlanEvent } from "./plan.ts";
-import { isReplyOwed, type ContactFields } from "./tracker.ts";
+import { type ContactFields } from "./tracker.ts";
 import { isFollowupDueToday } from "./followupsDue.ts";
 import { isClosed } from "./closing.ts";
 import type { DueItem } from "./deadlines.ts";
@@ -39,7 +39,7 @@ export function needsYou(rows: readonly Row[], radar: readonly DueItem[], upcomi
     const timed = date.length > 10;
     const future = timed ? at >= now : date >= ukToday;
     if (stamp === "PREPARE" && future) booked.add(id);
-    if (stamp === "FOLLOW UP" && booked.has(id)) return;
+    if (stamp === "FOLLOW UP" && (booked.has(id) || row.last_contact_from === "them")) return;
     const urgent = future && at <= horizon && stamp !== "REPLY";
     if ((stamp === "PREPARE" || stamp === "DEADLINE") && !urgent) return;
     const older = stamp === "FOLLOW UP" && at < cutoff;
@@ -62,7 +62,7 @@ export function needsYou(rows: readonly Row[], radar: readonly DueItem[], upcomi
   }
   for (const row of rows) {
     if (isClosed(row)) continue;
-    if (isReplyOwed(row, now)) offer(row.id, row.last_contact_at, "REPLY");
+    if (row.last_contact_from === "them") offer(row.id, row.last_contact_at || today, "REPLY");
     if (isFollowupDueToday(row, today)) offer(row.id, row.followup_date, "FOLLOW UP");
   }
   for (const item of radar) {
