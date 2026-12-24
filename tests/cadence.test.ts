@@ -72,3 +72,46 @@ test("the candidate lists only return rows that pass the guard", () => {
   assert.deepEqual(closeNoResponseCandidates(rows, today).map((r) => r.id), ["ats-old"]);
   assert.deepEqual(archiveCandidates(rows, today).map((r) => r.id), ["ats-old"]);
 });
+
+test("due API authenticates and pages only eligible rows, counting beyond the first read", async () => {
+  const { mock } = await import("node:test");
+  let signedIn = false;
+  const rows = ["rejected", "interview", "assessment", "applied", ...Array(503).fill("applied")]
+    .map((status, id) => ({ id, status, last_contact_from: id === 3 ? "them" : null, followup_date: today }));
+  const supabase = { from(table: string) {
+    assert.equal(table, "applications");
+    const order: string[] = [];
+    let owner = "", cutoff = "";
+    return {
+      select() { return this; },
+      eq(key: string, value: string) { assert.equal(key, "user_id"); owner = value; return this; },
+      lte(key: string, value: string) { assert.equal(key, "followup_date"); cutoff = value; return this; },
+      order(key: string, options: {ascending:boolean}) { assert.ok(options.ascending); order.push(key); return this; },
+      range(a: number, b: number) {
+        assert.equal(owner, "viewer");
+        assert.equal(cutoff, today);
+        assert.deepEqual(order, ["followup_date", "id"]);
+        return { data: rows.slice(a, b + 1), error: null };
+      },
+    };
+  }};
+  const auth = mock.module(new URL("../src/lib/routeAuth.ts", import.meta.url).href, { namedExports: {
+    signedIn: async () => signedIn ? { userId: "viewer", supabase } : null,
+    unauthorized: () => new Response(null, { status: 401 }),
+  }});
+  try {
+    const { GET } = await import("../src/app/api/applications/followups-due/route.ts");
+    const get = (query: string) => GET(new Request("https://example.org/?date=" + query));
+    assert.equal((await get(today)).status, 401);
+    signedIn = true;
+    assert.equal((await get("2026-02-30")).status, 400);
+    const first = await (await get(today)).json();
+    assert.equal(first.total, 503);
+    assert.equal(first.applications.length, 200);
+    assert.equal(first.applications[0].id, 4);
+    const last = await (await get(today + "&offset=501&limit=800")).json();
+    assert.equal(last.limit, 500);
+    assert.equal(last.total, 503);
+    assert.deepEqual(last.applications, rows.slice(-2));
+  } finally { auth.restore(); }
+});
