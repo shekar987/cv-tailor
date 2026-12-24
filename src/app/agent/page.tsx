@@ -15,6 +15,7 @@ import { createClient } from "@/lib/supabase/client";
 import { ATS_LABELS, type Ats } from "@/lib/agent/ats";
 import { workerPresence } from "@/lib/agent/deviceStatus";
 import { formatDate } from "@/lib/formatDate";
+import FormReview from "./FormReview";
 import JobFeed, { type DailyJobs } from "./JobFeed";
 import { FieldsDrawer, type ObserverData } from "./FieldsDrawer";
 
@@ -471,7 +472,20 @@ export default function AgentPage() {
   const loading = jobs === null && !error;
   async function continueJob(row: Job, form: FormData) {
     const question = row.extension?.questions?.[0];
-    if (!row.extension?.manual) {
+    const review = row.extension?.review;
+    if (review && (review.open.length || review.optionalChoices?.length)) {
+      const values = review.open.map((_, i) =>
+        form.get(`choice-${i}`) === "skip" ? null : form.get(`answer-${i}`));
+      const res = await fetch("/api/agent/extension", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "review", jobId: row.id, questions: review.open, values, seenChoices: review.optionalChoices ?? [] }),
+      }).catch(() => null);
+      if (!res?.ok) {
+        setError("Could not save your choices. Check the form and try again.");
+        return;
+      }
+    } else if (!review && !row.extension?.manual) {
       const res = await fetch("/api/agent/extension", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -729,35 +743,39 @@ export default function AgentPage() {
                                   void continueJob(j, new FormData(e.currentTarget));
                                 }}
                               >
-                                <strong>Answer the first question to continue</strong>
-                                <ol>
-                                  {j.extension.questions?.map((q) => (
-                                    <li key={q}>{q}</li>
-                                  ))}
-                                </ol>
-                                {!j.extension.manual && (
-                                  <>
-                                    {j.extension.draft && (
-                                      <p>Draft from your CV and answers. Check it before approving.</p>
-                                    )}
-                                    <textarea
-                                      name="answer"
-                                      className="textInput"
-                                      aria-label="Answer the first question"
-                                      required
-                                      maxLength={4000}
-                                      defaultValue={j.extension.draft}
-                                    />
-                                    {diversity(j.extension.questions?.[0] ?? "") && (
-                                      <label>
-                                        <input type="checkbox" name="prefer" /> Default to “Prefer not to say” for
-                                        other diversity questions
-                                      </label>
-                                    )}
-                                  </>
-                                )}
+                                {j.extension.review ? <FormReview review={j.extension.review} draft={j.extension.draft} /> : <>
+                                  {!j.extension.manual && <strong>Answer the first question to continue</strong>}
+                                  <ol>
+                                    {j.extension.questions?.map((q) => (
+                                      <li key={q}>{q}</li>
+                                    ))}
+                                  </ol>
+                                  {!j.extension.manual && (
+                                    <>
+                                      {j.extension.draft && (
+                                        <p>Draft from your CV and answers. Check it before approving.</p>
+                                      )}
+                                      <textarea
+                                        name="answer"
+                                        className="textInput"
+                                        aria-label="Answer the first question"
+                                        required
+                                        maxLength={4000}
+                                        defaultValue={j.extension.draft}
+                                      />
+                                      {diversity(j.extension.questions?.[0] ?? "") && (
+                                        <label>
+                                          <input type="checkbox" name="prefer" /> Default to “Prefer not to say” for
+                                          other diversity questions
+                                        </label>
+                                      )}
+                                    </>
+                                  )}
+                                </>}
                                 <Button type="submit" disabled={!extConnected || policy.blocked || applying || preparing}>
-                                  {j.extension.manual
+                                  {j.extension.review
+                                    ? (j.extension.review.open.length ? "Save and check the form" : "Check the form again")
+                                    : j.extension.manual
                                     ? "Continue after checking the tab"
                                     : "Approve, save and continue"}
                                 </Button>

@@ -106,10 +106,10 @@ async function run(job: JobApplyRequest, cred: ExtCredential): Promise<ApplyStat
       await chrome.tabs.update(tabId, { url: destination });
     }
   }
-  if (!tabId) return needs("Open the job tab and check the form");
+  if (!tabId) return needs("Check this form yourself");
   await chrome.storage.session.set({ [tabKey]: tabId });
   const frameId = await selectForm(tabId, jobUrl);
-  if (frameId === undefined) return needs("Open the application form or sign in on the job tab");
+  if (frameId === undefined) return needs("Check this form yourself");
   await chrome.scripting.executeScript({
     target: { tabId, frameIds: [frameId] },
     files: ["content-board.js"],
@@ -129,7 +129,7 @@ async function run(job: JobApplyRequest, cred: ExtCredential): Promise<ApplyStat
   }
   const send = (type: string) => chrome.tabs.sendMessage(tabId, { type, job }, { frameId });
   const filled = await send("JH_FILL");
-  if (!filled?.questions) return needs("Check the form in the job tab");
+  if (!filled?.questions) return needs("Check this form yourself");
   if (filled.questions.length) return { ...filled, jobId, status: "needs_you" };
   if (await evidence(tabId, frameId, jobUrl)) return needs("A confirmation already exists. Check the job tab");
   const active = await (await request(cred, jobId, "active")).json();
@@ -174,7 +174,7 @@ async function apply(job: JobApplyRequest, origin: string) {
         jobId: job.jobId,
         status: "needs_you",
         manual: true,
-        questions: ["Check the job tab and connection"],
+        questions: ["Check this form yourself"],
       }),
     );
     await report(cred, result);

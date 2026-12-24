@@ -2,7 +2,8 @@ import { boardOf } from "../../src/lib/agent/oneClick.ts";
 import { checkAvailability, mapLabelToFieldKey, draftFreeTextAnswer } from "./lib/promptApi.ts";
 import { buildAnswerMap } from "./lib/answerBank.ts";
 import { matchFieldLabel } from "./lib/fieldMatcher.ts";
-import { answer, choice, manual, normal, sensitive } from "./lib/questions.ts";
+import { answer, choice, manual, normal, roleChoice, sensitive } from "./lib/questions.ts";
+import { reviewFields } from "./lib/formReview.ts";
 import type { JobApplyRequest } from "./lib/types.ts";
 
 type Control = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
@@ -53,24 +54,23 @@ function field(el: Control, all: Control[]) {
   const radio = el.type === "radio";
   const group = radio && el.name ? all.filter((x) => x.type === "radio" && x.name === el.name) : [el];
   const parent = el.closest("fieldset,[role=radiogroup],.field,.application-question,.question");
+  const groupLabel = text(parent?.querySelector("legend,.label,[data-label]")) || parent?.getAttribute("aria-label");
   const raw =
     (radio &&
-      (text(parent?.querySelector("legend,.label,[data-label]")) ||
-        parent?.getAttribute("aria-label") ||
-        el.name)) ||
+      (groupLabel || el.name)) ||
     labelOf(el);
-  const label =
-    raw
-      .replace(/\s*\*\s*$/, "")
-      .slice(0, 500)
-      .trim() || "Unnamed field";
+  const label = raw.replace(/\s*\*\s*$/, "").trim() || "Unnamed field";
   const required =
     group.some((x) => x.required || x.getAttribute("aria-required") === "true") ||
     /\*|\(required\)/i.test(raw) ||
     !!parent?.matches(".required,[aria-required=true]");
   const tick = radio || el.type === "checkbox";
-  const empty = tick ? !group.some((x) => (x as HTMLInputElement).checked) : !el.value.trim();
-  return { label, group, required, empty, tick };
+  const empty = tick ? !group.some((x) => (x as HTMLInputElement).checked) : !el.value.trim() ||
+    (el instanceof HTMLSelectElement && /^(select|choose|please select)\b/i.test(el.selectedOptions[0]?.text ?? ""));
+  const selection = tick || el instanceof HTMLSelectElement || el.getAttribute("role") === "combobox";
+  const context = [label, groupLabel, el.name, el.id].join(" ").replace(/[_-]/g, " ");
+  const handsOff = manual(label) || (selection && (roleChoice(context) || manual(context) || /\b(allow|data protection|personal data|marketing|mailing list)\b/i.test(context)));
+  return { label, group, required, empty, handsOff, selection };
 }
 function setValue(el: Control, value: string) {
   const proto =
@@ -84,24 +84,19 @@ function setValue(el: Control, value: string) {
   el.dispatchEvent(new Event("change", { bubbles: true }));
   el.blur();
 }
+const unreadable = "Check this form yourself";
 function review(root: Element, job: JobApplyRequest) {
-  const missing: string[] = [];
   const all = controls(root);
-  for (const el of all) {
-    const { label, required, empty, group } = field(el, all);
-    if (group[0] !== el) continue;
-    const explicitNo =
-      el.type === "checkbox" && !required && normal(answer(label, job.answers, job.facts) ?? "") === "no";
-    if (
-      (empty &&
-        (required ||
-          ((sensitive(label) || el instanceof HTMLTextAreaElement || /\?$/.test(label)) &&
-            !manual(label) &&
-            !explicitNo))) ||
-      !el.validity.valid
-    )
-      missing.push(label);
-  }
+  const groups = reviewFields(all.flatMap(el => {
+    const { label, required, empty, group, handsOff, selection } = field(el, all);
+    if (group[0] !== el) return [];
+    const explicitNo = el.type === "checkbox" && !required && !handsOff &&
+      normal(answer(label, job.answers, job.facts) ?? "") === "no";
+    return [{ label, type: selection ? "select" : el.type, required, manualChoice: handsOff,
+      empty: empty && !explicitNo, invalid: !empty && !el.validity.valid }];
+  }), job.decisions, job.seenChoices);
+  if (!groups || root === document.body) return null;
+  const missing = groups.choices;
   for (const el of root.querySelectorAll("[aria-required=true]:not(input,textarea,select)")) {
     if (
       !el.querySelector("input:checked,[aria-checked=true],[aria-selected=true]") &&
@@ -111,18 +106,26 @@ function review(root: Element, job: JobApplyRequest) {
   }
   const block = wall();
   if (block) missing.unshift(block);
-  return [...new Set(missing)];
+  const skipped = groups.open.filter(q => job.decisions?.some(d => d.question === q && d.value === null));
+  return { ...groups, choices: [...new Set(missing)], skipped };
 }
 
 async function fill(job: JobApplyRequest) {
   const root = application();
-  if (wall()) return { questions: [wall()], manual: true };
+  const block = wall();
+  if (root === document.body || !controls(root).length || block)
+    return { questions: block ? [unreadable, block] : [unreadable], manual: true };
   const map = buildAnswerMap(job.profile);
   const all = controls(root);
   const failed: string[] = [];
   for (const el of all) {
-    const { label, group, empty } = field(el, all);
-    if (group[0] !== el || !empty || manual(label)) continue;
+    const { label, group, empty, handsOff, selection } = field(el, all);
+    if (group[0] !== el || !empty || handsOff) continue;
+    const decision = job.decisions?.find(d => d.question === label);
+    if (!selection && decision && ["textarea", "text", "search"].includes(el.type)) {
+      if (decision.value !== null) setValue(el, decision.value);
+      continue;
+    }
     const provider = boardOf(location.href);
     const hint = (el.getAttribute("data-ui") || el.name || el.id).replace(/_systemfield_|_/g, " ");
     const leverLetter =
@@ -179,9 +182,12 @@ async function fill(job: JobApplyRequest) {
     } else setValue(el, value);
   }
   await wait(350);
-  const questions = [...new Set([...failed, ...review(application(), job)])];
+  const groups = application() === root ? review(root, job) : null;
+  if (!groups) return { questions: [unreadable], manual: true };
+  groups.choices = [...new Set([...failed, ...groups.choices])];
+  const questions = [...groups.open, ...groups.choices];
   const first = questions[0];
-  const isManual = failed.length > 0 || !!(first && (manual(first) || wall()));
+  const isManual = !groups.open.length || groups.skipped.includes(first);
   let draft: string | null = null;
   if (first && !isManual && !sensitive(first) && (await checkAvailability()) === "available") {
     const mapped = await mapLabelToFieldKey(first, Object.keys(map));
@@ -194,7 +200,7 @@ async function fill(job: JobApplyRequest) {
           ...job.cvLines,
         ]);
   }
-  return { questions, manual: isManual, draft: draft || undefined };
+  return { questions, review: groups, manual: isManual, draft: draft || undefined };
 }
 
 async function upload(el: HTMLInputElement, job: JobApplyRequest, letter: boolean) {
@@ -222,12 +228,17 @@ if (!context.jhInstalled) {
   chrome.runtime.onMessage.addListener((msg, sender, send) => {
     if (sender.id !== chrome.runtime.id) return false;
     if (msg.type === "JH_FILL") {
-      fill(msg.job).then(send, () => send({ questions: ["Check the form in the job tab"], manual: true }));
+      fill(msg.job).then(send, () => send({ questions: [unreadable], manual: true }));
       return true;
     }
     if (msg.type === "JH_CLICK") {
       const root = application();
-      const questions = review(root, msg.job);
+      const groups = review(root, msg.job);
+      if (!groups) {
+        send({ questions: [unreadable], manual: true });
+        return false;
+      }
+      const questions = [...groups.open, ...groups.choices];
       const btn = [...root.querySelectorAll<HTMLElement>("button,input[type=submit]")].find(
         (b) =>
           !b.matches(":disabled,[aria-disabled=true]") &&
@@ -237,7 +248,8 @@ if (!context.jhInstalled) {
           ),
       );
       if (questions.length || !btn || root === document.body)
-        send({ questions: questions.length ? questions : ["Check Submit in the job tab"], manual: true });
+        send(questions.length ? { questions, review: groups, manual: true }
+          : { questions: ["Check Submit in the job tab"], manual: true });
       else {
         send({ clicked: true });
         btn.click();
