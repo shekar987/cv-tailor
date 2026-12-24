@@ -119,7 +119,7 @@ import {
 // The ten questions the Eligibility card asks. Counted for the section's
 // summary line so an unanswered profile is visible without opening it —
 // collapsing a section must never hide that something still needs doing.
-const ELIGIBILITY_QUESTIONS = 12;
+const ELIGIBILITY_QUESTIONS = 13;
 // How Customize names each right-to-work reading in the disagreement warning.
 const RTW_LABELS: Record<RtwStatus, string> = {
   full: "a permanent right to work",
@@ -141,6 +141,7 @@ function eligibilityAnswered(e: Eligibility): number {
   if (e.licences.length > 0) n++;
   if (e.employmentTypes.length > 0) n++;
   if (e.availability.status !== "unknown") n++;
+  if (e.salaryExpectation?.trim()) n++;
   if (e.canWorkFullTime !== "unknown") n++;
   return n;
 }
@@ -1477,6 +1478,15 @@ export default function CustomizePage() {
                     <option value="yes">Yes</option>
                     <option value="no">No</option>
                   </select>
+                </label>
+                <label>
+                  Salary expectation (optional)
+                  <input className="textInput" type="text" maxLength={200}
+                    placeholder="GBP 35,000 to 40,000" value={eligibility.salaryExpectation ?? ""}
+                    onChange={event => {
+                      const salaryExpectation = event.target.value;
+                      updateElig(x => ({ ...x, salaryExpectation }));
+                    }} />
                 </label>
                 <label>
                   Security clearance held
