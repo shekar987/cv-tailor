@@ -201,8 +201,8 @@ export function isLiveCompanyApplication(status: unknown): boolean {
   return !!s && LIVE_COMPANY_STATUSES.has(s);
 }
 
-export function isFollowupDue(row: { followup_date: string | null; status: string }, today: string): boolean {
-  return !!row.followup_date && row.followup_date <= today && LIVE_STATUSES.has(normalizeStatus(row.status) ?? "");
+export function isFollowupDue(row: { last_contact_from?: string | null; followup_date: string | null; status: string }, today: string): boolean {
+  return row.last_contact_from !== "them" && !!row.followup_date && row.followup_date <= today && LIVE_STATUSES.has(normalizeStatus(row.status) ?? "");
 }
 
 // "Follow-ups due" on /applications counts this week's (6 Nov 2026, Chunk 19):
@@ -214,7 +214,8 @@ export function weekOf(today: string): { from: string; to: string } {
   const from = mondayOf(today);
   return { from, to: addDays(from, 6) };
 }
-export function isFollowupDueThisWeek(row: { followup_date: string | null | undefined; status: unknown }, today: string): boolean {
+export function isFollowupDueThisWeek(row: { last_contact_from?: string | null; followup_date: string | null | undefined; status: unknown }, today: string): boolean {
+  if (row.last_contact_from === "them") return false;
   const date = row.followup_date;
   if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
   if (!LIVE_STATUSES.has(normalizeStatus(row.status) ?? "")) return false;

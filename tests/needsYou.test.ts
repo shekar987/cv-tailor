@@ -111,3 +111,56 @@ test("a distant booking protects a reminder even beyond the panel, a cancelled o
   assert.deepEqual(needsYou([row],[],[],now,day,[event]),[]);
   assert.equal(needsYou([row],[],[],now,day,[{...event,status:"cancelled"}])[0].stamp,"FOLLOW UP");
 });
+
+test("a fresh reply stops reminders on Applications and Today without hiding a deadline", async () => {
+  const { dueWithin } = await import("../src/lib/deadlines.ts");
+  const { onToday } = await import("../src/lib/agent/outcomes.ts");
+  const { isFollowupDueToday } = await import("../src/lib/followupsDue.ts");
+  const { isFollowupDueThisWeek } = await import("../src/lib/tracker.ts");
+  const reply = { ...row, date_applied:"2026-12-10", last_contact_from:"them", last_contact_at:day+"T11:58:00Z" };
+  assert.equal(onToday(reply, day), false);
+  assert.equal(isFollowupDueToday(reply, day), false);
+  assert.equal(isFollowupDueThisWeek(reply, day), false);
+  assert.deepEqual(dueWithin([reply], now), []);
+  const stale = dueWithin([row], now);
+  const items = needsYou([reply], stale, [], now, day);
+  const html = renderToStaticMarkup(createElement(NeedsYou,{items,onOpen(){}}));
+  assert.match(html, /Replied: your move/);
+  assert.doesNotMatch(html, /FOLLOW UP/);
+  assert.equal(needsYou([{...reply, last_contact_at:null}], [], [], now, day)[0].stamp, "REPLY");
+  const deadline = { ...reply, next_deadline:day+"T16:00:00Z" };
+  assert.deepEqual(dueWithin([deadline], now).map(item => item.kind), ["deadline"]);
+});
+
+test("the follow-up button shows Open and names the job for screen readers", () => {
+  const html = renderToStaticMarkup(createElement(NeedsYou, {items:collect([row]),onOpen(){}}));
+  assert.match(html, /<button[^>]*aria-label="Open Oak — Engineer">Open<\/button>/);
+});
+
+test("the tools at the foot of Applications have a specific name", async () => {
+  const {default: Tools} = await import("../src/app/applications/ApplicationTools.tsx");
+  const html = renderToStaticMarkup(createElement(Tools, {children:"Tools"}));
+  assert.match(html, /<summary>Outcomes, wins and closed jobs<\/summary>/);
+});
+
+test("the All tab and tracked summary use the count-only result even on a partial page", async () => {
+  const {default: List} = await import("../src/app/applications/AllApplications.tsx");
+  const html = renderToStaticMarkup(createElement(List, {total:2468,open:false,toggle(){},children:"Page"}));
+  assert.match(html,/All applications · 2468/);
+  const board = readFileSync(new URL("../src/app/applications/ApplicationsBoard.tsx",import.meta.url),"utf8");
+  assert.ok(board.includes("const trackedTotal = applicationTotal ?? serverCounts?.total ?? rows.length"));
+  assert.ok(board.includes("total={trackedTotal}") && board.includes("{fmt(trackedTotal)}</strong> tracked"));
+  const api = readFileSync(new URL("../src/app/api/applications/route.ts",import.meta.url),"utf8");
+  assert.ok(api.includes('select("id", { count: "exact", head: true }).eq("user_id", userId)'));
+});
+
+test("overdue reminders use skip grey and the orange window ends at exactly 48 hours", () => {
+  const jobs = [-1, 0, 48, 49].map(h => ({ ...row, id:String(h), followup_date:null }));
+  const events: PlanEvent[] = jobs.map(({id}) => ({id,application_id:id,kind:"follow_up",
+    title:"Contact",status:"scheduled",due_at:new Date(now+Number(id)*3600000).toISOString()}));
+  const items = needsYou(jobs, dueWithin(jobs,now,72,"Europe/London",events), [], now, day, events);
+  assert.deepEqual(Object.fromEntries(items.map(item => [item.id,item.urgent])),{"-1":false,0:true,48:true,49:false});
+  const css = readFileSync(new URL("../src/app/applications/applications.css",import.meta.url),"utf8");
+  assert.match(css,/\.need b \{\s*color: #6B655B/);
+  assert.match(css,/\.need b\[data-urgent="true"\] \{ color: var\(--jh-stamp-text\)/);
+});

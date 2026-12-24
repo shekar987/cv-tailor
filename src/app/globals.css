@@ -2651,7 +2651,7 @@ button.claimChip:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 .formAnswers__list { list-style: none; margin: 0 0 var(--space-4); padding: 0; }
 .formAnswers__item { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr) auto; align-items: baseline; gap: var(--space-3); padding: var(--space-2) 0; border-bottom: 1px solid var(--border); }
 .formAnswers__q { color: var(--muted); }
-.formAnswers__a { color: var(--text); }
+.formAnswers__a { color: var(--text); overflow-wrap: anywhere; }
 .formAnswers__a--unset { color: var(--text-subtle); }
 .formAnswers__ask { display: flex; flex-direction: column; gap: var(--space-1); color: var(--muted); }
 .formAnswers__match { margin-top: var(--space-2); }

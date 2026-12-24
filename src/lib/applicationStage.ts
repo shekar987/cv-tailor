@@ -265,7 +265,7 @@ export function primaryAction(stage: StageKey): PrimaryAction | null {
 
 // ── The attention strip ─────────────────────────────────────────────────────
 
-type AttentionRow = RowFlagFields & { id: string; followup_date: string | null; notes_not_submitted?: boolean };
+type AttentionRow = RowFlagFields & { last_contact_from?: string | null; id: string; followup_date: string | null; notes_not_submitted?: boolean };
 
 export function isStatusToFix(row: Pick<AttentionRow, "status" | "notes_not_submitted">): boolean {
   return normalizeStatus(row.status) === "applied" && row.notes_not_submitted === true;
@@ -310,7 +310,7 @@ export function attentionCounts(
     dueSoon,
     dueSoonRows: new Set(soon.map((e) => e.application_id)).size,
     // This week's (lib/tracker isFollowupDueThisWeek), never every date that has passed.
-    followups: rows.filter((r) => isFollowupDueThisWeek({ followup_date: r.followup_date, status: r.status }, today)).length,
+    followups: rows.filter((r) => isFollowupDueThisWeek(r, today)).length,
     statusToFix,
     attachmentsToFix,
     dataToFix: rows.filter(isDataToFix).length,

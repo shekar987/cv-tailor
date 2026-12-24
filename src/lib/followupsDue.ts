@@ -29,12 +29,12 @@ export function hasPendingEnding(pending: unknown): boolean {
   return !!p && isEnding(p.outcome);
 }
 
-export type DueRow = { followup_date: string | null | undefined; status: unknown; pending_outcome?: unknown };
+export type DueRow = { last_contact_from?: string | null; followup_date: string | null | undefined; status: unknown; pending_outcome?: unknown };
 
 /** Is this row's follow-up due today (today or earlier)? `today` is YYYY-MM-DD. */
 export function isFollowupDueToday(row: DueRow, today: string): boolean {
   if (!row.followup_date || !/^\d{4}-\d{2}-\d{2}$/.test(row.followup_date)) return false;
-  if (!isFollowupDue({ followup_date: row.followup_date, status: String(row.status ?? "") }, today)) return false;
+  if (!isFollowupDue({ last_contact_from: row.last_contact_from, followup_date: row.followup_date, status: String(row.status ?? "") }, today)) return false;
   return !hasPendingEnding(row.pending_outcome);
 }
 

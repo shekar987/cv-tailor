@@ -65,7 +65,7 @@ type DailyRow = {
   source?: string | null;
   date_applied?: string | null;
   notes?: string | null;
-  followup_date?: string | null;
+  last_contact_from?: string | null; followup_date?: string | null;
   pending_outcome?: unknown;
 };
 
@@ -132,7 +132,7 @@ export function dailyTargets(rows: readonly DailyRow[], today: string, outreach:
     unconfirmed_open: unconfirmedOpen,
     cold_emails_today: cold,
     cold_emails_target: DAILY_TARGETS.coldEmails,
-    followups_due: followupsDueToday(rows.map((r) => ({ followup_date: r.followup_date ?? null, status: r.status, pending_outcome: r.pending_outcome })), today).total,
+    followups_due: followupsDueToday(rows.map((r) => ({ last_contact_from: r.last_contact_from, followup_date: r.followup_date ?? null, status: r.status, pending_outcome: r.pending_outcome })), today).total,
     followups_sent_today: followupsSentToday(rows, today),
     linkedin_invites_today: outreach ? outreach.invites : null,
     linkedin_invites_target: DAILY_TARGETS.linkedinInvites,
@@ -147,15 +147,15 @@ export function dailyTargets(rows: readonly DailyRow[], today: string, outreach:
  * is moved when its event is logged, so there is no longer a second, event-derived tab.
  */
 export function trackerCounts(
-  rows: readonly { id: string; status: unknown; followup_date?: string | null; pending_outcome?: unknown; source?: string | null; date_applied?: string | null; notes?: string | null }[],
+  rows: readonly { id: string; status: unknown; last_contact_from?: string | null; followup_date?: string | null; pending_outcome?: unknown; source?: string | null; date_applied?: string | null; notes?: string | null }[],
   today: string,
   outreach: OutreachToday | null = null
 ): TrackerCounts {
   return {
     counts: tabCounts(rows),
     total: rows.length,
-    followups_due_this_week: followupsDueThisWeek(rows.map((r) => ({ followup_date: r.followup_date ?? null, status: r.status })), today),
-    followups_due_today: followupsDueToday(rows.map((r) => ({ followup_date: r.followup_date ?? null, status: r.status, pending_outcome: r.pending_outcome })), today),
+    followups_due_this_week: followupsDueThisWeek(rows.map((r) => ({ last_contact_from: r.last_contact_from, followup_date: r.followup_date ?? null, status: r.status })), today),
+    followups_due_today: followupsDueToday(rows.map((r) => ({ last_contact_from: r.last_contact_from, followup_date: r.followup_date ?? null, status: r.status, pending_outcome: r.pending_outcome })), today),
     week: weekOf(today),
     daily: dailyTargets(rows, today, outreach),
   };
