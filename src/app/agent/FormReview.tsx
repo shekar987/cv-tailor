@@ -27,7 +27,7 @@ export default function FormReview({review, draft}: {review: Review; draft?: str
     {!!review.choices.length && <>
       <strong>Choices and consent</strong>
       <p>Check these yourself in the job tab.</p>
-      <ul>{review.choices.map(label => <li key={label}>{label}</li>)}</ul>
+      <ul>{review.choices.map(label => <li key={label}>{label}{review.optionalChoices?.includes(label) && " (optional)"}</li>)}</ul>
     </>}
     <p>Nothing is sent unless Submit for real is on in the extension.</p>
   </>;

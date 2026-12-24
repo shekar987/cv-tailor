@@ -64,6 +64,7 @@ export interface JobApplyRequest {
   coverLetterText?: string;
   profile: Profile;
   resume?: boolean;
+  seenChoices?: string[];
   decisions?: import("./formReview.ts").ReviewDecision[];
 }
 

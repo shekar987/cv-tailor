@@ -94,7 +94,7 @@ function review(root: Element, job: JobApplyRequest) {
       normal(answer(label, job.answers, job.facts) ?? "") === "no";
     return [{ label, type: selection ? "select" : el.type, required, manualChoice: handsOff,
       empty: empty && !explicitNo, invalid: !empty && !el.validity.valid }];
-  }), job.decisions);
+  }), job.decisions, job.seenChoices);
   if (!groups || root === document.body) return null;
   const missing = groups.choices;
   for (const el of root.querySelectorAll("[aria-required=true]:not(input,textarea,select)")) {
@@ -107,7 +107,7 @@ function review(root: Element, job: JobApplyRequest) {
   const block = wall();
   if (block) missing.unshift(block);
   const skipped = groups.open.filter(q => job.decisions?.some(d => d.question === q && d.value === null));
-  return { open: groups.open, choices: [...new Set(missing)], skipped };
+  return { ...groups, choices: [...new Set(missing)], skipped };
 }
 
 async function fill(job: JobApplyRequest) {
@@ -248,7 +248,8 @@ if (!context.jhInstalled) {
           ),
       );
       if (questions.length || !btn || root === document.body)
-        send({ questions: questions.length ? questions : ["Check Submit in the job tab"], manual: true });
+        send(questions.length ? { questions, review: groups, manual: true }
+          : { questions: ["Check Submit in the job tab"], manual: true });
       else {
         send({ clicked: true });
         btn.click();

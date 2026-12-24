@@ -85,6 +85,7 @@ page.on("console", (m) => {
 });
 page.on("pageerror", (e) => console.error("page", e.message));
 let decisions = [];
+let seenChoices = [];
 let row,
   devices = [],
   answers = {},
@@ -118,7 +119,7 @@ const form = () => {
     <label>Preferred hours<select required id="hours"><option value="">Select</option><option>Full time</option></select></label>
     <fieldset><legend>Right to work in the UK?</legend><label><input name="rtw" required type="radio" value="Yes">Yes</label><label><input name="rtw" type="radio" value="No">No</label></fieldset>
     <label><input id="remote" type="checkbox" required>Remote available</label>
-    <label><input id="consent" type="checkbox" ${["proof", "uncertain"].includes(mode) ? "checked" : ""}>I consent to data processing</label>
+    <label><input id="consent" type="checkbox" ${mode === "question" ? "required" : ""} ${["proof", "uncertain"].includes(mode) ? "checked" : ""}>I consent to data processing</label>
     </form><script>
     document.addEventListener('change',e=>{if(e.target.type==='email')fetch('/change')});
     document.forms[0].onsubmit=e=>{e.preventDefault();fetch('/click');if('${mode}'==='proof')document.body.innerHTML='<h1>Thank you for applying!</h1>'};
@@ -189,12 +190,13 @@ try {
               letterName: "Alex_Letter.pdf",
               coverLetterText: "Dear Northstar team",
               cvLines: ["Built APIs in Python."],
-              answers, decisions,
+              answers, decisions, seenChoices,
             });
           case "claim":
             row.status = "processing";
             return json({ ok: true, url: row.job_url });
           case "review":
+            seenChoices.push(...body.seenChoices);
             decisions = body.questions.map((question, i) => ({question, value:body.values[i]}));
             return json({ ok: true });
           case "answer":
@@ -309,6 +311,7 @@ try {
       ["dry", "question", "proof", "uncertain", "frame", "review", "unreadable"];
     for (mode of cases) {
       decisions = [];
+      seenChoices = [];
       clicks = changes = 0;
       answers = {
         "which programme?": "Engineering",
@@ -366,6 +369,7 @@ try {
         const why = "Why do you want to join us?";
         assert.deepEqual(row.extension.questions, [why, "Which programme?", "I accept the privacy policy"]);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        await page.getByText("Which programme? (optional)", {exact:true}).waitFor();
         // A required question stays editable after an attempted skip.
         await tab.locator("#why").evaluate(box => { box.required = true; });
         await page.getByLabel("Skip", {exact:true}).check();
@@ -376,6 +380,9 @@ try {
         await reload();
         assert.equal(await page.getByLabel("Skip", {exact:true}).isChecked(), true);
         assert.equal(await tab.locator("#why").inputValue(), "");
+        assert.deepEqual(row.extension.questions, [why]);
+        // A board can promote a choice to required after it was acknowledged.
+        await tab.locator("#programme,#privacy").evaluateAll(boxes => boxes.forEach(box => {box.required=true;}));
         await page.getByLabel("Answer", {exact:true}).check();
         await page.getByLabel(why).fill("I enjoy building accessible tools.");
         await page.getByText("Save and check the form").click();
@@ -403,7 +410,7 @@ try {
         await page.getByText("Check the form again").waitFor();
         assert.equal(await frame.locator("#consent").isChecked(), false);
         assert.equal(clicks, 0);
-        await frame.locator("#consent").check();
+        if (mode === "question") await frame.locator("#consent").check();
         await page.getByText("Check the form again").click();
         await page.getByText("Filled, not sent", { exact:true }).first().waitFor();
       }
@@ -442,7 +449,7 @@ try {
             .evaluate((x) => x.files[0].name),
           cvName,
         );
-        assert.equal(await frame.locator("#consent").isChecked(), true);
+        assert.equal(await frame.locator("#consent").isChecked(), real || mode === "question");
         assert.equal(await frame.locator("#remote").isChecked(), true);
         assert.equal(await frame.locator("#hours").inputValue(), "Full time");
         assert.equal(await frame.locator("input[name=rtw]:checked").inputValue(), "Yes");

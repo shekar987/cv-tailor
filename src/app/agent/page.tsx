@@ -473,13 +473,13 @@ export default function AgentPage() {
   async function continueJob(row: Job, form: FormData) {
     const question = row.extension?.questions?.[0];
     const review = row.extension?.review;
-    if (review?.open.length) {
+    if (review && (review.open.length || review.optionalChoices?.length)) {
       const values = review.open.map((_, i) =>
         form.get(`choice-${i}`) === "skip" ? null : form.get(`answer-${i}`));
       const res = await fetch("/api/agent/extension", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ action: "review", jobId: row.id, questions: review.open, values }),
+        body: JSON.stringify({ action: "review", jobId: row.id, questions: review.open, values, seenChoices: review.optionalChoices ?? [] }),
       }).catch(() => null);
       if (!res?.ok) {
         setError("Could not save your choices. Check the form and try again.");

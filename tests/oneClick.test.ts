@@ -171,8 +171,8 @@ test("form review keeps exact open questions separate from choices and ignores a
   const consent = { label:"I accept the privacy policy", type:"checkbox", empty:true };
   const answered = {label:"What did you study?",type:"text",empty:false};
   const fields = [text, programme, consent, answered];
-  assert.deepEqual(reviewFields(fields), {open:[text.label],choices:[programme.label,consent.label]});
-  assert.deepEqual(reviewFields([{...text,empty:false},programme,consent]), {open:[],choices:[programme.label,consent.label]});
+  assert.deepEqual(reviewFields(fields), {open:[text.label],choices:[programme.label,consent.label], optionalChoices:[programme.label,consent.label]});
+  assert.deepEqual(reviewFields([{...text,empty:false},programme,consent]), {open:[],choices:[programme.label,consent.label], optionalChoices:[programme.label,consent.label]});
   assert.equal(reviewFields([]), null);
   assert.equal(reviewFields([{...text,label:"Unnamed field"}]), null);
 });
@@ -214,6 +214,7 @@ test("review saves only the signed-in user's current text questions against this
   const { mock } = await import("node:test");
   const { NextRequest } = await import("next/server.js");
   const open = ["Why us?", "Any comments?"];
+  let review = {open,choices:["Consent"],optionalChoices:[] as string[]};
   const saved: unknown[] = [];
   const db = { from(table: string) {
     const filter: Record<string,string> = {};
@@ -228,9 +229,9 @@ test("review saves only the signed-in user's current text questions against this
         }
         assert.equal(filter.job_id, "job");
         if (filter.step === "tailored_cv") return {data:{data:{cvPath:"file",cvFileName:"test.pdf"}}};
-        if (filter.step === "extension") return {data:{data:{status:"needs_you",review:{open,choices:["Consent"]}}}};
+        if (filter.step === "extension") return {data:{data:{status:"needs_you",review}}};
         assert.equal(filter.step, "form_review");
-        return {throwOnError:()=>({data:null})};
+        return {throwOnError:()=>({data:saved.at(-1) ?? null})};
       },
       insert(row: unknown) {
         assert.equal(table, "apply_events");
@@ -253,6 +254,21 @@ test("review saves only the signed-in user's current text questions against this
     assert.equal((await post(open)).status,200);
     assert.deepEqual(saved,[{job_id:"job",user_id:"viewer",step:"form_review",message:"Form choices saved",
       data:{decisions:[{question:open[0],value:"Close to home"},{question:open[1],value:null}]}}]);
+    review = {open:[],choices:["Marketing","Privacy"],optionalChoices:["Marketing"]};
+    const check = (seenChoices:string[]) => POST(new NextRequest(site+"/api/agent/extension", {
+      method:"POST", body:JSON.stringify({action:"review",jobId:"job",questions:[],values:[],seenChoices}),
+    }));
+    for (const label of ["Unknown", "Privacy", "marketing"]) assert.equal((await check([label])).status,400);
+    assert.equal(saved.length,1);
+    assert.equal((await check(["Marketing"])).status,200);
+    assert.deepEqual(saved[1],{job_id:"job",user_id:"viewer",step:"form_review",message:"Form choices saved",
+      data:{decisions:[{question:open[0],value:"Close to home"},{question:open[1],value:null}],seenChoices:["Marketing"]}});
+    review = {open:[],choices:["Preferred role"],optionalChoices:["Preferred role"]};
+    assert.equal((await check(["Marketing"])).status,400);
+    assert.equal((await check(["Preferred role"])).status,200);
+    assert.deepEqual(saved[2],{job_id:"job",user_id:"viewer",step:"form_review",message:"Form choices saved",
+      data:{decisions:[{question:open[0],value:"Close to home"},{question:open[1],value:null}],
+        seenChoices:["Marketing","Preferred role"]}});
   } finally { auth.restore(); }
 });
 
@@ -291,4 +307,31 @@ test("review explains the extension's real submission setting", async () => {
   const html = renderToStaticMarkup(createElement(FormReview, {review:{open:["Why us?"],choices:[]}}));
   assert.ok(html.includes("Nothing is sent unless Submit for real is on in the extension"));
   assert.ok(!html.includes("Nothing will be sent to the employer"));
+});
+
+test("optional choices are shown once per exact label and required choices always win", async () => {
+  const { reviewFields } = await import("../extension/src/lib/formReview.ts");
+  const marketing = {label:"I agree to receive marketing emails",type:"checkbox",empty:true};
+  const privacy = {label:"Privacy consent",type:"checkbox",required:true,empty:true};
+  const role = {label:"Preferred role",type:"select-one",empty:true};
+  const fields = [marketing,privacy,role];
+  assert.deepEqual(reviewFields(fields)?.optionalChoices,[marketing.label,role.label]);
+  const seen = [marketing.label,role.label];
+  assert.deepEqual(reviewFields(fields,[],seen)?.choices,[privacy.label]);
+  assert.deepEqual(reviewFields([marketing,role],[],seen)?.choices,[]);
+  assert.deepEqual(reviewFields([{...role,label:"Preferred roles"}],[],seen)?.choices,["Preferred roles"]);
+  assert.deepEqual(reviewFields([{...marketing,required:true}],[],seen)?.choices,[marketing.label]);
+  assert.deepEqual(reviewFields([privacy,{...privacy,required:false}])?.optionalChoices ?? [],[]);
+  assert.deepEqual(reviewFields([{...privacy,empty:false},{...privacy,required:false}])?.optionalChoices,[privacy.label]);
+});
+
+test("the review marks only optional choices", async () => {
+  const { createElement } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { default: FormReview } = await import("../src/app/agent/FormReview.tsx");
+  const html = renderToStaticMarkup(createElement(FormReview, {
+    review:{open:[],choices:["Marketing","Privacy"],optionalChoices:["Marketing"]},
+  }));
+  assert.match(html, /Marketing \(optional\)<\/li>/);
+  assert.match(html, /Privacy<\/li>/);
 });
