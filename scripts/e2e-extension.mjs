@@ -74,7 +74,7 @@ const hosts = {
   ashby: "jobs.ashbyhq.com",
   workable: "apply.workable.com",
 };
-const shots = process.argv[2] && resolve(process.argv[2]);
+const shots = process.argv[2] && !process.argv[2].startsWith("--") && resolve(process.argv[2]);
 const prefix = process.env.AUDIT_PREFIX || "aa9a";
 let paused = false;
 let feedReady = false;
@@ -84,6 +84,7 @@ page.on("console", (m) => {
   if (m.type() === "error") console.log(m.text().slice(0, 200));
 });
 page.on("pageerror", (e) => console.error("page", e.message));
+let decisions = [];
 let row,
   devices = [],
   answers = {},
@@ -102,6 +103,9 @@ const profile = {
 };
 const cvName = "Alex_Green_Northstar_CV.pdf";
 const form = () => {
+  if (mode === "unreadable") return '<form><input type="text"></form>';
+  if (mode === "review") return read("tests/fixtures/open-questions.html") +
+    "<script>document.forms[0].onsubmit=e=>{e.preventDefault();fetch('/click')}</script>";
   let fixture = read("tests/fixtures/" + board + "-form.html");
   if (mode === "question")
     fixture = fixture.replace(
@@ -114,7 +118,7 @@ const form = () => {
     <label>Preferred hours<select required id="hours"><option value="">Select</option><option>Full time</option></select></label>
     <fieldset><legend>Right to work in the UK?</legend><label><input name="rtw" required type="radio" value="Yes">Yes</label><label><input name="rtw" type="radio" value="No">No</label></fieldset>
     <label><input id="remote" type="checkbox" required>Remote available</label>
-    <label><input id="consent" type="checkbox">I consent to data processing</label>
+    <label><input id="consent" type="checkbox" ${["proof", "uncertain"].includes(mode) ? "checked" : ""}>I consent to data processing</label>
     </form><script>
     document.addEventListener('change',e=>{if(e.target.type==='email')fetch('/change')});
     document.forms[0].onsubmit=e=>{e.preventDefault();fetch('/click');if('${mode}'==='proof')document.body.innerHTML='<h1>Thank you for applying!</h1>'};
@@ -185,11 +189,14 @@ try {
               letterName: "Alex_Letter.pdf",
               coverLetterText: "Dear Northstar team",
               cvLines: ["Built APIs in Python."],
-              answers,
+              answers, decisions,
             });
           case "claim":
             row.status = "processing";
             return json({ ok: true, url: row.job_url });
+          case "review":
+            decisions = body.questions.map((question, i) => ({question, value:body.values[i]}));
+            return json({ ok: true });
           case "answer":
             answers[body.question.toLowerCase()] = body.value;
             return json({ ok: true });
@@ -296,12 +303,16 @@ try {
   assert.equal(row.status, "processing");
   await page.getByRole("button", { name: "I checked, retry" }).click();
   await page.locator("[data-status=queued]").waitFor();
-  for (board of Object.keys(hosts)) {
-    const cases = process.argv.includes("--screens") ? ["dry", "question"] :
-      ["dry", "question", "proof", "uncertain", "frame"];
+  const reviewOnly = process.argv.includes("--review-only");
+  for (board of reviewOnly ? ["greenhouse"] : Object.keys(hosts)) {
+    const cases = reviewOnly ? ["review", "unreadable"] : process.argv.includes("--screens") ? ["dry", "question"] :
+      ["dry", "question", "proof", "uncertain", "frame", "review", "unreadable"];
     for (mode of cases) {
+      decisions = [];
       clicks = changes = 0;
       answers = {
+        "which programme?": "Engineering",
+        "i accept the privacy policy": "Yes",
         "preferred hours": "Full time",
         "right to work in the uk?": "Yes",
         "remote available": "Yes",
@@ -340,14 +351,59 @@ try {
       await tab.waitForLoadState("domcontentloaded");
       await tab.waitForURL((url) => url.hostname === hosts[board]);
       assert.equal(await tab.locator("form,iframe").count(), 1);
+      if (mode === "unreadable") {
+        await page.getByText("Check this form yourself", {exact:true}).first().waitFor();
+        assert.equal(row.extension.status, "needs_you");
+        assert.equal(clicks, 0);
+        await tab.close();
+        console.log("PASS", board, mode);
+        continue;
+      }
+      if (mode === "review") {
+        await page.setViewportSize({width:375,height:900});
+        await page.getByText("Questions only you can answer").waitFor();
+        await page.getByText("Choices and consent").waitFor();
+        const why = "Why do you want to join us?";
+        assert.deepEqual(row.extension.questions, [why, "Which programme?", "I accept the privacy policy"]);
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        await page.getByLabel("Skip", {exact:true}).check();
+        const reported = browser.waitForEvent("response", res => res.url().endsWith("/api/agent/extension") &&
+          res.request().postDataJSON()?.action === "report");
+        await page.getByText("Save and check the form").click();
+        await reported;
+        await reload();
+        assert.equal(await page.getByLabel("Skip", {exact:true}).isChecked(), true);
+        assert.equal(await tab.locator("#why").inputValue(), "");
+        await page.getByLabel("Answer", {exact:true}).check();
+        await page.getByLabel(why).fill("I enjoy building accessible tools.");
+        await page.getByText("Save and check the form").click();
+        await page.getByText("Check the form again").waitFor();
+        assert.equal(await tab.locator("#why").inputValue(), "I enjoy building accessible tools.");
+        assert.deepEqual(row.extension.questions, ["Which programme?", "I accept the privacy policy"]);
+        assert.equal(await tab.locator("#programme").inputValue(), "");
+        assert.equal(await tab.locator("#privacy").isChecked(), false);
+        assert.equal(clicks, 0);
+        await tab.close();
+        console.log("PASS", board, mode);
+        continue;
+      }
       if (mode === "question") {
-        const input = page.locator('textarea[name="answer"]');
+        const input = page.locator('textarea[name="answer-0"]');
         await input.waitFor();
         assert.equal(clicks, 0);
         await screenshot(board + "-question");
         await input.fill("Leeds");
-        await page.getByText("Approve, save and continue").click();
+        await page.getByText("Save and check the form").click();
         await input.waitFor({ state: "detached" });
+      }
+      if (!real) {
+        const frame = mode === "frame" ? tab.frames()[1] : tab.mainFrame();
+        await page.getByText("Check the form again").waitFor();
+        assert.equal(await frame.locator("#consent").isChecked(), false);
+        assert.equal(clicks, 0);
+        await frame.locator("#consent").check();
+        await page.getByText("Check the form again").click();
+        await page.getByText("Filled, not sent", { exact:true }).first().waitFor();
       }
       await page.locator("[data-job-row]:not([data-status=queued]):not([data-status=processing])").waitFor();
       const expected = real ? (mode === "proof" ? "submitted" : "check_needed") : "filled_dry_run";
@@ -384,7 +440,7 @@ try {
             .evaluate((x) => x.files[0].name),
           cvName,
         );
-        assert.equal(await frame.locator("#consent").isChecked(), false);
+        assert.equal(await frame.locator("#consent").isChecked(), true);
         assert.equal(await frame.locator("#remote").isChecked(), true);
         assert.equal(await frame.locator("#hours").inputValue(), "Full time");
         assert.equal(await frame.locator("input[name=rtw]:checked").inputValue(), "Yes");

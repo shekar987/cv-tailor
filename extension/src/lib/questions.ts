@@ -2,8 +2,13 @@ import { matchSensitiveQuestion } from "../../../src/lib/agent/guardrails.ts";
 import { answerFor, type AnswerFacts } from "../../../src/lib/answerBank.ts";
 
 export const normal = (s: string) => s.replace(/\*/g, "").replace(/\s+/g, " ").trim().toLowerCase();
+export function roleChoice(label: string) {
+  return /\b(programmes?|programs?|roles?|positions?|vacancies|vacancy|streams?|tracks?)\b/i.test(label);
+}
 export function manual(label: string) {
-  return /\b(consent|agree|agreeing|accept|declare|declaration|certif\w*|attest|confirm|acknowledge|authorise|authorize|privacy|gdpr|terms|opt.in|subscribe|permission|truthful|accurate|understand|read and|policy)\b/i.test(
+  if (roleChoice(label) &&
+      !/^(why|explain|describe|tell us|how|what (?:appeals|attracts|interests|motivates|makes|would))\b/i.test(label.trim())) return true;
+  return /\b(consent|agree|agreeing|accept|opt[ -]?in|declare|declaration|certif\w*|attest|confirm|acknowledge|authorise|authorize|privacy|gdpr|terms|subscribe|permission|truthful|accurate|understand|read and|policy)\b/i.test(
     label,
   );
 }

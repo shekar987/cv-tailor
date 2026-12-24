@@ -64,12 +64,14 @@ export interface JobApplyRequest {
   coverLetterText?: string;
   profile: Profile;
   resume?: boolean;
+  decisions?: import("./formReview.ts").ReviewDecision[];
 }
 
 export interface ApplyStatus {
   jobId: string;
   status: "filling" | "needs_you" | "filled_dry_run" | "check_needed" | "submitted" | "skipped";
   questions?: string[];
+  review?: import("./formReview.ts").FormReview;
   manual?: boolean;
   draft?: string;
   pauseReason?: PauseReason;

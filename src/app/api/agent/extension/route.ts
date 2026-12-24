@@ -4,6 +4,7 @@ import { normalizeProfile } from "@/lib/profile";
 import { normalizeEligibility } from "@/lib/knockouts";
 import { SENT_CV_BUCKET } from "@/lib/sentCv";
 import { extractPdfText } from "@/lib/pdfTextCheck";
+import { decisionsFor, type ReviewDecision } from "../../../../../extension/src/lib/formReview";
 import { manual, normal, diversity } from "../../../../../extension/src/lib/questions";
 import { safeDraft } from "@/lib/agent/draftCheck";
 import { createHash } from "node:crypto";
@@ -46,6 +47,25 @@ export async function POST(req: NextRequest) {
     if (!path?.startsWith(userId + "/" + jobId + "/") || path.includes("..")) return null;
     return (await db.storage.from(SENT_CV_BUCKET).download(path)).data;
   };
+  const savedReview = async (): Promise<ReviewDecision[]> => {
+    const { data } = await events().eq("step", "form_review").limit(1).maybeSingle().throwOnError();
+    return data?.data?.decisions ?? [];
+  };
+  if (action === "review") {
+    const { data: last } = await events().eq("step", "extension").limit(1).maybeSingle();
+    const open = last?.data?.review?.open;
+    if (job.status !== "needs_human" || last?.data?.status !== "needs_you" || !Array.isArray(open) ||
+        !open.length || JSON.stringify(body.questions) !== JSON.stringify(open)) return invalidBody();
+    const choices = decisionsFor(open, body.values);
+    if (!choices) return invalidBody();
+    const previous = await savedReview();
+    const decisions = [...previous.filter(d => !open.includes(d.question)), ...choices];
+    await db.from("apply_events").insert({
+      job_id: jobId, user_id: userId, step: "form_review",
+      message: "Form choices saved", data: { decisions },
+    }).throwOnError();
+    return reply({ ok: true });
+  }
   if (action === "answer") {
     const { data: last } = await events().eq("step", "extension").limit(1).maybeSingle();
     const question = last?.data?.questions?.[0];
@@ -54,6 +74,7 @@ export async function POST(req: NextRequest) {
       last?.data?.status !== "needs_you" ||
       !question ||
       question !== body.question ||
+      last.data.review ||
       last.data.manual ||
       manual(question) ||
       typeof body.value !== "string" ||
@@ -225,7 +246,7 @@ export async function POST(req: NextRequest) {
   }
   if (action !== "prepare" || !["queued", "needs_human"].includes(job.status))
     return conflict("This job is not ready.");
-  const [profile, settings, master, saved, letter] = await Promise.all([
+  const [profile, settings, master, saved, letter, decisions] = await Promise.all([
     db.from("cv_profiles").select("data").eq("user_id", userId).maybeSingle(),
     db.from("user_settings").select("eligibility,claims").eq("user_id", userId).maybeSingle(),
     db.from("master_cvs").select("text").eq("user_id", userId).maybeSingle(),
@@ -237,6 +258,7 @@ export async function POST(req: NextRequest) {
       .order("ts", { ascending: false })
       .limit(500),
     download(cv.letterPath),
+    savedReview(),
   ]);
   const p = normalizeProfile(profile.data?.data);
   if (!p?.name || settings.error || saved.error || master.error)
@@ -259,6 +281,7 @@ export async function POST(req: NextRequest) {
         website: p.website,
       },
       answers,
+      decisions,
       facts: normalizeEligibility(settings.data?.eligibility),
       cvLines: (master.data?.text ?? "").split("\n").filter(Boolean),
       cvName: cv.cvFileName,

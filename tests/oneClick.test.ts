@@ -163,3 +163,95 @@ test("one ready queue, prominent answers and PC controls under More and Advanced
   assert.match(page, /agentQuestions/);
   assert.ok(page.indexOf("data-queue-table") < page.indexOf("data-queue-form"));
 });
+
+test("form review keeps exact open questions separate from choices and ignores answered fields", async () => {
+  const { reviewFields } = await import("../extension/src/lib/formReview.ts");
+  const text = { label:"Why do you want to join us?", type:"textarea", empty:true };
+  const programme = { label:"Which programme?", type:"select-one", empty:true };
+  const consent = { label:"I accept the privacy policy", type:"checkbox", empty:true };
+  const answered = {label:"What did you study?",type:"text",empty:false};
+  const fields = [text, programme, consent, answered];
+  assert.deepEqual(reviewFields(fields), {open:[text.label],choices:[programme.label,consent.label]});
+  assert.deepEqual(reviewFields([{...text,empty:false},programme,consent]), {open:[],choices:[programme.label,consent.label]});
+  assert.equal(reviewFields([]), null);
+  assert.equal(reviewFields([{...text,label:"Unnamed field"}]), null);
+});
+
+test("even saved answers cannot tick consent or select a role or programme", async () => {
+  const { answer } = await import("../extension/src/lib/questions.ts");
+  for (const label of ["Which programme?", "Preferred role", "Choose a position", "Privacy consent"]) {
+    assert.equal(answer(label, {[label.toLowerCase()]:"Yes"}), null);
+  }
+});
+
+test("only offered text questions can receive an answer or a deliberate skip", async () => {
+  const { decisionsFor } = await import("../extension/src/lib/formReview.ts");
+  const open = ["Why us?", "Tell us more"];
+  assert.deepEqual(decisionsFor(open, [" A short walk away ", null]), [
+    {question:"Why us?",value:"A short walk away"}, {question:"Tell us more",value:null},
+  ]);
+  assert.equal(decisionsFor(open, ["", null]), null);
+  assert.equal(decisionsFor(open, ["Yes", null, "Extra"]), null);
+});
+
+test("review renders exact text, a retained skip and a separate manual group without a submit control", async () => {
+  const { createElement } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { default: FormReview } = await import("../src/app/agent/FormReview.tsx");
+  const question = "What attracts you to this role?";
+  const html = renderToStaticMarkup(createElement(FormReview, {
+    review: { open: [question], skipped:[question], choices:["Which programme?", "Privacy consent"] },
+  }));
+  assert.ok(html.includes("Questions only you can answer") && html.includes(question));
+  assert.match(html, /<input[^>]*(?:checked=""[^>]*value="skip"|value="skip"[^>]*checked="")/);
+  assert.match(html, /Choices and consent.*Which programme\?.*Privacy consent/);
+  assert.doesNotMatch(html, /type="submit"|All filled/i);
+  const { manual } = await import("../extension/src/lib/questions.ts");
+  assert.equal(manual(question), false);
+});
+
+test("review saves only the signed-in user's current text questions against this job", async () => {
+  const { mock } = await import("node:test");
+  const { NextRequest } = await import("next/server.js");
+  const open = ["Why us?", "Any comments?"];
+  const saved: unknown[] = [];
+  const db = { from(table: string) {
+    const filter: Record<string,string> = {};
+    return {
+      select() { return this; }, order() { return this; }, limit() { return this; },
+      eq(key: string, value: string) { filter[key] = value; return this; },
+      maybeSingle() {
+        assert.equal(filter.user_id, "viewer");
+        if (table === "apply_jobs") {
+          assert.equal(filter.id, "job");
+          return {data:{job_url:url,status:"needs_human"}};
+        }
+        assert.equal(filter.job_id, "job");
+        if (filter.step === "tailored_cv") return {data:{data:{cvPath:"file",cvFileName:"test.pdf"}}};
+        if (filter.step === "extension") return {data:{data:{status:"needs_you",review:{open,choices:["Consent"]}}}};
+        assert.equal(filter.step, "form_review");
+        return {throwOnError:()=>({data:null})};
+      },
+      insert(row: unknown) {
+        assert.equal(table, "apply_events");
+        return {throwOnError:()=>saved.push(row)};
+      },
+    };
+  }};
+  const auth = mock.module(new URL("../src/lib/routeAuth.ts", import.meta.url).href, {namedExports:{
+    signedIn: async () => ({userId:"viewer",supabase:db}),
+    unauthorized: () => new Response(null,{status:401}),
+    readJsonBody: (request:Request) => request.json(),
+    invalidBody: () => new Response(null,{status:400}),
+  }});
+  try {
+    const { POST } = await import("../src/app/api/agent/extension/route.ts");
+    const post = (questions:string[]) => POST(new NextRequest(site+"/api/agent/extension", {
+      method:"POST", body:JSON.stringify({action:"review",jobId:"job",questions,values:["Close to home",null]}),
+    }));
+    assert.equal((await post(["Consent","Any comments?"])).status,400);
+    assert.equal((await post(open)).status,200);
+    assert.deepEqual(saved,[{job_id:"job",user_id:"viewer",step:"form_review",message:"Form choices saved",
+      data:{decisions:[{question:open[0],value:"Close to home"},{question:open[1],value:null}]}}]);
+  } finally { auth.restore(); }
+});
