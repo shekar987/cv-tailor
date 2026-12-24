@@ -366,6 +366,8 @@ try {
         const why = "Why do you want to join us?";
         assert.deepEqual(row.extension.questions, [why, "Which programme?", "I accept the privacy policy"]);
         assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        // A required question stays editable after an attempted skip.
+        await tab.locator("#why").evaluate(box => { box.required = true; });
         await page.getByLabel("Skip", {exact:true}).check();
         const reported = browser.waitForEvent("response", res => res.url().endsWith("/api/agent/extension") &&
           res.request().postDataJSON()?.action === "report");

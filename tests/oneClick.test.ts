@@ -255,3 +255,40 @@ test("review saves only the signed-in user's current text questions against this
       data:{decisions:[{question:open[0],value:"Close to home"},{question:open[1],value:null}]}}]);
   } finally { auth.restore(); }
 });
+
+test("optional plain fields, dropdowns and diversity questions do not block a form", async () => {
+  const { reviewFields } = await import("../extension/src/lib/formReview.ts");
+  const fields = ["Website", "Preferred name", "Middle name", "Twitter", "Current company"]
+    .map(label => ({ label, type:"text", empty:true }));
+  fields.push({ label:"Where did you hear about us?", type:"select-one", empty:true },
+    { label:"How did you hear about this role?", type:"select-one", empty:true },
+    { label:"Current position", type:"select-one", empty:true },
+    { label:"What is your gender?", type:"textarea", empty:true });
+  assert.deepEqual(reviewFields(fields), { open:[], choices:[] });
+  const required = reviewFields(fields.map(f => ({...f,required:true})))!;
+  assert.equal(required.open.length + required.choices.length, fields.length);
+});
+
+test("optional text questions stop once, required questions cannot be skipped", async () => {
+  const { reviewFields } = await import("../extension/src/lib/formReview.ts");
+  const labels = ["Why us?", "Further details", "A reference?", "Why here", "What interests you",
+    "How you work", "Describe your work", "Tell us more", "Explain your choice"];
+  const fields = labels.map((label,i) => ({ label, type:i < 2 ? "textarea" : "text", empty:true }));
+  assert.deepEqual(reviewFields(fields)?.open, labels);
+  const skips = labels.map(question => ({question, value:null}));
+  assert.deepEqual(reviewFields(fields, skips), {open:[], choices:[]});
+  assert.deepEqual(reviewFields([{...fields[0],required:true}], skips)?.open, ["Why us?"]);
+  const manual = ["Privacy consent", "I consent to processing diversity data", "Which programme?", "Preferred role"].map(label =>
+    ({label,type:"select-one",empty:true}));
+  assert.deepEqual(reviewFields(manual, manual.map(f=>({question:f.label,value:null})))?.choices,
+    manual.map(f=>f.label));
+});
+
+test("review explains the extension's real submission setting", async () => {
+  const { createElement } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { default: FormReview } = await import("../src/app/agent/FormReview.tsx");
+  const html = renderToStaticMarkup(createElement(FormReview, {review:{open:["Why us?"],choices:[]}}));
+  assert.ok(html.includes("Nothing is sent unless Submit for real is on in the extension"));
+  assert.ok(!html.includes("Nothing will be sent to the employer"));
+});

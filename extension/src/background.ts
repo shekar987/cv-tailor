@@ -131,7 +131,6 @@ async function run(job: JobApplyRequest, cred: ExtCredential): Promise<ApplyStat
   const filled = await send("JH_FILL");
   if (!filled?.questions) return needs("Check this form yourself");
   if (filled.questions.length) return { ...filled, jobId, status: "needs_you" };
-  if (job.resume || job.decisions?.length) return { status: "filled_dry_run", jobId };
   if (await evidence(tabId, frameId, jobUrl)) return needs("A confirmation already exists. Check the job tab");
   const active = await (await request(cred, jobId, "active")).json();
   if (!active.ok || (await loadCredential())?.deviceId !== cred.deviceId) throw Error("Device disconnected");

@@ -92,9 +92,9 @@ function review(root: Element, job: JobApplyRequest) {
     if (group[0] !== el) return [];
     const explicitNo = el.type === "checkbox" && !required && !handsOff &&
       normal(answer(label, job.answers, job.facts) ?? "") === "no";
-    return [{ label, type: selection ? "select" : el.type, required: required || sensitive(label) || /\?$/.test(label),
+    return [{ label, type: selection ? "select" : el.type, required, manualChoice: handsOff,
       empty: empty && !explicitNo, invalid: !empty && !el.validity.valid }];
-  }));
+  }), job.decisions);
   if (!groups || root === document.body) return null;
   const missing = groups.choices;
   for (const el of root.querySelectorAll("[aria-required=true]:not(input,textarea,select)")) {
@@ -234,7 +234,7 @@ if (!context.jhInstalled) {
     if (msg.type === "JH_CLICK") {
       const root = application();
       const groups = review(root, msg.job);
-      if (!groups || msg.job.resume || msg.job.decisions?.length) {
+      if (!groups) {
         send({ questions: [unreadable], manual: true });
         return false;
       }

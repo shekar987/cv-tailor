@@ -29,6 +29,6 @@ export default function FormReview({review, draft}: {review: Review; draft?: str
       <p>Check these yourself in the job tab.</p>
       <ul>{review.choices.map(label => <li key={label}>{label}</li>)}</ul>
     </>}
-    <p>Nothing will be sent to the employer.</p>
+    <p>Nothing is sent unless Submit for real is on in the extension.</p>
   </>;
 }
