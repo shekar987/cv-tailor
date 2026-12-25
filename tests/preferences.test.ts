@@ -80,3 +80,78 @@ test("projectLinks: saved per project, cleaned and bounded (lib/projectLinks)", 
   assert.deepEqual(normalizePreferences({ projectLinks: "x" }).projectLinks, {});
   assert.deepEqual(DEFAULT_PREFERENCES.projectLinks, {});
 });
+
+const dates = {
+  first_verdict_at:"2026-12-21T10:00:00.000Z",
+  first_tailored_at:"2026-12-21T10:05:00.000Z",
+  first_download_at:"2026-12-21T10:06:00.000Z",
+};
+
+test("normalisation preserves all three dates and drops non-date values",()=>{
+  assert.deepEqual(normalizePreferences(dates),{...DEFAULT_PREFERENCES,...dates});
+  assert.deepEqual(normalizePreferences({first_download_at:"job text"}),DEFAULT_PREFERENCES);
+});
+
+function settingsFixture() {
+  let state: {preferences:Record<string,unknown>;updated_at:string} | null=null;
+  const db = {from(table:string) {
+    assert.equal(table,"user_settings");
+    let version="",owner="",write:NonNullable<typeof state> | undefined;
+    return {
+      eq(name:string,value:string){if(name==="user_id")owner=value;else if(name==="updated_at")version=value;return this;},
+      select(){return this;},
+      insert(row:NonNullable<typeof state> & {user_id:string}){
+        assert.equal(row.user_id,"oak");
+        if(state)return {error:{code:"23505"}};
+        state=row;
+        return {error:null};
+      },
+      update(row:NonNullable<typeof state>){write=row;return this;},
+      maybeSingle(){
+        assert.equal(owner,"oak");
+        if(write) {
+          if(version!==state?.updated_at)return {data:null,error:null};
+          state=write;
+        }
+        return {data:state,error:null};
+      },
+    };
+  }};
+  return {db:db as never, prefs:()=>state?.preferences};
+}
+
+test("concurrent first dates are set once and preference patches keep unrelated keys",async()=>{
+  const {recordFirst,patchPreferences} = await import("../src/lib/preferenceWrites.ts");
+  const {db,prefs} = settingsFixture();
+  const other={agentPaused:true,customFutureSetting:{enabled:true},projectCards:[{name:"Oak"}]};
+  await patchPreferences(db,"oak",other);
+  await Promise.all((Object.keys(dates) as (keyof typeof dates)[]).map(key=>recordFirst(db,"oak",key,dates[key])));
+  await recordFirst(db,"oak","first_verdict_at","2026-12-24T00:00:00.000Z");
+  await patchPreferences(db,"oak",{cvLength:"one",first_verdict_at:null});
+  assert.deepEqual(prefs(),{...other,...dates,cvLength:"one"});
+});
+
+test("first use can create settings and ignores a storage failure",async()=>{
+  const {recordFirst} = await import("../src/lib/preferenceWrites.ts");
+  const {db,prefs} = settingsFixture();
+  await recordFirst(db,"oak","first_download_at",dates.first_download_at);
+  assert.deepEqual(prefs(),{first_download_at:dates.first_download_at});
+  await recordFirst({from(){throw Error("offline")}} as never,"oak","first_verdict_at",dates.first_verdict_at);
+});
+
+test("account export includes the signed-in user's first CV dates",async t=>{
+  const supabase={from(name:string){
+    return {
+      select(columns:string){if(name==="user_settings")assert.match(columns,/preferences/);return this;},
+      eq(_:string,id:string){assert.equal(id,"oak");return this;},order(){return this;},
+      limit(){return {data:name==="user_settings"?[{preferences:dates}]:[],error:null};},
+      range(){return {data:[],error:null};},
+    };
+  }};
+  t.mock.module(new URL("../src/lib/routeAuth.ts",import.meta.url).href,{namedExports:{
+    signedIn:async()=>({userId:"oak",email:"oak@example.org",supabase}),unauthorized:()=>new Response(null,{status:401}),
+  }});
+  const {GET}=await import("../src/app/api/account/export/route.ts");
+  const response=await GET();
+  assert.deepEqual((await response.json()).settings.rows[0].preferences,dates);
+});

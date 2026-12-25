@@ -1,3 +1,4 @@
+import { patchPreferences } from "@/lib/preferenceWrites";
 // Chunk 33: the Local Agent queue, website side. Queue jobs from pasted URLs,
 // list them with their latest event, and cancel / retry / switch a job's mode.
 // Every write is the signed-in user's own under RLS; the PC worker never comes
@@ -18,7 +19,7 @@ export const maxDuration = 300;
 
 const MAX_URLS_PER_REQUEST = 50;
 
-import { readFeed, feedSlots, selectBatch, type Feed } from "@/lib/agent/feedStore";
+import { readExample, readFeed, feedSlots, selectBatch, type Feed } from "@/lib/agent/feedStore";
 import type { SignedIn } from "@/lib/routeAuth";
 import { readOutcomes } from "@/lib/agent/outcomes";
 import { claimRetry, needsCheck, readControls, updateControls } from "@/lib/agent/controls";
@@ -209,6 +210,10 @@ export async function GET(request: NextRequest) {
     if (!caller) return unauthorized();
     const { supabase, userId } = caller;
 
+    if (request.nextUrl.searchParams.has("example")) {
+      return NextResponse.json({example: await readExample(supabase, userId)},
+        {headers: {"Cache-Control": "private, no-store"}});
+    }
     if (request.nextUrl.searchParams.has("feed")) {
       const {apply, skipped, closest, message} = await dailyFeed(caller);
       const preview = ({ url, title, company, location, posted_at, verdict, reason }: Feed["apply"][number]) =>
@@ -327,10 +332,16 @@ export async function GET(request: NextRequest) {
           ? screenshotUrl.get(j.screenshot_path) ?? null
           : null,
     }));
-    const [controls, outcomes] = await Promise.all([
-      readControls(supabase, userId), readOutcomes(supabase, userId).catch(() => null),
+    async function savedCv() {
+      if (withEvents.some(job => job.status !== "submitted")) return null;
+      const {count, error} = await supabase.from("master_cvs").select("user_id", {count:"exact", head:true})
+        .eq("user_id", userId).neq("text", "");
+      return error || count == null ? null : count > 0;
+    }
+    const [hasCv, controls, outcomes] = await Promise.all([
+      savedCv().catch(() => null), readControls(supabase, userId), readOutcomes(supabase, userId).catch(() => null),
     ]);
-    return NextResponse.json({ jobs: withEvents, controls, outcomes, flaggedApplications }, { headers: { "Cache-Control": "private, no-store" } });
+    return NextResponse.json({ jobs: withEvents, hasCv, controls, outcomes, flaggedApplications }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (err) {
     console.error("GET /api/agent/jobs error:", err instanceof Error ? err.message : "unknown");
     return NextResponse.json({ error: "Internal error" }, { status: 500 });
@@ -349,11 +360,9 @@ export async function PATCH(req: NextRequest) {
     const id = typeof body.id === "string" ? body.id : "";
     const action = typeof body.action === "string" ? body.action : "";
     if (action === "controls") {
-      const { data } = await supabase.from("user_settings").select("preferences")
-        .eq("user_id", userId).maybeSingle().throwOnError();
-      const preferences = updateControls(data?.preferences ?? {}, body);
+      const preferences = updateControls({}, body);
       if (!preferences) return invalidBody();
-      await supabase.from("user_settings").upsert({ user_id: userId, preferences }, { onConflict: "user_id" }).throwOnError();
+      await patchPreferences(supabase, userId, preferences);
       return NextResponse.json({ ok: true });
     }
     if (!id) return NextResponse.json({ error: "Missing job id" }, { status: 400 });

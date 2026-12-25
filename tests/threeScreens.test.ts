@@ -19,13 +19,14 @@ test("Which job has one input, one action and the free balance", () => {
 import Checking, { jobVerdict } from "../src/app/app/Checking.tsx";
 const checked = { ...view, gateVerdicts: [], gateRead: "apply", jobDescription:"Python role", gateExtras: { companyHits:{jd:"Python role", hits:[]}, evidence: { items: ["Python","SQL","React","AWS","Java"].map((term,i)=>({term, evidence:i ? null : "Used Python."})) } } } as unknown as TailorView;
 const checking = (v: TailorView) => renderToStaticMarkup(createElement(Checking, { receipt:jobVerdict(v), choose:()=>{}, proceed:()=>{} }));
-test("check prints four requirements, evidence, and choices only for Skip", () => {
+test("check prints three requirements, evidence, and choices only for Skip", () => {
   const html = checking(checked);
   assert.match(html, /Checking the job/);
   assert.match(html, /Apply/);
   assert.match(html, /Used Python/);
   assert.match(html, /Not in your CV yet/);
-  assert.match(html, /AWS/);
+  assert.match(html, /React/);
+  assert.doesNotMatch(html, /AWS/);
   assert.doesNotMatch(html, /Java|Make it anyway|Download|score|game/i);
   assert.match(checking({...checked, gateRead:"long_shot"}), /Stretch/);
   const skip = checking({...checked, gateRead:"skip"});
@@ -156,4 +157,51 @@ test("Tailor sends the same saved wording preferences it just loaded with the CV
   const run = source.slice(source.indexOf("async function executeTailor"),source.indexOf("async function applySmartMatch"));
   assert.match(run,/const \{[^}]*preferences[^}]*\} = latest;/);
   assert.match(run,/JSON.stringify\(\{[^]*\n\s*preferences,/);
+});
+
+test("both screens put real proof first, cap at three and use the verdict heading", async () => {
+  const {EvidenceCard} = await import("../src/app/app/Checking.tsx");
+  const items = ["SQL","Go","Python","React","Rust"].map((term,i)=>({term,evidence:i===2?"Built a Python service.":i===4?"Tested Rust.":null}));
+  for (const [gateRead,heading] of [["apply","Why you can win"],["long_shot","What you have, and what is missing"],["skip","Why we would skip this"]]) {
+    const v = {...checked,gateRead,gateExtras:{...checked.gateExtras,evidence:{items},sponsorNote:"Check the legal name."}} as unknown as TailorView;
+    const html = checking(v);
+    const receipt = jobVerdict(v)!;
+    const compact = renderToStaticMarkup(createElement(EvidenceCard,{items:receipt.items,stamp:receipt.stamp,compact:true}));
+    for(const card of [html,compact]) {
+      assert.ok(card.includes(heading));
+      assert.equal(card.match(/<li\b/g)?.length,3);
+      assert.match(card,/Built a Python service\..*Tested Rust\..*SQL.*Not in your CV yet/);
+      assert.doesNotMatch(card,/React|%|add this skill/i);
+    }
+    assert.match(html,/Check the legal name/);
+  }
+});
+test("ready has no evidence card without items and never repeats terms in More",async()=>{
+  const {EvidenceCard} = await import("../src/app/app/Checking.tsx");
+  assert.equal(renderToStaticMarkup(createElement(EvidenceCard,{compact:true,stamp:"Apply"})),"");
+  const flow=readFileSync(new URL("../src/app/app/TailorFlow.tsx",import.meta.url),"utf8");
+  assert.match(flow,/<Document [\s\S]*<EvidenceCard [\s\S]*More for this job/);
+  assert.doesNotMatch(flow.split("More for this job")[1],/evidence\?\.items|EvidenceCard/);
+});
+
+test("CV percentages stay verbatim in both cards without a Jobhuntz match score", async () => {
+  const {EvidenceCard} = await import("../src/app/app/Checking.tsx");
+  const evidence = "Cut deployment time by 40%";
+  for (const compact of [false,true]) {
+    const html = renderToStaticMarkup(createElement(EvidenceCard,{stamp:"Apply",compact,items:[{term:"Deployment",evidence}]}));
+    assert.ok(html.includes(evidence));
+    assert.equal(html.match(/%/g)?.length,1);
+  }
+});
+
+test("the quiet example link needs a CV, empty box, no result and a live example", async()=>{
+  const {ExampleLink,exampleText} = await import("../src/app/app/JobFields.tsx");
+  const example={title:"Junior Writer",company:"Oak",description:"Write guides for readers."};
+  const ready={...view, workspaceReady:true};
+  const render=(v:TailorView,job:typeof example|null)=>renderToStaticMarkup(createElement(ExampleLink,{view:v,example:job,choose(){}}));
+  assert.match(render(ready,example),/No job in mind\? Try a real one/);
+  assert.equal(render(ready,null),"");
+  for(const change of [{result:{}},{masterCvText:""},{jobDescription:"A role"},{workspaceReady:false}])
+    assert.equal(render({...ready,...change} as TailorView,example),"");
+  assert.equal(exampleText(example),"Junior Writer\nOak\n\nWrite guides for readers.");
 });

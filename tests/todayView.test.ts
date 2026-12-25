@@ -351,3 +351,16 @@ test("the return action posts the same company, role and link as Log applied", a
   const body = JSON.parse(options.body);
   assert.deepEqual(body,logAppliedBody(oakJob,body.date_applied));
 });
+
+for (const hasCv of [false, true, null]) {
+  test("empty Today gives one next step when CV state is " + hasCv, async () => {
+    const {createElement} = await import("react");
+    const {renderToStaticMarkup} = await import("react-dom/server");
+    const {default: Today} = await import("../src/app/today/TodayBoard.tsx");
+    const html = renderToStaticMarkup(createElement(Today,{jobs:[],hasCv}));
+    const empty = html.split('class="td-empty"')[1].split("</div>")[0];
+    assert.equal(empty.match(/<a /g)?.length,1);
+    assert.match(empty, hasCv === false ? /Start with your CV.*href="\/start\?setup=1">Add my CV/ : /Check your first job.*href="\/app">Check a job/);
+    assert.match(html, /<summary>More<\/summary>.*href="\/agent">Auto-apply/);
+  });
+}

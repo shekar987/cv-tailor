@@ -13,7 +13,7 @@ export const metadata: Metadata = {
 // this page in the same commit.
 export default function PrivacyPage() {
   return (
-    <LegalShell title="Privacy notice" updated="16 December 2026">
+    <LegalShell title="Privacy notice" updated="25 December 2026">
       <h2>Who runs Jobhuntz</h2>
       <p>
         Jobhuntz is built and run by Soma Shekar Keesari. It tailors your CV and cover letter to a job description, checks
@@ -34,6 +34,7 @@ export default function PrivacyPage() {
           registry (which skills you hold at production, project or learning level), your positioning variants, project links,
           document preferences and project pool.
         </li>
+        <li>We record when you first get a job verdict, make a tailored CV and download a CV.</li>
         <li>
           <strong>Your application tracker.</strong> For each row: company, role, dates, status, salary, your notes, the job description
           you pasted, the tailored CV and cover letter you saved with it, the CV and cover letter files you uploaded as the ones you sent, the

@@ -82,8 +82,8 @@ describe("todayLayout (JH-25)", () => {
     assert.match(board, /<p className="td-soon">Fill forms: coming soon<\/p>/);
     assert.doesNotMatch(board, /<button[^>]*>\s*Fill forms/);
     assert.doesNotMatch(board, /<a[^>]*>\s*Fill forms/);
-    assert.match(board, /No jobs checked yet/);
-    assert.match(board, /Add job links/);
+    assert.match(board, /Start with your CV/);
+    assert.match(board, /Check your first job/);
     assert.match(board, /href="\/agent"/);
     assert.match(board, /Before anything is sent/);
     assert.match(board, /You see every form\. Nothing goes without your OK\./);

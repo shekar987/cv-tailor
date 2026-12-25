@@ -5,7 +5,7 @@ import TailorGamePopup from "../TailorGamePopup";
 import AppHeader from "@/components/ui/AppHeader";
 
 import { useTailor, JobQueryPrefill } from "./useTailor";
-import Checking from "./Checking";
+import Checking, { EvidenceCard } from "./Checking";
 import { useScreens } from "./useScreens";
 import Setup from "./Setup";
 import JobFields from "./JobFields";
@@ -29,6 +29,9 @@ export default function TailorFlow() {
   const view = useTailor();
   const flow = useScreens(view);
   const { workspaceReady, cvLoading, setupReadFailed, handleImport, result, resultsRef, onPreviewBlur, onPreviewClick, onPreviewInput, eligibility, gameRun, closeGame, confirmDialog } = view;
+  const receipt = view.resultJd?.trim() === view.jobDescription.trim() ? flow.receipt : null;
+  const read = result?.gatesSummary?.read;
+  const stamp = receipt?.stamp ?? (read === "skip" ? "Skip" : read === "long_shot" ? "Stretch" : read === "apply" ? "Apply" : null);
   return (
     <main className="page">
       <div className="container container--ruled">
@@ -71,6 +74,7 @@ export default function TailorFlow() {
             <Review view={view} />
             <div onBlur={onPreviewBlur} onClick={onPreviewClick} onInput={onPreviewInput}>
               <Document view={view} />
+              <EvidenceCard compact stamp={stamp} items={receipt?.items.length ? receipt.items : result.evidence?.items} />
               <details className="tailor-more" key={view.tailorSessionId}>
                 <summary>More for this job</summary>
                 <button className="inlineLink" onClick={() => flow.go("job")}>Edit the job</button>
@@ -86,8 +90,6 @@ export default function TailorFlow() {
                 <details>
                   <summary>What the job asks for</summary>
                   <ResultContext view={view} />
-                  {result.evidence?.items?.map(({term, evidence}, i) =>
-                    <p key={i}><strong>{term}</strong> {evidence || "Not in your CV yet"}</p>)}
                   <p style={{whiteSpace:"pre-wrap"}}>{view.resultJd}</p>
                 </details>
                 <section aria-label="Company research">

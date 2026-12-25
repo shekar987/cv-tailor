@@ -443,7 +443,7 @@ export default function CustomizePage() {
     const updated: Preferences = { ...previous, ...patch };
     prefsRef.current = updated;
     setPrefs(updated);
-    const res = await savePreferences(updated);
+    const res = await savePreferences(patch);
     if (res.ok) {
       setPrefsMsg(okMsg);
       return true;

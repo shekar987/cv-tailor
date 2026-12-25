@@ -42,9 +42,9 @@
 .job-verdict strong { font:900 52px/1 var(--jh-font-stamp); text-transform:uppercase; border:3px solid; padding:6px 14px; color:var(--jh-stamp-text); transform:rotate(-5deg); }
 .job-verdict [data-stamp="Skip"] { color:var(--jh-skip); }
 .job-verdict p { flex:1 1 220px; font-size:19px; }
-.check-job ul { margin:30px 0 0; padding:0; list-style:none; }
-.check-job li { display:grid; grid-template-columns:minmax(100px, 30%) 1fr; gap:16px; padding:18px 0; border-top:1px solid var(--border); overflow-wrap:anywhere; }
-.check-job li span { color:var(--text-subtle); }
+.job-proof ul { margin:12px 0 0; padding:0; list-style:none; }
+.job-proof li { display:grid; grid-template-columns:minmax(100px, 30%) 1fr; gap:16px; padding:18px 0; border-top:1px solid var(--border); overflow-wrap:anywhere; }
+.job-proof li span { color:var(--text-subtle); }
 .checking-line { height:3px; background:var(--jh-stamp); width:32%; }
 @media (prefers-reduced-motion:no-preference) {
   .checking-line { animation:jh-scan 1s ease-in-out alternate infinite; }
@@ -78,3 +78,10 @@
 }
 .ready .cvActions > .dlWrap { max-width: 100%; flex-shrink: 1; }
 .ready #cover-letter { scroll-margin-top: 80px; }
+
+.job-proof { margin-block:24px; overflow-wrap:anywhere; }
+.job-proof h2 { margin:0; font-size:1.25rem; }
+.job-proof.compact li { padding-block:10px; font-size:.95rem; }
+@media (max-width:480px) {
+  .job-proof li { grid-template-columns:1fr; gap:4px; }
+}

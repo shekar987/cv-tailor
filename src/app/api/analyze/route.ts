@@ -1,3 +1,4 @@
+import { firstCv } from "@/lib/firstCv";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { sponsorNote } from "@/lib/sponsorRegister";
@@ -260,6 +261,7 @@ export async function POST(req: NextRequest) {
           gapCheck = { items: byRules.items, model: "failed" };
         }
       }
+      firstCv(caller,"first_verdict_at");
       return NextResponse.json({
         result,
         atsPreCheck,
@@ -277,6 +279,7 @@ export async function POST(req: NextRequest) {
     }
 
     const read = readVerdict(verdicts, null, null);
+    firstCv(caller,"first_verdict_at");
     return NextResponse.json({
       result,
       sponsorNote: sponsorNote(companyName, eligibility.rightToWork.status),
