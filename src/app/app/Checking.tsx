@@ -38,7 +38,7 @@ export function jobVerdict(view: TailorView) {
   const reason = sponsorship?.reason || gateVerdicts.find(g => g.verdict === (skip ? "hard" : "soft"))?.reason ||
     ((skip || stretch) && shownTriage?.reasons[0]) || (view.seniorityBlocks && gateExtras?.seniority?.reason) ||
     (skip ? "Check the job requirements before applying." : stretch ? "Your CV may not cover every requirement." : match ? `Your CV shows ${match.term}.` : "We found nothing in this advert that rules you out.");
-  return { stamp, sponsorNote: gateExtras.sponsorNote, reason: reason.split(/(?<=[.!?])\s/)[0], items: gateExtras?.evidence?.items.slice(0, 4) ?? [] };
+  return { stamp, sponsorNote: gateExtras.sponsorNote, reason: reason.split(/(?<=[.!?])\s/)[0], items: gateExtras?.evidence?.items ?? [] };
 }
 
 export default function Checking({ receipt, choose, proceed, busy }: {
@@ -63,12 +63,35 @@ export default function Checking({ receipt, choose, proceed, busy }: {
           <button className="tailor-primary" onClick={choose}>Choose another job</button>
           <button className="inlineLink" onClick={proceed}>Make it anyway</button>
         </div>}
-        <ul>{receipt.items.map(({term, evidence},i) => (
-          <li key={i} style={{ animationDelay: (i + 1) * 180 + "ms" }}>
-            <strong>{term}</strong><span>{evidence || "Not in your CV yet"}</span>
-          </li>
-        ))}</ul>
+        <EvidenceCard items={receipt.items} stamp={receipt.stamp} />
       </>}
     </section>
   );
+}
+
+type Proof = { term: string; evidence?: string | null };
+
+export function EvidenceCard({items, stamp, compact}: {
+  items?: Proof[]; stamp?: string | null; compact?: boolean;
+}) {
+  if (!Array.isArray(items) || !items.length) return null;
+  const seen = new Set<string>();
+  const rows = items.filter(item => item?.term?.trim() && !item.term.includes("%") && !item.evidence?.includes("%"))
+    .sort((a,b) => Number(!!b.evidence?.trim()) - Number(!!a.evidence?.trim()))
+    .filter(item => {
+      const key = item.term.trim().toLowerCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    }).slice(0,3);
+  if (!rows.length) return null;
+  const heading = stamp === "Skip" ? "Why we would skip this"
+    : stamp === "Stretch" ? "What you have, and what is missing"
+    : stamp === "Apply" ? "Why you can win" : "What the job asks for";
+  return <section className={compact ? "job-proof compact" : "job-proof"}>
+    <h2>{heading}</h2>
+    <ul>{rows.map(({term,evidence}) => (
+      <li key={term}><strong>{term}</strong><span>{evidence?.trim() || "Not in your CV yet"}</span></li>
+    ))}</ul>
+  </section>;
 }
