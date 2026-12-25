@@ -36,3 +36,31 @@ describe('landingLinks (JH-12 / JH-23)', () => {
     );
   });
 });
+
+it("the landing header has only the actions for the current session", async () => {
+  const {createElement} = await import("react");
+  const {renderToStaticMarkup} = await import("react-dom/server");
+  const {default: Nav} = await import("../src/app/(home)/LandingNav.tsx");
+  const render = (signedIn:boolean) => renderToStaticMarkup(createElement(Nav,{signedIn,signup:SIGNUP_URL}));
+  assert.match(render(false), /Sign in.*Start free/);
+  assert.doesNotMatch(render(false), /Open Jobhuntz/);
+  assert.match(render(true), /href="\/today"[^>]*>Open Jobhuntz/);
+  assert.equal(render(true).match(/<a /g)?.length,1);
+});
+
+it("signed-in start redirects before rendering, with an explicit route for adding a CV", async () => {
+  const {startDestination} = await import("../src/lib/startRouting.ts");
+  assert.equal(startDestination(true,"/start",""),"/today");
+  assert.equal(startDestination(false,"/start",""),null);
+  assert.equal(startDestination(true,"/start","?setup=1"),null);
+  assert.equal(startDestination(true,"/today",""),null);
+});
+
+it("welcome never reads a prior result, ordinary reloads still restore it", async () => {
+  const {initialWorkspace} = await import("../src/lib/startRouting.ts");
+  let reads = 0;
+  const read = () => { reads++; return "previous"; };
+  assert.equal(initialWorkspace("?welcome=1",read),null);
+  assert.equal(reads,0);
+  assert.equal(initialWorkspace("",read),"previous");
+});

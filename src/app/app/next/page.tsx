@@ -160,7 +160,7 @@ export default function NextPage() {
     void getUserSettings().then((settings) => {
       if (!active) return;
       redirectChecked.current = true;
-      if (setupRoute(facts, settings) === "start") router.replace("/start");
+      if (setupRoute(facts, settings) === "start") router.replace("/start?setup=1");
     });
     return () => { active = false; };
   }, [load, data, router]);

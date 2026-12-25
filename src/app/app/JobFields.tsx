@@ -49,7 +49,7 @@ export default function JobFields({ view, check }: { view: TailorView; check?: (
         {left !== null && <small data-usage-free>{left} free CV{left === 1 ? "" : "s"} left</small>}
       </div>
       {issue && <p role="alert">{issue} {profile ? (view.setupReadFailed ? <a href="/app">Reload</a> :
-        masterCvText ? <a href="/customize">My CV</a> : <a href="/start">Add CV</a>) :
+        masterCvText ? <a href="/customize">My CV</a> : <a href="/start?setup=1">Add CV</a>) :
         gateError || error ? <button className="inlineLink" onClick={() => {
           const options = document.querySelector<HTMLDetailsElement>("[data-job-options]");
           if (options) options.open = true;

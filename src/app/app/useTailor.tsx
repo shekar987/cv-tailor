@@ -3,7 +3,7 @@ import { useState, useEffect, useMemo, useRef } from "react";
 import { readMasterCV, readProfile, getUserSettings, importFromLocalStorageIfNeeded, saveClaims, type Profile } from "@/lib/cvStore";
 import { checkOutcome } from "./Checking";
 import { jdQuality, summarizeGates, type Eligibility, type GateVerdict, type GateRead, type GatesSummary } from "@/lib/knockouts";
-import { isJobLink, jobForPrefill, rememberPendingJob, setupRoute } from "@/lib/startRouting";
+import { initialWorkspace, isJobLink, jobForPrefill, rememberPendingJob, setupRoute } from "@/lib/startRouting";
 import { normalizeProfile } from "@/lib/profile";
 import { companyNamesMatch } from "@/lib/companyMatch";
 import { findDuplicateApplication, sendConfirmReasons } from "@/lib/tracker";
@@ -735,7 +735,7 @@ export function useTailor() {
           const count = takeOmissions(uid);
           if (count) setOmittedCount(count);
         }
-        const saved = loadWorkspace(uid);
+        const saved = initialWorkspace(window.location.search, () => loadWorkspace(uid));
         if (saved) {
           if (saved.jobDescription) setJobDescription(saved.jobDescription);
           if (saved.result) {
@@ -825,7 +825,7 @@ export function useTailor() {
       if (route === "start") {
         rememberPendingJob(new URLSearchParams(window.location.search).get("job"));
         if (stored?.text.trim()) {
-          router.replace("/start");
+          router.replace("/start?setup=1");
           return;
         }
       }
@@ -867,6 +867,7 @@ export function useTailor() {
   // workspaceReady so the initial empty state never overwrites saved work.
   useEffect(() => {
     if (!workspaceReady || !userId) return;
+    if (!jobDescription && !result && new URLSearchParams(window.location.search).get("welcome") === "1") return;
     saveWorkspace(userId, { jobDescription, result, ranProvider, tailorSessionId, resultJd, resultSource, research, researchUrl: companyUrl || null, appliedId });
   }, [workspaceReady, userId, jobDescription, result, ranProvider, tailorSessionId, resultJd, resultSource, research, companyUrl, appliedId]);
 

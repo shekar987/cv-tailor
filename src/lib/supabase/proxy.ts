@@ -1,3 +1,4 @@
+import { startDestination } from '../startRouting'
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
 import { supabaseUrl, supabasePublishableKey } from './env'
@@ -44,6 +45,13 @@ export async function updateSession(request: NextRequest) {
   const user = data?.claims
 
   const { pathname } = request.nextUrl
+
+  const destination = startDestination(!!user, pathname, request.nextUrl.search)
+  if (destination) {
+    const response = NextResponse.redirect(new URL(destination, request.url))
+    for (const cookie of supabaseResponse.cookies.getAll()) response.cookies.set(cookie)
+    return response
+  }
 
   if (isProtectedPath(pathname) && !user) {
     const url = request.nextUrl.clone()
