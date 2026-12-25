@@ -279,3 +279,75 @@ test("Today shows both flags and disables the apply action while a referral is p
   assert.doesNotMatch(html,/Log applied/);
   assert.deepEqual(readyJobs([job]),[]);
 });
+
+const oakJob = {company:"Oak Studio", title:"Designer", jobUrl:"https://jobs.example/oak/1"};
+async function returnFixture() {
+  const {watchApplyReturn} = await import("../src/lib/applyReturn.ts");
+  const doc = Object.assign(new EventTarget(), { visibilityState: "visible" });
+  const prompts: { job: typeof oakJob; answer: (yes: boolean) => void }[] = [];
+  const logged: string[] = [];
+  const tracker = watchApplyReturn<typeof oakJob>(doc, new Set<string>(), prompt => prompts.push(prompt));
+  const visit = (job = oakJob) => tracker.opened(job, item => logged.push(item.jobUrl));
+  function change(state: string) {
+    doc.visibilityState = state;
+    doc.dispatchEvent(new Event("visibilitychange"));
+  }
+  function back() { change("hidden"); change("visible"); }
+  return {visit, change, back, prompts, logged, tracker};
+}
+
+test("no prompt at load, on unrelated tab changes or on a click without leaving", async () => {
+  const f = await returnFixture();
+  f.back();
+  f.visit();
+  f.change("visible");
+  f.change("hidden");
+  assert.equal(f.prompts.length, 0);
+  f.tracker.dispose();
+  f.change("visible");
+  assert.equal(f.prompts.length, 0);
+});
+
+test("return asks once per job in this tab and Not yet logs nothing", async () => {
+  const f = await returnFixture();
+  const otherTab = await returnFixture();
+  f.visit(); otherTab.back(); f.back();
+  assert.equal(otherTab.prompts.length,0);
+  assert.equal(f.prompts[0].job.company,"Oak Studio");
+  f.prompts[0].answer(false);
+  f.back(); f.visit(); f.back();
+  assert.equal(f.prompts.length,1);
+  assert.deepEqual(f.logged,[]);
+  f.visit({...oakJob,jobUrl:"https://jobs.example/oak/2"}); f.back();
+  assert.equal(f.prompts.length,2);
+});
+
+test("Yes logs the opened job exactly once, even on a double click", async () => {
+  const f = await returnFixture();
+  f.visit(); f.back();
+  f.prompts[0].answer(true);
+  f.prompts[0].answer(true);
+  assert.deepEqual(f.logged,[oakJob.jobUrl]);
+});
+
+test("return prompt names the company and offers both choices without motion", async () => {
+  const {createElement} = await import("react");
+  const {renderToStaticMarkup} = await import("react-dom/server");
+  const {ApplyQuestion} = await import("../src/components/ApplyReturn.tsx");
+  const html = renderToStaticMarkup(createElement(ApplyQuestion,{company:oakJob.company, answer:()=>{}}));
+  for (const copy of ["Did you apply to Oak Studio?", "Yes, log it", "Not yet"]) assert.ok(html.includes(copy));
+  assert.doesNotMatch(html,/animation|transition/);
+});
+
+test("the return action posts the same company, role and link as Log applied", async t => {
+  const {postApplied} = await import("../src/lib/applyReturn.ts");
+  const request = t.mock.method(globalThis, "fetch", async () => new Response("{}"));
+  await postApplied(oakJob);
+  assert.equal(request.mock.callCount(),1);
+  const [url, options] = request.mock.calls[0].arguments;
+  assert.equal(url,"/api/applications");
+  assert.ok(options && typeof options.body === "string");
+  assert.equal(options.method,"POST");
+  const body = JSON.parse(options.body);
+  assert.deepEqual(body,logAppliedBody(oakJob,body.date_applied));
+});

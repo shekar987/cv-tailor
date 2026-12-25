@@ -1,5 +1,7 @@
 "use client";
 
+import { useApplyReturn } from "@/components/ApplyReturn";
+import { postApplied } from "@/lib/applyReturn";
 import ApplicationLabels from "@/components/ApplicationLabels";
 import type { ApplicationFlags } from "@/lib/applicationFlags";
 import { rateLine, type Rate } from "@/lib/replyRates";
@@ -10,8 +12,6 @@ import Link from "next/link";
 import AppHeader from "@/components/ui/AppHeader";
 import {
   groupToday,
-  logAppliedBody,
-  londonToday,
   todayDateLine,
   todaySummary,
   type TodayRow,
@@ -53,6 +53,7 @@ function JobRow({
   logging,
   error,
   gapOpen,
+  onOpen,
   onLog,
   onToggleGap,
 }: {
@@ -64,6 +65,7 @@ function JobRow({
   logging: boolean;
   error: string;
   gapOpen: boolean;
+  onOpen: () => void;
   onLog: () => void;
   onToggleGap: () => void;
 }) {
@@ -72,7 +74,9 @@ function JobRow({
   return (
     <li className="td-row" style={{ "--td-i": index } as React.CSSProperties}>
       <div className="td-copy">
-        <h2 className="td-title">{row.title}</h2>
+        <h2 className="td-title">{!applied && !row.applicationFlags?.referralPending && /^https?:\/\//i.test(row.jobUrl) ? (
+          <a href={row.jobUrl} target="_blank" rel="noopener noreferrer" onClick={onOpen}>{row.title}</a>
+        ) : row.title}</h2>
         <p className="td-where">{whereLine(row)}{row.age && ` · ${row.age}`}</p>
         <ApplicationLabels flags={row.applicationFlags} />
         <p className="td-chip">{row.evidence}</p>
@@ -185,16 +189,13 @@ export default function TodayBoard({ jobs }: Props) {
   const skippedCount = view.skipped.reduce((n, item) => n + item.count, 0);
   const total = view.apply.length + view.stretch.length + skippedCount;
 
+  const applicationReturn = useApplyReturn(logApplied);
   async function logApplied(row: TodayRow) {
     if (loggingId || applied[row.id]) return;
     setLoggingId(row.id);
     setErrors((prev) => ({ ...prev, [row.id]: "" }));
     try {
-      const res = await fetch("/api/applications", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(logAppliedBody(row, londonToday())),
-      });
+      const res = await postApplied(row);
       if (res.status === 401) {
         window.location.assign("/auth/login?next=/today");
         return;
@@ -252,6 +253,7 @@ export default function TodayBoard({ jobs }: Props) {
       <AppHeader />
 
       <main className="td-main">
+        {applicationReturn.prompt}
         {invites.map(invite => <p key={invite.id} style={{ overflowWrap: "anywhere" }}>
           <a href="/applications">{invite.company} · Assessment invite unread for over 48 hours.</a>
         </p>)}
@@ -306,6 +308,7 @@ export default function TodayBoard({ jobs }: Props) {
                     logging={loggingId === row.id}
                     error={errors[row.id] ?? ""}
                     gapOpen={!!gaps[row.id]}
+                    onOpen={() => applicationReturn.opened(row)}
                     onLog={() => { void logApplied(row); }}
                     onToggleGap={() => withViewTransition(() => setGaps((prev) => ({ ...prev, [row.id]: !prev[row.id] })))}
                   />

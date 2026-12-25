@@ -1,5 +1,7 @@
 "use client";
 
+import { useApplyReturn } from "@/components/ApplyReturn";
+import { postApplied, type ApplyJob } from "@/lib/applyReturn";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { diversity } from "../../../extension/src/lib/questions";
 import { readyJobs } from "@/lib/agent/oneClick";
@@ -165,6 +167,30 @@ export default function AgentPage() {
   const [devices, setDevices] = useState<Device[] | null>(null);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+
+  function canLog(job: ApplyJob) {
+    return !jobs?.some(row => row.job_url === job.jobUrl &&
+      (row.application_id || row.status === "submitted" || row.applicationFlags?.referralPending));
+  }
+  const applicationReturn = useApplyReturn(async (job: ApplyJob) => {
+    if (!canLog(job)) return;
+    setError("");
+    setNotice("");
+    try {
+      const response = await postApplied(job);
+      if (!response.ok) {
+        const data = await response.json().catch(() => null);
+        setError(data?.message || data?.error || "Could not log that application.");
+        return;
+      }
+      setNotice(`Logged your application to ${job.company}.`);
+    } catch {
+      setError("Could not log that application.");
+    }
+  });
+  function openedJob(job: ApplyJob) {
+    if (canLog(job)) applicationReturn.opened(job);
+  }
   const [needsMigration, setNeedsMigration] = useState(false);
   // A ticking clock so "Worker last seen" and the online/offline pill update
   // without a reload — including flipping to "offline" after the worker stops.
@@ -592,6 +618,7 @@ export default function AgentPage() {
       <div className="container container--narrow">
         <AppHeader title="Applies only where you can win" tagline={PAGE_TAGLINE} />
         {confirmDialog}
+        {applicationReturn.prompt}
         {jobs && !needsMigration && (
           <div className="limitNotice" style={{ display: "flex", flexWrap: "wrap", gap: 12, alignItems: "center" }}>
             <Button type="button" onClick={() => patchJob("", "controls", { paused: !policy.paused })}>
@@ -688,7 +715,7 @@ export default function AgentPage() {
           </div>
         </Card>
 
-        <JobFeed data={daily} preparing={preparing} disabled={!extConnected || policy.blocked || applying}
+        <JobFeed onOpen={openedJob} data={daily} preparing={preparing} disabled={!extConnected || policy.blocked || applying}
           onFill={() => void fillFeed()} />
 
         {/* The live queue */}
@@ -796,6 +823,7 @@ export default function AgentPage() {
                               )}
                               <a
                                 href={j.job_url}
+                                onClick={() => openedJob({ jobUrl: j.job_url, company: j.company || (URL.canParse(j.job_url) ? new URL(j.job_url).hostname : "this employer"), title: j.role || jobTitle(j) })}
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="inlineLink"
