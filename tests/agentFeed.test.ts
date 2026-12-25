@@ -486,3 +486,40 @@ test("refresh runs groups of five with a second between groups and isolates a fa
   assert.deepEqual(result.failed,["oak2"]);
   assert.deepEqual(pruned, boards.map(b=>b.slug).filter(slug=>slug!=="oak2"));
 });
+
+test("example reads one description for the CV field, falls back to a junior UK job and never writes", async () => {
+  const {readExample} = await import("../src/lib/agent/feedStore.ts");
+  const jobs = ["Graduate Nurse","Senior Software Engineer","Junior Backend Engineer"].map((role,i)=>({
+    ...advert(role),external_id:String(i),url:"https://jobs.example/"+i,company:"Oak",
+  }));
+  jobs.unshift({...jobs[2],location:"Paris",external_id:"away"});
+  const reads:string[]=[];
+  let cv=software;
+  const db = {from(table:string){
+    let fields="",id="";
+    return {
+      select(s:string){fields=s;return this;},gte(){return this;},order(){return this;},range(){return this;},
+      eq(key:string,value:string){if(key==="external_id")id=value;if(key==="user_id")assert.equal(value,"demo");return this;},
+      maybeSingle(){return this;},
+      throwOnError(){
+        if(table==="master_cvs")return {data:{text:cv}};
+        if(table==="user_settings" || table==="cv_profiles")return {data:null};
+        assert.equal(table,"public_job_feed");
+        if(fields.includes("description")){
+          assert.equal(fields,"description");
+          reads.push(id);
+          return {data:{description:text}};
+        }
+        return {data:jobs.map(({description,...light})=>light)};
+      },
+    };
+  }};
+  assert.deepEqual(await readExample(db as never,"demo"),{title:"Junior Backend Engineer",company:"Oak",description:text});
+  assert.deepEqual(reads,["2"]);
+  cv="School Teacher";
+  assert.equal((await readExample(db as never,"demo"))?.title,"Graduate Nurse");
+  assert.deepEqual(reads,["2","0"]);
+  jobs.length=0;
+  assert.equal(await readExample(db as never,"demo"),null);
+  assert.equal(await readExample({from(){throw Error("offline")}} as never,"demo"),null);
+});
