@@ -76,7 +76,7 @@ export function EvidenceCard({items, stamp, compact}: {
 }) {
   if (!Array.isArray(items) || !items.length) return null;
   const seen = new Set<string>();
-  const rows = items.filter(item => item?.term?.trim() && !item.term.includes("%") && !item.evidence?.includes("%"))
+  const rows = items.filter(item => item?.term?.trim() && !item.term.includes("%"))
     .sort((a,b) => Number(!!b.evidence?.trim()) - Number(!!a.evidence?.trim()))
     .filter(item => {
       const key = item.term.trim().toLowerCase();

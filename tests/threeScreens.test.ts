@@ -161,7 +161,7 @@ test("Tailor sends the same saved wording preferences it just loaded with the CV
 
 test("both screens put real proof first, cap at three and use the verdict heading", async () => {
   const {EvidenceCard} = await import("../src/app/app/Checking.tsx");
-  const items = ["SQL","Go","Python","React","Rust"].map((term,i)=>({term,evidence:i===2?"Built a Python service.":i===4?"Tested Rust.":i===1?"Cut costs by 20% with Go.":null}));
+  const items = ["SQL","Go","Python","React","Rust"].map((term,i)=>({term,evidence:i===2?"Built a Python service.":i===4?"Tested Rust.":null}));
   for (const [gateRead,heading] of [["apply","Why you can win"],["long_shot","What you have, and what is missing"],["skip","Why we would skip this"]]) {
     const v = {...checked,gateRead,gateExtras:{...checked.gateExtras,evidence:{items},sponsorNote:"Check the legal name."}} as unknown as TailorView;
     const html = checking(v);
@@ -182,4 +182,14 @@ test("ready has no evidence card without items and never repeats terms in More",
   const flow=readFileSync(new URL("../src/app/app/TailorFlow.tsx",import.meta.url),"utf8");
   assert.match(flow,/<Document [\s\S]*<EvidenceCard [\s\S]*More for this job/);
   assert.doesNotMatch(flow.split("More for this job")[1],/evidence\?\.items|EvidenceCard/);
+});
+
+test("CV percentages stay verbatim in both cards without a Jobhuntz match score", async () => {
+  const {EvidenceCard} = await import("../src/app/app/Checking.tsx");
+  const evidence = "Cut deployment time by 40%";
+  for (const compact of [false,true]) {
+    const html = renderToStaticMarkup(createElement(EvidenceCard,{stamp:"Apply",compact,items:[{term:"Deployment",evidence}]}));
+    assert.ok(html.includes(evidence));
+    assert.equal(html.match(/%/g)?.length,1);
+  }
 });
