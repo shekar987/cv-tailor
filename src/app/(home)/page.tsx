@@ -88,11 +88,13 @@ export default function HomePage() {
                 aria-describedby={missingJob ? "hp-job-error" : undefined}
                 onChange={event => { if (event.target.value.trim()) setMissingJob(false); }}
               />
-              {missingJob && <span id="hp-job-error" role="alert">Paste a job link or description first</span>}
             </div>
             <button type="submit" className="jh-btn jh-btn--primary">
               Get the verdict
             </button>
+            <div className="hp-feedback">
+              {missingJob && <span id="hp-job-error" role="alert">Paste a job link or description first</span>}
+            </div>
           </form>
 
           <p className="hp-free-note jh-note">

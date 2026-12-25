@@ -137,3 +137,14 @@ it("an empty first click returns focus and stops before saving or navigating", (
   assert.match(submit,/preventDefault\(\)[^]*if \(!job\.trim\(\)\)[^]*focus\(\)[^]*return;[^]*rememberPendingJob\(job\)[^]*window.location.href/);
   assert.match(page,/aria-describedby=[^]*id="hp-job-error" role="alert">Paste a job link or description first/);
 });
+
+it("empty submission has a reserved line below the verdict button", () => {
+  assert.ok(page.indexOf("Get the verdict") < page.indexOf('id="hp-job-error"'));
+  assert.match(page, /<div className="hp-feedback">\s*\{missingJob &&/);
+  assert.match(css, /\.hp-feedback\s*\{[^}]*min-height:\s*1lh/);
+});
+
+it("the job field points to the live error while it is visible", () => {
+  assert.match(page, /aria-describedby=\{missingJob \? "hp-job-error" : undefined\}/);
+  assert.match(page, /id="hp-job-error" role="alert">Paste a job link or description first/);
+});
