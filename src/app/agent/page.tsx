@@ -60,6 +60,7 @@ type Job = {
   last_error: string | null;
   confirmation_url: string | null;
   application_id?: string | null;
+  applicationFlags?: import("@/lib/applicationFlags").ApplicationFlags;
   screenshot_path?: string | null;
   screenshot_url?: string | null;
   observer?: ObserverData | null;
@@ -870,6 +871,7 @@ export default function AgentPage() {
                             ) : null}
                           </td>
                           <td className="agentTable__actions">
+                            {j.applicationFlags?.referralPending && <Button type="button" disabled>Referral pending</Button>}
                             {!!readyJobs([j]).length && (
                               <Button
                                 type="button"

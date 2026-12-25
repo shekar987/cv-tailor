@@ -3,6 +3,8 @@
 // Every write is the signed-in user's own under RLS; the PC worker never comes
 // through here (it uses the device-token RPCs).
 import { NextRequest, NextResponse } from "next/server";
+import { flagsForJob, readFlags } from "@/lib/applicationFlags";
+import { readApplicationFlags } from "@/lib/readApplicationFlags";
 import { signedIn, unauthorized, readJsonBody, invalidBody } from "@/lib/routeAuth";
 import { checkBurstLimit } from "@/lib/apiRateLimit";
 import { detectAts, normaliseJobUrl, isLinkedIn } from "@/lib/agent/ats";
@@ -305,7 +307,14 @@ export async function GET(request: NextRequest) {
       }
     }
 
+    const flagged = await readApplicationFlags(supabase, userId);
+    const flaggedApplications = flagged.filter(row => !(jobs ?? []).some(job =>
+      job.status !== "submitted" && (fitGate.get(job.id) as {verdict?:string} | undefined)?.verdict !== "skip" && flagsForJob(job, [row])
+    )).map(({id,company_name,role,notes}) => ({
+      id, company_name, role, applicationFlags: readFlags(notes),
+    }));
     const withEvents = (jobs ?? []).map((j) => ({
+      applicationFlags: flagsForJob(j, flagged),
       ...j,
       extension: j.status === "queued" ? null : results.get(j.id) ?? null,
       last_event: lastEvent.get(j.id as string) ?? null,
@@ -321,7 +330,7 @@ export async function GET(request: NextRequest) {
     const [controls, outcomes] = await Promise.all([
       readControls(supabase, userId), readOutcomes(supabase, userId).catch(() => null),
     ]);
-    return NextResponse.json({ jobs: withEvents, controls, outcomes }, { headers: { "Cache-Control": "private, no-store" } });
+    return NextResponse.json({ jobs: withEvents, controls, outcomes, flaggedApplications }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (err) {
     console.error("GET /api/agent/jobs error:", err instanceof Error ? err.message : "unknown");
     return NextResponse.json({ error: "Internal error" }, { status: 500 });

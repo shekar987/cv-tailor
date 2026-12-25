@@ -1,5 +1,7 @@
 "use client";
 
+import ApplicationLabels from "@/components/ApplicationLabels";
+import type { ApplicationFlags } from "@/lib/applicationFlags";
 import { rateLine, type Rate } from "@/lib/replyRates";
 import { unreadAssessments } from "@/lib/interviewAgenda";
 import { useEffect, useState } from "react";
@@ -65,13 +67,14 @@ function JobRow({
   onLog: () => void;
   onToggleGap: () => void;
 }) {
-  const mode = applied ? "applied" : kind;
-  const label = applied ? "APPLIED" : kind === "apply" ? "APPLY" : "STRETCH";
+  const mode = applied ? "applied" : row.applicationFlags?.referralPending ? "stretch" : kind;
+  const label = applied ? "APPLIED" : row.applicationFlags?.referralPending ? "WAIT" : kind === "apply" ? "APPLY" : "STRETCH";
   return (
     <li className="td-row" style={{ "--td-i": index } as React.CSSProperties}>
       <div className="td-copy">
         <h2 className="td-title">{row.title}</h2>
         <p className="td-where">{whereLine(row)}{row.age && ` · ${row.age}`}</p>
+        <ApplicationLabels flags={row.applicationFlags} />
         <p className="td-chip">{row.evidence}</p>
       </div>
       <div className="td-meta">
@@ -83,7 +86,9 @@ function JobRow({
       >
         {label}
       </span>
-      {kind === "apply" && !applied ? (
+      {row.applicationFlags?.referralPending ? (
+        <button type="button" className="td-quiet" disabled>Referral pending</button>
+      ) : kind === "apply" && !applied ? (
         <div className="td-actions">
           <Link className="td-tailor" href={`/app?job=${encodeURIComponent(row.jobUrl)}`}>
             Tailor CV
@@ -124,6 +129,8 @@ type Props = {
 
 export default function TodayBoard({ jobs }: Props) {
   const seeded = jobs ? groupToday(jobs) : EMPTY;
+  type Marked = { id: string; company_name: string; role: string; applicationFlags: ApplicationFlags };
+  const [marked, setMarked] = useState<Marked[]>([]);
   type Sent = { id: string; company_name: string; role: string; replied?: boolean; due: boolean; followup_date: string | null };
   const [invites, setInvites] = useState<ReturnType<typeof unreadAssessments>>([]);
   const [recent, setRecent] = useState<Sent[]>([]);
@@ -153,13 +160,15 @@ export default function TodayBoard({ jobs }: Props) {
           window.location.assign("/auth/login?next=/today");
           return;
         }
-        const data = (await res.json().catch(() => null)) as { jobs?: unknown; outcomes?: { recent: Sent[] } } | null;
+        const data = (await res.json().catch(() => null)) as { jobs?: unknown; flaggedApplications?: Marked[]; outcomes?: { recent: Sent[] } } | null;
         if (!res.ok || !data || !Array.isArray(data.jobs)) {
           if (!cancel) setPhase("error");
           return;
         }
         if (cancel) return;
-        setRecent(data.outcomes?.recent ?? []);
+        const flagged = data.flaggedApplications ?? [];
+        setMarked(flagged);
+        setRecent((data.outcomes?.recent ?? []).filter(item => !flagged.some(row => row.id === item.id && row.applicationFlags.referralPending)));
         const grouped = groupToday(data.jobs.filter(job => job?.status !== "submitted"));
         setView(grouped);
         setPhase(queuedCount(grouped) === 0 ? "empty" : "ready");
@@ -250,6 +259,14 @@ export default function TodayBoard({ jobs }: Props) {
         {phase === "error" ? (
           <p className="td-status" role="alert">We could not load your jobs. Refresh the page to try again.</p>
         ) : null}
+        {!!marked.length && (
+          <section className="td-list" aria-label="Flagged applications">
+            {marked.map(item => <p key={item.id}>
+              <Link href={"/applications?saved=" + item.id}>{item.company_name} · {item.role}</Link>
+              <ApplicationLabels flags={item.applicationFlags} />
+            </p>)}
+          </section>
+        )}
         {!!recent.length && (
           <section className="td-list" aria-label="Confirmed applications">
             <h2>Applications and follow-ups</h2>
@@ -262,7 +279,7 @@ export default function TodayBoard({ jobs }: Props) {
             ))}
           </section>
         )}
-        {phase === "empty" && !recent.length ? (
+        {phase === "empty" && !recent.length && !marked.length ? (
           <div className="td-empty">
             <p className="td-date jh-meta">{todayDateLine()}</p>
             <h1 className="td-h1">No jobs checked yet</h1>

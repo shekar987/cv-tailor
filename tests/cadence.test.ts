@@ -77,13 +77,17 @@ test("due API authenticates and pages only eligible rows, counting beyond the fi
   const { mock } = await import("node:test");
   let signedIn = false;
   const rows = ["rejected", "interview", "assessment", "applied", ...Array(503).fill("applied")]
-    .map((status, id) => ({ id, status, last_contact_from: id === 3 ? "them" : null, followup_date: today }));
+    .map((status, id) => ({ id, status, last_contact_from: id === 3 ? "them" as const : null, followup_date: today }));
+  const { writeFlags } = await import("../src/lib/applicationFlags.ts");
+  const pending = { ...rows[4], id:999, notes:writeFlags("",{ownAnswer:false,referralPending:true}) };
+  assert.equal(canAutoClose(pending), false);
+  rows.splice(4,0,pending);
   const supabase = { from(table: string) {
     assert.equal(table, "applications");
     const order: string[] = [];
     let owner = "", cutoff = "";
     return {
-      select() { return this; },
+      select(columns:string) { assert.match(columns,/\bnotes\b/); return this; },
       eq(key: string, value: string) { assert.equal(key, "user_id"); owner = value; return this; },
       lte(key: string, value: string) { assert.equal(key, "followup_date"); cutoff = value; return this; },
       order(key: string, options: {ascending:boolean}) { assert.ok(options.ascending); order.push(key); return this; },
