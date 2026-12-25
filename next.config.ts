@@ -33,9 +33,10 @@ const nextConfig: NextConfig = {
     return [
       ...authRedirects,
       {
-        source: "/:path*",
+        // Vercel Cron calls the vercel.app host and does not follow redirects.
+        source: "/:path((?!api/cron/).*)",
         has: [{ type: "host", value: "^.*\\.vercel\\.app$" }],
-        destination: "https://www.jobhuntz.app/:path*",
+        destination: "https://www.jobhuntz.app/:path",
         permanent: true,
       },
     ];
