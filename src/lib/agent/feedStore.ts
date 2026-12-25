@@ -2,7 +2,7 @@ import type { RouteSupabase } from "../routeAuth";
 import { normaliseJobUrl } from "./ats.ts";
 import { employers } from "./employers.ts";
 import { readBoard, type Board, type Posting } from "./feed.ts";
-import { savedRoles } from "./feedEvidence.ts";
+import { feedEvidence, savedRoles } from "./feedEvidence.ts";
 import { feedVerdict, ukOnly } from "./feedMatch.ts";
 
 const table = "public_job_feed";
@@ -62,11 +62,7 @@ export async function readFeed(db: RouteSupabase, userId: string, limit: number)
   const hidden = {apply: [], skipped: []};
   const now = Date.now();
   const fresh = new Date(now - 36 * 3600000).toISOString();
-  const page = (offset: number) => db.from(table)
-    .select("url,board,slug,company,title,location,posted_at,first_seen_at,external_id")
-    .gte("refreshed_at", fresh).order("posted_at", { ascending: false, nullsFirst: false })
-    .order("url").order("board").order("slug").order("external_id")
-    .range(offset, offset + 499).throwOnError();
+  const page = (offset: number) => lightPage(db, fresh, offset);
   try {
     let rows = (await page(0)).data as Omit<Posting,"description">[];
     if (!rows.length) return hidden;
@@ -166,4 +162,51 @@ export function selectBatch(available: (Posting & {verdict?: "Apply" | "Skip"})[
 
 export function feedSlots(remaining: number, starts: number, freeCVs: number) {
   return Math.max(0, Math.min(remaining, 10 - starts, freeCVs));
+}
+
+function lightPage(db: RouteSupabase, fresh: string, offset: number) {
+  return db.from(table)
+    .select("url,board,slug,company,title,location,posted_at,first_seen_at,external_id")
+    .gte("refreshed_at", fresh).order("posted_at", { ascending: false, nullsFirst: false })
+    .order("url").order("board").order("slug").order("external_id")
+    .range(offset, offset + 499).throwOnError();
+}
+
+// This is an example to check, never an Apply verdict. Rank titles before
+// fetching any prose, so even a large feed costs just one description.
+export async function readExample(db: RouteSupabase, userId: string) {
+  try {
+    const now = Date.now();
+    const fresh = new Date(now - 36 * 3600000).toISOString();
+    const [master,settings,profile] = await Promise.all([
+      db.from("master_cvs").select("text").eq("user_id",userId).maybeSingle().throwOnError(),
+      db.from("user_settings").select("variants,preferences").eq("user_id",userId).maybeSingle().throwOnError(),
+      db.from("cv_profiles").select("data").eq("user_id",userId).maybeSingle().throwOnError(),
+    ]);
+    if (!master.data?.text?.trim()) return null;
+    const roles = savedRoles(settings.data?.variants,profile.data?.data?.tagline,settings.data?.preferences?.targetRoles);
+    const evidence = feedEvidence(master.data.text,roles);
+    let best: Omit<Posting,"description"> | undefined;
+    let highest = 0;
+    for (let offset = 0; ; offset += 500) {
+      const rows = (await lightPage(db,fresh,offset)).data as Omit<Posting,"description">[];
+      for (const job of rows) {
+        const date = job.posted_at ?? job.first_seen_at;
+        if (date && Date.parse(date) < now - 180 * 86400000) continue;
+        if (!ukOnly([{...job,description:""}]).length) continue;
+        const junior = /\b(junior|graduate|entry[- ]level|trainee)\b/i.test(job.title);
+        const score = evidence.hasRole(job.title)
+          ? 2 + Number(junior) + evidence(job.title,job.title)
+          : Number(junior);
+        if (score > highest) { best = job; highest = score; }
+      }
+      if (rows.length < 500) break;
+    }
+    if (!best) return null;
+    const {data} = await db.from(table).select("description").gte("refreshed_at",fresh)
+      .eq("board",best.board).eq("slug",best.slug).eq("external_id",best.external_id).maybeSingle().throwOnError();
+    return data?.description?.trim() ? {title:best.title,company:best.company,description:data.description} : null;
+  } catch {
+    return null;
+  }
 }

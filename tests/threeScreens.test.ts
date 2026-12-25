@@ -157,3 +157,15 @@ test("Tailor sends the same saved wording preferences it just loaded with the CV
   assert.match(run,/const \{[^}]*preferences[^}]*\} = latest;/);
   assert.match(run,/JSON.stringify\(\{[^]*\n\s*preferences,/);
 });
+
+test("the quiet example link needs a CV, empty box, no result and a live example", async()=>{
+  const {ExampleLink,exampleText} = await import("../src/app/app/JobFields.tsx");
+  const example={title:"Junior Writer",company:"Oak",description:"Write guides for readers."};
+  const ready={...view, workspaceReady:true};
+  const render=(v:TailorView,job:typeof example|null)=>renderToStaticMarkup(createElement(ExampleLink,{view:v,example:job,choose(){}}));
+  assert.match(render(ready,example),/No job in mind\? Try a real one/);
+  assert.equal(render(ready,null),"");
+  for(const change of [{result:{}},{masterCvText:""},{jobDescription:"A role"},{workspaceReady:false}])
+    assert.equal(render({...ready,...change} as TailorView,example),"");
+  assert.equal(exampleText(example),"Junior Writer\nOak\n\nWrite guides for readers.");
+});

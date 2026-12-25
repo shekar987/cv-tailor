@@ -18,7 +18,7 @@ export const maxDuration = 300;
 
 const MAX_URLS_PER_REQUEST = 50;
 
-import { readFeed, feedSlots, selectBatch, type Feed } from "@/lib/agent/feedStore";
+import { readExample, readFeed, feedSlots, selectBatch, type Feed } from "@/lib/agent/feedStore";
 import type { SignedIn } from "@/lib/routeAuth";
 import { readOutcomes } from "@/lib/agent/outcomes";
 import { claimRetry, needsCheck, readControls, updateControls } from "@/lib/agent/controls";
@@ -209,6 +209,10 @@ export async function GET(request: NextRequest) {
     if (!caller) return unauthorized();
     const { supabase, userId } = caller;
 
+    if (request.nextUrl.searchParams.has("example")) {
+      return NextResponse.json({example: await readExample(supabase, userId)},
+        {headers: {"Cache-Control": "private, no-store"}});
+    }
     if (request.nextUrl.searchParams.has("feed")) {
       const {apply, skipped, closest, message} = await dailyFeed(caller);
       const preview = ({ url, title, company, location, posted_at, verdict, reason }: Feed["apply"][number]) =>
