@@ -76,14 +76,20 @@ export function EvidenceCard({items, stamp, compact}: {
 }) {
   if (!Array.isArray(items) || !items.length) return null;
   const seen = new Set<string>();
-  const rows = items.filter(item => item?.term?.trim() && !item.term.includes("%"))
-    .sort((a,b) => Number(!!b.evidence?.trim()) - Number(!!a.evidence?.trim()))
-    .filter(item => {
-      const key = item.term.trim().toLowerCase();
-      if (seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    }).slice(0,3);
+  const used = new Set<string>();
+  // Three different CV lines are stronger proof than one line repeated, and any
+  // proof comes before a gap. The sort keeps the advert's order within a rank.
+  const rows = items.filter(item => {
+    const key = item?.term?.trim().toLowerCase();
+    if (!key || key.includes("%") || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).map(item => {
+    const line = item.evidence?.trim();
+    const rank = !line ? 2 : used.has(line) ? 1 : 0;
+    if (line) used.add(line);
+    return {...item, rank};
+  }).sort((a,b) => a.rank - b.rank).slice(0,3);
   if (!rows.length) return null;
   const heading = stamp === "Skip" ? "Why we would skip this"
     : stamp === "Stretch" ? "What you have, and what is missing"

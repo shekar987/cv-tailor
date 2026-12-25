@@ -4,6 +4,8 @@ import { employers } from "./employers.ts";
 import { readBoard, type Board, type Posting } from "./feed.ts";
 import { feedEvidence, savedRoles } from "./feedEvidence.ts";
 import { feedVerdict, ukOnly } from "./feedMatch.ts";
+import { normalizeEligibility } from "../knockouts.ts";
+import { classifySeniority, seniorityFit } from "../seniority.ts";
 
 const table = "public_job_feed";
 
@@ -180,12 +182,17 @@ export async function readExample(db: RouteSupabase, userId: string) {
     const fresh = new Date(now - 36 * 3600000).toISOString();
     const [master,settings,profile] = await Promise.all([
       db.from("master_cvs").select("text").eq("user_id",userId).maybeSingle().throwOnError(),
-      db.from("user_settings").select("variants,preferences").eq("user_id",userId).maybeSingle().throwOnError(),
+      db.from("user_settings").select("eligibility,variants,preferences").eq("user_id",userId).maybeSingle().throwOnError(),
       db.from("cv_profiles").select("data").eq("user_id",userId).maybeSingle().throwOnError(),
     ]);
     if (!master.data?.text?.trim()) return null;
     const roles = savedRoles(settings.data?.variants,profile.data?.data?.tagline,settings.data?.preferences?.targetRoles);
     const evidence = feedEvidence(master.data.text,roles);
+    // A first try at a job above the user's level would only earn them a Skip.
+    const eligibility = normalizeEligibility(settings.data?.eligibility);
+    const years = eligibility.yearsExperience ?? 0;
+    const tooSenior = (title: string) =>
+      seniorityFit(classifySeniority("", title), years, eligibility).fits === false;
     let best: Omit<Posting,"description"> | undefined;
     let highest = 0;
     for (let offset = 0; ; offset += 500) {
@@ -194,6 +201,7 @@ export async function readExample(db: RouteSupabase, userId: string) {
         const date = job.posted_at ?? job.first_seen_at;
         if (date && Date.parse(date) < now - 180 * 86400000) continue;
         if (!ukOnly([{...job,description:""}]).length) continue;
+        if (tooSenior(job.title)) continue;
         const junior = /\b(junior|graduate|entry[- ]level|trainee)\b/i.test(job.title);
         const score = evidence.hasRole(job.title)
           ? 2 + Number(junior) + evidence(job.title,job.title)
