@@ -54,3 +54,11 @@ export function jobForPrefill(query: string | null, storage?: JobStorage): strin
 export function isJobLink(job: string): boolean {
   return /^https?:\/\/\S+$/i.test(job.trim());
 }
+
+export function startDestination(signedIn: boolean, pathname: string, search: string) {
+  return signedIn && pathname === "/start" && new URLSearchParams(search).get("setup") !== "1" ? "/today" : null;
+}
+
+export function initialWorkspace<T>(search: string, load: () => T) {
+  return new URLSearchParams(search).get("welcome") === "1" ? null : load();
+}

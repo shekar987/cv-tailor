@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useRef, useState } from "react";
+import LandingNav from "./LandingNav";
+import { createClient } from "@/lib/supabase/client";
+import { useEffect, useRef, useState } from "react";
 import LogoMark from "@/components/ui/LogoMark";
 import { MAX_JD_CHARS } from "@/lib/limits";
 import { rememberPendingJob } from "@/lib/startRouting";
@@ -9,7 +11,7 @@ import { verdictFontClass } from "../design/fonts.ts";
 import VerdictBoard from "./VerdictBoard.tsx";
 import "../design.css";
 
-const SIGNUP_URL = "/auth/login?mode=signup&next=%2Fstart";
+const SIGNUP_URL = "/auth/login?mode=signup&next=%2Fstart%3Fsetup%3D1";
 
 function WinStamp() {
   return (
@@ -20,6 +22,11 @@ function WinStamp() {
 }
 
 export default function HomePage() {
+  const [signedIn, setSignedIn] = useState<boolean | null>(null);
+  useEffect(() => {
+    const { data } = createClient().auth.onAuthStateChange((_, session) => setSignedIn(!!session));
+    return () => data.subscription.unsubscribe();
+  }, []);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
   const [missingJob, setMissingJob] = useState(false);
@@ -33,7 +40,7 @@ export default function HomePage() {
       return;
     }
     rememberPendingJob(job);
-    window.location.href = SIGNUP_URL;
+    window.location.href = signedIn ? "/app?welcome=1" : SIGNUP_URL;
   }
 
   return (
@@ -45,14 +52,7 @@ export default function HomePage() {
       <header className="hp-header">
         <LogoMark size={32} className="hp-mark" decorative />
         <span className="hp-wordmark">jobhuntz</span>
-        <nav className="hp-nav" aria-label="Site">
-          <Link href={SIGNUP_URL} className="hp-nav-signin">
-            Sign in
-          </Link>
-          <a href={SIGNUP_URL} className="jh-btn jh-btn--secondary hp-btn-start">
-            Start free
-          </a>
-        </nav>
+        <LandingNav signedIn={signedIn} signup={SIGNUP_URL} />
       </header>
 
       {/* ── Main two-column layout ────────────────────────── */}
