@@ -56,12 +56,12 @@ export async function readFeed(db: RouteSupabase, userId: string, limit: number)
   const now = Date.now();
   const fresh = new Date(now - 36 * 3600000).toISOString();
   const page = (offset: number) => db.from(table)
-    .select("url,board,slug,company,title,location,description,posted_at,first_seen_at,external_id")
+    .select("url,board,slug,company,title,location,posted_at,first_seen_at,external_id")
     .gte("refreshed_at", fresh).order("posted_at", { ascending: false, nullsFirst: false })
     .order("url").order("board").order("slug").order("external_id")
-    .range(offset, offset + 49).throwOnError();
+    .range(offset, offset + 499).throwOnError();
   try {
-    let rows = (await page(0)).data as Posting[];
+    let rows = (await page(0)).data as Omit<Posting,"description">[];
     if (!rows.length) return hidden;
     if (limit <= 0) return {apply, skipped, message: "You’ve used today’s free application allowance."};
     const [settings, apps, master, profile] = await Promise.all([
@@ -76,17 +76,45 @@ export async function readFeed(db: RouteSupabase, userId: string, limit: number)
     const past = apps.data.map(a => ({ company: a.company_name, date_applied: a.date_applied }));
     const decide = feedVerdict(master.data.text, targets, settings.data?.eligibility, past, now);
     const seen = new Set<string>();
-    for (let offset = 0; rows.length; offset += 50) {
+    const screened: {job: Posting; check: ReturnType<typeof decide.screen>}[] = [];
+    let guaranteedSkips = 0;
+    for (let offset = 0; rows.length; offset += 500) {
       for (const row of rows) {
         const url = normaliseJobUrl(row.url);
         if (seen.has(url)) continue;
         seen.add(url);
-        const decision = decide(row);
-        if (decision.verdict === "Apply") ranked.push({...row, ...decision});
-        else if (skipped.length < 3) skipped.push({...row, ...decision});
+        const job = {...row, description: ""};
+        const check = decide.screen(job);
+        // Skills precede recent applications in the verdict. Only the first three
+        // guaranteed skips could need that distinction in the visible preview.
+        if (check !== "read" && ++guaranteedSkips > 3) continue;
+        screened.push({job, check});
       }
-      if (rows.length < 50) break;
-      rows = (await page(offset + 50)).data as Posting[];
+      if (rows.length < 500) break;
+      rows = (await page(offset + 500)).data as Omit<Posting,"description">[];
+    }
+
+    const survivors = screened.filter(item => typeof item.check === "string");
+    const identity = (job: Posting) => JSON.stringify([job.board, job.slug, job.external_id, job.url]);
+    const loaded = new Set<Posting>();
+    for (let offset = 0; offset < survivors.length; offset += 50) {
+      const batch = survivors.slice(offset, offset + 50);
+      const {data} = await db.from(table).select("board,slug,external_id,url,description")
+        .gte("refreshed_at", fresh).in("url", batch.map(item => item.job.url)).throwOnError();
+      const descriptions = new Map<string,string>();
+      for (const row of data as Posting[]) descriptions.set(identity(row), row.description);
+      for (const {job} of batch) {
+        const description = descriptions.get(identity(job));
+        if (description === undefined) continue; // Removed by a concurrent refresh.
+        job.description = description;
+        loaded.add(job);
+      }
+    }
+    for (const {job, check} of screened) {
+      if (typeof check === "string" && !loaded.has(job)) continue;
+      const decision = decide(job, check);
+      if (decision.verdict === "Apply") ranked.push({...job, ...decision});
+      else if (skipped.length < 3) skipped.push({...job, ...decision});
     }
     const posted = (job: Posting) => Date.parse(job.posted_at ?? job.first_seen_at ?? "");
     ranked.sort((a, b) => b.score - a.score || posted(b) - posted(a) || a.url.localeCompare(b.url));

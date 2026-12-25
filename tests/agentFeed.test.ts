@@ -120,19 +120,20 @@ test("rank all pages by overlap then newest, using only this account's saved rol
   const { availableFeed, readFeed } = await import("../src/lib/agent/feedStore.ts");
   const postings = Array.from({length:52}, (_,i) => ({
     ...advert("Software Engineer", i < 50 ? "Python SQL React" : text),
+    external_id:String(i),
     url:"https://jobs.lever.co/demo/"+i,
     posted_at:new Date(Date.now()-i*3600000).toISOString(),
   }));
   const db = (id: string) => ({
     from(table: string) {
-      let first = 0, last = 49, owner = "";
+      let first = 0, last = 49, owner = "", urls: string[] | undefined;
       return {
-        select() {return this;}, gte(){return this;}, order(){return this;}, in(){return this;},
+        select() {return this;}, gte(){return this;}, order(){return this;}, in(key:string,values:string[]){if(key==="url") urls=values;return this;},
         range(a:number,b:number){first=a;last=b;return this;},
         eq(column:string,value:string){if(column==="user_id") owner=value;return this;},
         maybeSingle(){return this;},
         throwOnError() {
-          if (table === "public_job_feed") return {data:postings.slice(first,last+1).reverse()};
+          if (table === "public_job_feed") return {data:(urls ? postings.filter(row=>urls?.includes(row.url)) : postings.slice(first,last+1)).reverse()};
           assert.equal(owner,id);
           if (table === "master_cvs") return {data:{text:id==="empty" ? "" : "Skills: Python, SQL, React, AWS"}};
           if (table === "cv_profiles") return {data:{data:{tagline:id==="headline" ? "Backend Engineer" : ""}}};
@@ -334,4 +335,62 @@ test("still-listed adverts use six months for eligibility and label only known p
     if (days && days > 30) assert.ok(html.includes(`Posted ${days} days ago. Still listed by the employer.`));
     else assert.doesNotMatch(html,/Still listed/);
   }
+});
+
+test("light pages and 50-job reads preserve full verdicts, skip reasons and ranking across mixed pages", async () => {
+  const {readFeed} = await import("../src/lib/agent/feedStore.ts");
+  const {feedVerdict} = await import("../src/lib/agent/feedMatch.ts");
+  const now = Date.now();
+  const date = new Date(now).toISOString();
+  const past = [{company:"Maple Studio",date_applied:date}];
+  const row = (i:number) => ({...advert(title),external_id:String(i),url:"https://jobs.example/"+i,
+    posted_at:new Date(now-i*60000).toISOString()});
+  const rows = [
+    {...row(0), company:"Maple Studio",description:"Python"},
+    {...row(1), company:"Maple Studio"},
+    {...row(2), location:"Paris"},
+    {...row(3), company:"Maple Studio"},
+    ...Array.from({length:445},(_,i)=>({...row(4+i),title:"HR Manager"})),
+    ...Array.from({length:53},(_,i)=>({...row(449+i),description:i%2 ? text : "Python SQL React"})),
+    {...row(502),posted_at:new Date(now-181*86400000).toISOString()},
+  ];
+  const pages:number[] = [], reads:string[][] = [];
+  const db = {from(table:string){
+    let start=0,end=0,columns="",urls:string[]=[];
+    return {
+      select(s:string){columns=s;return this;},gte(){return this;},order(){return this;},eq(){return this;},
+      maybeSingle(){return this;},range(a:number,b:number){start=a;end=b;return this;},
+      in(key:string,values:string[]){if(key==="url") urls=values;return this;},
+      throwOnError(){
+        if(table==="master_cvs") return {data:{text:software}};
+        if(table==="applications") return {data:[{company_name:past[0].company,date_applied:date}]};
+        if(table!=="public_job_feed") return {data:[]};
+        if(columns.includes("description")){
+          assert.ok(urls.length && urls.length<=50);
+          reads.push(urls);
+          return {data:rows.filter(r=>urls.includes(r.url)).reverse()};
+        }
+        assert.equal(end-start,499);
+        pages.push(start);
+        return {data:rows.slice(start,end+1).map(({description,...light})=>light)};
+      },
+    };
+  }};
+  const decide = feedVerdict(software,[],{},past,now);
+  const full = rows.map(r=>({...r,...decide(r)}));
+  const ranked = full.filter(j=>j.verdict==="Apply").sort((a,b)=>b.score-a.score ||
+    Date.parse(b.posted_at)-Date.parse(a.posted_at) || a.url.localeCompare(b.url));
+  const result = await readFeed(db as never,"demo",10);
+  const visible = ({url,verdict,reason,score}:typeof full[number] | typeof result.apply[number]) => ({url,verdict,reason,score});
+  assert.deepEqual(result.apply.map(visible),ranked.slice(0,10).map(visible));
+  assert.deepEqual(result.skipped.map(visible),full.filter(j=>j.verdict==="Skip").slice(0,3).map(visible));
+  assert.notEqual(result.skipped[0].reason,result.skipped[1].reason);
+  assert.deepEqual(result.skipped.map(job=>job.reason), [
+    "We couldn’t match both the role and three skills in your CV.",
+    "You applied to this employer in the last 90 days.",
+    "The location is outside the UK.",
+  ]);
+  assert.deepEqual(result.apply.map(job=>job.external_id),Array.from({length:10},(_,i)=>String(450+2*i)));
+  assert.deepEqual(pages,[0,500]);
+  assert.deepEqual(reads.flat().sort(),rows.filter((_,i)=>i<2 || (i>=449 && i<502)).map(r=>r.url).sort());
 });
