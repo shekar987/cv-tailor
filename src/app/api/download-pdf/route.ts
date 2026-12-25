@@ -1,3 +1,4 @@
+import { firstCv } from "@/lib/firstCv";
 import { NextRequest, NextResponse } from "next/server";
 import { signedIn, unauthorized, readJsonBody, invalidBody, declaresMoreThan, payloadTooLarge } from "@/lib/routeAuth";
 import { buildCvPdf } from "@/lib/buildCvPdf";
@@ -68,6 +69,7 @@ export async function POST(req: NextRequest) {
 
     // The client names the saved file (see saveBlob in CvPreview); this header
     // is a safe constant so no profile text ever reaches a response header.
+    firstCv(caller,"first_download_at");
     return new Response(new Uint8Array(bytes), {
       status: 200,
       headers: {

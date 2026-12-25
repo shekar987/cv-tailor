@@ -1,3 +1,4 @@
+import { firstCv } from "@/lib/firstCv";
 // /api/tailor/smart — Smart Match: deterministic CV reordering.
 // No AI call. No credit spent. Signed-in users only, burst-rate-limited.
 // Returns the same CV document shape the preview and downloads already use.
@@ -80,6 +81,7 @@ export async function POST(req: NextRequest) {
         })()
       : null;
 
+  firstCv(caller,"first_tailored_at");
   return NextResponse.json({
     // Wire format CvPreview and downloads already consume:
     ...finished,

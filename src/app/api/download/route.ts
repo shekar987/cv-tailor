@@ -1,3 +1,4 @@
+import { firstCv } from "@/lib/firstCv";
 import { NextRequest } from "next/server";
 import { signedIn, unauthorized, readJsonBody, invalidBody, declaresMoreThan, payloadTooLarge } from "@/lib/routeAuth";
 import { normalizeProfile } from "@/lib/profile";
@@ -52,6 +53,7 @@ export async function POST(req: NextRequest) {
     // The client names the saved file (see saveBlob in CvPreview); this header
     // is a safe constant so no profile text ever reaches a response header —
     // a non-Latin name here used to crash the response with ERR_INVALID_CHAR.
+    firstCv(caller,"first_download_at");
     return new Response(new Uint8Array(bytes), {
       status: 200,
       headers: {
