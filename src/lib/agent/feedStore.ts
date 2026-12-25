@@ -9,34 +9,41 @@ const table = "public_job_feed";
 
 // For a trusted scheduler only. No client credentials or public write endpoint.
 export function feedBoards(part: string) {
-  if (part === "1") return employers.slice(0, 25);
-  if (part === "2") return employers.slice(25);
+  const middle = Math.ceil(employers.length / 2);
+  if (part === "1") return employers.slice(0, middle);
+  if (part === "2") return employers.slice(middle);
   return [];
 }
 
-// Two daily invocations. Each has 25 × 10s for reads and writes plus 24 × 1s between boards.
+// Each group shares a ten-second window for reads and writes, then pauses for one second.
 export async function refreshFeed(server: RouteSupabase, boards: readonly Board[], get = fetch,
   wait: (ms: number) => Promise<void> = ms => new Promise(resolve => setTimeout(resolve, ms))) {
   const failed: string[] = [];
   let stored = 0;
-  for (const [index, board] of boards.entries()) {
+  for (let index = 0; index < boards.length; index += 5) {
     if (index) await wait(1000);
-    const signal = AbortSignal.timeout(10000);
-    const refreshed_at = new Date().toISOString();
-    try {
-      // Leave first_seen_at out of the INSERT and the conflict update. Only the DB sets it.
-      const rows = ukOnly(await readBoard(board, get, signal))
-        .map(({ first_seen_at: _firstSeen, ...row }) => ({ ...row, refreshed_at }));
-      for (let i = 0; i < rows.length; i += 50) {
-        await server.from(table).upsert(rows.slice(i, i + 50), { onConflict: "board,slug,external_id" })
-          .abortSignal(signal).throwOnError();
+    const results = await Promise.all(boards.slice(index, index + 5).map(async board => {
+      const signal = AbortSignal.timeout(10000);
+      const refreshed_at = new Date().toISOString();
+      try {
+        // Leave first_seen_at out of the INSERT and the conflict update. Only the DB sets it.
+        const rows = ukOnly(await readBoard(board, get, signal))
+          .map(({ first_seen_at: _firstSeen, ...row }) => ({ ...row, refreshed_at }));
+        for (let i = 0; i < rows.length; i += 50) {
+          await server.from(table).upsert(rows.slice(i, i + 50), { onConflict: "board,slug,external_id" })
+            .abortSignal(signal).throwOnError();
+        }
+        // Remove closed roles only after a complete successful read of this employer.
+        await server.from(table).delete().eq("board", board.source).eq("slug", board.slug)
+          .lt("refreshed_at", refreshed_at).abortSignal(signal).throwOnError();
+        return { stored: rows.length };
+      } catch {
+        return { failed: board.slug };
       }
-      // Remove closed roles only after a complete successful read of this employer.
-      await server.from(table).delete().eq("board", board.source).eq("slug", board.slug)
-        .lt("refreshed_at", refreshed_at).abortSignal(signal).throwOnError();
-      stored += rows.length;
-    } catch {
-      failed.push(board.slug);
+    }));
+    for (const result of results) {
+      if (result.failed !== undefined) failed.push(result.failed);
+      else stored += result.stored;
     }
   }
   return { stored, failed };
