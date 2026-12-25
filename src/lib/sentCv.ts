@@ -168,3 +168,9 @@ export function formatFileSize(bytes: number): string {
   if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
+
+/** Check the storage owner and row before exposing even the filename in detail. */
+export function ownedSentCv(value: unknown, userId: string, id: string) {
+  const file = normalizeSentCv(value);
+  return file && ownsPath(file.path, userId, id) ? publicSentCv(file) : null;
+}
