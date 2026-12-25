@@ -327,10 +327,16 @@ export async function GET(request: NextRequest) {
           ? screenshotUrl.get(j.screenshot_path) ?? null
           : null,
     }));
-    const [controls, outcomes] = await Promise.all([
-      readControls(supabase, userId), readOutcomes(supabase, userId).catch(() => null),
+    async function savedCv() {
+      if (withEvents.some(job => job.status !== "submitted")) return null;
+      const {count, error} = await supabase.from("master_cvs").select("user_id", {count:"exact", head:true})
+        .eq("user_id", userId).neq("text", "");
+      return error || count == null ? null : count > 0;
+    }
+    const [hasCv, controls, outcomes] = await Promise.all([
+      savedCv().catch(() => null), readControls(supabase, userId), readOutcomes(supabase, userId).catch(() => null),
     ]);
-    return NextResponse.json({ jobs: withEvents, controls, outcomes, flaggedApplications }, { headers: { "Cache-Control": "private, no-store" } });
+    return NextResponse.json({ jobs: withEvents, hasCv, controls, outcomes, flaggedApplications }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (err) {
     console.error("GET /api/agent/jobs error:", err instanceof Error ? err.message : "unknown");
     return NextResponse.json({ error: "Internal error" }, { status: 500 });

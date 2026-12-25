@@ -127,12 +127,14 @@ function JobRow({
 }
 
 type Props = {
+  hasCv?: boolean | null;
   /** Fixture rows for a local preview. Omitted on /today, which reads the queue. */
   jobs?: unknown[];
 };
 
-export default function TodayBoard({ jobs }: Props) {
+export default function TodayBoard({ jobs, hasCv: initialCv = null }: Props) {
   const seeded = jobs ? groupToday(jobs) : EMPTY;
+  const [hasCv, setHasCv] = useState<boolean | null>(initialCv);
   type Marked = { id: string; company_name: string; role: string; applicationFlags: ApplicationFlags };
   const [marked, setMarked] = useState<Marked[]>([]);
   type Sent = { id: string; company_name: string; role: string; replied?: boolean; due: boolean; followup_date: string | null };
@@ -164,12 +166,13 @@ export default function TodayBoard({ jobs }: Props) {
           window.location.assign("/auth/login?next=/today");
           return;
         }
-        const data = (await res.json().catch(() => null)) as { jobs?: unknown; flaggedApplications?: Marked[]; outcomes?: { recent: Sent[] } } | null;
+        const data = (await res.json().catch(() => null)) as { hasCv?: boolean | null; jobs?: unknown; flaggedApplications?: Marked[]; outcomes?: { recent: Sent[] } } | null;
         if (!res.ok || !data || !Array.isArray(data.jobs)) {
           if (!cancel) setPhase("error");
           return;
         }
         if (cancel) return;
+        setHasCv(data.hasCv ?? null);
         const flagged = data.flaggedApplications ?? [];
         setMarked(flagged);
         setRecent((data.outcomes?.recent ?? []).filter(item => !flagged.some(row => row.id === item.id && row.applicationFlags.referralPending)));
@@ -234,6 +237,7 @@ export default function TodayBoard({ jobs }: Props) {
   const more = (
     <details className="td-more" onToggle={loadRates}>
       <summary>More</summary>
+      <Link className="td-quiet" href="/agent">Auto-apply</Link>
       <section className="td-card">
         <h2>Recorded replies · last 30 days</h2>
         <p>Replies / sent · any reply, including a rejection, counts.</p>
@@ -284,10 +288,10 @@ export default function TodayBoard({ jobs }: Props) {
         {phase === "empty" && !recent.length && !marked.length ? (
           <div className="td-empty">
             <p className="td-date jh-meta">{todayDateLine()}</p>
-            <h1 className="td-h1">No jobs checked yet</h1>
-            <p className="td-sub">Paste job links on Auto-apply and Jobhuntz checks each one against your CV.</p>
+            <h1 className="td-h1">{hasCv === false ? "Start with your CV" : "Check your first job"}</h1>
             <p className="td-actions">
-              <Link className="td-tailor" href="/agent">Add job links</Link>
+              {hasCv === false ? <Link className="td-tailor" href="/start?setup=1">Add my CV</Link>
+                : <Link className="td-tailor" href="/app">Check a job</Link>}
             </p>
           </div>
         ) : null}
