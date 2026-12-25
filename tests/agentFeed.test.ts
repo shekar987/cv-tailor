@@ -31,10 +31,10 @@ test("unlisted Ashby jobs and invalid payloads never enter the feed", () => {
   assert.throws(() => parseBoard(board,{error:"unavailable"}));
 });
 
-test("fifty distinct employer boards use documented HTTPS hosts", async () => {
+test("distinct employer boards use documented HTTPS hosts", async () => {
   const { employers } = await import("../src/lib/agent/employers.ts");
-  assert.equal(new Set(employers.map(boardUrl)).size,50);
-  assert.equal(new Set(employers.map(b => b.company)).size,50);
+  assert.equal(new Set(employers.map(boardUrl)).size,115);
+  assert.equal(new Set(employers.map(b => b.company)).size,115);
   assert.equal(new Set(employers.map(b => b.source)).size,3);
 });
 
@@ -259,7 +259,7 @@ test("refresh isolates failed reads and writes, prunes only complete employers, 
   assert.deepEqual(deletes,["empty","demo"]);
   assert.equal(writes[0].external_id,id);
   assert.ok(!("first_seen_at" in writes[0]));
-  assert.equal(waits.length,4);
+  assert.equal(waits.length,0);
   assert.ok(waits.every(ms=>ms>=1000));
 });
 
@@ -268,6 +268,8 @@ test("daily routes reject missing authorization and split all boards within Hobb
   const {feedBoards} = await import("../src/lib/agent/feedStore.ts");
   const {employers} = await import("../src/lib/agent/employers.ts");
   const paths = JSON.parse(readFileSync("vercel.json","utf8")).crons;
+  assert.equal(paths.length,2);
+  assert.ok(Math.abs(feedBoards("1").length - feedBoards("2").length) <= 1);
   const all = [];
   for(const {path,schedule} of paths){
     const part = path.split("/").pop();
@@ -275,7 +277,9 @@ test("daily routes reject missing authorization and split all boards within Hobb
     const res = await GET(new Request("https://example.org"+path),{params:Promise.resolve({part})});
     assert.equal(res.status,401);
     const group = feedBoards(part);
-    assert.ok(group.length*11 < maxDuration && maxDuration<=300);
+    const batches = Math.ceil(group.length / 5);
+    const seconds = batches * 10 + batches - 1;
+    assert.ok(seconds < 280 && seconds < maxDuration && maxDuration <= 300);
     all.push(...group);
   }
   assert.deepEqual(all,employers);
@@ -448,4 +452,37 @@ test("no unsafe suggestion fills a gap when every job fails a hard or location c
   assert.deepEqual(result.skipped,[]);
   assert.doesNotMatch(html,/closest|Open|Clearance|Visa/i);
   assert.match(html,/Paste a job link/);
+});
+
+test("refresh runs groups of five with a second between groups and isolates a failed board", async () => {
+  const {refreshFeed} = await import("../src/lib/agent/feedStore.ts");
+  const boards = Array.from({length:12}, (_, i) => ({...demo, slug:"oak" + i}));
+  const pruned: string[] = [];
+  let active = 0, peak = 0, started = 0;
+  const waits: number[] = [];
+  const db = {from() {
+    let slug = "";
+    return {
+      delete(){return this;}, lt(){return this;}, abortSignal(){return this;},
+      eq(key:string,value:string){if(key==="slug") slug=value; return this;},
+      throwOnError(){pruned.push(slug);}
+    };
+  }};
+  const result = await refreshFeed(db as never, boards, async (url, init) => {
+    assert.ok(init?.signal);
+    started++;
+    peak = Math.max(peak, ++active);
+    await Promise.resolve();
+    active--;
+    if (String(url).includes("/oak2/")) throw Error("offline");
+    return Response.json({jobs:[]});
+  }, async ms => {
+    assert.equal(active,0);
+    assert.equal(ms,1000);
+    waits.push(started);
+  });
+  assert.equal(peak,5);
+  assert.deepEqual(waits,[5,10]);
+  assert.deepEqual(result.failed,["oak2"]);
+  assert.deepEqual(pruned, boards.map(b=>b.slug).filter(slug=>slug!=="oak2"));
 });
