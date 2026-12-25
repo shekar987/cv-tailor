@@ -205,3 +205,16 @@ test("the quiet example link needs a CV, empty box, no result and a live example
     assert.equal(render({...ready,...change} as TailorView,example),"");
   assert.equal(exampleText(example),"Junior Writer\nOak\n\nWrite guides for readers.");
 });
+
+test("the evidence card prefers three different CV lines over one line repeated", async () => {
+  const {EvidenceCard} = await import("../src/app/app/Checking.tsx");
+  const shared = "Built a platform with Python and PostgreSQL.";
+  const card = (items:{term:string;evidence:string|null}[]) =>
+    renderToStaticMarkup(createElement(EvidenceCard,{stamp:"Apply",items}));
+  const varied = card([{term:"Python",evidence:shared},{term:"SQL",evidence:shared},
+    {term:"GitHub",evidence:"Set up a pipeline."},{term:"Docker",evidence:"Shipped ten containers."}]);
+  assert.match(varied,/Python.*GitHub.*Docker/);
+  assert.doesNotMatch(varied,/SQL<\/strong>/);
+  assert.match(card([{term:"Go",evidence:null},{term:"Python",evidence:shared},{term:"SQL",evidence:shared}]),
+    /Python.*SQL.*Go/);
+});

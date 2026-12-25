@@ -519,6 +519,12 @@ test("example reads one description for the CV field, falls back to a junior UK 
   cv="School Teacher";
   assert.equal((await readExample(db as never,"demo"))?.title,"Graduate Nurse");
   assert.deepEqual(reads,["2","0"]);
+  cv=software;
+  jobs.splice(0,jobs.length,...["Senior Backend Engineer","Staff Software Engineer"].map((role,i)=>({
+    ...advert(role),external_id:"s"+i,url:"https://jobs.example/s"+i,company:"Oak"})));
+  assert.equal(await readExample(db as never,"demo"),null,"never a job above the user's level");
+  jobs.push({...jobs[0],title:"Backend Engineer",external_id:"plain",url:"https://jobs.example/plain"});
+  assert.equal((await readExample(db as never,"demo"))?.title,"Backend Engineer");
   jobs.length=0;
   assert.equal(await readExample(db as never,"demo"),null);
   assert.equal(await readExample({from(){throw Error("offline")}} as never,"demo"),null);
