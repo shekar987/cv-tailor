@@ -60,6 +60,18 @@ const TITLE_MID_RE = /\b(?:engineer|developer|scientist|analyst|manager)\s+II\b|
 const TITLE_JUNIOR_RE =
   /\b(?:junior|graduate|associate|intern|internship|entry[-\s]level|early[-\s]career|early[-\s]careers|apprentice|trainee|placement|jr\.?)\b|\b(?:engineer|developer|scientist|analyst)\s+I\b|\bL[1-3]\b/i;
 
+const NUMBER_WORDS = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
+// "Five or more years" and "5 or more years" both read as "5+ years". An
+// explicit minimum followed by the work itself ("at least five years building
+// …", "six or more years leading …") asks for experience without the word.
+function plainYears(text: string): string {
+  return text
+    .replace(new RegExp(`\\b(${NUMBER_WORDS.join("|")})(?:\\s*\\(\\d{1,2}\\))?(?=(?:\\s*\\+|\\s+or\\s+more|\\s+plus)?\\s+years?\\b)`, "gi"),
+      (word) => String(NUMBER_WORDS.indexOf(word.toLowerCase().replace(/\s*\(.*/, "")) + 1))
+    .replace(/\b(\d{1,2})\s+(?:or\s+more|plus)(?=\s+years?\b)/gi, "$1+")
+    .replace(/\b((?:(?:minimum|at\s+least)\s+(?:of\s+)?\d{1,2}|\d{1,2}\+)\s+years?)(?=\s+(?:building|developing|designing|working|leading|writing|shipping|operating|managing)\b)/gi, "$1 experience");
+}
+
 // "3+ years", "at least 5 years' experience", "minimum of 2 years", "2-4 years".
 const YEARS_RE =
   /\b(?:(?:minimum|min\.?|at\s+least|over|more\s+than)\s+(?:of\s+)?)?(\d{1,2})\s*(?:\+|-|–|to\s+\d{1,2})?\s*(?:\d{1,2})?\s*\+?\s*(?:years?|yrs?)(?:['’]s?)?\s+(?:of\s+)?(?:(?:professional|commercial|industry|relevant|hands[-\s]on|software|engineering|development|backend|frontend|full[-\s]stack|production)\s+){0,3}(?:experience|exp\b)/gi;
@@ -141,7 +153,7 @@ export function classifySeniority(jd: string, roleTitle?: string | null): Senior
   if (title) signals.push(title);
 
   let minYears: { n: number; text: string } | null = null;
-  for (const m of text.matchAll(YEARS_RE)) {
+  for (const m of plainYears(text).matchAll(YEARS_RE)) {
     const n = parseInt(m[1], 10);
     if (!Number.isFinite(n) || n > 30) continue;
     if (!minYears || n > minYears.n) minYears = { n, text: m[0].replace(/\s+/g, " ").trim() };
