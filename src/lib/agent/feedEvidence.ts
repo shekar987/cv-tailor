@@ -82,8 +82,10 @@ export function feedEvidence(cv: string, targets: readonly string[]) {
     if (key) skills.set(key, name);
   }
   const keywords = [...skills.values()];
-  return (title: string, description: string) => {
-    if (!cv.trim() || keywords.length < 3 || !fields.has(field(title))) return 0;
+  const hasRole = (title: string) => fields.has(field(title));
+  const overlap = (title: string, description: string) => {
+    if (!cv.trim() || keywords.length < 3 || !hasRole(title)) return 0;
     return matchAtsKeywords(description, keywords).matched;
   };
+  return Object.assign(overlap, {hasRole});
 }

@@ -31,10 +31,10 @@ test("unlisted Ashby jobs and invalid payloads never enter the feed", () => {
   assert.throws(() => parseBoard(board,{error:"unavailable"}));
 });
 
-test("fifty distinct employer boards use documented HTTPS hosts", async () => {
+test("distinct employer boards use documented HTTPS hosts", async () => {
   const { employers } = await import("../src/lib/agent/employers.ts");
-  assert.equal(new Set(employers.map(boardUrl)).size,50);
-  assert.equal(new Set(employers.map(b => b.company)).size,50);
+  assert.equal(new Set(employers.map(boardUrl)).size,115);
+  assert.equal(new Set(employers.map(b => b.company)).size,115);
   assert.equal(new Set(employers.map(b => b.source)).size,3);
 });
 
@@ -120,19 +120,20 @@ test("rank all pages by overlap then newest, using only this account's saved rol
   const { availableFeed, readFeed } = await import("../src/lib/agent/feedStore.ts");
   const postings = Array.from({length:52}, (_,i) => ({
     ...advert("Software Engineer", i < 50 ? "Python SQL React" : text),
+    external_id:String(i),
     url:"https://jobs.lever.co/demo/"+i,
     posted_at:new Date(Date.now()-i*3600000).toISOString(),
   }));
   const db = (id: string) => ({
     from(table: string) {
-      let first = 0, last = 49, owner = "";
+      let first = 0, last = 49, owner = "", urls: string[] | undefined;
       return {
-        select() {return this;}, gte(){return this;}, order(){return this;}, in(){return this;},
+        select() {return this;}, gte(){return this;}, order(){return this;}, in(key:string,values:string[]){if(key==="url") urls=values;return this;},
         range(a:number,b:number){first=a;last=b;return this;},
         eq(column:string,value:string){if(column==="user_id") owner=value;return this;},
         maybeSingle(){return this;},
         throwOnError() {
-          if (table === "public_job_feed") return {data:postings.slice(first,last+1).reverse()};
+          if (table === "public_job_feed") return {data:(urls ? postings.filter(row=>urls?.includes(row.url)) : postings.slice(first,last+1)).reverse()};
           assert.equal(owner,id);
           if (table === "master_cvs") return {data:{text:id==="empty" ? "" : "Skills: Python, SQL, React, AWS"}};
           if (table === "cv_profiles") return {data:{data:{tagline:id==="headline" ? "Backend Engineer" : ""}}};
@@ -147,7 +148,7 @@ test("rank all pages by overlap then newest, using only this account's saved rol
     const result = await readFeed(db(user) as never,user,2);
     if (user === "other") {
       assert.match(result.message ?? "", /No new UK jobs/);
-      assert.ok(result.skipped.length && result.skipped.every(item=>item.verdict === "Skip" && item.reason));
+      assert.deepEqual(result.skipped, [], "No role in this CV passes the field check");
     } else if (user === "empty") assert.match(result.message ?? "", /need your CV/);
     else assert.ok(result.apply.every(item=>item.verdict === "Apply" && item.reason));
     assert.deepEqual(jobs.map(j=>j.url),["variant","headline"].includes(user)?postings.slice(50).map(j=>j.url):[]);
@@ -194,9 +195,9 @@ test("the public feed keys adverts by provider identity and keeps first sight on
   assert.equal(advert(title).external_id,id);
 });
 
-test("the 30-day cutoff prefers publication and never uses refresh time", () => {
+test("the 180-day cutoff prefers publication and never uses refresh time", () => {
   const now = Date.parse("2026-12-20T00:00Z");
-  const boundary = new Date(now - 30*86400000).toISOString();
+  const boundary = new Date(now - 180*86400000).toISOString();
   const older = new Date(Date.parse(boundary)-1).toISOString();
   const check = (first_seen_at:string, posted_at:string|null) =>
     matches({...advert(title),first_seen_at,posted_at},{},[],software,[],now);
@@ -258,7 +259,7 @@ test("refresh isolates failed reads and writes, prunes only complete employers, 
   assert.deepEqual(deletes,["empty","demo"]);
   assert.equal(writes[0].external_id,id);
   assert.ok(!("first_seen_at" in writes[0]));
-  assert.equal(waits.length,4);
+  assert.equal(waits.length,0);
   assert.ok(waits.every(ms=>ms>=1000));
 });
 
@@ -267,6 +268,8 @@ test("daily routes reject missing authorization and split all boards within Hobb
   const {feedBoards} = await import("../src/lib/agent/feedStore.ts");
   const {employers} = await import("../src/lib/agent/employers.ts");
   const paths = JSON.parse(readFileSync("vercel.json","utf8")).crons;
+  assert.equal(paths.length,2);
+  assert.ok(Math.abs(feedBoards("1").length - feedBoards("2").length) <= 1);
   const all = [];
   for(const {path,schedule} of paths){
     const part = path.split("/").pop();
@@ -274,7 +277,9 @@ test("daily routes reject missing authorization and split all boards within Hobb
     const res = await GET(new Request("https://example.org"+path),{params:Promise.resolve({part})});
     assert.equal(res.status,401);
     const group = feedBoards(part);
-    assert.ok(group.length*11 < maxDuration && maxDuration<=300);
+    const batches = Math.ceil(group.length / 5);
+    const seconds = batches * 10 + batches - 1;
+    assert.ok(seconds < 280 && seconds < maxDuration && maxDuration <= 300);
     all.push(...group);
   }
   assert.deepEqual(all,employers);
@@ -314,4 +319,170 @@ test("missing or empty storage keeps the old screen, no matches offer a single p
   assert.match(html,/Apply.*Three skills match/);
   assert.match(html,/Skip.*Requires clearance/);
   assert.doesNotMatch(html,/%/);
+});
+
+test("still-listed adverts use six months for eligibility and label only known posting ages over 30 days", async () => {
+  const {feedVerdict} = await import("../src/lib/agent/feedMatch.ts");
+  const {default: JobFeed} = await import("../src/app/agent/JobFeed.tsx");
+  const now = Date.now();
+  const decide = feedVerdict(software, [], {}, [], now);
+  for (const days of [29,30,31,179,181,null]) {
+    const job = {...advert(title), posted_at: days === null ? null : new Date(now - days*86400000).toISOString()};
+    const result = decide(job);
+    if (days === 181) {
+      assert.equal(result.reason, "This advert is over 6 months old.");
+      continue;
+    }
+    assert.equal(result.verdict, "Apply");
+    const html = renderToStaticMarkup(createElement(JobFeed, {data:{apply:[{...job,...result}],skipped:[]},
+      preparing:false,disabled:false,onFill(){}}));
+    if (days && days > 30) assert.ok(html.includes(`Posted ${days} days ago. Still listed by the employer.`));
+    else assert.doesNotMatch(html,/Still listed/);
+  }
+});
+
+test("light pages and 50-job reads preserve full verdicts, skip reasons and ranking across mixed pages", async () => {
+  const {readFeed} = await import("../src/lib/agent/feedStore.ts");
+  const {feedVerdict} = await import("../src/lib/agent/feedMatch.ts");
+  const now = Date.now();
+  const date = new Date(now).toISOString();
+  const past = [{company:"Maple Studio",date_applied:date}];
+  const row = (i:number) => ({...advert(title),external_id:String(i),url:"https://jobs.example/"+i,
+    posted_at:new Date(now-i*60000).toISOString()});
+  const rows = [
+    {...row(0), company:"Maple Studio",description:"Python"},
+    {...row(1), company:"Maple Studio"},
+    {...row(2), location:"Paris"},
+    {...row(3), company:"Maple Studio"},
+    ...Array.from({length:445},(_,i)=>({...row(4+i),title:"HR Manager"})),
+    ...Array.from({length:53},(_,i)=>({...row(449+i),description:i%2 ? text : "Python SQL React"})),
+    {...row(502),posted_at:new Date(now-181*86400000).toISOString()},
+  ];
+  const pages:number[] = [], reads:string[][] = [];
+  const db = {from(table:string){
+    let start=0,end=0,columns="",urls:string[]=[];
+    return {
+      select(s:string){columns=s;return this;},gte(){return this;},order(){return this;},eq(){return this;},
+      maybeSingle(){return this;},range(a:number,b:number){start=a;end=b;return this;},
+      in(key:string,values:string[]){if(key==="url") urls=values;return this;},
+      throwOnError(){
+        if(table==="master_cvs") return {data:{text:software}};
+        if(table==="applications") return {data:[{company_name:past[0].company,date_applied:date}]};
+        if(table!=="public_job_feed") return {data:[]};
+        if(columns.includes("description")){
+          assert.ok(urls.length && urls.length<=50);
+          reads.push(urls);
+          return {data:rows.filter(r=>urls.includes(r.url)).reverse()};
+        }
+        assert.equal(end-start,499);
+        pages.push(start);
+        return {data:rows.slice(start,end+1).map(({description,...light})=>light)};
+      },
+    };
+  }};
+  const decide = feedVerdict(software,[],{},past,now);
+  const full = rows.map(r=>({...r,...decide(r)}));
+  const ranked = full.filter(j=>j.verdict==="Apply").sort((a,b)=>b.score-a.score ||
+    Date.parse(b.posted_at)-Date.parse(a.posted_at) || a.url.localeCompare(b.url));
+  const result = await readFeed(db as never,"demo",10);
+  const visible = ({url,verdict,reason,score}:typeof full[number] | typeof result.apply[number]) => ({url,verdict,reason,score});
+  assert.deepEqual(result.apply.map(visible),ranked.slice(0,10).map(visible));
+  assert.deepEqual(result.skipped.map(visible),full.filter(j=>j.verdict==="Skip").slice(0,3).map(visible));
+  assert.notEqual(result.skipped[0].reason,result.skipped[1].reason);
+  assert.deepEqual(result.skipped.map(job=>job.reason), [
+    "We couldn’t match both the role and three skills in your CV.",
+    "You applied to this employer in the last 90 days.",
+    "The location is outside the UK.",
+  ]);
+  assert.deepEqual(result.apply.map(job=>job.external_id),Array.from({length:10},(_,i)=>String(450+2*i)));
+  assert.deepEqual(pages,[0,500]);
+  assert.deepEqual(reads.flat().sort(),rows.filter((_,i)=>i<2 || (i>=449 && i<502)).map(r=>r.url).sort());
+});
+
+async function closestFixture(withMatch = false, hardOnly = false) {
+  const {readFeed} = await import("../src/lib/agent/feedStore.ts");
+  const row = (company:string, role=title, description=text, location="London") => ({
+    ...advert(role,description), company, location, external_id:company, url:"https://jobs.example/"+company,
+  });
+  const postings = [
+    row("Overseas", title, text, "Paris"),
+    row("WrongField","HR Manager"),
+    row("Clearance",title,"Python. Current SC clearance is required."),
+    row("Visa","Senior Software Engineer",text+" We cannot provide visa sponsorship."),
+    row("Oak",title,"Python SQL"),
+    row("Elm","Senior Software Engineer"),
+    row("Ash",title,text+" This is a fixed-term contract for 12 months."),
+  ];
+  if (hardOnly) postings.splice(4);
+  if (withMatch) postings.push(row("Pine"));
+  const data: Record<string,unknown> = {
+    public_job_feed:postings, master_cvs:{text:software}, cv_profiles:{},
+    user_settings:{eligibility:{earlyCareerOnly:true,rightToWork:{status:"needs_sponsorship"},clearance:{held:"none"}}},
+  };
+  const db = {from(table:string) {return {
+    select(){return this;},gte(){return this;},order(){return this;},range(){return this;},
+    eq(){return this;},in(){return this;},maybeSingle(){return this;},
+    throwOnError(){return {data:data[table]??[]};},
+  };}};
+  const result = await readFeed(db as never,"demo",3);
+  const {default: JobFeed} = await import("../src/app/agent/JobFeed.tsx");
+  const html = renderToStaticMarkup(createElement(JobFeed,{data:result,preparing:false,disabled:false,onFill(){}}));
+  return {result,html};
+}
+
+test("closest jobs favour later checks and exclude overseas and hard failures even after an earlier skip",async()=>{
+  const {result,html} = await closestFixture();
+  assert.deepEqual(result.skipped.map(j=>j.company),["Ash","Elm","Oak"]);
+  assert.ok(result.skipped.length && result.skipped.every(item=>item.verdict === "Skip" && item.reason));
+  assert.match(html,/Nothing you can win today\. The 3 closest:/);
+  assert.equal(html.match(/>Open<\/a>/g)?.length,3);
+  for(const job of result.skipped) assert.ok(html.includes(job.reason));
+  assert.doesNotMatch(html,/Clearance|Visa|Overseas|%|add this skill/i);
+});
+
+test("a match keeps the normal feed without closest suggestions", async()=>{
+  const {result,html} = await closestFixture(true);
+  assert.deepEqual(result.apply.map(j=>j.company),["Pine"]);
+  assert.match(html,/Tailor and fill all/);
+  assert.doesNotMatch(html,/closest|Nothing you can win/);
+});
+
+test("no unsafe suggestion fills a gap when every job fails a hard or location check",async()=>{
+  const {result,html} = await closestFixture(false,true);
+  assert.deepEqual(result.skipped,[]);
+  assert.doesNotMatch(html,/closest|Open|Clearance|Visa/i);
+  assert.match(html,/Paste a job link/);
+});
+
+test("refresh runs groups of five with a second between groups and isolates a failed board", async () => {
+  const {refreshFeed} = await import("../src/lib/agent/feedStore.ts");
+  const boards = Array.from({length:12}, (_, i) => ({...demo, slug:"oak" + i}));
+  const pruned: string[] = [];
+  let active = 0, peak = 0, started = 0;
+  const waits: number[] = [];
+  const db = {from() {
+    let slug = "";
+    return {
+      delete(){return this;}, lt(){return this;}, abortSignal(){return this;},
+      eq(key:string,value:string){if(key==="slug") slug=value; return this;},
+      throwOnError(){pruned.push(slug);}
+    };
+  }};
+  const result = await refreshFeed(db as never, boards, async (url, init) => {
+    assert.ok(init?.signal);
+    started++;
+    peak = Math.max(peak, ++active);
+    await Promise.resolve();
+    active--;
+    if (String(url).includes("/oak2/")) throw Error("offline");
+    return Response.json({jobs:[]});
+  }, async ms => {
+    assert.equal(active,0);
+    assert.equal(ms,1000);
+    waits.push(started);
+  });
+  assert.equal(peak,5);
+  assert.deepEqual(waits,[5,10]);
+  assert.deepEqual(result.failed,["oak2"]);
+  assert.deepEqual(pruned, boards.map(b=>b.slug).filter(slug=>slug!=="oak2"));
 });
