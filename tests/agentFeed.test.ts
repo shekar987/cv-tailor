@@ -148,7 +148,7 @@ test("rank all pages by overlap then newest, using only this account's saved rol
     const result = await readFeed(db(user) as never,user,2);
     if (user === "other") {
       assert.match(result.message ?? "", /No new UK jobs/);
-      assert.ok(result.skipped.length && result.skipped.every(item=>item.verdict === "Skip" && item.reason));
+      assert.deepEqual(result.skipped, [], "No role in this CV passes the field check");
     } else if (user === "empty") assert.match(result.message ?? "", /need your CV/);
     else assert.ok(result.apply.every(item=>item.verdict === "Apply" && item.reason));
     assert.deepEqual(jobs.map(j=>j.url),["variant","headline"].includes(user)?postings.slice(50).map(j=>j.url):[]);
@@ -393,4 +393,59 @@ test("light pages and 50-job reads preserve full verdicts, skip reasons and rank
   assert.deepEqual(result.apply.map(job=>job.external_id),Array.from({length:10},(_,i)=>String(450+2*i)));
   assert.deepEqual(pages,[0,500]);
   assert.deepEqual(reads.flat().sort(),rows.filter((_,i)=>i<2 || (i>=449 && i<502)).map(r=>r.url).sort());
+});
+
+async function closestFixture(withMatch = false, hardOnly = false) {
+  const {readFeed} = await import("../src/lib/agent/feedStore.ts");
+  const row = (company:string, role=title, description=text, location="London") => ({
+    ...advert(role,description), company, location, external_id:company, url:"https://jobs.example/"+company,
+  });
+  const postings = [
+    row("Overseas", title, text, "Paris"),
+    row("WrongField","HR Manager"),
+    row("Clearance",title,"Python. Current SC clearance is required."),
+    row("Visa","Senior Software Engineer",text+" We cannot provide visa sponsorship."),
+    row("Oak",title,"Python SQL"),
+    row("Elm","Senior Software Engineer"),
+    row("Ash",title,text+" This is a fixed-term contract for 12 months."),
+  ];
+  if (hardOnly) postings.splice(4);
+  if (withMatch) postings.push(row("Pine"));
+  const data: Record<string,unknown> = {
+    public_job_feed:postings, master_cvs:{text:software}, cv_profiles:{},
+    user_settings:{eligibility:{earlyCareerOnly:true,rightToWork:{status:"needs_sponsorship"},clearance:{held:"none"}}},
+  };
+  const db = {from(table:string) {return {
+    select(){return this;},gte(){return this;},order(){return this;},range(){return this;},
+    eq(){return this;},in(){return this;},maybeSingle(){return this;},
+    throwOnError(){return {data:data[table]??[]};},
+  };}};
+  const result = await readFeed(db as never,"demo",3);
+  const {default: JobFeed} = await import("../src/app/agent/JobFeed.tsx");
+  const html = renderToStaticMarkup(createElement(JobFeed,{data:result,preparing:false,disabled:false,onFill(){}}));
+  return {result,html};
+}
+
+test("closest jobs favour later checks and exclude overseas and hard failures even after an earlier skip",async()=>{
+  const {result,html} = await closestFixture();
+  assert.deepEqual(result.skipped.map(j=>j.company),["Ash","Elm","Oak"]);
+  assert.ok(result.skipped.length && result.skipped.every(item=>item.verdict === "Skip" && item.reason));
+  assert.match(html,/Nothing you can win today\. The 3 closest:/);
+  assert.equal(html.match(/>Open<\/a>/g)?.length,3);
+  for(const job of result.skipped) assert.ok(html.includes(job.reason));
+  assert.doesNotMatch(html,/Clearance|Visa|Overseas|%|add this skill/i);
+});
+
+test("a match keeps the normal feed without closest suggestions", async()=>{
+  const {result,html} = await closestFixture(true);
+  assert.deepEqual(result.apply.map(j=>j.company),["Pine"]);
+  assert.match(html,/Tailor and fill all/);
+  assert.doesNotMatch(html,/closest|Nothing you can win/);
+});
+
+test("no unsafe suggestion fills a gap when every job fails a hard or location check",async()=>{
+  const {result,html} = await closestFixture(false,true);
+  assert.deepEqual(result.skipped,[]);
+  assert.doesNotMatch(html,/closest|Open|Clearance|Visa/i);
+  assert.match(html,/Paste a job link/);
 });

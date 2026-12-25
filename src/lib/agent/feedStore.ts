@@ -43,7 +43,7 @@ export async function refreshFeed(server: RouteSupabase, boards: readonly Board[
 }
 
 type Rated = Posting & ReturnType<ReturnType<typeof feedVerdict>>;
-export type Feed = { apply: Rated[]; skipped: Rated[]; message?: string };
+export type Feed = { apply: Rated[]; skipped: Rated[]; closest?: boolean; message?: string };
 
 export async function availableFeed(db: RouteSupabase, userId: string, limit: number) {
   return (await readFeed(db, userId, limit)).apply;
@@ -110,11 +110,16 @@ export async function readFeed(db: RouteSupabase, userId: string, limit: number)
         loaded.add(job);
       }
     }
+    const candidates: Extract<Rated, {verdict:"Skip"}>[] = [];
     for (const {job, check} of screened) {
       if (typeof check === "string" && !loaded.has(job)) continue;
       const decision = decide(job, check);
       if (decision.verdict === "Apply") ranked.push({...job, ...decision});
-      else if (skipped.length < 3) skipped.push({...job, ...decision});
+      else {
+        const item = {...job, ...decision};
+        if (skipped.length < 3) skipped.push(item);
+        if (check === "read" && decision.progress) candidates.push(item);
+      }
     }
     const posted = (job: Posting) => Date.parse(job.posted_at ?? job.first_seen_at ?? "");
     ranked.sort((a, b) => b.score - a.score || posted(b) - posted(a) || a.url.localeCompare(b.url));
@@ -133,7 +138,14 @@ export async function readFeed(db: RouteSupabase, userId: string, limit: number)
     if (apply.length) return {apply, skipped};
     const message = ranked.length ? "Your matching jobs are already in the queue."
       : "No new UK jobs match your CV and preferences today.";
-    return { apply, skipped, message };
+    if (ranked.length) return {apply, skipped, message};
+    const closest: Rated[] = [];
+    candidates.sort((a,b) => b.progress - a.progress || posted(b) - posted(a));
+    for (const job of candidates) {
+      if (decide.canSuggest(job)) closest.push(job);
+      if (closest.length === 3) break;
+    }
+    return {apply, skipped: closest, closest: closest.length > 0, message};
   } catch (error) {
     if (["PGRST205","42P01"].includes((error as { code?: string }).code ?? "")) return hidden;
     throw error;

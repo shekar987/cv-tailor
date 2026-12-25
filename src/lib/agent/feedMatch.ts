@@ -30,8 +30,10 @@ export function matchScore(cvText: string, targets: readonly string[], settings:
   return (job: Posting) => decide(job).score;
 }
 
-function skip(reason: string) {
-  return { verdict: "Skip" as const, score: 0, reason: reason.replace(/\s+/g, " ").trim() };
+// Soft skips ranked by the last check reached. Hard failures cannot be suggestions.
+const progress = {excluded: 0, skills: 1, seniority: 2, review: 3};
+function skip(reason: string, stage: keyof typeof progress = "excluded") {
+  return { verdict: "Skip" as const, score: 0, progress: progress[stage], reason: reason.replace(/\s+/g, " ").trim() };
 }
 
 export function feedVerdict(cvText: string, targets: readonly string[], settings: unknown, existingApps: Past[], now: number) {
@@ -49,16 +51,22 @@ export function feedVerdict(cvText: string, targets: readonly string[], settings
   const decide = (job: Posting, check = screen(job)) => {
     if (typeof check !== "string") return check;
     const score = overlap(job.title, job.description);
-    if (score < 3) return skip(roleReason);
+    if (score < 3) return skip(roleReason, "skills");
     if (check === "recent") return skip("You applied to this employer in the last 90 days.");
     const fit = seniorityFit(classifySeniority(job.description, job.title), eligibility.yearsExperience, eligibility);
-    if (fit.fits === false) return skip(fit.reason.split(". ")[0] + ".");
+    if (fit.fits === false) return skip(fit.reason.split(". ")[0] + ".", "seniority");
     const jobText = job.title + "\n" + job.description;
     const gate = runFitGate({ jobText, ats: job.board, existingApps });
-    if (gate.verdict !== "strong") return skip(skipLabel(gate.reasons[0]));
+    if (gate.verdict !== "strong") return skip(skipLabel(gate.reasons[0]), gate.verdict === "stretch" ? "review" : "excluded");
     const hard = compareGates(detectGates(jobText), eligibility).find(item => item.verdict === "hard");
     if (hard) return skip(skipLabel(hard.reason));
     return { verdict: "Apply" as const, score, reason: `The role and ${score} skills match your CV.` };
   };
-  return Object.assign(decide, {screen});
+  // An early soft skip might have hidden a later hard failure.
+  const canSuggest = (job: Posting) => {
+    const jobText = job.title + "\n" + job.description;
+    return runFitGate({jobText, ats: job.board, existingApps}).verdict !== "skip" &&
+      !compareGates(detectGates(jobText), eligibility).some(item => item.verdict === "hard");
+  };
+  return Object.assign(decide, {screen, canSuggest});
 }

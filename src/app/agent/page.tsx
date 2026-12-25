@@ -545,7 +545,7 @@ export default function AgentPage() {
     const controller = new AbortController();
     fetch("/api/agent/jobs?feed=1", { signal: controller.signal, cache: "no-store" })
       .then(response => response.ok ? response.json() : null)
-      .then(data => { if (!controller.signal.aborted) setDaily({apply: data?.feed ?? [], skipped: data?.skipped ?? [], message: data?.message}); })
+      .then(data => { if (!controller.signal.aborted) setDaily({apply: data?.feed ?? [], skipped: data?.skipped ?? [], closest: data?.closest, message: data?.message}); })
       .catch(() => { if (!controller.signal.aborted) setDaily({apply: [], skipped: []}); });
     return () => controller.abort();
   }, [loaded, policy.blocked, policy.cap, policy.sent, preparing, applying, needsMigration, queuing]);

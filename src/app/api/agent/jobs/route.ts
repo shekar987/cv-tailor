@@ -210,10 +210,10 @@ export async function GET(request: NextRequest) {
     const { supabase, userId } = caller;
 
     if (request.nextUrl.searchParams.has("feed")) {
-      const {apply, skipped, message} = await dailyFeed(caller);
+      const {apply, skipped, closest, message} = await dailyFeed(caller);
       const preview = ({ url, title, company, location, posted_at, verdict, reason }: Feed["apply"][number]) =>
         ({ url, title, company, location, posted_at, verdict, reason });
-      return NextResponse.json({ feed: apply.map(preview), skipped: skipped.map(preview), message },
+      return NextResponse.json({ feed: apply.map(preview), skipped: skipped.map(preview), closest, message },
         { headers: { "Cache-Control": "private, no-store" } });
     }
     const timeline = request.nextUrl.searchParams.get("timeline");
