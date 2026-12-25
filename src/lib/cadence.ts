@@ -13,6 +13,7 @@
 //
 // Relative .ts imports only, so it runs under node:test (tests/cadence).
 import { daysBetween } from "./planTime.ts";
+import { readFlags, type ApplicationFlags } from "./applicationFlags.ts";
 import { normalizeStatus, type Status } from "./tracker.ts";
 
 // Follow up a week after applying, then fortnightly, then monthly. The points are what
@@ -26,6 +27,8 @@ export const ARCHIVE_AFTER_DAYS = 45;
 const LIVE_STAGES: ReadonlySet<Status> = new Set<Status>(["screening", "interview", "assessment", "offer"]);
 
 export type CadenceRow = {
+  notes?: string | null;
+  applicationFlags?: ApplicationFlags;
   status: unknown;
   date_applied?: string | null;
   last_contact_from?: "me" | "them" | null;
@@ -38,6 +41,7 @@ export type CadenceRow = {
 
 /** True only for a row safe to close with no human in the loop: Applied, no reply, no stage reached. */
 export function canAutoClose(row: CadenceRow): boolean {
+  if (row.applicationFlags?.referralPending || readFlags(row.notes).referralPending) return false;
   const status = normalizeStatus(row.status);
   if (!status || status !== "applied") return false; // only a plain Applied row
   if (LIVE_STAGES.has(status)) return false; // belt and braces; "applied" is not in the set

@@ -20,7 +20,9 @@ import type { SentCvInfo } from "@/lib/sentCv";
 import { getProfile, type Profile } from "@/lib/cvStore";
 import TriageBadge from "../TriageBadge";
 import { normalizeTriage } from "@/lib/triage/jdTriage";
-import { notesListFields, listTriageFields } from "@/lib/applicationRows";
+import ApplicationLabels from "@/components/ApplicationLabels";
+import { flagLabels, plainNotes, readFlags, writeFlags, type ApplicationFlags } from "@/lib/applicationFlags";
+import { trackerNoteFields as notesListFields, listTriageFields } from "@/lib/applicationRows";
 import RowFlags from "./RowFlags";
 import { coldEmailNeedsFollowup, isColdOutreach } from "@/lib/coldEmails";
 import { localIsoDate, addDays } from "@/lib/applicationSnapshot";
@@ -110,6 +112,7 @@ const MAX_JD_CHARS = JD_LIMIT;
 const MAX_NOTES = MAX_NOTES_CHARS;
 
 type Application = {
+  applicationFlags?: ApplicationFlags;
   id: string;
   company_name: string;
   role: string;
@@ -2280,6 +2283,7 @@ export default function ApplicationsBoard() {
             <div className="stageListRole">{textCell(row, "role", { display: role, title: role })}</div>
             {renderRowDocs(row)}
             {meta && <div className="stageListMeta" data-row-meta>{meta}</div>}
+            <ApplicationLabels flags={row.applicationFlags} />
             <RowFlags
               row={row}
               quiet
@@ -2325,7 +2329,7 @@ export default function ApplicationsBoard() {
             )}
             {action?.kind === "test" && (link ? <a href={link} target="_blank" rel="noopener noreferrer" className="appsActionBtn primary" data-row-primary="test">Open test</a> : addLink("Add test link"))}
             {action?.kind === "record" && (link ? <a href={link} target="_blank" rel="noopener noreferrer" className="appsActionBtn primary" data-row-primary="record">Record</a> : addLink("Add video link"))}
-            {action?.kind === "submit" && <button type="button" className="appsActionBtn primary" onClick={() => void submitRow(row)} data-row-primary="submit">Submit</button>}
+            {action?.kind === "submit" && <button type="button" className="appsActionBtn primary" disabled={row.applicationFlags?.referralPending} onClick={() => void submitRow(row)} data-row-primary="submit">{row.applicationFlags?.referralPending ? "Referral pending" : "Submit"}</button>}
             <RowMenu label={`Actions for ${row.company_name}`} items={rowMenu(row, step, statusToMatch(row.status, stage))} />
           </td>
         </tr>
@@ -2583,6 +2587,11 @@ export default function ApplicationsBoard() {
     const savedNotes = known?.notes_version !== undefined && known.notes !== undefined ? (known.notes ?? "") : null;
     const notesValue = notesDraft?.id === row.id ? notesDraft.text : (savedNotes ?? "");
     const conflict = notesConflict?.id === row.id ? notesConflict : null;
+    const flags = readFlags(notesValue);
+    function updateDraft(text: string) {
+      if (savedNotes === null) return;
+      setNotesDraft(d => d?.id === row.id ? { ...d, text } : { id: row.id, text, base: savedNotes, version: known?.notes_version ?? null });
+    }
     return (
       <div className="appsPanel">
         <div className="appsPanelHead">
@@ -2590,13 +2599,15 @@ export default function ApplicationsBoard() {
           <button type="button" className="appsActionBtn" onClick={() => setPanel(null)}>Close</button>
         </div>
         {/* Locked until the full notes are here: the row only holds a preview. */}
+        {(Object.keys(flagLabels) as (keyof ApplicationFlags)[]).map(key =>
+          <label key={key} style={{display:"block",paddingBlock:6}}>
+            <input type="checkbox" disabled={panelBusy || savedNotes === null || !!conflict}
+              checked={flags[key]} onChange={event => updateDraft(writeFlags(notesValue, {...flags,[key]:event.target.checked}))} />
+            {" "}{flagLabels[key]}
+          </label>)}
         <Textarea
-          value={notesValue}
-          onChange={(e) => {
-            if (savedNotes === null) return;
-            const text = e.target.value;
-            setNotesDraft((d) => (d?.id === row.id ? { ...d, text } : { id: row.id, text, base: savedNotes, version: known?.notes_version ?? null }));
-          }}
+          value={plainNotes(notesValue)}
+          onChange={e => updateDraft(writeFlags(e.target.value, flags))}
           placeholder={savedNotes !== null ? "Recruiter name, referral, what you emphasised, next steps…" : textErrors[row.id] ? "" : "Loading your notes…"}
           rows={4}
           disabled={panelBusy || savedNotes === null}
@@ -3308,6 +3319,7 @@ export default function ApplicationsBoard() {
                       <tr className={"appsRow" + (open ? " open" : "") + (moreOpen ? " moreOpen" : "") + (flashRowId === row.id ? " flashSave" : "")}>
                         <td data-label="Company Name">
                           {textCell(row, "company_name")}
+                          <ApplicationLabels flags={row.applicationFlags} />
                           <RowFlags
                             row={row}
                             checking={checkingId === row.id}

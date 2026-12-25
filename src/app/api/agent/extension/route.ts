@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import { flagsForJob } from "@/lib/applicationFlags";
+import { readApplicationFlags } from "@/lib/readApplicationFlags";
 import { signedIn, unauthorized, readJsonBody, invalidBody } from "@/lib/routeAuth";
 import { normalizeProfile } from "@/lib/profile";
 import { normalizeEligibility } from "@/lib/knockouts";
@@ -32,6 +34,10 @@ export async function POST(req: NextRequest) {
     .eq("id", jobId)
     .maybeSingle();
   if (!job || !boardOf(job.job_url)) return conflict("Unsupported job.");
+  if (["prepare", "claim", "active"].includes(String(action))) {
+    const flags = flagsForJob(job, await readApplicationFlags(db, userId));
+    if (flags?.referralPending) return conflict("Referral pending");
+  }
   const events = () =>
     db
       .from("apply_events")

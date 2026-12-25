@@ -181,3 +181,74 @@ test("the list answers in the API's spelling, whichever one is stored", () => {
   assert.equal(toListRow({ id: "a", status: "saved" }).status, "Ready to submit");
   assert.equal(toListRow({ id: "a", status: "Ready to submit" }).status, "Ready to submit");
 });
+
+test("both flags round-trip via the versioned notes write and full, paged and preview rows", async () => {
+  const {writeFlags,readFlags,plainNotes} = await import("../src/lib/applicationFlags.ts");
+  const {decideNotesWrite} = await import("../src/lib/notesWrite.ts");
+  const {toPageRow} = await import("../src/lib/applicationRows.ts");
+  const original = "Keep this.\n" + "More information. ".repeat(30) + "End.";
+  const flags = {ownAnswer:true,referralPending:true};
+  const body = {notes:writeFlags(original,flags),if_updated_at:"2026-12-24T14:00:00Z"};
+  assert.equal((decideNotesWrite(body) as {mode:string}).mode,"replace");
+  assert.deepEqual(readFlags(body.notes),flags);
+  assert.deepEqual(toListRow(body).applicationFlags,flags);
+  assert.deepEqual(toPageRow(body).applicationFlags,flags);
+  assert.equal(plainNotes(body.notes),original);
+  assert.equal(writeFlags(body.notes,{ownAnswer:false,referralPending:false}),original);
+  assert.equal(readFlags("Ask about a referral pending next week").referralPending,false);
+});
+
+test("only a linked job or its exact advert inherits flags, without notes", async () => {
+  const {flagsForJob,writeFlags} = await import("../src/lib/applicationFlags.ts");
+  const flags = {ownAnswer:false,referralPending:true};
+  const notes = writeFlags("Private note\nhttps://example.org/jobs/9",flags);
+  const rows = [{id:"row",notes,tailor_session_id:null,company_name:"Oak",role:"Writer"}];
+  assert.deepEqual(flagsForJob({application_id:"row"},rows),flags);
+  assert.deepEqual(flagsForJob({job_url:"https://example.org/jobs/9"},rows),flags);
+  assert.equal(flagsForJob({job_url:"https://example.org/jobs/90"},rows),undefined);
+});
+
+test("Applications PUT and GET retain flags and other notes for the same owner", async () => {
+  const {mock} = await import("node:test");
+  const {NextRequest} = await import("next/server.js");
+  const {writeFlags,readFlags,plainNotes} = await import("../src/lib/applicationFlags.ts");
+  const id = "12345678-1234-4123-8123-123456789abc";
+  const row = {id,status:"applied",updated_at:"2026-12-24T10:00:00Z",notes:"Keep this note"};
+  const db = {from(table:string) {
+    const filters:Record<string,string> = {};
+    let changes:Record<string,unknown> | undefined;
+    return {
+      eq(k:string,v:string){filters[k]=v;return this;},
+      order(){return this;}, limit(){return {data:[]};},
+      update(patch:Record<string,unknown>){changes=patch;return this;},
+      select(){
+        if(changes){
+          assert.equal(table,"applications");
+          assert.deepEqual(filters,{id,user_id:"owner",updated_at:row.updated_at});
+          Object.assign(row,changes);
+        }
+        return this;
+      },
+      get data(){return [row];},
+      maybeSingle(){assert.deepEqual(filters,{id,user_id:"owner"});return {data:row};},
+    };
+  }};
+  const auth = mock.module(new URL("../src/lib/routeAuth.ts",import.meta.url).href,{namedExports:{
+    signedIn:async()=>({userId:"owner",email:"owner@example.test",supabase:db}),
+    unauthorized:()=>new Response(null,{status:401}),invalidBody:()=>new Response(null,{status:400}),
+    readJsonBody:(request:Request)=>request.json(),
+  }});
+  try {
+    const {PUT,GET} = await import("../src/app/api/applications/route.ts");
+    const url = "https://example.test/api/applications";
+    for (const state of [true,false]) {
+      const flags = {ownAnswer:state,referralPending:state};
+      const response = await PUT(new NextRequest(url,{method:"PUT",headers:{"sec-fetch-site":"same-origin","content-type":"application/json"},
+        body:JSON.stringify({id,notes:writeFlags(row.notes,flags),if_updated_at:row.updated_at})}));
+      assert.equal(response.status,200,await response.text());
+      const read = await (await GET(new NextRequest(url+"?id="+id))).json();
+      assert.deepEqual(readFlags(read.application.notes),flags);
+      assert.equal(plainNotes(read.application.notes),"Keep this note");
+    }
+  } finally {auth.restore();}
+});

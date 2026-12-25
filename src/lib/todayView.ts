@@ -7,6 +7,7 @@
 import { ATS_LABELS, type Ats } from "./agent/ats.ts";
 
 export type TodayRow = {
+  applicationFlags?: import("./applicationFlags.ts").ApplicationFlags;
   id: string;
   title: string;
   company: string;
@@ -173,6 +174,7 @@ function rowFrom(job: Record<string, unknown>, gate: Gate | null, reasons: strin
     company,
     location: noPercent(text(job.location) || text(job.city)),
     jobUrl,
+    ...(job.applicationFlags ? {applicationFlags: job.applicationFlags as TodayRow["applicationFlags"]} : {}),
     evidence: evidenceChip(job, gate),
     reasons: reasons.map(noPercent),
     board: boardName(job.ats),

@@ -19,7 +19,7 @@ export async function GET(request: Request) {
   // Count after the cadence guard, retaining only the requested page.
   for (let start = 0; ; ) {
     const { data, error } = await caller.supabase.from("applications")
-      .select("id, company_name, role, status, date_applied, followup_date, last_contact_from, closed_at, pending_outcome")
+      .select("id, company_name, role, status, date_applied, followup_date, last_contact_from, closed_at, pending_outcome, notes")
       .eq("user_id", caller.userId)
       .lte("followup_date", date)
       .order("followup_date", { ascending: true })
@@ -29,7 +29,10 @@ export async function GET(request: Request) {
     if (!data.length) break;
     for (const row of data) {
       if (!canAutoClose(row) || row.closed_at || hasPendingEnding(row.pending_outcome)) continue;
-      if (total >= offset && applications.length < limit) applications.push(row);
+      if (total >= offset && applications.length < limit) {
+        const { notes, ...application } = row;
+        applications.push(application);
+      }
       total++;
     }
     start += data.length;

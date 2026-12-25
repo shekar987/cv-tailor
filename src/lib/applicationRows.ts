@@ -12,6 +12,7 @@
 // keys, 434 without: dropping the JD alone left 2.2 MB at the 2,000-row cap. So
 // the JD becomes a flag, notes a preview, and null keys are not sent. Full
 // text comes from the detail read (GET /api/applications?id=).
+import { plainNotes, readFlags } from "./applicationFlags.ts";
 import { reachedScreening } from "./closing.ts";
 import { FOLLOWUP_DUE_STATUSES } from "./followupsDue.ts";
 import { apiStatus, normalizeStatus, notesSayNotSubmitted, storedStatusValues, type Status } from "./tracker.ts";
@@ -71,7 +72,7 @@ export type NotesListFields = {
 
 /** What the list says about a row's notes. Every key is present, so a client can spread it over a row to clear old values. */
 export function notesListFields(notes: unknown): NotesListFields {
-  const text = typeof notes === "string" ? notes.trim() : "";
+  const text = plainNotes(notes).trim();
   return {
     notes_preview: text ? text.slice(0, NOTES_PREVIEW_CHARS) : undefined,
     notes_more: text.length > NOTES_PREVIEW_CHARS ? true : undefined,
@@ -109,6 +110,11 @@ export function listTriageFields(gates: unknown): { triage_verdict: "apply" | "r
 // cover_letter_text becomes has_cover_letter (Chunk 24), as job_description becomes has_job_description.
 const NOT_IN_LIST = new Set(["job_description", "notes", "gates", "updated_at", "tailor_session_id", "cover_letter_text"]);
 
+export function trackerNoteFields(notes: unknown) {
+  const flags = readFlags(notes);
+  return { ...notesListFields(notes), applicationFlags: flags.ownAnswer || flags.referralPending ? flags : undefined };
+}
+
 /** One row of GET /api/applications' list: no JD, a notes preview, no null keys. */
 export function toListRow(row: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
@@ -132,7 +138,7 @@ export function toListRow(row: Record<string, unknown>): Record<string, unknown>
   if (typeof row.job_description === "string" && row.job_description.trim()) out.has_job_description = true;
   // A tailored row's letter as sent (tailored_cv.coverLetter): the row's Letter button.
   if (typeof row.cover_letter_text === "string" && row.cover_letter_text.trim()) out.has_cover_letter = true;
-  for (const [key, value] of Object.entries(notesListFields(row.notes))) {
+  for (const [key, value] of Object.entries(trackerNoteFields(row.notes))) {
     if (value !== undefined) out[key] = value;
   }
   const gates = listGates(row.gates);

@@ -256,3 +256,26 @@ test("the summary counts every job checked with correct grammar", async () => {
   assert.equal(todaySummary(2,1),"2 jobs checked, 1 skipped.");
   assert.equal(todaySummary(0,0),"0 jobs checked, 0 skipped.");
 });
+
+test("Today shows both flags and disables the apply action while a referral is pending", async () => {
+  const {createElement} = await import("react");
+  const {renderToStaticMarkup} = await import("react-dom/server");
+  const {registerHooks} = await import("node:module") as unknown as {
+    registerHooks(hooks: {resolve(id: string, ctx: unknown, next: (id: string, ctx: unknown) => unknown): unknown}): {deregister(): void};
+  };
+  const header = registerHooks({ resolve(specifier, context, next) {
+    if (specifier === "@/components/ui/AppHeader") return {url:"data:text/javascript,export default ()=>null",shortCircuit:true};
+    return next(specifier,context);
+  }});
+  const {default: Today} = await import("../src/app/today/TodayBoard.tsx");
+  header.deregister();
+  const {readyJobs} = await import("../src/lib/agent/oneClick.ts");
+  const job = {id:"one",company:"Oak",role:"Writer",status:"queued",job_url:"https://boards.greenhouse.io/oak/jobs/1",
+    tailored_cv:{stored:true},fit_gate:{verdict:"strong"},applicationFlags:{ownAnswer:true,referralPending:true}};
+  const html = renderToStaticMarkup(createElement(Today,{jobs:[job]}));
+  assert.ok(html.includes("Write this yourself (no AI)"));
+  assert.ok(html.includes("Referral pending: don&#x27;t submit yet"));
+  assert.match(html,/<button[^>]*disabled=""[^>]*>Referral pending<\/button>/);
+  assert.doesNotMatch(html,/Log applied/);
+  assert.deepEqual(readyJobs([job]),[]);
+});

@@ -7,6 +7,7 @@ import { DAY_MS, DEFAULT_TIMEZONE, dayKey } from "./planTime.ts";
 import { BOOKING_KINDS, type UpcomingItem } from "./interviewsPanel.ts";
 
 type Row = ContactFields & {
+  applicationFlags?: { referralPending: boolean };
   id: string; status: string; role: string; company_name: string; closed_at?: string | null;
   followup_date: string | null; pending_outcome?: unknown;
 };
@@ -39,7 +40,7 @@ export function needsYou(rows: readonly Row[], radar: readonly DueItem[], upcomi
     const timed = date.length > 10;
     const future = timed ? at >= now : date >= ukToday;
     if (stamp === "PREPARE" && future) booked.add(id);
-    if (stamp === "FOLLOW UP" && (booked.has(id) || row.last_contact_from === "them")) return;
+    if (stamp === "FOLLOW UP" && (booked.has(id) || row.applicationFlags?.referralPending || row.last_contact_from === "them")) return;
     const urgent = future && at <= horizon && stamp !== "REPLY";
     if ((stamp === "PREPARE" || stamp === "DEADLINE") && !urgent) return;
     const older = stamp === "FOLLOW UP" && at < cutoff;
