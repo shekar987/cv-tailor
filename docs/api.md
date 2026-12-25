@@ -83,8 +83,10 @@ Multipart. One call creates the tracker row and, when sent, stores the files
 
 `cv_reference` is required when the row is not a cold email. A cold email is
 `source` `cold-email`, or a role that starts with "Cold email". Every other
-row must send a non-empty `cv_reference` matching `/AB:[A-Z]\b/`, the file
-that was sent and its A/B letter:
+row must send a non-empty `cv_reference` that ends in an A/B variant code:
+one capital letter, optionally a hyphen and up to 6 capitals or digits
+(`AB:A`, `AB:E`, `AB:B-2`). The separator in front of the code is the one
+already accepted (` | `, `|`, spaces, or none):
 
 ```
 Alex_Morgan_CV.pdf | AB:A
@@ -96,10 +98,13 @@ Without that tag the call is **422**:
 { "error": "cv_ab_tag_required", "hint": "cv_reference must look like '<file>.pdf | AB:A'" }
 ```
 
-Nothing is saved. `allow_untagged=1` saves the row anyway and the response
-includes `"warning": "untagged_cv"`. The value is stored on
-`applications.cv_reference` (200 characters). Cold-email rows are not checked.
-The in-app "+ Add application" form does not use this route.
+A value after `AB:` that is not a variant code — a filename (`AB:soma_shekar_Hash_CV.pdf`, `AB:CV.pdf`), a lower-case letter (`AB:a`), nothing after the colon (`AB:`), or a longer code — is **422** and nothing is saved:
+
+```json
+{ "error": "cv_ab_tag_invalid", "message": "cv_reference must end with an A/B variant code: one capital letter, optionally a hyphen and up to 6 capitals or digits (for example '<file>.pdf | AB:A', 'AB:E', 'AB:B-2').", "hint": "cv_reference must end with an A/B variant code: one capital letter, optionally a hyphen and up to 6 capitals or digits (for example '<file>.pdf | AB:A', 'AB:E', 'AB:B-2')." }
+```
+
+A lower-case `ab:` is still the missing-tag rejection. `allow_untagged=1` saves a row that has no tag and the response includes `"warning": "untagged_cv"`. It does not save an invalid code. The value is stored on `applications.cv_reference` (200 characters). Cold-email rows are not checked. The in-app "+ Add application" form does not use this route.
 
 ---
 
