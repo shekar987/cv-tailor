@@ -3,14 +3,16 @@ import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
 import type { Feed } from "@/lib/agent/feedStore";
 
-type Advert = Pick<Feed["apply"][number], "title" | "url" | "company" | "location" | "verdict" | "reason">;
+type Advert = Pick<Feed["apply"][number], "title" | "url" | "company" | "location" | "verdict" | "reason"> & { posted_at?: string | null };
 export type DailyJobs = { apply: Advert[]; skipped: Advert[]; message?: string };
 
 function advert(item: Advert, opened?: (job: ApplyJob) => void) {
+  const days = item.posted_at ? Math.floor((Date.now() - Date.parse(item.posted_at)) / 86400000) : 0;
   return <p key={item.url} style={{ overflowWrap: "anywhere" }}>
     <a onClick={() => opened?.({ company: item.company, title: item.title, jobUrl: item.url })} href={item.url} target="_blank" rel="noopener noreferrer">{item.title}</a>
     {" · "}{item.company} · {item.location}<br />
     <strong>{item.verdict}</strong> — {item.reason}
+    {days > 30 && <><br />Posted {days} days ago. Still listed by the employer.</>}
   </p>;
 }
 

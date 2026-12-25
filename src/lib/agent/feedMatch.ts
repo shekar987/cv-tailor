@@ -39,7 +39,7 @@ export function feedVerdict(cvText: string, targets: readonly string[], settings
   const eligibility = normalizeEligibility(settings);
   return (job: Posting) => {
     const date = job.posted_at ?? job.first_seen_at;
-    if (date && Date.parse(date) < now - 30 * 86400000) return skip("This advert is over 30 days old.");
+    if (date && Date.parse(date) < now - 180 * 86400000) return skip("This advert is over 6 months old.");
     if (!ukOnly([job]).length) return skip("The location is outside the UK.");
     const score = overlap(job.title, job.description);
     if (score < 3) return skip("We couldn’t match both the role and three skills in your CV.");

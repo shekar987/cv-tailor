@@ -194,9 +194,9 @@ test("the public feed keys adverts by provider identity and keeps first sight on
   assert.equal(advert(title).external_id,id);
 });
 
-test("the 30-day cutoff prefers publication and never uses refresh time", () => {
+test("the 180-day cutoff prefers publication and never uses refresh time", () => {
   const now = Date.parse("2026-12-20T00:00Z");
-  const boundary = new Date(now - 30*86400000).toISOString();
+  const boundary = new Date(now - 180*86400000).toISOString();
   const older = new Date(Date.parse(boundary)-1).toISOString();
   const check = (first_seen_at:string, posted_at:string|null) =>
     matches({...advert(title),first_seen_at,posted_at},{},[],software,[],now);
@@ -314,4 +314,24 @@ test("missing or empty storage keeps the old screen, no matches offer a single p
   assert.match(html,/Apply.*Three skills match/);
   assert.match(html,/Skip.*Requires clearance/);
   assert.doesNotMatch(html,/%/);
+});
+
+test("still-listed adverts use six months for eligibility and label only known posting ages over 30 days", async () => {
+  const {feedVerdict} = await import("../src/lib/agent/feedMatch.ts");
+  const {default: JobFeed} = await import("../src/app/agent/JobFeed.tsx");
+  const now = Date.now();
+  const decide = feedVerdict(software, [], {}, [], now);
+  for (const days of [29,30,31,179,181,null]) {
+    const job = {...advert(title), posted_at: days === null ? null : new Date(now - days*86400000).toISOString()};
+    const result = decide(job);
+    if (days === 181) {
+      assert.equal(result.reason, "This advert is over 6 months old.");
+      continue;
+    }
+    assert.equal(result.verdict, "Apply");
+    const html = renderToStaticMarkup(createElement(JobFeed, {data:{apply:[{...job,...result}],skipped:[]},
+      preparing:false,disabled:false,onFill(){}}));
+    if (days && days > 30) assert.ok(html.includes(`Posted ${days} days ago. Still listed by the employer.`));
+    else assert.doesNotMatch(html,/Still listed/);
+  }
 });

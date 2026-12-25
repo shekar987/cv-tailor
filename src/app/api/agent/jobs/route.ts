@@ -211,8 +211,8 @@ export async function GET(request: NextRequest) {
 
     if (request.nextUrl.searchParams.has("feed")) {
       const {apply, skipped, message} = await dailyFeed(caller);
-      const preview = ({ url, title, company, location, verdict, reason }: Feed["apply"][number]) =>
-        ({ url, title, company, location, verdict, reason });
+      const preview = ({ url, title, company, location, posted_at, verdict, reason }: Feed["apply"][number]) =>
+        ({ url, title, company, location, posted_at, verdict, reason });
       return NextResponse.json({ feed: apply.map(preview), skipped: skipped.map(preview), message },
         { headers: { "Cache-Control": "private, no-store" } });
     }
