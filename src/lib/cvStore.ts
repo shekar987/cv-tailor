@@ -1,3 +1,4 @@
+import { patchPreferences } from "@/lib/preferenceWrites"
 // CV storage layer — backed by Supabase (master_cvs + cv_profiles tables).
 // All functions are async. Names are unchanged; callsites only need `await`.
 // All calls use the browser client: this file is only ever imported from
@@ -222,7 +223,7 @@ export async function getUserSettings(): Promise<UserSettings> {
 let settingsReadFailed = false
 
 async function upsertUserSettings(
-  patch: { eligibility?: Eligibility | null; claims?: unknown; variants?: unknown; preferences?: unknown }
+  patch: { eligibility?: Eligibility | null; claims?: unknown; variants?: unknown }
 ): Promise<{ ok: boolean; missingTable?: boolean; missingColumn?: boolean }> {
   if (settingsReadFailed) return { ok: false }
   try {
@@ -258,9 +259,18 @@ export function saveVariants(variants: unknown | null): Promise<{ ok: boolean; m
   return upsertUserSettings({ variants })
 }
 
-// Document preferences (lib/preferences). Always written whole.
-export function savePreferences(preferences: unknown): Promise<{ ok: boolean; missingTable?: boolean; missingColumn?: boolean }> {
-  return upsertUserSettings({ preferences })
+// Save only the fields edited here. Other tabs and background writes share this row.
+export async function savePreferences(patch: Record<string,unknown>): Promise<{ ok: boolean; missingTable?: boolean; missingColumn?: boolean }> {
+  if (settingsReadFailed) return {ok:false}
+  try {
+    const id = await getUserId()
+    if (!id) return {ok:false}
+    await patchPreferences(createClient(),id,patch)
+    return {ok:true}
+  } catch (error) {
+    const code = (error as {code?:string})?.code
+    return {ok:false, missingTable: isMissingTable(code), missingColumn: code === "PGRST204" || code === "42703"}
+  }
 }
 
 // How many tracker rows the account holds (any status), for the first-run

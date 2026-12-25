@@ -1,3 +1,4 @@
+import { firstDates, type FirstDates } from "./preferenceWrites.ts";
 // Document preferences — per-user switches for how the CV document renders.
 // Stored in user_settings.preferences (migration 20260918120000); the pages
 // hold them and apply them client-side, so the download routes never need to
@@ -52,7 +53,7 @@ import { type TailoringEngine } from "./tailorJobs.ts";
 export type CvLength = "auto" | "one" | "two";
 export const EARLY_CAREER_YEARS = 3;
 
-export type Preferences = {
+export type Preferences = FirstDates & {
   agentPaused?: boolean;
   agentDailySubmitCap?: number;
   version: 1;
@@ -88,6 +89,7 @@ export function normalizePreferences(v: unknown): Preferences {
   const cvLength: CvLength = o.cvLength === "one" ? "one" : o.cvLength === "two" || o.cvLength === "auto" ? "two" : o.onePageCv === true ? "one" : "two";
   return {
     version: 1,
+    ...firstDates(o),
     ...(typeof o.agentPaused === "boolean" ? { agentPaused: o.agentPaused } : {}),
     ...(typeof o.agentDailySubmitCap === "number" && Number.isInteger(o.agentDailySubmitCap) &&
       o.agentDailySubmitCap >= 1 && o.agentDailySubmitCap <= 10 ? { agentDailySubmitCap: o.agentDailySubmitCap } : {}),

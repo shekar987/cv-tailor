@@ -1,3 +1,4 @@
+import { patchPreferences } from "@/lib/preferenceWrites";
 // Chunk 33: the Local Agent queue, website side. Queue jobs from pasted URLs,
 // list them with their latest event, and cancel / retry / switch a job's mode.
 // Every write is the signed-in user's own under RLS; the PC worker never comes
@@ -349,11 +350,9 @@ export async function PATCH(req: NextRequest) {
     const id = typeof body.id === "string" ? body.id : "";
     const action = typeof body.action === "string" ? body.action : "";
     if (action === "controls") {
-      const { data } = await supabase.from("user_settings").select("preferences")
-        .eq("user_id", userId).maybeSingle().throwOnError();
-      const preferences = updateControls(data?.preferences ?? {}, body);
+      const preferences = updateControls({}, body);
       if (!preferences) return invalidBody();
-      await supabase.from("user_settings").upsert({ user_id: userId, preferences }, { onConflict: "user_id" }).throwOnError();
+      await patchPreferences(supabase, userId, preferences);
       return NextResponse.json({ ok: true });
     }
     if (!id) return NextResponse.json({ error: "Missing job id" }, { status: 400 });

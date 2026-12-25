@@ -1,3 +1,4 @@
+import { firstCv } from "@/lib/firstCv";
 import { generatedText, generatedProjects, formatGeneratedDashes } from "@/lib/generatedText";
 import { guardFacts, guardRoleStatus } from "@/lib/factGuard";
 import { honestyGate, type HonestyDoc } from "@/lib/honestyGate";
@@ -1732,6 +1733,7 @@ export async function POST(req: NextRequest) {
     try {
       const result = await runOrRefund(pipelineOpts);
       // The unlimited (owner) path reports which provider ran, for the dropdown.
+      firstCv(caller,"first_tailored_at");
       return NextResponse.json(route.reason === "unlimited" ? { provider: route.provider, ...result } : result);
     } catch (err) {
       // The shared account cannot serve the run (balance at zero, or Anthropic
@@ -1764,6 +1766,7 @@ export async function POST(req: NextRequest) {
             }
             throw fbErr;
           }
+          firstCv(caller,"first_tailored_at");
           return NextResponse.json({
             ...(route.reason === "unlimited" ? { provider: "openrouter" } : {}),
             ...result,

@@ -183,7 +183,7 @@ export default function SettingsPage() {
     setEngineSaving(true);
     setEngineError("");
     try {
-      const res = await savePreferences(next);
+      const res = await savePreferences({tailoringEngine:engine});
       if (!res.ok) setEngineError("Couldn't save that — try again.");
     } catch {
       setEngineError("Couldn't save that — try again.");
@@ -199,7 +199,7 @@ export default function SettingsPage() {
     setLaptopAiSaving(true);
     setLaptopAiError("");
     try {
-      const res = await savePreferences(next);
+      const res = await savePreferences({useLaptopAi:enabled});
       if (!res.ok) setLaptopAiError("Couldn't save that — try again.");
     } catch {
       setLaptopAiError("Couldn't save that — try again.");
