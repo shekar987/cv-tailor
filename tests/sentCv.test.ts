@@ -95,3 +95,32 @@ test("formatFileSize / textNoteFor", () => {
   assert.match(textNoteFor("no_text_layer"), /scanned/);
   assert.match(textNoteFor("whatever"), /couldn't be read/);
 });
+
+async function renderSentLink(fileName: string | null, snapshot: string | null) {
+  const {createElement} = await import("react");
+  const {renderToStaticMarkup} = await import("react-dom/server");
+  const {default: SentCvLink} = await import("../src/app/applications/SentCvLink.tsx");
+  return renderToStaticMarkup(createElement(SentCvLink, {id: APP, fileName, snapshot}));
+}
+
+test("row detail opens the attached filename, ahead of a tailored copy", async () => {
+  const html = await renderSentLink("Oak CV.pdf", "Oak draft");
+  assert.ok(html.includes("CV sent: Oak CV.pdf"));
+  assert.ok(html.includes('href="/api/applications/cv?id=' + APP + '"'));
+  assert.match(html,/>Open<\/a>/);
+  assert.ok((await renderSentLink(null, "Oak draft")).includes('href="#cv-' + APP + '"'));
+});
+
+test("no file or saved snapshot gives no CV link", async () => {
+  assert.equal(await renderSentLink(null, null), "");
+});
+
+test("another user or application's upload never supplies a link", async () => {
+  const {ownedSentCv} = await import("../src/lib/sentCv.ts");
+  const file = {fileName:"Oak.pdf", kind:"pdf", path: USER + "/" + APP + "/Oak.pdf"};
+  assert.equal(ownedSentCv(file, USER, APP)?.fileName, "Oak.pdf");
+  for (const other of ["someone/" + APP, USER + "/another"]) {
+    const sent = ownedSentCv({...file, path: other + "/Oak.pdf"}, USER, APP);
+    assert.equal(await renderSentLink(sent?.fileName ?? null,null), "");
+  }
+});

@@ -12,7 +12,7 @@ import { packFromRow } from "@/lib/prepPack";
 import { matchAtsKeywords, tailoredSectionsText } from "@/lib/atsMatch";
 import { seniorityOf } from "@/lib/insights";
 import { GATE_CATEGORIES } from "@/lib/knockouts";
-import { SENT_CV_BUCKET, normalizeSentCv, publicSentCv, ownsPath } from "@/lib/sentCv";
+import { SENT_CV_BUCKET, normalizeSentCv, ownedSentCv, ownsPath } from "@/lib/sentCv";
 import { apiStatus, oldStatusLabel, clearsFollowup, followupClearedNote, appendNoteLine, confirmationPromotesUnconfirmed, normalizeStatus } from "@/lib/tracker";
 import { isFormatStyleId, type FormatStyleId } from "@/lib/formatStyles/ids";
 import { normalizeStyleCheck } from "@/lib/styleCheck";
@@ -384,8 +384,8 @@ export async function GET(req: NextRequest) {
       const snapshot = row.tailored_cv ?? null;
       const prepPack = packFromRow(row.prep_pack);
       // The uploaded CV's record without its storage path (lib/sentCv).
-      const sentCv = publicSentCv(normalizeSentCv(row.sent_cv));
-      const sentLetter = publicSentCv(normalizeSentCv(row.sent_cover_letter));
+      const sentCv = ownedSentCv(row.sent_cv, userId, id);
+      const sentLetter = ownedSentCv(row.sent_cover_letter, userId, id);
       const visibleNotes = typeof row.notes === "string" ? notesForViewer(row.notes, admin) : row.notes;
       return NextResponse.json({
         application: {

@@ -13,6 +13,7 @@ import SheetToggle from "./SheetToggle";
 import Link from "next/link";
 import CvPreview from "../CvPreview";
 import CoverLetterPreview from "../CoverLetterPreview";
+import SentCvLink from "./SentCvLink";
 import SentCvBlock from "./SentCvBlock";
 import { ReferralEditor } from "./ReferralAsks";
 import { REFERRAL_STATUS_LABELS, nextReferralAction, nextReferralStatus, referralAsks, isReferralStatus, type ReferralFields, type ReferralStatus } from "@/lib/referrals";
@@ -186,6 +187,10 @@ type Application = {
 
 // What the Applied button stored: the generated sections plus the profile and
 // section order they were rendered with, so the document reads the same later.
+function hasCvSections(cv: TailoredCv) {
+  return cv.summary !== undefined || cv.skills !== undefined || cv.experience !== undefined || cv.projects !== undefined;
+}
+
 type TailoredCv = {
   summary?: string;
   skills?: string;
@@ -391,7 +396,7 @@ const EMPTY_LIST_FIELDS = { cv_reference: null, salary: null, followup_date: nul
 // back, or the preview would overwrite them.
 // notes_version: the row's updated_at read with those notes. A notes save sends it as
 // if_updated_at (lib/notesWrite), so text this page never saw can't be saved over.
-type RowText = { job_description?: string | null; notes?: string | null; notes_version?: string | null; gates?: unknown };
+type RowText = { job_description?: string | null; notes?: string | null; notes_version?: string | null; gates?: unknown; hasSavedCv?: boolean };
 
 // The full list (?all=1, the list exactly as it always was); `query` asks for one page instead.
 async function fetchApplications(query = "?all=1"): Promise<{ rows: Application[]; total: number } | { error: string; expired?: boolean }> {
@@ -1025,7 +1030,7 @@ export default function ApplicationsBoard() {
   // is not a CV: the panel shows what it does for a row without one.
   const panelCvData = useMemo(
     () =>
-      panelCv && (panelCv.summary !== undefined || panelCv.skills !== undefined || panelCv.experience !== undefined || panelCv.projects !== undefined)
+      panelCv && hasCvSections(panelCv)
         ? {
             summary: panelCv.summary,
             skills: panelCv.skills,
@@ -1515,7 +1520,7 @@ export default function ApplicationsBoard() {
       setNotesDraft(null);
       setNotesConflict(null);
       // Every row's notes are read with their version before they can be edited.
-      if (rowText[row.id]?.notes_version === undefined) void loadRowText(row.id);
+      if (rowText[row.id]?.notes_version === undefined || rowText[row.id]?.hasSavedCv === undefined) void loadRowText(row.id);
       void loadCompanyRules();
     }
     if (kind === "cv" && !(row.id in cvCache) && !cvLoadingRef.current[row.id]) void loadCv(row.id);
@@ -1543,8 +1548,10 @@ export default function ApplicationsBoard() {
       setTextErrors((e) => ({ ...e, [id]: status === 401 ? SESSION_EXPIRED : data.error || "Could not load this application." }));
       return;
     }
-    const app = data.application as { job_description?: string | null; notes?: string | null; updated_at?: string | null; tailored_cv?: { gates?: unknown } | null } | undefined;
-    rememberText(id, { job_description: app?.job_description ?? null, notes: app?.notes ?? null, notes_version: app?.updated_at ?? null, gates: app?.tailored_cv?.gates });
+    const app = data.application as { job_description?: string | null; notes?: string | null; updated_at?: string | null; sent_cv?: SentCvInfo | null; tailored_cv?: TailoredCv & { gates?: unknown } | null } | undefined;
+    const cv = app?.tailored_cv;
+    setSentCache(cache => ({ ...cache, [id]: app?.sent_cv ?? null }));
+    rememberText(id, { hasSavedCv: !!cv && hasCvSections(cv), job_description: app?.job_description ?? null, notes: app?.notes ?? null, notes_version: app?.updated_at ?? null, gates: app?.tailored_cv?.gates });
   }
 
 
@@ -2375,10 +2382,13 @@ export default function ApplicationsBoard() {
         <div className="appsPanel" data-panel-row={row.id} data-panel-cv>
           <div className="appsPanelHead">
             <span className="appsPanelTitle">
-              {row.source === "tailored" ? `Tailored CV${row.cv_reference ? ` · ${row.cv_reference}` : ""}` : "CV you sent"}
+              {row.source === "tailored" ? "Tailored CV" : "CV you sent"}
             </span>
             <button type="button" className="appsActionBtn" onClick={() => setPanel(null)}>Close</button>
           </div>
+          {!cvError && snap !== undefined && (
+            <SentCvLink id={row.id} fileName={sentCache[row.id]?.fileName ?? null} snapshot={hasSnapshot ? row.cv_reference ?? "CV" : null} />
+          )}
           {!cvError && snap !== undefined && (
             <SentCvBlock
               key={row.id}
@@ -2432,13 +2442,15 @@ export default function ApplicationsBoard() {
             ) : null
           ) : (
             <>
-              <CvPreview
-                data={panelCvData}
-                profile={snap.profile ?? profile}
-                sectionOrder={snap.sectionOrder ?? sectionOrder}
-                fileBaseName={row.cv_reference ?? "CV"}
-                formatStyle={normalizeFormatStyle(snap.formatStyle)}
-              />
+              <div id={`cv-${row.id}`} tabIndex={-1}>
+                <CvPreview
+                  data={panelCvData}
+                  profile={snap.profile ?? profile}
+                  sectionOrder={snap.sectionOrder ?? sectionOrder}
+                  fileBaseName={row.cv_reference ?? "CV"}
+                  formatStyle={normalizeFormatStyle(snap.formatStyle)}
+                />
+              </div>
               {isOwner && (() => {
                 const tag = rowStyle(snap.formatStyle ?? row.format_style);
                 const check = normalizeStyleCheck(snap.styleCheck);
@@ -2598,6 +2610,8 @@ export default function ApplicationsBoard() {
           <span className="appsPanelTitle">Notes</span>
           <button type="button" className="appsActionBtn" onClick={() => setPanel(null)}>Close</button>
         </div>
+        <SentCvLink id={row.id} fileName={sentCache[row.id]?.fileName ?? null}
+          snapshot={known?.hasSavedCv ? row.cv_reference ?? "CV" : null} openPreview={() => openDoc(row.id, "cv")} />
         {/* Locked until the full notes are here: the row only holds a preview. */}
         {(Object.keys(flagLabels) as (keyof ApplicationFlags)[]).map(key =>
           <label key={key} style={{display:"block",paddingBlock:6}}>
