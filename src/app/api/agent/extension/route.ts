@@ -223,6 +223,9 @@ export async function POST(req: NextRequest) {
   const reviewed = send ? await lastReport() : undefined;
   if (send ? job.status !== "dry_run_done" || reviewed?.status !== "filled_dry_run" : !["queued", "needs_human"].includes(job.status))
     return conflict("This job is not ready.");
+  // The press counts for the review the user was looking at, not a newer one.
+  if (send && JSON.stringify(body.review) !== JSON.stringify(reviewed?.review))
+    return conflict("This application changed. Check it again, then send.");
   const [profile, settings, master, saved, letter, decisions, advert] = await Promise.all([
     db.from("cv_profiles").select("data").eq("user_id", userId).maybeSingle(),
     db.from("user_settings").select("eligibility,claims").eq("user_id", userId).maybeSingle(),
@@ -245,7 +248,7 @@ export async function POST(req: NextRequest) {
   const consents = reviewed?.review?.consents ?? [];
   if (send) {
     await db.from("apply_events").insert({ job_id: jobId, user_id: userId, step: "send_approved",
-      message: consents.length ? "You pressed Send and accepted: " + consents.join(" · ").slice(0, 400) : "You pressed Send",
+      message: consents.length ? "You pressed Send and accepted: " + consents.map(item => `${item.label}: ${item.value}`).join(" · ").slice(0, 400) : "You pressed Send",
       data: { approved: true, consents } }).throwOnError();
   }
   const [firstName, ...rest] = p.name.trim().split(/\s+/);
@@ -268,7 +271,7 @@ export async function POST(req: NextRequest) {
       answers,
       decisions,
       uk: !!advert.data,
-      ...(send ? { send, consents } : {}),
+      ...(send ? { send, consents, approved: reviewed?.review?.filled ?? [] } : {}),
       facts: normalizeEligibility(settings.data?.eligibility),
       cvLines: (master.data?.text ?? "").split("\n").filter(Boolean),
       cvName: cv.cvFileName,

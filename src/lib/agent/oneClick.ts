@@ -21,6 +21,17 @@ export function boardOf(raw: string) {
   }
 }
 
+/** The same board and the same employer on it. A redirect to another employer never counts. */
+export function sameEmployer(a: string, b: string) {
+  if (!boardOf(a) || boardOf(a) !== boardOf(b)) return false;
+  const [one, two] = [a, b].map((raw) => {
+    const url = new URL(raw);
+    const first = url.pathname.split("/").filter(Boolean)[0]?.toLowerCase();
+    return first === "embed" ? url.searchParams.get("for")?.toLowerCase() : first;
+  });
+  return !!one && one === two;
+}
+
 /** Open the application itself, leaving source and referral query parameters intact. */
 export function formUrl(raw: string) {
   const provider = boardOf(raw);
@@ -68,7 +79,7 @@ export function queueState(result: ApplyStatus, url: string) {
       return result.proofUrl &&
         typeof result.proofText === "string" &&
         result.proofText.trim() &&
-        boardOf(result.proofUrl) === boardOf(url) &&
+        sameEmployer(result.proofUrl, url) &&
         confirmation(result.proofUrl, result.proofText)
         ? "submitted"
         : null;

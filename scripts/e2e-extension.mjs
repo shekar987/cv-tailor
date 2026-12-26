@@ -91,11 +91,11 @@ await browser.route("**/*", async (route) => {
       const body = req.postDataJSON(), row = jobs.find((j) => j.id === body.jobId);
       switch (body.action) {
         case "prepare":
-          if (body.send) { assert.equal(row.status, "dry_run_done"); sent.push(row.id); }
+          if (body.send) { assert.equal(row.status, "dry_run_done"); assert.deepEqual(body.review, row.extension.review); sent.push(row.id); }
           return json({ jobId: row.id, userId: "alex", jobUrl: row.job_url, uk: true, facts, answers, decisions: decisions[row.id] ?? [],
             profile: { firstName: "Alex", lastName: "Green", email: "alex@example.test", phone: "+447700900123", location: "London, UK", linkedin: "https://example.test/in/alex" },
             cvName: row.tailored_cv.cvFileName, letterName: "Alex_Green_Letter.pdf", coverLetterText: "Dear team", cvLines: ["Built APIs in Python."],
-            ...(body.send ? { send: true, consents: row.extension.review.consents } : {}) });
+            ...(body.send ? { send: true, consents: row.extension.review.consents, approved: row.extension.review.filled } : {}) });
         case "answers": {
           const own = decisionsFor(row.extension.review.asks, body.answers);
           assert.ok(own, "only offered answers are saved");
@@ -181,7 +181,8 @@ try {
   assert.equal(await page.locator("[data-ready-job]").count(), 3, JSON.stringify(jobs.map((j) => [j.id, j.extension])));
   assert.deepEqual(clicks, {}, "nothing is sent before Send");
   const consents = (id) => byId(id).extension.review.consents;
-  assert.deepEqual([consents("gh"), consents("ash"), consents("lev")], [["I have read the Candidate Privacy Notice"], ["Data Consent"], []]);
+  assert.deepEqual([consents("gh"), consents("ash"), consents("lev")], [[{ label: "I have read the Candidate Privacy Notice", value: "I acknowledge" }],
+    [{ label: "Data Consent", value: "Yes, I consent to Fernhill storing my data" }], []]);
   const visa = byId("gh").extension.review.filled.find((f) => /sponsorship/.test(f.label));
   assert.deepEqual([visa.value, visa.check], ["Yes", true]);
   assert.ok(!JSON.stringify(byId("gh").extension).includes("wish to answer"), "equality answers are not copied back");

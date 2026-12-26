@@ -118,11 +118,14 @@ export default function ApplyDesk({ jobs, working, disabled, left, onAnswer, onS
                     <span>{name(job)}</span>
                   </label>
                   <span className="ad-stamp">Ready</span>
+                  {job.extension!.error && <p className="ad-reason" role="alert"><strong>{job.extension!.error}</strong></p>}
                   {!!check.length && <dl className="ad-check">{check.map(item => (
                     <div key={item.label}><dt>{item.label}</dt><dd>{item.value}</dd></div>
                   ))}</dl>}
                   {!!review.consents.length && (
-                    <p className="ad-consent">Sending also accepts: {review.consents.map(label => <q key={label}>{label}</q>)}</p>
+                    <p className="ad-consent">Sending also accepts: {review.consents.map(({ label, value }) => (
+                      <q key={label}>{label}{value !== "Yes" && `: ${value}`}</q>
+                    ))}</p>
                   )}
                   <div className="ad-links">
                     <details>

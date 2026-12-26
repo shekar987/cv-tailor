@@ -27,7 +27,6 @@ export function notice(label: string) {
 }
 /** The one option that accepts a notice, or -1 when it is not clear. */
 export function acceptOption(options: string[]) {
-  if (options.length === 1) return /\b(no|not|decline|disagree)\b/i.test(options[0]) ? -1 : 0;
   const yes = options.flatMap((option, i) =>
     /^(?:yes|i (?:agree|accept|acknowledge|consent|confirm|have read|understand)|agreed?|accept(?:ed)?|acknowledged?|confirm(?:ed)?)\b/i.test(option.trim()) &&
     !EXTRAS.test(option) ? [i] : []);
@@ -84,6 +83,13 @@ export function remember(label: string, value: string): { key: string; value: st
 const UK = /\b(uk|u\.k\.?|united kingdom|britain|england|london)\b/i;
 const ELSEWHERE = /\b(usa|u\.s\.|united states|america|eu|europe\w*|ireland|germany|france|netherlands|spain|poland|portugal|sweden|canada|australia|singapore|india|japan|hong kong|switzerland|israel)\b/;
 
+/** Another country is named, so a UK answer would be wrong. "Tell us" is not the US. */
+function elsewhere(label: string) {
+  if (ELSEWHERE.test(label.replace(/\bUS\b/g, "usa").toLowerCase())) return true;
+  const places = [...label.matchAll(/(?:\b(?:in|within|or|and|for)\s+(?:the\s+)?|[/,&]\s*)([A-Z][a-z]\w*)/g)].map(m => m[1]);
+  return places.some(place => !/^(?:United|Kingdom|Great|Britain|England|London|Scotland|Wales|Visa|Skilled|Worker|Graduate|Yes|No|Please|If)$/.test(place));
+}
+
 export type Given = { value: string; check?: boolean };
 /** The user's own answer to a question, or null when only they can say. `check` marks answers to show before sending. */
 export function answer(label: string, saved: Record<string, string>, facts?: AnswerFacts, ukJob = false): Given | null {
@@ -94,23 +100,26 @@ export function answer(label: string, saved: Record<string, string>, facts?: Ans
     (/^(?:right|spons|visa)/.test(match.key ?? "") ? /\b(visa|spons\w*|permit|right to work|authori[sz]\w*|eligib\w*|entitled|permitted|allowed|legal\w*|immigration|residency)\b/i : null);
   if (topic && !topic.test(label)) match.answer = match.key = null;
   const visa = ["right_to_work", "sponsorship", "sponsorship_future", "visa_details"].includes(match.key ?? "");
-  if (!oneEmployer(label) || visa) {
-    const shared = answerKey(label);
-    const key = Object.hasOwn(saved, normal(label)) ? normal(label) : shared;
-    const own = Object.hasOwn(saved, key) && saved[key];
-    if (own) return { value: own, ...(sensitive(label) && !diversity(label) ? { check: true } : {}) };
-  }
-  if (diversity(label) || !facts || match.blocked || /\b(not|without|outside|except|no longer)\b/i.test(label)) return null;
+  const key = Object.hasOwn(saved, normal(label)) ? normal(label) : answerKey(label);
+  const own = (!oneEmployer(label) || visa) && Object.hasOwn(saved, key) && saved[key]
+    ? { value: saved[key], ...(sensitive(label) && !diversity(label) ? { check: true } : {}) } : null;
+  if (diversity(label) || !facts || match.blocked || /\b(not|without|outside|except|no longer)\b/i.test(label)) return own;
   if (visa) {
-    // "tell us" is not the US.
-    if (ELSEWHERE.test(label.replace(/\bUS\b/g, "usa").toLowerCase()) || (!UK.test(label) && !ukJob)) return null;
+    if (elsewhere(label) || (!UK.test(label) && !ukJob)) return null;
+    const limited = facts.rightToWork.status === "time_limited";
     // "Do you need sponsorship?" has no safe answer for a time-limited visa: it
-    // could mean today or later. The applicant answers that wording once.
-    if (match.key === "sponsorship" && facts.rightToWork.status === "time_limited") return null;
-    return match.answer ? { value: match.answer, check: true } : null;
+    // could mean today or later. The applicant answers that wording once. A visa
+    // with an end date is also not a permanent right to work.
+    const unclear = match.key === "sponsorship" || (match.key === "right_to_work" &&
+      /\b(permanent\w*|indefinite\w*|unrestricted|unlimited|restrictions?|citizen\w*|settled|ongoing|time limit\w*|expir\w*)\b/i.test(label));
+    // Otherwise today's visa details win over an answer saved before they changed.
+    return limited && unclear ? own : match.answer ? { value: match.answer, check: true } : own;
   }
-  if (/\b(salary|compensation|pay)\b/i.test(label) && /\b(expect\w*|desired|target|looking for)\b/i.test(label) &&
-      !/\b(current|previous|last)\b/i.test(label))
-    return facts.salaryExpectation?.trim() ? { value: facts.salaryExpectation.trim(), check: true } : null;
-  return match.answer ? { value: match.answer, ...(sensitive(label) ? { check: true } : {}) } : null;
+  if (/\b(salary|compensation|pay|rate)\b/i.test(label)) {
+    // The saved figure is yearly pay in pounds. Any other unit is a different question.
+    if (/\b(hour\w*|day|daily|week\w*|month\w*|usd|eur|euros?|dollars?)\b|[$€]/i.test(label)) return own;
+    const wanted = /\b(expect\w*|desired|target|looking for)\b/i.test(label) && !/\b(current|previous|last)\b/i.test(label);
+    return wanted && facts.salaryExpectation?.trim() ? { value: facts.salaryExpectation.trim(), check: true } : own;
+  }
+  return own ?? (match.answer ? { value: match.answer, ...(sensitive(label) ? { check: true } : {}) } : null);
 }

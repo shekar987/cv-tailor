@@ -67,7 +67,9 @@ export interface JobApplyRequest {
   /** Set only after the user pressed Send on the review of this exact form. */
   send?: boolean;
   /** The notices shown on that review. No other notice may be accepted. */
-  consents?: string[];
+  consents?: import("./formReview.ts").Consent[];
+  /** The answers shown on that review. */
+  approved?: import("./formReview.ts").Filled[];
   /** The advert is a UK job, so "the country of this role" means the UK. */
   uk?: boolean;
   decisions?: import("./formReview.ts").ReviewDecision[];

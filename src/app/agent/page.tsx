@@ -586,7 +586,7 @@ export default function AgentPage() {
           const response = await fetch("/api/agent/extension", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ action: "prepare", jobId: row.id, ...(send ? { send } : {}) }),
+            body: JSON.stringify({ action: "prepare", jobId: row.id, ...(send ? { send, review: row.extension?.review } : {}) }),
           });
           const job = await response.json();
           if (!response.ok) throw new Error(job.error);

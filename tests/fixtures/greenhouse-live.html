@@ -38,7 +38,7 @@ for (const host of document.querySelectorAll("[data-select]")) {
     menu.id = id + "-list"; menu.setAttribute("role", "listbox");
     input.setAttribute("aria-controls", menu.id);
     for (const name of names) {
-      const option = document.createElement("div");
+      const option = document.createElement("button"); // No type: it would submit the form.
       option.setAttribute("role", "option"); option.textContent = name;
       option.onclick = () => {
         const value = host.querySelector(".select__value-container");

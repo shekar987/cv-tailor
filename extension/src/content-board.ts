@@ -3,7 +3,7 @@ import { boardOf } from "../../src/lib/agent/oneClick.ts";
 import { buildAnswerMap } from "./lib/answerBank.ts";
 import { matchFieldLabel } from "./lib/fieldMatcher.ts";
 import { acceptOption, answer, choice, diversity, normal, notice, sensitive } from "./lib/questions.ts";
-import { reviewFields, type FormField, type FormReview } from "./lib/formReview.ts";
+import { reviewFields, sameAnswers, type FormField, type FormReview } from "./lib/formReview.ts";
 import type { JobApplyRequest } from "./lib/types.ts";
 
 type Control = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
@@ -168,7 +168,9 @@ function combobox(el: HTMLInputElement): Pick<Field, "kind" | "read" | "options"
           const near = names.flatMap((name, i) => name.startsWith(normal(first)) ? [i] : []);
           if (index < 0 && matchFieldLabel(titleOf(el) || ownLabel(el)).key === "location")
             index = near.find(i => rest.length && rest.every(r => names[i].includes(normal(r)))) ??
-              near.find(i => /united kingdom|\buk\b/.test(names[i])) ?? (near.length === 1 ? near[0] : -1);
+              near.find(i => /united kingdom|\buk\b/.test(names[i])) ??
+              // A bare city name is fine. "Paris, France" for a Paris elsewhere is not.
+              near.find(i => near.length === 1 && !names[i].includes(",")) ?? -1;
         }
         const option = list()[index];
         if (!option) { close(); return false; }
@@ -239,9 +241,16 @@ function fieldsOf(root: Element): Field[] {
         read: () => real.filter(o => o.selected).map(o => o.text.trim()).join("\n"),
         options: () => real.length > 60 ? [] : real.map(o => o.text.trim()),
         pick: async value => {
-          const option = real[choice(real.map(o => o.text), value)] ?? real[choice(real.map(o => o.value), value)];
-          if (option) setValue(el, option.value);
-          return !!option && option.selected;
+          const picks = (el.multiple ? value.split("\n") : [value]).map(part =>
+            real[choice(real.map(o => o.text), part)] ?? real[choice(real.map(o => o.value), part)]);
+          if (picks.includes(undefined as never)) return false;
+          if (!el.multiple) setValue(el, picks[0].value);
+          else {
+            for (const option of real) option.selected = picks.includes(option);
+            el.dispatchEvent(new Event("input", { bubbles: true }));
+            el.dispatchEvent(new Event("change", { bubbles: true }));
+          }
+          return picks.every(option => option.selected);
         } });
     } else if (el.getAttribute("role") === "combobox") {
       fields.push({ ...base, ...combobox(el as HTMLInputElement) });
@@ -283,6 +292,8 @@ function valueFor(field: Field, job: JobApplyRequest): { value: string; check?: 
   return value ? { value } : null;
 }
 
+const uploadFailed = (box?: Element | null) => !!box?.querySelector("[aria-invalid=true],.upload-error,.error-message");
+
 async function upload(field: Field, job: JobApplyRequest, letter: boolean) {
   const el = field.el as HTMLInputElement;
   const name = letter ? job.letterName : job.cvName;
@@ -296,10 +307,12 @@ async function upload(field: Field, job: JobApplyRequest, letter: boolean) {
   el.dispatchEvent(new Event("input", { bubbles: true }));
   el.dispatchEvent(new Event("change", { bubbles: true }));
   await wait(400);
-  const failed = () => !!box.querySelector("[aria-invalid=true],.upload-error,.error-message");
+  const failed = () => uploadFailed(box);
   // Either the form keeps the file, or it uploads it and shows its name.
   const kept = () => (el.isConnected && el.files?.[0]?.name === name) || attached(name);
-  return (await until(() => failed() || kept(), 25000)) && !failed();
+  await until(() => failed() || kept(), 25000);
+  await wait(800); // A refusal can follow a moment later.
+  return kept() && !failed();
 }
 
 const attached = (name: string) => document.body.innerText.includes(name);
@@ -314,7 +327,11 @@ async function read(root: Element, job: JobApplyRequest, checks: Set<string>, dr
       const type = documentKind(field);
       const name = type === "letter" ? job.letterName : type === "cv" ? job.cvName : undefined;
       if (!value && name && attached(name)) value = name;
-      if (type === "cv") required = true; // Never send without the CV, even where the form allows it.
+      // Never send without this job's CV, even where the form allows it.
+      if (type === "cv") {
+        required = true;
+        if (value !== name || uploadFailed(boxOf(el))) value = "";
+      }
     }
     // Equality answers go to the employer only. We never copy them back.
     if (value && diversity(label)) value = "Answered";
@@ -352,12 +369,20 @@ async function fill(job: JobApplyRequest): Promise<{ review?: FormReview; proble
       if (kind === "file") {
         const type = documentKind(field);
         const name = type === "letter" ? job.letterName : type === "cv" ? job.cvName : undefined;
-        if (type && name && !field.read() && !attached(name)) await upload(field, job, type === "letter");
+        // A different CV left by the form's own autofill is replaced.
+        if (type && name && field.read() !== name && !attached(name) && (type === "cv" || !field.read())) await upload(field, job, type === "letter");
         continue;
       }
       const given = valueFor(field, job);
       if (given?.check) checks.add(label);
-      if (field.read() || !given) continue;
+      if (!given) continue;
+      const now = field.read();
+      if (now) {
+        // The user's own answer for this job replaces what the form guessed. On
+        // Send nothing is replaced: they may have corrected it in the tab.
+        const own = !job.send && job.decisions?.some(d => normal(d.question) === normal(label));
+        if (!own || normal(now) === normal(given.value) || ["many", "tick"].includes(kind)) continue;
+      }
       if (field.pick) {
         if (!(await field.pick(given.value))) checks.delete(label);
       } else {
@@ -380,14 +405,14 @@ async function fill(job: JobApplyRequest): Promise<{ review?: FormReview; proble
 }
 
 /** Only the notices listed on the review the user approved. */
-async function acceptNotices(root: Element, approved: string[]) {
+async function acceptNotices(root: Element, approved: { label: string; value: string }[]) {
   for (const field of fieldsOf(root)) {
-    if (field.read() || !field.required || !field.pick || !approved.includes(field.label) || !notice(field.label)) continue;
+    const agreed = approved.find(item => item.label === field.label);
+    if (field.read() || !field.required || !field.pick || !agreed || !notice(field.label)) continue;
     if (field.kind === "tick") await field.pick("Yes");
     else {
       const options = (await field.options?.()) ?? [];
-      const index = acceptOption(options);
-      if (index >= 0) await field.pick(options[index]);
+      if (options[acceptOption(options)] === agreed.value) await field.pick(agreed.value);
     }
   }
 }
@@ -400,23 +425,46 @@ function state() {
   return { wall: wall(), errors: [...new Set(errors)].slice(0, 5) };
 }
 
+/** The last look before Submit. The form must still hold exactly what was approved. */
+async function click(job: JobApplyRequest): Promise<{ clicked: boolean; changed?: boolean }> {
+  const root = application();
+  if (!root || !job.send) return { clicked: false };
+  const now = await read(root, job, new Set(), false);
+  if (now.asks.length || now.blocks.length || now.consents.length || !sameAnswers(job.approved ?? [], now.filled, job.consents ?? []))
+    return { clicked: false, changed: true };
+  const button = submitButton(root);
+  return { clicked: !!button && !button.matches(":disabled,[aria-disabled=true]") };
+}
+
+// While we fill, nothing may send the form: some dropdown options are plain
+// buttons, and a plain button in a form submits it.
+let filling = 0;
+window.addEventListener("submit", (event) => {
+  if (!filling) return;
+  event.preventDefault();
+  event.stopImmediatePropagation();
+}, true);
+
 const context = globalThis as typeof globalThis & { jhInstalled?: boolean };
 if (!context.jhInstalled) {
   context.jhInstalled = true;
   chrome.runtime.onMessage.addListener((msg, sender, send) => {
     if (sender.id !== chrome.runtime.id) return false;
     if (msg.type === "JH_FILL") {
-      fill(msg.job).then(send, () => send({ problem: "We could not read this form. Finish it in its tab." }));
+      filling++;
+      fill(msg.job).then(send, () => send({ problem: "We could not read this form. Finish it in its tab." }))
+        .finally(() => { filling--; });
       return true;
     }
     if (msg.type === "JH_STATE") send(state());
     if (msg.type === "JH_CLICK") {
-      const button = submitButton(application() ?? document);
-      if (!button || button.matches(":disabled,[aria-disabled=true]")) send({ clicked: false });
-      else {
-        send({ clicked: true });
-        button.click();
-      }
+      filling++;
+      click(msg.job).catch(() => ({ clicked: false })).then((result) => {
+        filling--;
+        send(result);
+        if (result.clicked) submitButton(application() ?? document)?.click();
+      });
+      return true;
     }
     return false;
   });

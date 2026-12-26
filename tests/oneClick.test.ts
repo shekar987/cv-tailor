@@ -164,12 +164,18 @@ test("visa and salary answers come from the user's own facts and are always show
   // Today or later? Only the applicant can say, so this wording is asked once.
   assert.equal(own("Do you require visa sponsorship?", true), null);
   assert.deepEqual(own("Do you require visa sponsorship?", true, { "do you require visa sponsorship?": "No" }), { value: "No", check: true });
+  // Details changed since that answer was saved: the current ones win.
+  const later = { ...facts, rightToWork: { ...facts.rightToWork, status: "needs_sponsorship" as const } };
+  assert.equal(answer("Do you require visa sponsorship?", { "do you require visa sponsorship?": "No" }, later, true)?.value, "Yes");
   // No country named: only when the advert is a UK job.
   const future = "Do you require visa sponsorship either now, or at any point in the future?";
   assert.equal(own(future), null);
   assert.equal(own(future, true)?.value, "Yes");
   for (const label of ["Do you have the right to work in the United States?", "Are you authorised to work in the US?",
-    "Do you have the right to work in the UK without sponsorship?", "What is your current salary?"]) assert.equal(own(label, true), null, label);
+    "Do you have the right to work in the UK without sponsorship?", "What is your current salary?",
+    "Are you authorised to work in Brazil?", "Do you have the right to work in the UK or Norway?", "Are you authorised to work in the UK indefinitely?",
+    "Do you have permanent right to work in the UK?", "Do you have the right to work in the UK with no restrictions?", "Do you have indefinite leave or the right to work in the UK?",
+    "What is your expected hourly pay in USD?", "Expected day rate", "What is your desired salary in €?"]) assert.equal(own(label, true), null, label);
 });
 
 test("loosely worded fields never receive a visa or start date answer", async () => {
@@ -207,6 +213,8 @@ test("Send may accept a privacy notice, never marketing or a statement of fact",
   assert.equal(acceptOption(["I acknowledge"]), 0);
   assert.equal(acceptOption(["Yes, I consent to Oakline storing my data", "No"]), 0);
   assert.equal(acceptOption(["I do not agree"]), -1);
+  assert.equal(acceptOption(["Sign me up for marketing"]), -1);
+  assert.equal(acceptOption(["Yes, and send me your newsletter", "No"]), -1);
   assert.equal(acceptOption(["Yes, for this role", "Yes, for a year", "No"]), -1);
 });
 
@@ -226,11 +234,30 @@ test("a review asks only for required gaps and lists what Send will accept", asy
     { label: "Marketing emails", kind: "tick", required: false, value: "" },
   ]), {
     asks: [{ label: "Which office?", options: ["London", "Leeds"] }, { label: "Why us?", long: true }, { label: "Can you travel?", options: ["Yes"] }],
-    consents: ["I accept the privacy policy"],
+    consents: [{ label: "I accept the privacy policy", value: "Yes" }],
     filled: [{ label: "Email", value: "alex@example.test" }, { label: "Visa status", value: "Graduate", check: true }],
     blank: ["Twitter", "Marketing emails"],
     blocks: ["Add this file in the form’s tab: Transcript", "A required field has no name. Fill it in the form’s tab."],
   });
+});
+
+test("Send stops when the form no longer holds what the user approved", async () => {
+  const { sameAnswers } = await import("../extension/src/lib/formReview.ts");
+  const approved = [{ label: "Email", value: "a@example.test" }, { label: "Need a visa?", value: "Yes", check: true }];
+  assert.ok(sameAnswers(approved, [...approved, { label: "Privacy notice", value: "Yes" }], [{ label: "Privacy notice", value: "Yes" }]));
+  assert.ok(!sameAnswers(approved, [...approved, { label: "Privacy notice", value: "Yes" }], []));
+  assert.ok(!sameAnswers(approved, [approved[0], { label: "Need a visa?", value: "No" }], []));
+  assert.ok(!sameAnswers(approved, [approved[0]], []));
+  assert.ok(!sameAnswers([], approved, []));
+});
+
+test("a redirect to another employer on the same board is never the same form or proof", async () => {
+  const { sameEmployer, queueState } = await import("../src/lib/agent/oneClick.ts");
+  assert.ok(sameEmployer("https://jobs.lever.co/oak/1/apply", "https://jobs.lever.co/Oak/1/thanks"));
+  assert.ok(sameEmployer("https://boards.greenhouse.io/embed/job_app?for=oak&token=1", "https://job-boards.greenhouse.io/oak/jobs/1"));
+  assert.ok(!sameEmployer("https://jobs.lever.co/oak/1", "https://jobs.lever.co/elm/1"));
+  assert.ok(!sameEmployer("https://jobs.lever.co/", "https://jobs.lever.co/"));
+  assert.equal(queueState({ jobId: "1", status: "submitted", proofText: "Thank you for applying", proofUrl: "https://boards.greenhouse.io/other/jobs/1" }, url), null);
 });
 
 test("only the options a form offered can be saved", async () => {
@@ -268,13 +295,13 @@ test("the desk offers Send only for filled forms and never while something is mi
   const render = (jobs: never[], left = 10) => renderToStaticMarkup(createElement(ApplyDesk, { jobs, working: {}, disabled: false, left,
     onAnswer: none, onSend: none, onShow: none, onAgain: none, onDrop: none }));
   const ready = (id: string) => ({ ...deskJob(id, []) as object, status: "dry_run_done", extension: { jobId: id, status: "filled_dry_run",
-    review: { asks: [], consents: ["Privacy notice"], filled: [{ label: "Need a visa?", value: "Yes", check: true }], blank: [], blocks: [] } } }) as never;
+    review: { asks: [], consents: [{ label: "Privacy notice", value: "I agree" }], filled: [{ label: "Need a visa?", value: "Yes", check: true }], blank: [], blocks: [] } } }) as never;
   assert.equal(render([]), "");
   assert.doesNotMatch(render([deskJob("Oak", [{ label: "Can you drive?" }])]), /Send/);
   const html = render([ready("Oak"), ready("Elm")]);
   assert.match(html, /Send all 2/);
   assert.match(html, /<dt>Need a visa\?<\/dt><dd>Yes<\/dd>/);
-  assert.match(html, /Sending also accepts: <q>Privacy notice<\/q>/);
+  assert.match(html, /Sending also accepts: <q>Privacy notice: I agree<\/q>/);
   assert.match(render([ready("Oak"), ready("Elm")], 1), /Your daily limit allows 1 more today/);
   const uncertain = render([deskJob("Oak", [], { extension: { jobId: "Oak", status: "check_needed" } })]);
   assert.match(uncertain, /Check your email before trying again/);
@@ -351,13 +378,16 @@ test("answers and Send are checked on the server against the signed-in user's la
 
     // A filled form is not sent until Send is recorded, and an old extension cannot claim at all.
     row.status = "dry_run_done";
-    events.push({ step: "extension", data: { status: "filled_dry_run", review: { asks: [], consents: ["Privacy notice"] } } });
+    const review = { asks: [], consents: [{ label: "Privacy notice", value: "Yes" }], filled: [{ label: "Email", value: "a@example.test" }] };
+    events.push({ step: "extension", data: { status: "filled_dry_run", review } });
     assert.equal((await post({ action: "claim", v: 3, send: true })).status, 409);
     assert.equal((await post({ action: "claim", v: 3 })).status, 409);
-    const prepared = await post({ action: "prepare", send: true });
+    assert.equal((await post({ action: "prepare", send: true })).status, 409);
+    assert.equal((await post({ action: "prepare", send: true, review: { ...review, filled: [] } })).status, 409);
+    const prepared = await post({ action: "prepare", send: true, review });
     assert.equal(prepared.status, 200);
     const body = await prepared.json();
-    assert.deepEqual([body.send, body.consents, body.uk], [true, ["Privacy notice"], false]);
+    assert.deepEqual([body.send, body.consents, body.approved, body.uk], [true, [{ label: "Privacy notice", value: "Yes" }], [{ label: "Email", value: "a@example.test" }], false]);
     assert.equal((await post({ action: "claim", send: true })).status, 409);
     assert.equal((await post({ action: "claim", v: 3, send: true })).status, 200);
     assert.equal(row.status, "processing");

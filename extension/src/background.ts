@@ -5,10 +5,11 @@ import {
   boardOf,
   confirmation,
   formFrame,
+  sameEmployer,
 } from "../../src/lib/agent/oneClick.ts";
 import { shouldRenew, paired, loadCredential, saveCredential, clearCredential, practiceOnly } from "./lib/storage.ts";
 import { request, report, flush } from "./lib/transport.ts";
-import type { FormReview } from "./lib/formReview.ts";
+import { sameAnswers, type FormReview } from "./lib/formReview.ts";
 import type { JobApplyRequest, ApplyStatus, ExtCredential, SiteMessage } from "./lib/types.ts";
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -40,7 +41,7 @@ async function selectForm(tabId: number, url: string): Promise<{ frameId: number
     if (!tab) return { problem: "The form’s tab was closed. Try this job again." };
     if (tab.status !== "complete" && i < 20) continue;
     if (!tab.url || tab.url === "about:blank") continue;
-    if (boardOf(tab.url) !== boardOf(url)) return { problem: "This employer uses its own form. Apply on its page." };
+    if (!sameEmployer(tab.url, url)) return { problem: "This employer uses its own form. Apply on its page." };
     const frames = await look(tabId, () => {
       const count = document.querySelectorAll("input:not([type=hidden]),select,textarea").length;
       const real = count > 2 || !!document.querySelector("input[type=email],input[type=file]");
@@ -52,7 +53,7 @@ async function selectForm(tabId: number, url: string): Promise<{ frameId: number
         score: real ? count + (document.querySelector("input[type=file]") ? 100 : 0) : 0,
       };
     });
-    const own = frames.flatMap((f) => f.result && boardOf(f.result.url) === boardOf(url) ? [{ frameId: f.frameId, ...f.result }] : []);
+    const own = frames.flatMap((f) => f.result && sameEmployer(f.result.url, url) ? [{ frameId: f.frameId, ...f.result }] : []);
     const frameId = formFrame(own.map((f) => ({ frameId: f.frameId, result: f.score })));
     if (frameId !== undefined) return { frameId };
     if (tab.status === "complete" && own.some((f) => f.closed)) return { problem: "This job has closed." };
@@ -65,7 +66,7 @@ async function evidence(tabId: number, frameId: number, url: string) {
   for (const frame of frames) {
     if (frame.frameId !== frameId && frame.frameId !== 0) continue;
     const page = frame.result;
-    if (page && boardOf(page.url) === boardOf(url)) {
+    if (page && sameEmployer(page.url, url)) {
       const proof = confirmation(page.url, page.text);
       if (proof) return proof;
     }
@@ -73,6 +74,7 @@ async function evidence(tabId: number, frameId: number, url: string) {
   return null;
 }
 
+const CHANGED = "This form changed since you checked it. Look again, then send.";
 const blocked = (jobId: string, problem: string, review?: FormReview): ApplyStatus => ({
   jobId,
   status: "needs_you",
@@ -127,8 +129,9 @@ async function run(job: JobApplyRequest, cred: ExtCredential): Promise<ApplyStat
   if (review.blocks.length || review.asks.length)
     return { jobId, status: "needs_you", questions: [...review.blocks, ...review.asks.map((a) => a.label)], review };
   const ready: ApplyStatus = { jobId, status: "filled_dry_run", review };
-  // A notice the user has not seen: show it before anything is sent.
-  if (!job.send || review.consents.length || (await practiceOnly())) return ready;
+  if (!job.send || (await practiceOnly())) return ready;
+  // A notice or an answer the user has not seen: back to the review, never sent.
+  if (review.consents.length || !sameAnswers(job.approved ?? [], review.filled, job.consents ?? [])) return { ...ready, error: CHANGED };
 
   if (await evidence(tabId, frameId, jobUrl)) return needs("This page already shows a confirmation. Check its tab.", review);
   const active = await (await request(cred, jobId, "active")).json();
@@ -137,6 +140,7 @@ async function run(job: JobApplyRequest, cred: ExtCredential): Promise<ApplyStat
   // If Chrome stops after this line, say "check your email", never "not sent".
   await chrome.storage.local.set({ ["pending:" + cred.userId + ":" + jobId]: uncertain });
   const clicked = await send("JH_CLICK").catch(() => null);
+  if (clicked?.changed) return { ...ready, error: CHANGED };
   if (clicked?.clicked === false) return needs("The Submit button is switched off. Check the form’s tab.", review);
   if (!clicked) return uncertain;
   const stop = Date.now() + 30000;
@@ -146,7 +150,8 @@ async function run(job: JobApplyRequest, cred: ExtCredential): Promise<ApplyStat
     if (proof) return { jobId, status: "submitted", review, ...proof };
     if (i % 5 !== 4) continue;
     const now = await send("JH_STATE").catch(() => null);
-    if (now?.errors?.length) return needs("The form did not accept: " + now.errors.join(", ") + ".", review);
+    // Probably refused, but only the employer can say. Never invite a second send.
+    if (now?.errors?.length) return { ...uncertain, error: "The form showed a problem after Submit: " + now.errors.join(", ") + ". Check its tab and your email." };
     if (now?.wall) {
       await chrome.tabs.update(tabId, { active: true }).catch(() => {});
       // Solving it may send the form, so this stays "check", not "not sent".
