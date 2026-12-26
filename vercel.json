@@ -1,6 +1,15 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "regions": ["lhr1"],
+  "git": {
+    "deploymentEnabled": {
+      "**": false,
+      "main": true,
+      "release-*": true,
+      "*-release-*": true,
+      "aa-13-send-all": true
+    }
+  },
   "crons": [
     { "path": "/api/cron/job-feed/1", "schedule": "0 3 * * *" },
     { "path": "/api/cron/job-feed/2", "schedule": "0 5 * * *" }
