@@ -361,7 +361,8 @@ export function fixHeldDegrees(text: string, inProgress: string[]): { text: stri
     out = out.replace(re, (m: string, i: string | undefined, art: string | undefined, deg: string, offset: number) => {
       if (!matchesSubject(out.slice(offset, offset + m.length + 80), inProgress)) return m;
       changed.push(m);
-      return `${i ?? ""}am completing ${art ?? ""}${deg}`;
+      const startsSentence = /(?:^|[.!?]|\n)\s*$/.test(out.slice(0, offset));
+      return `${i ?? (startsSentence ? "I " : "")}am completing ${art ?? ""}${deg}`;
     });
   }
   return { text: out, changed };
