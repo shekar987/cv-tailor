@@ -13,6 +13,8 @@ export type JobCard = Pick<Light,"title"|"url"|"company"|"location"|"board"> & {
 };
 export type BoardPage = { rows: JobCard[]; total: number; message?: string };
 type Lookup = (company:string) => string|null;
+// Trading names often differ from the register, so a missing name proves nothing. Show only a find.
+const REGISTERED = "On the UK sponsor register";
 const fresh = () => new Date(Date.now()-36*3600000).toISOString();
 
 export async function slotsLeft(db:RouteSupabase, userId:string) {
@@ -45,13 +47,13 @@ export async function readJobs(db:RouteSupabase, userId:string, params:URLSearch
     if (!row.location.toLowerCase().includes(place)) return false;
     if (level==="intern" && !/\b(?:interns?|internships?|industrial placement|placement year)\b/i.test(row.title)) return false;
     if (level==="junior" && !/\b(?:graduates?|junior|jr|entry[ -]level|trainee|apprentice)\b/i.test(row.title)) return false;
-    return !sponsors || !!note(row.company)?.startsWith("On the UK sponsor register");
+    return !sponsors || !!note(row.company)?.startsWith(REGISTERED);
   }
   function card(row:Light, stamp:JobCard["stamp"], reason:string):JobCard {
     const {title,company,url,location,board}=row;
     const days=Math.max(0,Math.floor((Date.now()-Date.parse(row.posted_at ?? row.first_seen_at ?? ""))/86400000));
     const age=Number.isFinite(days) ? (row.posted_at?"Posted ":"First seen ")+days+(days===1?" day":" days")+" ago" : "Date unavailable";
-    return {title,company,url,location,board,stamp,reason,age,sponsor:showNote?note(company):null};
+    return {title,company,url,location,board,stamp,reason,age,sponsor:showNote && note(company)?.startsWith(REGISTERED) ? note(company) : null};
   }
   if (params.get("tab")==="all") {
     const start = Math.max(0,Math.floor(Number(params.get("offset"))||0));

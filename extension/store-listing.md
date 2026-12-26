@@ -1,9 +1,20 @@
-# Jobhuntz One-click Apply
+# Jobhuntz: apply to jobs in one go
 
-Draft for Chrome Web Store review. Unpublished.
+Draft for the Chrome Web Store. Unpublished.
 
-Fill Greenhouse, Lever, Ashby and Workable applications from your Jobhuntz profile, approved answers, tailored CV and cover letter. Review unanswered questions in Jobhuntz and keep the job tab open. Free, works in your own Chrome.
+Pick the jobs you want on Jobhuntz. The extension opens each Greenhouse, Lever, Ashby or Workable form in your own Chrome and fills it with your details, your saved answers and the CV made for that job. Questions we cannot answer are asked once and remembered. You see every answer, then press Send.
 
-Connect from your signed-in Auto-apply page. Choose Apply or process up to ten ready jobs a day. Chrome asks for board access on first use. The default fills without sending. Only the extension popup can enable real submission. A confirmation links the job to your Applications tracker. If confirmation is missing, check the job and your email before doing anything else.
+- Nothing is sent until you press Send on Jobhuntz.
+- Visa and salary answers are always shown to you before sending.
+- Security checks and sign-ins are left to you.
+- Practice only: fill the forms without ever sending them.
 
-Requires a Jobhuntz account. Some forms need manual input. Optional on-device drafting depends on Chrome support. No affiliation with the hiring platforms.
+A confirmation adds the job to your Applications tracker. If an employer shows no confirmation, we tell you to check your email. Up to ten applications a day.
+
+Free. Needs a Jobhuntz account. Optional drafting runs on your own device where Chrome supports it. Not affiliated with the hiring platforms.
+
+## Permissions
+
+- Job boards (Greenhouse, Lever, Ashby, Workable): to fill the forms you chose.
+- jobhuntz.app: to read your chosen jobs and report results.
+- storage, scripting: to keep the connection and to fill the form.

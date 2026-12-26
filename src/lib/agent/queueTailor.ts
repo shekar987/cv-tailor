@@ -18,7 +18,7 @@ import { isImportFetchHost } from "@/lib/importJob/parse";
 import { readJobFromAnyUrl, type PageFetcher } from "@/lib/importJob/readJob";
 import type { JobFetcher } from "@/lib/importJob/fetchJob";
 import type { Posting } from "./feed";
-import { runFitGate } from "@/lib/fitGate";
+import { payFloor, runFitGate } from "@/lib/fitGate";
 import { normalizeEligibility } from "@/lib/knockouts";
 import { CLAUDE_LIFETIME_LIMIT, DAILY_TAILOR_LIMIT } from "@/lib/limits";
 import { loadOwnOpenRouterKey, resolveLlmRoute, sessionIsAdmin, WINDOW_MS } from "@/lib/llmRouting";
@@ -420,7 +420,8 @@ export async function tailorQueuedJob(
 
   const company = posting.company || job.company || "";
   const role = posting.role || job.role || "";
-  const gate = runFitGate({ jobText: posting.text, ats: job.ats, existingApps: ctx.existingApps });
+  const gate = runFitGate({ jobText: posting.text, ats: job.ats, existingApps: ctx.existingApps,
+    salaryFloor: payFloor(ctx.eligibility.salaryExpectation) });
   await logEvent(
     supabase,
     userId,

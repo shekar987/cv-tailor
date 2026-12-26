@@ -19,6 +19,7 @@
 // Import-free save for the schema types (no runtime import, type-only).
 // Runs under node:test with --experimental-strip-types.
 
+import { extractSalary as statedPay } from "../applicationSnapshot.ts";
 import type { RedFlag, RedFlagCode, Requirement, JdSalary, YearsRequired } from "./schema.ts";
 import { RED_FLAG_SEVERITY, RED_FLAG_LABELS } from "./schema.ts";
 
@@ -86,69 +87,22 @@ export function splitSections(jd: string): SplitLine[] {
 
 // ── Salary ────────────────────────────────────────────────────────────────────
 
-// Matches: "£30,000 – £40,000", "£35k-45k", "£50,000 per annum", "$80k",
-//          "GBP 35000", "30k–40k", "£500 per day", "£25 per hour"
-const SALARY_RE =
-  /(?:[£$€]|GBP\s*)?(\d{1,3}(?:[,_]\d{3})*(?:\.\d+)?)\s*(?:k|K)?(?:\s*[-–—to]\s*(?:[£$€]|GBP\s*)?(\d{1,3}(?:[,_]\d{3})*(?:\.\d+)?)\s*(?:k|K)?)?(?:\s*(?:per\s+(?:annum|year|day|hour|hr|month)|p\.?a\.?|\/(?:yr|year|day|hour|hr|annum)))?/gi;
-
-function parseSalaryValue(raw: string): number {
-  const clean = raw.replace(/[,_]/g, "").replace(/k$/i, "000").trim();
-  return parseFloat(clean) || 0;
-}
-
+// Only a figure the advert calls pay. This used to take the first number near the
+// word "salary", so "FTSE 200" or "24 days" read as pay and hid good jobs.
 export function extractSalary(jd: string): JdSalary | null {
-  const lc = jd.toLowerCase();
-  const hasPound = jd.includes("£");
-  const hasDollar = jd.includes("$");
-  const hasGbp = /\bgbp\b/i.test(jd);
-  if (!hasPound && !hasDollar && !hasGbp && !/\bsalar(?:y|ied)\b|\bcompensation\b|\bpackage\b|\bpa\b|\bper\s+annum\b/i.test(jd)) {
-    return null;
-  }
-
-  const currency = hasPound || hasGbp ? "GBP" : hasDollar ? "USD" : "GBP";
-  let period: JdSalary["period"] = "unknown";
-
-  // Detect period
-  if (/\bper\s+(?:day|pd)\b|\/day\b|\bday\s+rate\b/i.test(jd)) period = "daily";
-  else if (/\bper\s+(?:hour|hr)\b|\/hr\b|\/hour\b|\bhourly\b/i.test(jd)) period = "hourly";
-  else if (/\bper\s+annum\b|\bp\.?a\.?\b|\/(?:yr|year)\b|\bannual(?:ly)?\b|\bsalary\b/i.test(jd)) period = "annual";
-
-  // Find the best salary match
-  SALARY_RE.lastIndex = 0;
-  let bestMin: number | null = null;
-  let bestMax: number | null = null;
-  let bestPhrase = "";
-
-  let m: RegExpExecArray | null;
-  while ((m = SALARY_RE.exec(jd)) !== null) {
-    const raw = m[0];
-    const v1 = parseSalaryValue(raw.includes("k") || raw.includes("K") ? m[1] + "k" : m[1]);
-    const v2 = m[2] ? parseSalaryValue(raw.includes("k") || raw.includes("K") ? m[2] + "k" : m[2]) : null;
-
-    // Skip obviously wrong matches (version numbers, years)
-    if (v1 < 15 || v1 > 2_000_000) continue;
-
-    // Prefer the first reasonable match
-    if (bestMin === null) {
-      bestMin = v1;
-      bestMax = v2 ?? null;
-      bestPhrase = raw.slice(0, MAX_PHRASE).trim();
-    }
-  }
-
-  if (bestMin === null) return null;
-
-  // Multiply "k" values when < 1000
-  if (bestMin < 1000 && /k/i.test(bestPhrase)) bestMin *= 1000;
-  if (bestMax !== null && bestMax < 1000 && /k/i.test(bestPhrase)) bestMax *= 1000;
-
-  return {
-    min: bestMin,
-    max: bestMax,
-    currency,
-    period: period === "unknown" && bestMin > 500 ? "annual" : period,
-    source_phrase: bestPhrase,
-  };
+  const phrase = statedPay(jd);
+  if (!phrase) return null;
+  const figures = [...phrase.matchAll(/(\d[\d,_]*(?:\.\d+)?)\s*(k\b)?/gi)];
+  const thousands = figures.some((f) => f[2]);
+  const [min, max] = figures.map((f) => {
+    const value = Number(f[1].replace(/[,_]/g, ""));
+    return thousands && value < 1000 ? value * 1000 : value;
+  });
+  if (!min) return null;
+  const period: JdSalary["period"] = /\bday\b/i.test(phrase) ? "daily" : /\b(?:hour|hr|hourly)\b/i.test(phrase) ? "hourly"
+    : /\b(?:week|wk|month|mo|monthly)\b/i.test(phrase) || min < 10_000 ? "unknown" : "annual";
+  const currency = /£|GBP/i.test(phrase) ? "GBP" : /\$|USD/i.test(phrase) ? "USD" : /€|EUR/i.test(phrase) ? "EUR" : "GBP";
+  return { min, max: max ?? null, currency, period, source_phrase: phrase.slice(0, MAX_PHRASE) };
 }
 
 // ── Years ─────────────────────────────────────────────────────────────────────
@@ -637,11 +591,9 @@ export function runRules(jd: string, opts: { salaryFloor?: number; staleDays?: n
   }
 
   // SALARY_BELOW_FLOOR — warn
-  if (salary !== null && salary.min !== null && salary.period !== "daily" && salary.period !== "hourly") {
-    if (salary.min < salaryFloor) {
-      flags.push(makeFlag("SALARY_BELOW_FLOOR", salary.source_phrase));
-    }
-  }
+  // The top of the range decides: "£30,000 to £40,000" can still pay £35,000.
+  if (salary?.period === "annual" && salary.currency === "GBP" && (salary.max ?? salary.min ?? Infinity) < salaryFloor)
+    flags.push(makeFlag("SALARY_BELOW_FLOOR", salary.source_phrase));
 
   // STALE_POSTING — warn
   if (posted !== null && posted.daysOld > staleDays) {

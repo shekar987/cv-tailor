@@ -1,212 +1,311 @@
+import { checkAvailability, draftFreeTextAnswer } from "./lib/promptApi.ts";
 import { boardOf } from "../../src/lib/agent/oneClick.ts";
-import { checkAvailability, mapLabelToFieldKey, draftFreeTextAnswer } from "./lib/promptApi.ts";
 import { buildAnswerMap } from "./lib/answerBank.ts";
 import { matchFieldLabel } from "./lib/fieldMatcher.ts";
-import { answer, choice, manual, normal, roleChoice, sensitive } from "./lib/questions.ts";
-import { reviewFields } from "./lib/formReview.ts";
+import { VISA, acceptOption, answer, choice, diversity, normal, notice, sensitive } from "./lib/questions.ts";
+import { reviewFields, sameAnswers, type FormField, type FormReview } from "./lib/formReview.ts";
 import type { JobApplyRequest } from "./lib/types.ts";
 
+// Chrome runs this file again each time we return to the tab, so what must
+// survive lives on the page's extension world, not in this file.
+type Kept = { filling: number; reviewed: string | null };
+const context = globalThis as typeof globalThis & { jhInstalled?: boolean; jhKept?: Kept };
+const kept = (context.jhKept ??= { filling: 0, reviewed: null });
+
 type Control = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
-const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-const text = (node?: Element | null) => node?.textContent?.trim() || "";
+type Field = {
+  label: string;
+  kind: FormField["kind"];
+  required: boolean;
+  el: Control;
+  read: () => string;
+  /** Options the form offers now. Long lists that need typing return []. */
+  options?: () => Promise<string[]> | string[];
+  /** Pick by option index or, for searchable lists, by text. */
+  pick?: (value: string) => Promise<boolean>;
+};
+// Chrome slows timers in background tabs to one a minute. The extension's own
+// clock is not slowed, so forms keep filling while the user does something else.
+const wait = (ms: number) => chrome.runtime.sendMessage({ type: "JH_WAIT", ms }).catch(() => {});
+async function until(test: () => boolean, ms: number) {
+  for (let spent = 0; spent < ms; spent += 200) {
+    if (test()) return true;
+    await wait(200);
+  }
+  return test();
+}
+const text = (node?: Element | null) => (node?.textContent ?? "").replace(/\s+/g, " ").trim();
+const shown = (el?: Element | null) => !!el?.getClientRects().length;
+
+// ── Reading the form ────────────────────────────────────────────────────────
+
+const BOX = "[data-field-path],.application-question,.field,.question,.select__container,.input-wrapper,.file-upload,fieldset,[role=radiogroup],[role=group]";
+/** Most specific first. */
+const TITLES = [".ashby-application-form-question-title", ".application-label", "legend", "[data-label]", "label", ".label"];
+const titleIn = (box?: Element | null) => TITLES.map(title => box?.querySelector(title)).find(Boolean);
+const SUBMIT = /^(?:submit(?: (?:my |your )?application)?|send application|apply now)$/i;
+
 function caption(label?: Element | null) {
   if (!label) return "";
   const copy = label.cloneNode(true) as Element;
-  copy.querySelectorAll("input,textarea,select,button").forEach((node) => node.remove());
+  copy.querySelectorAll("input,textarea,select,button,svg,style,ul").forEach((node) => node.remove());
   return text(copy);
 }
-const labelOf = (el: Control) =>
-  caption(el.labels?.[0]) ||
-  el.getAttribute("aria-label") ||
-  text(document.getElementById(el.getAttribute("aria-labelledby") || "")) ||
-  caption(el.closest(".field,.application-question,.question")?.querySelector("label")) ||
-  el.getAttribute("placeholder") ||
-  (el.id || el.name).replace(/_/g, " ");
+const byIds = (ids: string | null) => (ids ?? "").split(/\s+/).map(id => id && caption(document.getElementById(id))).filter(Boolean).join(" ");
+const ownLabel = (el: Control) => caption(el.labels?.[0]) || el.getAttribute("aria-label") || byIds(el.getAttribute("aria-labelledby"));
+function boxOf(el: Element) {
+  return el.closest("[data-field-path],.application-question") ?? el.closest(BOX);
+}
+function titleOf(el: Element) {
+  const box = boxOf(el);
+  return byIds(box?.getAttribute("aria-labelledby") ?? null) || caption(titleIn(box)) || box?.getAttribute("aria-label") || "";
+}
 function controls(root: Element) {
   return [...root.querySelectorAll<Control>("input,textarea,select")].filter(
     (el) =>
-      !el.matches(":disabled,[readonly],[type=hidden],[type=button],[type=submit],[type=reset],[type=image]") &&
-      !el.closest("[hidden],[aria-hidden=true]"),
+      !el.matches(":disabled,[type=hidden],[type=button],[type=submit],[type=reset],[type=image],[name$=captcha-response]") &&
+      !el.closest("[hidden],[aria-hidden=true],[class*=autofill i]") &&
+      (el.type === "file" || el.closest("[data-field-path]") || shown(el) || [...(el.labels ?? [])].some(shown)),
   );
 }
-function application() {
-  return [...document.forms].sort((a, b) => score(b) - score(a))[0] ?? document.body;
-}
-function score(form: Element) {
-  return controls(form).length + (form.querySelector("input[type=file]") ? 50 : 0);
-}
-function wall() {
-  if (
-    document.querySelector("input[type=password]") ||
-    /sign in to (?:continue|apply)/i.test(document.body.innerText)
-  )
-    return "Sign in on the job tab";
-  if (
-    [...document.querySelectorAll('iframe[src*="captcha"],.g-recaptcha,.h-captcha,[data-sitekey]')].some(
-      (e) => e.getBoundingClientRect().height > 10,
-    ) &&
-    !document.querySelector<HTMLTextAreaElement>('[name$="captcha-response"]')?.value
-  )
-    return "Complete the CAPTCHA on the job tab";
+const submitButton = (root: ParentNode) =>
+  [...root.querySelectorAll<HTMLElement>("button,input[type=submit]")].find(
+    (b) => shown(b) && SUBMIT.test((b.innerText || b.getAttribute("value") || "").trim()),
+  );
+const holdsForm = (root: Element) => {
+  const all = controls(root);
+  return all.length > 0 && (all.length > 2 || all.some(el => el.type === "file" || el.type === "email"));
+};
+/** Most boards use a <form>. Ashby does not, so take the smallest block with the questions and its Submit button. */
+function application(): Element | null {
+  const size = (form: Element) => controls(form).length + (form.querySelector("input[type=file]") ? 50 : 0);
+  const form = [...document.forms].filter(holdsForm).sort((a, b) => size(b) - size(a))[0];
+  if (form) return form;
+  for (let node: Element | null | undefined = submitButton(document)?.parentElement; node; node = node.parentElement)
+    if (holdsForm(node)) return node;
   return null;
 }
-function field(el: Control, all: Control[]) {
-  const radio = el.type === "radio";
-  const group = radio && el.name ? all.filter((x) => x.type === "radio" && x.name === el.name) : [el];
-  const parent = el.closest("fieldset,[role=radiogroup],.field,.application-question,.question");
-  const groupLabel = text(parent?.querySelector("legend,.label,[data-label]")) || parent?.getAttribute("aria-label");
-  const raw =
-    (radio &&
-      (groupLabel || el.name)) ||
-    labelOf(el);
-  const label = raw.replace(/\s*\*\s*$/, "").trim() || "Unnamed field";
-  const required =
-    group.some((x) => x.required || x.getAttribute("aria-required") === "true") ||
-    /\*|\(required\)/i.test(raw) ||
-    !!parent?.matches(".required,[aria-required=true]");
-  const tick = radio || el.type === "checkbox";
-  const empty = tick ? !group.some((x) => (x as HTMLInputElement).checked) : !el.value.trim() ||
-    (el instanceof HTMLSelectElement && /^(select|choose|please select)\b/i.test(el.selectedOptions[0]?.text ?? ""));
-  const selection = tick || el instanceof HTMLSelectElement || el.getAttribute("role") === "combobox";
-  const context = [label, groupLabel, el.name, el.id].join(" ").replace(/[_-]/g, " ");
-  const handsOff = manual(label) || (selection && (roleChoice(context) || manual(context) || /\b(allow|data protection|personal data|marketing|mailing list)\b/i.test(context)));
-  return { label, group, required, empty, handsOff, selection };
+/** Something only the user may do: sign in, or a security check that is really on screen. */
+function wall() {
+  if (document.querySelector("input[type=password]") || /sign in to (?:continue|apply)/i.test(document.body.innerText))
+    return "Sign in on the form’s tab, then check it again.";
+  const solved = [...document.querySelectorAll<HTMLTextAreaElement>("[name$=captcha-response]")].some(el => el.value);
+  const visible = [...document.querySelectorAll('iframe[src*="captcha"],iframe[src*="challenges.cloudflare"],.g-recaptcha,.h-captcha')].some((el) => {
+    const box = el.getBoundingClientRect();
+    return box.height > 10 && box.width > 10 && box.bottom > 0 && getComputedStyle(el).visibility !== "hidden" &&
+      !el.closest(".grecaptcha-badge,[data-size=invisible]") && !/size=invisible/.test(el.getAttribute("src") ?? "");
+  });
+  return visible && !solved ? "Complete the security check in the form’s tab." : null;
 }
+
+// ── One adapter for each kind of question ───────────────────────────────────
+
 function setValue(el: Control, value: string) {
-  const proto =
-    el instanceof HTMLSelectElement
-      ? HTMLSelectElement.prototype
-      : el instanceof HTMLTextAreaElement
-        ? HTMLTextAreaElement.prototype
-        : HTMLInputElement.prototype;
+  const proto = el instanceof HTMLSelectElement ? HTMLSelectElement.prototype
+    : el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
   Object.getOwnPropertyDescriptor(proto, "value")?.set?.call(el, value);
   el.dispatchEvent(new Event("input", { bubbles: true }));
   el.dispatchEvent(new Event("change", { bubbles: true }));
+}
+/** A tab in the background never gets real focus events, and dropdowns wait for them. */
+function focus(el: HTMLElement) {
+  let fired = false;
+  const mark = () => { fired = true; };
+  el.addEventListener("focusin", mark, { once: true });
+  el.focus();
+  if (!fired) el.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+}
+function leave(el: HTMLElement) {
+  let fired = false;
+  const mark = () => { fired = true; };
+  el.addEventListener("focusout", mark, { once: true });
   el.blur();
+  if (!fired) el.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
 }
-const unreadable = "Check this form yourself";
-function review(root: Element, job: JobApplyRequest) {
-  const all = controls(root);
-  const groups = reviewFields(all.flatMap(el => {
-    const { label, required, empty, group, handsOff, selection } = field(el, all);
-    if (group[0] !== el) return [];
-    const explicitNo = el.type === "checkbox" && !required && !handsOff &&
-      normal(answer(label, job.answers, job.facts) ?? "") === "no";
-    return [{ label, type: selection ? "select" : el.type, required, manualChoice: handsOff,
-      empty: empty && !explicitNo, invalid: !empty && !el.validity.valid }];
-  }), job.decisions, job.seenChoices);
-  if (!groups || root === document.body) return null;
-  const missing = groups.choices;
-  for (const el of root.querySelectorAll("[aria-required=true]:not(input,textarea,select)")) {
-    if (
-      !el.querySelector("input:checked,[aria-checked=true],[aria-selected=true]") &&
-      !el.getAttribute("aria-valuetext")
-    )
-      missing.push(el.getAttribute("aria-label") || "Required selection");
-  }
-  const block = wall();
-  if (block) missing.unshift(block);
-  const skipped = groups.open.filter(q => job.decisions?.some(d => d.question === q && d.value === null));
-  return { ...groups, choices: [...new Set(missing)], skipped };
-}
+const press = (el: Element, type: string) =>
+  el.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0 }));
 
-async function fill(job: JobApplyRequest) {
-  const root = application();
-  const block = wall();
-  if (root === document.body || !controls(root).length || block)
-    return { questions: block ? [unreadable, block] : [unreadable], manual: true };
-  const map = buildAnswerMap(job.profile);
-  const all = controls(root);
-  const failed: string[] = [];
-  for (const el of all) {
-    const { label, group, empty, handsOff, selection } = field(el, all);
-    if (group[0] !== el || !empty || handsOff) continue;
-    const decision = job.decisions?.find(d => d.question === label);
-    if (!selection && decision && ["textarea", "text", "search"].includes(el.type)) {
-      if (decision.value !== null) setValue(el, decision.value);
-      continue;
+function combobox(el: HTMLInputElement, label: string): Pick<Field, "kind" | "read" | "options" | "pick"> {
+  const control = () => el.closest(".select__control") ?? el;
+  const shell = () => el.closest(".select-shell,.select__container,[data-field-path]") ?? control().parentElement!;
+  const many = !!el.closest(".select__value-container--is-multi");
+  const list = () => {
+    const id = el.getAttribute("aria-controls") || el.getAttribute("aria-owns");
+    const root = (id && document.getElementById(id)) || shell();
+    return [...root.querySelectorAll<HTMLElement>("[role=option]")].filter(o => o.getAttribute("aria-disabled") !== "true");
+  };
+  const open = async () => {
+    focus(el);
+    // The list opens on a press, once the field has registered its focus.
+    for (let tries = 0; tries < 3 && !list().length; tries++) {
+      await wait(60);
+      press(control(), "mousedown");
+      await until(() => list().length > 0, 400);
     }
-    const provider = boardOf(location.href);
-    const hint = (el.getAttribute("data-ui") || el.name || el.id).replace(/_systemfield_|_/g, " ");
-    const leverLetter =
-      provider === "lever" &&
-      el instanceof HTMLTextAreaElement &&
-      el.name === "comments" &&
-      /cover letter/i.test(el.placeholder);
-    const key = leverLetter
-      ? "cover_letter"
-      : matchFieldLabel(
-          (label + " " + (el.type === "file" ? hint : ""))
-            .trim()
-            .normalize("NFD")
-            .replace(/[\u0300-\u036f]/g, ""),
-        ).key;
-    if (el.type === "file") {
-      if (key === "resume" || key === "cover_letter") {
-        if (!(await upload(el as HTMLInputElement, job, key === "cover_letter"))) failed.push(label);
+  };
+  const close = () => {
+    if (el.value) setValue(el, "");
+    leave(el);
+  };
+  const read = () => {
+    const picked = [...control().querySelectorAll(".select__single-value,.select__multi-value__label")].map(text);
+    return picked.length ? picked.join("\n") : control() === el ? el.value.trim() : "";
+  };
+  return {
+    kind: many ? "many" : "one",
+    read,
+    options: async () => {
+      await open();
+      const all = list().map(text);
+      close();
+      return all.length > 60 ? [] : all;
+    },
+    pick: async (value) => {
+      for (const part of value.split("\n")) {
+        await open();
+        let index = choice(list().map(text), part, label);
+        if (index < 0) {
+          // A long or remote list: search it, the way a person would.
+          const [first, ...rest] = part.split(",").map(s => s.trim());
+          setValue(el, first);
+          await until(() => list().some(o => normal(text(o)).includes(normal(first))), 6000);
+          const names = list().map(o => normal(text(o)));
+          index = choice(names, part, label);
+          const near = names.flatMap((name, i) => name.startsWith(normal(first)) ? [i] : []);
+          if (index < 0 && matchFieldLabel(titleOf(el) || ownLabel(el)).key === "location")
+            index = near.find(i => rest.length && rest.every(r => names[i].includes(normal(r)))) ??
+              near.find(i => /united kingdom|\buk\b/.test(names[i])) ??
+              // A bare city name is fine. A London somewhere else is not.
+              near.find(i => names[i] === normal(first)) ?? -1;
+        }
+        const option = list()[index];
+        if (!option) { close(); return false; }
+        press(option, "mousedown");
+        option.click();
+        await wait(150);
       }
-      continue;
-    }
-    const saved = answer(label, job.answers, job.facts);
-    const value =
-      saved ||
-      (/\?|\b(?:why|explain|describe|reference|referee|manager|employer)\b/i.test(label) &&
-      !/^(?:what is )?your (?:name|email|phone|location)\??$/i.test(label)
-        ? null
-        : key === "cover_letter" && !/own words/i.test(label)
-          ? job.coverLetterText
-          : sensitive(label)
-            ? null
-            : /^(full |your )?name$/i.test(label)
-              ? [job.profile.firstName, job.profile.lastName].join(" ").trim()
-              : map[key]);
-    if (!value) continue;
-    if (el instanceof HTMLSelectElement) {
-      const option = [...el.options].find(
-        (x) => !x.disabled && x.value && [normal(x.text), normal(x.value)].includes(normal(value)),
-      );
-      if (option) setValue(el, option.value);
-    } else if (el.type === "radio") {
-      const index = choice(group.map(labelOf), value);
-      const target =
-        group[index] ||
-        group[
-          choice(
-            group.map((x) => x.value),
-            value,
-          )
-        ];
-      target?.click();
-    } else if (el.type === "checkbox") {
-      if (saved && /^(yes|true|checked)$/i.test(saved)) el.click();
-    } else setValue(el, value);
-  }
-  await wait(350);
-  const groups = application() === root ? review(root, job) : null;
-  if (!groups) return { questions: [unreadable], manual: true };
-  groups.choices = [...new Set([...failed, ...groups.choices])];
-  const questions = [...groups.open, ...groups.choices];
-  const first = questions[0];
-  const isManual = !groups.open.length || groups.skipped.includes(first);
-  let draft: string | null = null;
-  if (first && !isManual && !sensitive(first) && (await checkAvailability()) === "available") {
-    const mapped = await mapLabelToFieldKey(first, Object.keys(map));
-    draft = mapped
-      ? (map[mapped as keyof typeof map] ?? null)
-      : await draftFreeTextAnswer(first, [
-          ...Object.entries(job.answers)
-            .slice(0, 8)
-            .map(([k, v]) => k + ": " + v),
-          ...job.cvLines,
-        ]);
-  }
-  return { questions, review: groups, manual: isManual, draft: draft || undefined };
+      leave(el);
+      return !!read();
+    },
+  };
 }
 
-async function upload(el: HTMLInputElement, job: JobApplyRequest, letter: boolean) {
+function fieldsOf(root: Element): Field[] {
+  const all = controls(root);
+  const done = new Set<Element>();
+  const fields: Field[] = [];
+  for (const el of all) {
+    if (done.has(el)) continue;
+    done.add(el);
+    const box = boxOf(el);
+    // Two plain buttons and a hidden tick box: Ashby's Yes / No question.
+    const buttons = el.type === "checkbox" && el.closest("[data-field-path]")
+      ? [...el.closest("[data-field-path]")!.querySelectorAll<HTMLButtonElement>("button[type=button]")].filter(b => /^(yes|no)$/i.test(text(b))) : [];
+    const group = el.type === "radio" || el.type === "checkbox"
+      ? all.filter(x => x.type === el.type && (x === el || (el.name ? x.name === el.name : el.type === "checkbox" && box?.matches("fieldset,[data-field-path],.application-question") && boxOf(x) === box))) as HTMLInputElement[]
+      : [];
+    group.forEach(x => done.add(x));
+    const grouped = buttons.length === 2 || el.type === "radio" || group.length > 1;
+    const raw = (grouped || el.type === "file" || el.closest("[data-field-path],.application-question") ? titleOf(el) : "") || ownLabel(el) || titleOf(el) ||
+      el.getAttribute("placeholder") || (el.name || el.id).replace(/[_-]+/g, " ");
+    const label = raw.replace(/\s*[*✱]\s*/g, " ").replace(/\s*\((?:required|optional)\)\s*$/i, "").trim();
+    const title = titleIn(box);
+    const required = [el, ...group].some(x => (x.required || x.getAttribute("aria-required") === "true")) ||
+      /[*✱]|\(required\)/i.test(raw) || !!box?.matches(".required,[aria-required=true]") ||
+      [title, el.labels?.[0]].some(l => /(?:^|[\s_-])required(?:$|[\s_-])/i.test(l?.getAttribute("class") ?? ""));
+    const base = { label, required, el };
+    if (buttons.length === 2) {
+      const on = (b: Element) => b.getAttribute("aria-pressed") === "true" || b.getAttribute("aria-checked") === "true" ||
+        /(?:^|[\s_-])(?:active|selected|checked)(?:$|[\s_-])/i.test(b.className);
+      const read = () => text(buttons.find(on)) || ((el as HTMLInputElement).checked ? "Yes" : "");
+      fields.push({ ...base, kind: "one", read, options: () => buttons.map(text), pick: async value => {
+        const button = buttons[choice(buttons.map(text), value, label)];
+        button?.click();
+        return !!button && until(() => normal(read()) === normal(text(button)), 1000);
+      } });
+    } else if (grouped) {
+      const names = group.map(x => ownLabel(x) || x.value);
+      const many = el.type === "checkbox";
+      const read = () => names.filter((_, i) => group[i].checked).join("\n");
+      fields.push({ ...base, kind: many ? "many" : "one", read, options: () => names, pick: async value => {
+        const picks = value.split("\n").map(part => choice(names, part, label));
+        if (picks.includes(-1) || (!many && picks.length > 1)) return false;
+        for (const i of picks) if (!group[i].checked) group[i].click();
+        await wait(100);
+        return picks.every(i => group[i].checked);
+      } });
+    } else if (el.type === "checkbox") {
+      fields.push({ ...base, kind: "tick", read: () => (el as HTMLInputElement).checked ? "Yes" : "", pick: async value => {
+        if (!/^(yes|true|checked)$/i.test(value)) return false;
+        el.click();
+        await wait(100);
+        return (el as HTMLInputElement).checked;
+      } });
+    } else if (el instanceof HTMLSelectElement) {
+      const real = [...el.options].filter(o => !o.disabled && o.value && !/^(?:select|choose|please select|--)/i.test(o.text.trim()));
+      fields.push({ ...base, kind: el.multiple ? "many" : "one",
+        read: () => real.filter(o => o.selected).map(o => o.text.trim()).join("\n"),
+        options: () => real.length > 60 ? [] : real.map(o => o.text.trim()),
+        pick: async value => {
+          const picks = (el.multiple ? value.split("\n") : [value]).map(part =>
+            real[choice(real.map(o => o.text), part, label)] ?? (VISA.test(label) ? undefined : real[choice(real.map(o => o.value), part)]));
+          if (picks.some(option => !option)) return false;
+          if (!el.multiple) setValue(el, picks[0]!.value);
+          else {
+            for (const option of real) option.selected = picks.includes(option);
+            el.dispatchEvent(new Event("input", { bubbles: true }));
+            el.dispatchEvent(new Event("change", { bubbles: true }));
+          }
+          return picks.every(option => option!.selected);
+        } });
+    } else if (el.getAttribute("role") === "combobox") {
+      fields.push({ ...base, ...combobox(el as HTMLInputElement, label) });
+    } else if (el.type === "file") {
+      fields.push({ ...base, kind: "file", read: () => (el as HTMLInputElement).files?.[0]?.name ?? "" });
+    } else {
+      fields.push({ ...base, kind: el instanceof HTMLTextAreaElement ? "long" : "text", read: () => el.value.trim() });
+    }
+  }
+  return fields;
+}
+
+// ── Filling it ──────────────────────────────────────────────────────────────
+
+const OTHERS = /\b(refer\w*|manager|emergency|employer|company|school|university|recruiter|previous|preferred|middle|next of kin)\b/i;
+function documentKind(field: Field) {
+  const hint = [field.label, field.el.name, field.el.id, field.el.closest("[data-field-path]")?.getAttribute("data-field-path"), field.el.getAttribute("data-ui")]
+    .join(" ").replace(/_systemfield_|[_-]/g, " ");
+  return /\bcover(?:ing)? letter\b/i.test(hint) ? "letter" : /\b(resume|résumé|cv|curriculum vitae)\b/i.test(hint) ? "cv" : null;
+}
+function valueFor(field: Field, job: JobApplyRequest): { value: string; check?: boolean } | null {
+  const { label, kind, el } = field;
+  const own = job.decisions?.find(d => normal(d.question) === normal(label));
+  if (own) return { value: own.value, ...(diversity(label) ? {} : { check: true }) };
+  const given = answer(label, job.answers, job.facts, job.uk, !!field.options);
+  if (given) return given;
+  const { profile } = job;
+  if (/^(?:full |your |legal |full legal )*name$/i.test(label))
+    return { value: [profile.firstName, profile.lastName].join(" ").trim() };
+  if (/^(?:country|country code|country of residence|(?:what|which) country (?:do you live in|are you (?:based|located) in)\??)$/i.test(label))
+    return /\b(uk|united kingdom|england|scotland|wales|northern ireland|london)\b/i.test(profile.location) || /^(?:\+44|0044|07)/.test(profile.phone.replace(/[^\d+]/g, ""))
+      ? { value: "United Kingdom" } : null;
+  const lever = boardOf(location.href) === "lever" && el.name === "comments" && /cover letter/i.test(el.getAttribute("placeholder") ?? "");
+  const key = lever ? "cover_letter" : matchFieldLabel(label.normalize("NFD").replace(/[\u0300-\u036f]/g, "")).key;
+  if (key === "cover_letter") return kind === "long" && job.coverLetterText && !/own words/i.test(label) ? { value: job.coverLetterText } : null;
+  if (OTHERS.test(label) || sensitive(label) || label.split(" ").length > 9 ||
+      (/\?|\b(?:why|explain|describe)\b/i.test(label) && !/^(?:what is |what’s |what's )?your [\w ]{4,24}\??$/i.test(label))) return null;
+  const value = buildAnswerMap(profile)[key];
+  return value ? { value } : null;
+}
+
+const uploadFailed = (box?: Element | null) => !!box?.querySelector("[aria-invalid=true],.upload-error,.error-message");
+
+async function upload(field: Field, job: JobApplyRequest, letter: boolean) {
+  const el = field.el as HTMLInputElement;
   const name = letter ? job.letterName : job.cvName;
   const raw = letter ? job.files?.letter : job.files?.cv;
   if (!name || !raw) return false;
+  const box = boxOf(el) ?? el.parentElement!;
   const file = new File([Uint8Array.from(atob(raw), (c) => c.charCodeAt(0))], name, { type: "application/pdf" });
   const data = new DataTransfer();
   data.items.add(file);
@@ -214,46 +313,190 @@ async function upload(el: HTMLInputElement, job: JobApplyRequest, letter: boolea
   el.dispatchEvent(new Event("input", { bubbles: true }));
   el.dispatchEvent(new Event("change", { bubbles: true }));
   await wait(400);
-  const wrapper = el.closest(".field,.application-question,.question") ?? el.parentElement;
-  if (wrapper?.querySelector("[aria-invalid=true],.upload-error")) return false;
-  return (
-    (el.isConnected && el.files?.[0]?.name === name && el.files[0].size === file.size) ||
-    document.body.innerText.includes(name)
-  );
+  const failed = () => uploadFailed(box);
+  // Either the form keeps the file, or it uploads it and shows its name.
+  const kept = () => (el.isConnected && el.files?.[0]?.name === name) || attached(name);
+  await until(() => failed() || kept(), 25000);
+  await wait(800); // A refusal can follow a moment later.
+  return kept() && !failed();
 }
 
-const context = globalThis as typeof globalThis & { jhInstalled?: boolean };
+const attached = (name: string) => document.body.innerText.includes(name);
+
+async function read(root: Element, job: JobApplyRequest, checks: Set<string>, drafts: boolean): Promise<FormReview> {
+  const rows: FormField[] = [];
+  for (const field of fieldsOf(root)) {
+    const { label, kind, el } = field;
+    let { required } = field;
+    let value = field.read();
+    if (kind === "file") {
+      const type = documentKind(field);
+      const name = type === "letter" ? job.letterName : type === "cv" ? job.cvName : undefined;
+      if (!value && name && attached(name)) value = name;
+      // Never send without this job's CV, even where the form allows it.
+      if (type === "cv") {
+        required = true;
+        if (value !== name || uploadFailed(boxOf(el))) value = "";
+      }
+    }
+    // Equality answers go to the employer only. We never copy them back.
+    if (value && diversity(label)) value = "Answered";
+    const ask = !value && required && field.options;
+    rows.push({ label, kind, required, value, check: checks.has(label), invalid: !!value && !el.validity.valid,
+      options: ask ? await field.options!() : undefined });
+  }
+  // Some forms swap the upload for the file's name once it is attached.
+  if (attached(job.cvName) && !rows.some(row => row.value === job.cvName))
+    rows.unshift({ label: "CV", kind: "file", required: true, value: job.cvName });
+  const review = reviewFields(rows);
+  const block = wall();
+  if (block) review.blocks.unshift(block);
+  if (drafts && review.asks.some(a => a.long) && (await checkAvailability()) === "available") {
+    for (const ask of review.asks.filter(a => a.long && !sensitive(a.label)).slice(0, 3))
+      ask.draft = (await draftFreeTextAnswer(ask.label, [
+        ...Object.entries(job.answers).slice(0, 8).map(([k, v]) => k + ": " + v), ...job.cvLines,
+      ])) ?? undefined;
+  }
+  return review;
+}
+
+/** Everything the form would send and where to, kept in this tab only. It includes
+ *  what the review leaves out: equality answers, and the address it posts to. */
+function fingerprint(root: Element, consents: { label: string }[]) {
+  const accepted = new Set(consents.map(item => item.label));
+  const button = submitButton(root);
+  return JSON.stringify([
+    root instanceof HTMLFormElement ? [root.getAttribute("action"), root.method, root.target] : null,
+    button?.getAttribute("formaction") ?? null,
+    // Which job it is for. Other hidden values (tokens, times) change by themselves.
+    [...root.querySelectorAll<HTMLInputElement>("input[type=hidden]")]
+      .filter(input => /job|posting|vacancy|requisition|position|opening|role/i.test(input.name || input.id)).map(input => [input.name, input.value]),
+    fieldsOf(root).filter(field => !accepted.has(field.label)).map(field => [field.label, field.read()]),
+  ]);
+}
+
+async function fill(job: JobApplyRequest): Promise<{ review?: FormReview; problem?: string; changed?: boolean; reloaded?: boolean }> {
+  await until(() => !!application() && !!submitButton(document), 10000);
+  let root = application();
+  if (!root) return { problem: wall() ?? "We could not read this form. Finish it in its tab." };
+  const block = wall();
+  if (block) return { problem: block };
+  const checks = new Set<string>();
+  // Two passes: an answer can make the form show another question.
+  for (let pass = 0; pass < 2; pass++) {
+    for (const field of fieldsOf(root)) {
+      const { label, kind, el } = field;
+      if (!label) continue;
+      if (kind === "file") {
+        const type = documentKind(field);
+        const name = type === "letter" ? job.letterName : type === "cv" ? job.cvName : undefined;
+        // A different CV left by the form's own autofill is replaced.
+        if (type && name && field.read() !== name && !attached(name) && (type === "cv" || !field.read())) await upload(field, job, type === "letter");
+        continue;
+      }
+      const given = valueFor(field, job);
+      if (given?.check) checks.add(label);
+      if (!given) continue;
+      const now = field.read();
+      if (now) {
+        // The user's own answer for this job replaces what the form guessed. On
+        // Send nothing is replaced: they may have corrected it in the tab.
+        const own = !job.send && job.decisions?.some(d => normal(d.question) === normal(label));
+        if (!own || normal(now) === normal(given.value) || ["many", "tick"].includes(kind)) continue;
+      }
+      if (field.pick) {
+        if (!(await field.pick(given.value))) checks.delete(label);
+      } else {
+        let value = given.value;
+        if (el.type === "number") {
+          const numbers = [...value.replace(/(\d),(?=\d{3})/g, "$1").matchAll(/(\d+(?:\.\d+)?)\s*(k\b)?/gi)];
+          if (numbers.length !== 1) continue; // "£30k to £35k" is not one number.
+          value = String(Number(numbers[0][1]) * (numbers[0][2] ? 1000 : 1));
+        }
+        focus(el);
+        setValue(el, value);
+        leave(el);
+      }
+    }
+    await wait(350);
+    root = application() ?? root;
+  }
+  // Compare with what the user reviewed before touching anything else. A tab that
+  // was reloaded has nothing to compare with, so it goes back to them once too.
+  if (job.send) {
+    const now = fingerprint(root, job.consents ?? []);
+    const problem = kept.reviewed === null ? "reloaded" : kept.reviewed !== now ? "changed" : null;
+    if (problem) {
+      const review = await read(root, job, checks, false);
+      kept.reviewed = fingerprint(root, review.consents);
+      return { review, [problem]: true };
+    }
+  }
+  if (job.send) await acceptNotices(root, job.consents ?? []);
+  const review = await read(root, job, checks, !job.send);
+  kept.reviewed = fingerprint(root, job.send ? job.consents ?? [] : review.consents);
+  return { review };
+}
+
+/** Only the notices listed on the review the user approved. */
+async function acceptNotices(root: Element, approved: { label: string; value: string }[]) {
+  for (const field of fieldsOf(root)) {
+    const agreed = approved.find(item => item.label === field.label);
+    if (field.read() || !field.required || !field.pick || !agreed || !notice(field.label)) continue;
+    if (field.kind === "tick") await field.pick("Yes");
+    else {
+      const options = (await field.options?.()) ?? [];
+      if (options[acceptOption(options)] === agreed.value) await field.pick(agreed.value);
+    }
+  }
+}
+
+/** After Submit: did the form refuse, or is it asking for something only the user can do? */
+function state() {
+  const root = application();
+  const errors = root ? [...root.querySelectorAll("[aria-invalid=true]")].map(el =>
+    titleOf(el) || (el instanceof HTMLInputElement ? ownLabel(el) : "")).filter(Boolean) : [];
+  return { wall: wall(), errors: [...new Set(errors)].slice(0, 5) };
+}
+
+/** The last look before Submit. The form must still hold exactly what was approved. */
+async function click(job: JobApplyRequest): Promise<{ clicked: boolean; changed?: boolean }> {
+  const root = application();
+  if (!root || !job.send) return { clicked: false };
+  const now = await read(root, job, new Set(), false);
+  if (now.asks.length || now.blocks.length || now.consents.length || kept.reviewed !== fingerprint(root, job.consents ?? []) || !sameAnswers(job.approved ?? [], now.filled, job.consents ?? []))
+    return { clicked: false, changed: true };
+  kept.reviewed = null;
+  const button = submitButton(root);
+  return { clicked: !!button && !button.matches(":disabled,[aria-disabled=true]") };
+}
+
 if (!context.jhInstalled) {
   context.jhInstalled = true;
+  // While we fill, nothing may send the form: some dropdown options are plain
+  // buttons, and a plain button in a form submits it.
+  window.addEventListener("submit", (event) => {
+    if (!kept.filling) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }, true);
   chrome.runtime.onMessage.addListener((msg, sender, send) => {
     if (sender.id !== chrome.runtime.id) return false;
     if (msg.type === "JH_FILL") {
-      fill(msg.job).then(send, () => send({ questions: [unreadable], manual: true }));
+      kept.filling++;
+      fill(msg.job).then(send, () => send({ problem: "We could not read this form. Finish it in its tab." }))
+        .finally(() => { kept.filling--; });
       return true;
     }
+    if (msg.type === "JH_STATE") send(state());
     if (msg.type === "JH_CLICK") {
-      const root = application();
-      const groups = review(root, msg.job);
-      if (!groups) {
-        send({ questions: [unreadable], manual: true });
-        return false;
-      }
-      const questions = [...groups.open, ...groups.choices];
-      const btn = [...root.querySelectorAll<HTMLElement>("button,input[type=submit]")].find(
-        (b) =>
-          !b.matches(":disabled,[aria-disabled=true]") &&
-          b.getClientRects().length &&
-          /^(?:submit(?: (?:my |your )?application)?|send application|apply now)$/i.test(
-            (b.innerText || b.getAttribute("value") || "").trim(),
-          ),
-      );
-      if (questions.length || !btn || root === document.body)
-        send(questions.length ? { questions, review: groups, manual: true }
-          : { questions: ["Check Submit in the job tab"], manual: true });
-      else {
-        send({ clicked: true });
-        btn.click();
-      }
+      kept.filling++;
+      click(msg.job).catch(() => ({ clicked: false })).then((result) => {
+        kept.filling--;
+        send(result);
+        if (result.clicked) submitButton(application() ?? document)?.click();
+      });
+      return true;
     }
     return false;
   });

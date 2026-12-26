@@ -181,7 +181,7 @@ export default function TodayBoard({ jobs, hasCv: initialCv = null }: Props) {
         setRecent((data.outcomes?.recent ?? []).filter(item => !flagged.some(row => row.id === item.id && row.applicationFlags.referralPending)));
         const grouped = groupToday(data.jobs.filter(job => job?.status !== "submitted"));
         setView(grouped);
-        if (!queuedCount(grouped) && data.hasCv !== false) {
+        if (data.hasCv !== false) {
           fetch("/api/jobs?today=1", {cache:"no-store"}).then(async response => {
             if (!response.ok) return;
             const page:BoardPage = await response.json();
@@ -258,7 +258,7 @@ export default function TodayBoard({ jobs, hasCv: initialCv = null }: Props) {
         <h2>Before anything is sent</h2>
         <p>You see every form. Nothing goes without your OK.</p>
       </section>
-      <p className="td-soon">Fill forms: coming soon</p>
+      <p className="td-soon"><Link href="/agent">See your applications</Link></p>
     </details>
   );
 
@@ -268,7 +268,7 @@ export default function TodayBoard({ jobs, hasCv: initialCv = null }: Props) {
 
       <main className="td-main">
         {applicationReturn.prompt}
-        {phase === "empty" && suggestions && <TodayMatches page={suggestions} />}
+        {suggestions && <TodayMatches page={suggestions} />}
         {invites.map(invite => <p key={invite.id} style={{ overflowWrap: "anywhere" }}>
           <a href="/applications">{invite.company} · Assessment invite unread for over 48 hours.</a>
         </p>)}
@@ -309,8 +309,10 @@ export default function TodayBoard({ jobs, hasCv: initialCv = null }: Props) {
         {phase === "ready" ? (
           <div className="td-layout">
             <section>
-              <p className="td-date jh-meta">{todayDateLine()}</p>
-              <h1 className="td-h1">{todaySummary(total, skippedCount)}</h1>
+              {suggestions ? <h2 className="td-more-head">Jobs you added</h2> : <>
+                <p className="td-date jh-meta">{todayDateLine()}</p>
+                <h1 className="td-h1">{todaySummary(total, skippedCount)}</h1>
+              </>}
               <ul className="td-list">
                 {rows.map(({ row, stretch }, index) => (
                   <JobRow

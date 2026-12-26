@@ -153,7 +153,8 @@ export async function readFeed(db: RouteSupabase, userId: string, limit: number,
           .in("job_url_norm", batch.map(row => normaliseJobUrl(row.url))).throwOnError();
         const queued = new Set(data.map(row => row.job_url_norm));
         for (const job of batch) {
-          if (!queued.has(normaliseJobUrl(job.url)) && decide.canSuggest(job)) stretch.push(job);
+          // A senior post is not a stretch for an early career. It is another job.
+          if (!queued.has(normaliseJobUrl(job.url)) && !/\b(?:senior|sr|staff|principal|lead|head|director|vp|chief)\b/i.test(job.title) && decide.canSuggest(job)) stretch.push(job);
           if (stretch.length === 20) break;
         }
       }

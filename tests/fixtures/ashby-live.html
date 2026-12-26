@@ -1,0 +1,36 @@
+<!doctype html><meta charset="utf-8"><title>Full-Stack Developer at Fernhill</title>
+<!-- The shape of a 2026 jobs.ashbyhq.com form: no <form>, Yes / No buttons, an
+     "Autofill from resume" upload that is not the CV field, and a late render. -->
+<div id="root">Loading</div>
+<div class="grecaptcha-badge" style="position:fixed;right:0;bottom:0;width:256px;height:60px"><iframe title="reCAPTCHA" width="256" height="60" srcdoc=""></iframe></div>
+<script>
+window.picked = {};
+const entry = (path, label, body, required = true) => `<div class="_fieldEntry_1 ashby-application-form-field-entry" data-field-path="${path}"><label class="_heading_1 ashby-application-form-question-title${required ? " _required_1" : ""}" for="${path}">${label}</label>${body}</div>`;
+const input = (path, label, required = true, type = "text") => entry(path, label, `<input id="${path}" name="${path}" type="${type}"${required ? " required" : ""} placeholder="Type here...">`, required);
+const radios = (path, label, options) => entry(path, label, `<fieldset><label class="_heading_1 _required_1 ashby-application-form-question-title" for="${path}">${label}</label>${options.map((o, i) => `<div><span><input type="radio" id="${path}${i}" name="${path}" value="on"></span><label for="${path}${i}">${o}</label></div>`).join("")}</fieldset>`);
+setTimeout(() => {
+  root.innerHTML = `<div role="tabpanel"><div class="ashby-application-form-autofill-input-root"><p>Autofill from resume</p><input type="file" id="wrong"><button>Upload file</button></div>` +
+    input("_systemfield_name", "Name") + input("_systemfield_email", "Email", true, "email") + input("a1", "Phone Number", true, "tel") +
+    entry("_systemfield_resume", "CV", `<div><p id="cv-name"></p><input id="_systemfield_resume" type="file" tabindex="-1"><button>Upload File</button></div>`) +
+    input("a2", "LinkedIn Profile", false) +
+    entry("a3", "Do you require visa sponsorship either now, or at any point in the future?", `<div class="_yesno_1"><button type="button" class="_option_1">Yes</button><button type="button" class="_option_1">No</button><input type="checkbox" tabindex="-1" name="a3" style="display:none"></div>`) +
+    input("a4", "What is your current notice period?") + input("a5", "What are your salary expectations?", true, "number") +
+    radios("a6", "Where did you first hear about Fernhill?", ["LinkedIn", "Our website", "Other"]) + input("a7", "If 'other', please provide details", false) +
+    entry("a8", "Why do you want to work at Fernhill?", `<textarea id="a8" name="a8" required></textarea>`) +
+    radios("_systemfield_data_consent_ack", "Data Consent", ["Yes, I consent to Fernhill storing my data", "No"]) +
+    `<button class="ashby-application-form-submit-button">Submit Application</button></div>`;
+  const file = document.getElementById("_systemfield_resume");
+  file.onchange = () => { const { name } = file.files[0]; file.value = ""; setTimeout(() => document.getElementById("cv-name").textContent = name, 600); };
+  const buttons = [...document.querySelectorAll("._yesno_1 button")];
+  for (const b of buttons) b.onclick = () => {
+    buttons.forEach(x => x.classList.toggle("_active_1", x === b));
+    document.querySelector("[name=a3]").checked = b.textContent === "Yes"; picked.a3 = b.textContent;
+  };
+  document.querySelector(".ashby-application-form-submit-button").onclick = () => {
+    for (const el of document.querySelectorAll("input:not([type=file]):not([type=checkbox]),textarea"))
+      if (el.type !== "radio") picked[el.name] = el.value; else if (el.checked) picked[el.name] = el.closest("div").textContent;
+    fetch("/click", { method: "POST", body: JSON.stringify(picked) });
+    document.querySelector("[role=tabpanel]").innerHTML = "<h2>Success</h2><p>Your application was successfully submitted. We will be in touch.</p>";
+  };
+}, 2500);
+</script>

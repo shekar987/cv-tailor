@@ -1,0 +1,24 @@
+<!doctype html><meta charset="utf-8"><title>Junior Engineer at Tidewell</title>
+<!-- The shape of a 2026 jobs.lever.co form: ✱ for required, card questions and an invisible hCaptcha. -->
+<form id="application-form">
+  <input type="hidden" name="postingId" value="1"><input type="hidden" name="token" value="1">
+  <ul><li class="application-question resume"><label><div class="application-label">Resume/CV<span class="required">✱</span></div><div class="application-field"><a>ATTACH RESUME/CV</a><input id="resume-upload-input" name="resume" type="file"></div></label></li>
+  <li class="application-question"><label><div class="application-label">Full name<span class="required">✱</span></div><div class="application-field"><input type="text" name="name" required></div></label></li>
+  <li class="application-question"><label><div class="application-label">Email<span class="required">✱</span></div><div class="application-field"><input type="email" name="email" required></div></label></li>
+  <li class="application-question"><label><div class="application-label">Phone<span class="required">✱</span></div><div class="application-field"><input type="text" name="phone" required></div></label></li>
+  <li class="application-question"><label><div class="application-label">Current company</div><div class="application-field"><input type="text" name="org"></div></label></li></ul>
+  <ul><li class="application-question custom-question"><div class="application-label"><div class="text">What are your salary expectations?<span class="required">✱</span></div></div><div class="application-field"><textarea name="cards[1][field0]" required></textarea></div></li>
+  <li class="application-question custom-question"><div class="application-label"><div class="text">How did you hear about Tidewell?<span class="required">✱</span></div></div><div class="application-field"><select name="cards[1][field1]" required><option value="">Select...</option><option>LinkedIn</option><option>Friend</option><option>Other</option></select></div></li>
+  <li class="application-question custom-question"><div class="application-label"><div class="text">Which languages do you use?<span class="required">✱</span></div></div><div class="application-field"><ul><li><label><input type="checkbox" name="cards[1][field2]" value="Python"><span>Python</span></label></li><li><label><input type="checkbox" name="cards[1][field2]" value="TypeScript"><span>TypeScript</span></label></li><li><label><input type="checkbox" name="cards[1][field2]" value="Java"><span>Java</span></label></li></ul></div></li></ul>
+  <ul><li class="application-question"><label><div class="application-label">Additional information</div><textarea name="comments" placeholder="Add a cover letter or anything else you want to share."></textarea></label></li></ul>
+  <label><input type="checkbox" name="consent[marketing]" value="1"> Tidewell may contact me about future job opportunities</label>
+  <div class="h-captcha" data-size="invisible"><iframe src="about:blank#hcaptcha" height="0" width="0"></iframe></div>
+  <button type="submit">SUBMIT APPLICATION</button>
+</form>
+<script>
+document.forms[0].onsubmit = event => {
+  event.preventDefault();
+  fetch("/click", { method: "POST", body: JSON.stringify([...new FormData(event.target)].map(([k, v]) => [k, v.name ?? v])) });
+  if (!window.stay) document.body.innerHTML = "<h1>Application submitted!</h1>";
+};
+</script>

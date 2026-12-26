@@ -24,7 +24,7 @@ export function addDays(d: Date, n: number): Date {
 
 const AMOUNT = String.raw`\d{1,3}(?:,\d{2,3})+(?:\.\d+)?|\d+(?:\.\d+)?`;
 const CURRENCY = String.raw`(?:[£$€₹]|(?:GBP|USD|EUR|INR|AUD|CAD)\s?)`;
-const RANGE = String.raw`\s?(?:-|–|—|to)\s?`;
+const RANGE = String.raw`\s?(?:-|–|—|(?:rising\s)?to)\s?`;
 // Deliberately NOT bare "daily"/"weekly" here: "2 daily standups" would
 // otherwise become a plausible "2 daily" salary. Bare adverbs only count in
 // the same-sentence period sniff (CTX_PERIOD), which requires an
@@ -38,6 +38,9 @@ const SALARY_RE = new RegExp(
     String.raw`${CURRENCY}\s?(${AMOUNT})(\s?[kK]\b)?${NOT_MAGNITUDE}(?:${RANGE}${CURRENCY}?(?:${AMOUNT})(?:\s?[kK]\b)?)?(?:\s?${PERIOD})?`,
     // B: number range + period
     String.raw`(?<![\d.,£$€₹])(${AMOUNT})(\s?[kK]\b)?${RANGE}(?:${AMOUNT})(?:\s?[kK]\b)?\s?${PERIOD}`,
+    // D: a range in thousands, or pounds named after the number: 30k-35k · 30,000 GBP
+    String.raw`(?<![\d.,£$€₹])(${AMOUNT})(\s?[kK]\b)${RANGE}(?:${AMOUNT})\s?[kK]\b`,
+    String.raw`(?<![\d.,£$€₹])(${AMOUNT})(\s?[kK]\b)?\s?GBP\b`,
     // C: single number + period
     String.raw`(?<![\d.,£$€₹])(${AMOUNT})(\s?[kK]\b)?\s?${PERIOD}`,
   ].join("|"),
@@ -46,15 +49,15 @@ const SALARY_RE = new RegExp(
 
 const PAY_CONTEXT_RE = /\b(salary|salaries|compensation|comp|pay|package|remuneration|ote|base|stipend|rate|wage|ctc)\b/i;
 // A figure described by one of these is money, but not the salary.
-const NOT_PAY_CONTEXT_RE = /\b(bonus|sign[- ]?on|equity|options|credit|fee|fees|funding|raised|revenue|budget|discount|voucher|allowance)\b/i;
+const NOT_PAY_CONTEXT_RE = /\b(bonus|sign[- ]?on|equity|options|credit|fee|fees|funding|raised|revenue|budget|discount|voucher|allowance|grants?)\b/i;
 const PERIOD_RE = new RegExp(PERIOD, "i");
 
 type Candidate = { text: string; index: number; end: number; strong: boolean };
 
 function isPlausible(m: RegExpExecArray): Candidate | null {
   const text = m[0].trim();
-  const amountStr = m[1] ?? m[3] ?? m[5] ?? "";
-  const hasK = Boolean(m[2] ?? m[4] ?? m[6]);
+  const amountStr = m[1] ?? m[3] ?? m[5] ?? m[7] ?? m[9] ?? "";
+  const hasK = /\d\s?k\b/i.test(text);
   const value = Number(amountStr.replace(/,/g, ""));
   if (!Number.isFinite(value) || value <= 0 || value > 100_000_000) return null;
   const hasPeriod = PERIOD_RE.test(text);
@@ -134,7 +137,8 @@ export function extractSalary(jd: string): string | null {
       if (t) return t;
       continue;
     }
-    if (NOT_PAY_CONTEXT_RE.test(before) || NOT_PAY_CONTEXT_RE.test(after)) continue;
+    // "£30,000 per annum plus £5,000 bonus": the first figure is still the pay.
+    if (NOT_PAY_CONTEXT_RE.test(before) || (NOT_PAY_CONTEXT_RE.test(after) && !PERIOD_RE.test(c.text))) continue;
     if (PAY_CONTEXT_RE.test(after)) {
       const t = finish(c);
       if (t) return t;
