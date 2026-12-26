@@ -368,6 +368,11 @@ test("the desk offers Send only for filled forms and never while something is mi
     onAnswer: none, onSend: none, onShow: none, onAgain: none, onDrop: none, onSent: none }));
   const ready = (id: string) => ({ ...deskJob(id, []) as object, status: "dry_run_done", extension: { jobId: id, status: "filled_dry_run",
     review: { asks: [], consents: [{ label: "Privacy notice", value: "I agree" }], filled: [{ label: "Need a visa?", value: "Yes", check: true }], blank: [], blocks: [] } } }) as never;
+  const held = {...ready("Oak") as object, company:"Oak", appliedBefore:{applicationId:"prior",date:"4 Nov"}} as never;
+  const warning = render([held, ready("Elm")]);
+  assert.match(warning, /You applied to Oak on 4 Nov/);
+  assert.match(warning, /Apply anyway/);
+  assert.doesNotMatch(warning, /Send all/);
   assert.equal(render([]), "");
   assert.doesNotMatch(render([deskJob("Oak", [{ label: "Can you drive?" }])]), /Send/);
   const html = render([ready("Oak"), ready("Elm")]);
@@ -400,16 +405,18 @@ test("answers and Send are checked on the server against the signed-in user's la
   const { mock } = await import("node:test");
   const { createHash } = await import("node:crypto");
   const { NextRequest } = await import("next/server.js");
-  const row = { id: "job", job_url: url, status: "needs_human", attempts: 0, claimed_by: null as string | null };
+  const history = Array.from({length:1001}, (_,i)=>({id:String(i), company_name:"Store "+i, date_applied:new Date().toISOString().slice(0,10)}));
+  const row = { id: "job", company:"Oak", application_id:"1000", job_url: url, status: "needs_human", attempts: 0, claimed_by: null as string | null };
   type Event = { step: string; data?: Record<string, unknown> };
   const events: Event[] = [
     { step: "tailored_cv", data: { cvPath: "viewer/job/cv.pdf", cvFileName: "cv.pdf" } },
     { step: "extension", data: { status: "needs_you", review: { asks: [{ label: "Can you drive?", options: ["Yes", "No"] }, { label: "Why us?", long: true }], blocks: [] } } },
   ];
   const db = { storage: { from: () => ({ download: async () => ({ data: null }) }) }, from(table: string) {
-    const eq: Record<string, unknown> = {}; let steps: string[] | null = null, change: object | null = null, counted = false;
+    let offset=0; const eq: Record<string, unknown> = {}; let steps: string[] | null = null, change: object | null = null, counted = false;
     const result = () => {
       if (table !== "agent_devices" && table !== "public_job_feed") assert.equal(eq.user_id, "viewer");
+      if (table === "applications") return {data:history.slice(offset,offset+1000)};
       if (table === "apply_jobs") {
         if (change) { if (eq.status !== row.status) return { data: null }; Object.assign(row, change); }
         return { data: row };
@@ -424,7 +431,7 @@ test("answers and Send are checked on the server against the signed-in user's la
       select: (_: string, options?: { count?: string }) => { counted = !!options?.count; return chain; },
       eq: (key: string, value: unknown) => { eq[key] = value; return chain; },
       in: (_: string, value: string[]) => { steps = value; return chain; },
-      order: () => chain, gte: () => chain, maybeSingle: () => chain, throwOnError: () => chain,
+      range: (start:number) => { offset=start; return chain; }, order: () => chain, gte: () => chain, maybeSingle: () => chain, throwOnError: () => chain,
       limit: (n: number) => n === 500 ? { data: [] } : chain,
       update: (value: object) => { change = value; return chain; },
       insert: (value: Event | Event[]) => { events.push(...[value].flat()); return { throwOnError: () => ({}) }; },
@@ -458,11 +465,20 @@ test("answers and Send are checked on the server against the signed-in user's la
     assert.equal((await post({ action: "claim", v: 3 })).status, 409);
     assert.equal((await post({ action: "prepare", send: true })).status, 409);
     assert.equal((await post({ action: "prepare", send: true, review: { ...review, filled: [] } })).status, 409);
+    history[1000].company_name="Oak Ltd";
+    history.push({...history[1000],id:"other"});
+    const blocked=await post({action:"prepare",send:true,review});
+    assert.equal(blocked.status,409);
+    assert.match((await blocked.json()).error,/You applied to Oak/);
+    history.pop();
     const prepared = await post({ action: "prepare", send: true, review });
     assert.equal(prepared.status, 200);
     const body = await prepared.json();
     assert.deepEqual([body.send, body.consents, body.approved, body.uk], [true, [{ label: "Privacy notice", value: "Yes" }], [{ label: "Email", value: "a@example.test" }], false]);
     assert.equal((await post({ action: "claim", send: true })).status, 409);
+    history.push({...history[1000],id:"other"});
+    assert.equal((await post({ action: "claim", v: 3, send: true })).status, 409);
+    events.push({step:"apply_anyway",data:{applicationId:"other"}});
     assert.equal((await post({ action: "claim", v: 3, send: true })).status, 200);
     assert.equal(row.status, "processing");
   } finally { mocks.forEach(m => m.restore()); }
@@ -473,4 +489,22 @@ test("the extension asks for its four job boards once, at install", () => {
   assert.equal(manifest.optional_host_permissions, undefined);
   assert.equal(manifest.host_permissions.length, 8);
   assert.ok(manifest.host_permissions.every((host: string) => !/\*\.|<all_urls>/.test(host)));
+});
+
+
+test("previous applications hold a job out of bulk fill and send", async () => {
+  const {readyJobs}=await import("../src/lib/agent/oneClick.ts");
+  const {sendable}=await import("../src/lib/agent/applyDesk.ts");
+  const held={...job,appliedBefore:{applicationId:"prior",date:"4 Nov"}};
+  assert.deepEqual(readyJobs([held,job]),[job]);
+  assert.deepEqual(sendable([{...held,status:"dry_run_done",extension:{status:"filled_dry_run",review:{}}} as never]),[]);
+});
+
+test("a queue row ignores its own logged application even before its link is saved", async () => {
+  const { previousApplication } = await import("../src/lib/agent/recentApplications.ts");
+  const row = {id:"row", company:"Fern"};
+  const own = {id:"current", company:"Fern Ltd", session:"extension-row", date_applied:"2026-11-07"};
+  assert.equal(previousApplication(row,[own]),undefined);
+  assert.deepEqual(previousApplication(row,[own,{...own,id:"older",session:null,date_applied:"2026-11-04"}]),
+    {applicationId:"older",date:"4 Nov"});
 });

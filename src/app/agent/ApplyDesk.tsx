@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { answersByJob, questions, sendable, stuck, waiting, type DeskJob, type Question } from "@/lib/agent/applyDesk";
+import { answersByJob, questions, onDesk, sendable, stuck, waiting, type DeskJob, type Question } from "@/lib/agent/applyDesk";
 
 const name = (job: DeskJob) => [job.role, job.company].filter(Boolean).join(" · ") || job.job_url;
 const many = (n: number, one: string, more = one + "s") => `${n} ${n === 1 ? one : more}`;
@@ -37,7 +37,16 @@ function AnswerBox({ question, value, onChange }: { question: Question; value: s
   </>;
 }
 
+export function AppliedBefore({job, onAnyway}: {job:DeskJob; onAnyway?: (id:string, applicationId:string) => void}) {
+  const prior = job.appliedBefore;
+  if (!prior) return null;
+  return <p className="ad-note">You applied to {job.company} on {prior.date}{" "}
+    <button type="button" className="ad-quiet" onClick={() => onAnyway?.(job.id, prior.applicationId)}>Apply anyway</button>
+  </p>;
+}
+
 type Props = {
+  onAnyway?: (id:string, applicationId:string) => void;
   jobs: DeskJob[];
   /** Jobs being filled or sent now. */
   working: Record<string, "filling" | "sending">;
@@ -52,22 +61,28 @@ type Props = {
   onSent: (id: string) => void;
 };
 
-export default function ApplyDesk({ jobs, working, disabled, left, onAnswer, onSend, onShow, onAgain, onDrop, onSent }: Props) {
+export default function ApplyDesk({ jobs, onAnyway, working, disabled, left, onAnswer, onSend, onShow, onAgain, onDrop, onSent }: Props) {
   const [values, setValues] = useState<Record<string, string>>({});
   const [off, setOff] = useState<ReadonlySet<string>>(new Set());
   const busy = jobs.filter(job => working[job.id]);
-  const idle = jobs.filter(job => !working[job.id]);
+  const held = jobs.filter(job => !working[job.id] && job.appliedBefore && onDesk(job));
+  const idle = jobs.filter(job => !working[job.id] && !job.appliedBefore);
   const asked = questions(idle);
   const ready = sendable(idle);
   const chosen = ready.filter(job => !off.has(job.id));
   const batch = chosen.slice(0, Math.max(0, left));
-  const mine = stuck(idle);
+  const mine = stuck(idle).filter(job => !job.appliedBefore || job.extension?.status === "check_needed");
   const valueOf = (q: Question) => values[q.id] ?? q.draft ?? "";
   const answered = asked.filter(q => valueOf(q).trim()).length;
-  if (!busy.length && !asked.length && !ready.length && !mine.length) return null;
+  if (!held.length && !busy.length && !asked.length && !ready.length && !mine.length) return null;
 
   return (
     <div className="ad-desk" data-apply-desk>
+      {held.map(job => <section key={job.id} className="ad-part">
+        <strong>{name(job)}</strong>
+        <AppliedBefore job={job} onAnyway={onAnyway} />
+        <button type="button" className="ad-quiet" onClick={() => onDrop(job.id)}>Don’t apply</button>
+      </section>)}
       {!!busy.length && (
         <section className="ad-part" role="status">
           <h2>{Object.values(working).includes("sending") ? "Sending" : "Filling"} {many(busy.length, "form")}</h2>

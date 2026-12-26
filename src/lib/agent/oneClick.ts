@@ -52,9 +52,9 @@ export function formUrl(raw: string) {
   return url.href;
 }
 
-type Candidate = { applicationFlags?: {referralPending:boolean}; job_url: string; status: string; tailored_cv?: { stored: boolean } | null };
+type Candidate = { appliedBefore?: {date:string}; applicationFlags?: {referralPending:boolean}; job_url: string; status: string; tailored_cv?: { stored: boolean } | null };
 export function readyJobs<T extends Candidate>(jobs: T[]) {
-  return jobs.filter((j) => !j.applicationFlags?.referralPending && j.status === "queued" && j.tailored_cv?.stored && boardOf(j.job_url)).slice(0, 10);
+  return jobs.filter((j) => !j.appliedBefore && !j.applicationFlags?.referralPending && j.status === "queued" && j.tailored_cv?.stored && boardOf(j.job_url)).slice(0, 10);
 }
 export function confirmation(url: string, text: string) {
   if (!boardOf(url)) return null;

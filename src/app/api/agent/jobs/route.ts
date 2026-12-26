@@ -22,6 +22,7 @@ const MAX_URLS_PER_REQUEST = 50;
 
 import { readExample, readFeed, selectBatch, type Feed } from "@/lib/agent/feedStore";
 import type { SignedIn } from "@/lib/routeAuth";
+import { previousApplication, recentApplications } from "@/lib/agent/recentApplications";
 import { readOutcomes } from "@/lib/agent/outcomes";
 import { claimRetry, needsCheck, readControls, updateControls } from "@/lib/agent/controls";
 
@@ -320,9 +321,25 @@ export async function GET(request: NextRequest) {
     )).map(({id,company_name,role,notes}) => ({
       id, company_name, role, applicationFlags: readFlags(notes),
     }));
+    const waiting = (jobs ?? []).filter(j => j.company &&
+      ["queued", "needs_review", "needs_human", "dry_run_done"].includes(j.status));
+    const warnings = new Map<string, ReturnType<typeof previousApplication>>();
+    if (waiting.length) {
+      const [history, choices] = await Promise.all([
+        recentApplications(supabase, userId, 90),
+        supabase.from("apply_events").select("job_id,data").eq("user_id", userId).eq("step", "apply_anyway")
+          .in("job_id", waiting.map(j => j.id)).order("ts", {ascending:false}).throwOnError(),
+      ]);
+      for (const job of waiting) {
+        const prior = previousApplication(job, history);
+        if (prior && choices.data.find(e => e.job_id === job.id)?.data?.applicationId !== prior.applicationId)
+          warnings.set(job.id, prior);
+      }
+    }
     const withEvents = (jobs ?? []).map((j) => ({
       applicationFlags: flagsForJob(j, flagged),
       ...j,
+      appliedBefore: warnings.get(j.id),
       extension: j.status === "queued" ? null : results.get(j.id) ?? null,
       last_event: lastEvent.get(j.id as string) ?? null,
       observer: observer.get(j.id as string) ?? null,
@@ -368,6 +385,17 @@ export async function PATCH(req: NextRequest) {
       return NextResponse.json({ ok: true });
     }
     if (!id) return NextResponse.json({ error: "Missing job id" }, { status: 400 });
+    if (action === "apply_anyway") {
+      const {data: job} = await supabase.from("apply_jobs").select("id,company,application_id")
+        .eq("user_id", userId).eq("id", id).in("status", ["queued","needs_review","needs_human","dry_run_done"])
+        .maybeSingle().throwOnError();
+      const prior = job && previousApplication(job, await recentApplications(supabase, userId, 90));
+      if (!prior || prior.applicationId !== body.applicationId)
+        return NextResponse.json({error:"Your applications changed. Refresh the page."}, {status:409});
+      await supabase.from("apply_events").insert({user_id:userId, job_id:id, step:"apply_anyway",
+        message:"You chose to apply again", data:{applicationId:prior.applicationId}}).throwOnError();
+      return NextResponse.json({ok:true});
+    }
     let retryStatus: string | undefined;
     let stale: { claimed_at: string | null; heartbeat_at: string | null } | undefined;
     let patch: Record<string, unknown>;

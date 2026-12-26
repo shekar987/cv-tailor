@@ -17,7 +17,7 @@ import { createClient } from "@/lib/supabase/client";
 import { ATS_LABELS, type Ats } from "@/lib/agent/ats";
 import { workerPresence } from "@/lib/agent/deviceStatus";
 import { formatDate } from "@/lib/formatDate";
-import ApplyDesk from "./ApplyDesk";
+import ApplyDesk, { AppliedBefore } from "./ApplyDesk";
 import JobFeed, { type DailyJobs } from "./JobFeed";
 import { FieldsDrawer, type ObserverData } from "./FieldsDrawer";
 
@@ -49,6 +49,7 @@ type TailoredCv = {
 } | null;
 
 type Job = {
+  appliedBefore?: {applicationId:string; date:string};
   id: string;
   job_url: string;
   company: string | null;
@@ -400,6 +401,8 @@ export default function AgentPage() {
     }
   }
 
+  const applyAnyway = (id:string, applicationId:string) => void patchJob(id, "apply_anyway", {applicationId});
+
   async function patchJob(id: string, action: string, extra: Record<string, unknown> = {}) {
     try {
       const res = await fetch("/api/agent/jobs", {
@@ -553,7 +556,7 @@ export default function AgentPage() {
   // Three forms at a time: quick, and gentle on a slow connection.
   async function applyJobs(batch: Job[], send = false) {
     if (!extId || !extConnected || policy.blocked || applying || !batch.length) return;
-    const list = batch.slice(0, left);
+    const list = batch.filter(job => !job.appliedBefore).slice(0, left);
     setWorking(Object.fromEntries(list.map(row => [row.id, send ? "sending" : "filling"])));
     setError("");
     setNotice("");
@@ -668,6 +671,7 @@ export default function AgentPage() {
         )}
 
         <ApplyDesk
+          onAnyway={applyAnyway}
           jobs={jobs ?? []}
           working={working}
           left={left}
@@ -749,6 +753,7 @@ export default function AgentPage() {
                                 {jobTitle(j)}
                               </a>
                             </div>
+                            <AppliedBefore job={j} onAnyway={applyAnyway} />
                             {j.fit_gate && j.fit_gate.verdict !== "strong" && (
                               <div className="agentFitGate" data-fit-verdict={j.fit_gate.verdict}>
                                 <span className="agentFitBadge">

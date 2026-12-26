@@ -15,6 +15,7 @@ import { boardOf, PROTOCOL, queueState } from "@/lib/agent/oneClick";
 
 import { claimRetry, readControls } from "@/lib/agent/controls";
 
+import { previousApplication, recentApplications } from "@/lib/agent/recentApplications";
 import { trackerDetail } from "@/lib/agent/outcomes";
 
 const reply = NextResponse.json;
@@ -46,6 +47,14 @@ export async function POST(req: NextRequest) {
       .eq("job_id", jobId)
       .order("ts", { ascending: false });
 
+  if (job.company && ["prepare", "claim", "active"].includes(String(action))) {
+    const prior = previousApplication(job, await recentApplications(db, userId, 90));
+    if (prior) {
+      const choice = await events().eq("step", "apply_anyway").limit(1).maybeSingle().throwOnError();
+      if (choice.data?.data?.applicationId !== prior.applicationId)
+        return conflict(`You applied to ${job.company} on ${prior.date}. Choose Apply anyway first.`);
+    }
+  }
   const { data: files } = await events().eq("step", "tailored_cv").limit(1).maybeSingle();
   const cv = files?.data;
   if (!cv?.cvPath || !cv.cvFileName) return conflict("Wait for a tailored CV.");

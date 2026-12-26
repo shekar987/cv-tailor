@@ -4,6 +4,7 @@ import type { Ask } from "../../../extension/src/lib/formReview.ts";
 import { heard, normal, oneEmployer } from "../../../extension/src/lib/questions.ts";
 
 export type DeskJob = {
+  appliedBefore?: {applicationId:string; date:string};
   id: string;
   status: string;
   company: string | null;
@@ -47,7 +48,7 @@ export function waiting(jobs: DeskJob[]) {
 }
 /** Filled, checked and only missing the user's say-so. */
 export function sendable(jobs: DeskJob[]) {
-  return jobs.filter(job => job.status === "dry_run_done" && job.extension?.status === "filled_dry_run" && !!job.extension.review);
+  return jobs.filter(job => !job.appliedBefore && job.status === "dry_run_done" && job.extension?.status === "filled_dry_run" && !!job.extension.review);
 }
 /** Forms with a step only the user can do. */
 export function stuck(jobs: DeskJob[]) {
@@ -57,6 +58,7 @@ export function stuck(jobs: DeskJob[]) {
 
 /** Shown on the desk. A job with no confirmation is also listed below it, for its history and Retry. */
 export const onDesk = (job: DeskJob) =>
+  (!!job.appliedBefore && job.status === "dry_run_done" && !!job.extension?.review) ||
   waiting([job]).length + sendable([job]).length + stuck([job]).length > 0 && job.extension?.status !== "check_needed";
 
 /** One answer per question, sent back to every form that asked it. Unanswered questions are left out. */
