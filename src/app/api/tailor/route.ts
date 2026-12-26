@@ -862,7 +862,7 @@ async function runPipeline(opts: {
       for (const t of again.demoted) if (!claimFix.toolsDemoted.includes(t)) claimFix.toolsDemoted.push(t);
     }
   }
-  if (typeof skillsFinal === "string") skillsFinal = placeSkills(skillsFinal,supportedTerms,style.skills.grouped);
+  if (typeof skillsFinal === "string") skillsFinal = placeSkills(skillsFinal,supportedTerms,style.skills.grouped,cv);
   const sections = { summary, skills: skillsFinal, experience: typeof experienceFinal === "string" ? stripBulletIds(experienceFinal) : experienceFinal, projects: projectsFinal };
   const tailoredText = tailoredSectionsText(sections, style.skills);
   const terms = (analysis && typeof analysis === "object" ? analysis : {}) as Record<string, unknown>;

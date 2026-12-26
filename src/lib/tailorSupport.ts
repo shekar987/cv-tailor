@@ -1,9 +1,10 @@
-import { learningText, namesRequirement, skillKey, type ClaimsRegistry } from "./claims.ts";
+import { isPracticePhrase } from "./formatRules.ts";
+import { sectionsOf, learningText, namesRequirement, skillKey, type ClaimsRegistry } from "./claims.ts";
 import { impliedSkills } from "./defensibleSkills.ts";
 import { BULLET_RE, projectFacts } from "./evidenceMap.ts";
 import { parseMasterExperience } from "./bulletIds.ts";
 import type { RepairSections } from "./claimRepair.ts";
-import { keepToolItems, addToolItem, parseSkillsBlock, toolItems } from "./skillsLines.ts";
+import { groupFor, keepToolItems, addToolItem, parseSkillsBlock, toolItems } from "./skillsLines.ts";
 import { SKILLS_SHAPE } from "./formatStyles/ids.ts";
 
 export function jobTerms(input: unknown): string[] {
@@ -28,13 +29,44 @@ export function supported(cv: string, registry: ClaimsRegistry | null, terms: st
     (namesRequirement(source,t) || inferred.some(i => skillKey(i) === skillKey(t))));
 }
 
-export function placeSkills(text: string, terms: string[], grouped: boolean) {
+const jobLabel = /\b(?:engineer|developer|programmer|architect|analyst|manager|consultant|designer|specialist|officer|lead|intern|scientist)$|^(?:software|full[ -]?stack|front[ -]?end|back[ -]?end|web|application|mobile) (?:engineering|development)$/i;
+const otherTool = /^(?:C[+#]+|F#|\.NET|Microsoft (?:365|Office|Teams|Excel|Word|PowerPoint)|Visual Studio(?: Code)?|VS Code|Office 365|Excel|Word|PowerPoint|Teams|Outlook|SharePoint|Power BI|Tableau|Figma|Jira|Confluence|Slack|Notion|GitHub|GitLab|Bitbucket|Vim|IntelliJ IDEA|n8n|Zapier|Salesforce|SAP|MATLAB|R)$/i;
+
+function addGroupedTerm(text: string, term: string, masterTools: Set<string>) {
+  const block = parseSkillsBlock(text, SKILLS_SHAPE.careerset);
+  const parts = term.split(/\s+(?:and|&)\s+/i).map(p => p.replace(/\s+practices?$/i, ""));
+  const present = [...toolItems(block), ...(block.competencies?.items ?? [])].map(skillKey);
+  if (jobLabel.test(term) || parts.every(p => present.includes(skillKey(p)))) return text;
+
+  const group = groupFor(term, block.shape.groups);
+  if (isPracticePhrase(term) || /\bcommunication$/i.test(term) || parts.length > 1 ||
+      (group === "Other" && !otherTool.test(term) && !masterTools.has(skillKey(term)))) {
+    if (!block.competencies) return ("Functional Competencies: " + term + "\n" + text).trimEnd();
+    const lines = [...block.lines];
+    const {index, prefix, items} = block.competencies;
+    lines[index] = prefix + [...items,term].join(" | ");
+    return lines.join("\n");
+  }
+  const withHeader = block.header ? block : parseSkillsBlock((text.trimEnd()+"\nTechnical Tools:").trimStart(),block.shape);
+  return addToolItem(withHeader, term, group);
+}
+
+
+export function placeSkills(text: string, terms: string[], grouped: boolean, masterCv = "") {
   const shape = grouped ? SKILLS_SHAPE.careerset : SKILLS_SHAPE.ukji;
   let out = text;
   const original = parseSkillsBlock(text,shape);
   if (grouped && toolItems(original).some(i=>/^sql$/i.test(i))) {
     out = keepToolItems(original,new Set(toolItems(original).filter(i=>!/^sql$/i.test(i))));
     terms = ["SQL",...terms.filter(t=>!/^sql$/i.test(t))];
+  }
+  if (grouped) {
+    const tools = sectionsOf(masterCv).skills.filter(l => !/competenc/i.test(l))
+      .flatMap(l => l.replace(/^.*?:/, "").split(/[,|;]/)).map(t => skillKey(t.trim()));
+    const masterTools = new Set(tools);
+    const compound = (term: string) => Number(/\s+(?:and|&)\s+/i.test(term));
+    for (const term of [...terms].sort((a,b) => compound(a) - compound(b))) out = addGroupedTerm(out, term, masterTools);
+    return out;
   }
   if (terms.length && !parseSkillsBlock(out,shape).header) out = (out.trimEnd()+"\nTechnical Tools: ").trimStart();
   for (const t of terms) {

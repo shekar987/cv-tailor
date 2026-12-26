@@ -5,6 +5,27 @@ import { seedClaimsFromCv } from "../src/lib/claims.ts";
 import { buildEvidenceMap } from "../src/lib/evidenceMap.ts";
 import * as support from "../src/lib/tailorSupport.ts";
 
+test("grouped skills keep existing lines, separate capabilities and preserve supported tools", () => {
+  const initial = "Functional Competencies: Automated testing\nTechnical Tools:\nCloud & DevOps: CI/CD\nOther: PaperMill";
+  const roles = ["Full-stack engineer","Developer","Software engineering","Full-stack development"];
+  const skills = ["Functional programming","Technical communication","API design","Automated testing"];
+  const tools = ["Python","Docker","Jest","Figma","Excel","C++","Visual Studio Code"];
+  const all = [...roles,...skills,...tools,"Automated testing and CI/CD practices"];
+  const source = all.join(", ");
+  const out = support.placeSkills(initial, support.supported(source,null,[...all,"UnlistedTool"]),true);
+  for (const role of roles) assert.ok(!out.includes(role));
+  for (const skill of skills) assert.ok(out.split("\n")[0].includes(skill));
+  for (const tool of [...tools,"PaperMill","CI/CD"]) assert.ok(out.includes(tool),tool);
+  assert.doesNotMatch(out,/UnlistedTool|practices/);
+  assert.equal(out.match(/Automated testing/g)?.length,1);
+  assert.match(out,/Other: PaperMill, Figma, Excel, C\+\+, Visual Studio Code/);
+  assert.equal(support.placeSkills(initial,roles,true), initial);
+});
+
+test("flat skills keep the existing keyword behaviour", () => {
+  assert.equal(support.placeSkills("Technical Tools: Git",["Software engineering"],false),"Technical Tools: Git | Software engineering");
+});
+
 const cv = "MSc Computing\nExperience\nAcme Engineer 2024\n- Built a platform with Python.\nProjects\nAtlas\n- Built a dashboard with SQL.\nBeacon\n- Built a parser with Rust.\nCurrently studying: Kubernetes, Docker";
 const registry = seedClaimsFromCv(cv, [{ name: "Kubernetes", level: "learning" }]);
 const ticked = { ...registry, skills: ["Microsoft 365","AI agents"].map(name => ({ name, level: "familiar" as const, confirmed: true })) };
