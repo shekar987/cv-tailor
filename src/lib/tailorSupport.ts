@@ -1,9 +1,15 @@
-import { learningText, namesRequirement, skillKey, type ClaimsRegistry } from "./claims.ts";
+import { splitSentences } from "./speechText.ts";
+import { letterIsComplete } from "./letterReady.ts";
+export { letterIsComplete } from "./letterReady.ts";
+import { buildLetterFromEvidence, roleNames, type LetterFromEvidenceInput } from "./letterFromEvidence.ts";
+import { finishWording, type RetiredClaim } from "./retiredClaims.ts";
+import { isPracticePhrase } from "./formatRules.ts";
+import { sectionsOf, learningText, namesRequirement, skillKey, type ClaimsRegistry } from "./claims.ts";
 import { impliedSkills } from "./defensibleSkills.ts";
 import { BULLET_RE, projectFacts } from "./evidenceMap.ts";
 import { parseMasterExperience } from "./bulletIds.ts";
 import type { RepairSections } from "./claimRepair.ts";
-import { keepToolItems, addToolItem, parseSkillsBlock, toolItems } from "./skillsLines.ts";
+import { groupFor, keepToolItems, addToolItem, parseSkillsBlock, toolItems } from "./skillsLines.ts";
 import { SKILLS_SHAPE } from "./formatStyles/ids.ts";
 
 export function jobTerms(input: unknown): string[] {
@@ -28,13 +34,44 @@ export function supported(cv: string, registry: ClaimsRegistry | null, terms: st
     (namesRequirement(source,t) || inferred.some(i => skillKey(i) === skillKey(t))));
 }
 
-export function placeSkills(text: string, terms: string[], grouped: boolean) {
+const jobLabel = /\b(?:engineer|developer|programmer|architect|analyst|manager|consultant|designer|specialist|officer|lead|intern|scientist)$|^(?:software|full[ -]?stack|front[ -]?end|back[ -]?end|web|application|mobile) (?:engineering|development)$/i;
+const otherTool = /^(?:C[+#]+|F#|\.NET|Microsoft (?:365|Office|Teams|Excel|Word|PowerPoint)|Visual Studio(?: Code)?|VS Code|Office 365|Excel|Word|PowerPoint|Teams|Outlook|SharePoint|Power BI|Tableau|Figma|Jira|Confluence|Slack|Notion|GitHub|GitLab|Bitbucket|Vim|IntelliJ IDEA|n8n|Zapier|Salesforce|SAP|MATLAB|R|(?:Apache )?(?:Kafka|Spark|Airflow)|RabbitMQ)$/i;
+
+function addGroupedTerm(text: string, term: string, masterTools: Set<string>) {
+  const block = parseSkillsBlock(text, SKILLS_SHAPE.careerset);
+  const parts = term.split(/\s+(?:and|&)\s+/i).map(p => p.replace(/\s+practices?$/i, ""));
+  const present = [...toolItems(block), ...(block.competencies?.items ?? [])].map(skillKey);
+  if (jobLabel.test(term) || parts.every(p => present.includes(skillKey(p)))) return text;
+
+  const group = groupFor(term, block.shape.groups);
+  if (isPracticePhrase(term) || /\bcommunication$/i.test(term) || parts.length > 1 ||
+      (group === "Other" && !otherTool.test(term) && !masterTools.has(skillKey(term)))) {
+    if (!block.competencies) return ("Functional Competencies: " + term + "\n" + text).trimEnd();
+    const lines = [...block.lines];
+    const {index, prefix, items} = block.competencies;
+    lines[index] = prefix + [...items,term].join(" | ");
+    return lines.join("\n");
+  }
+  const withHeader = block.header ? block : parseSkillsBlock((text.trimEnd()+"\nTechnical Tools:").trimStart(),block.shape);
+  return addToolItem(withHeader, term, group);
+}
+
+
+export function placeSkills(text: string, terms: string[], grouped: boolean, masterCv = "") {
   const shape = grouped ? SKILLS_SHAPE.careerset : SKILLS_SHAPE.ukji;
   let out = text;
   const original = parseSkillsBlock(text,shape);
   if (grouped && toolItems(original).some(i=>/^sql$/i.test(i))) {
     out = keepToolItems(original,new Set(toolItems(original).filter(i=>!/^sql$/i.test(i))));
     terms = ["SQL",...terms.filter(t=>!/^sql$/i.test(t))];
+  }
+  if (grouped) {
+    const tools = sectionsOf(masterCv).skills.filter(l => !/competenc/i.test(l))
+      .flatMap(l => l.replace(/^.*?:/, "").split(/[,|;]/)).map(t => skillKey(t.trim()));
+    const masterTools = new Set(tools);
+    const compound = (term: string) => Number(/\s+(?:and|&)\s+/i.test(term));
+    for (const term of [...terms].sort((a,b) => compound(a) - compound(b))) out = addGroupedTerm(out, term, masterTools);
+    return out;
   }
   if (terms.length && !parseSkillsBlock(out,shape).header) out = (out.trimEnd()+"\nTechnical Tools: ").trimStart();
   for (const t of terms) {
@@ -63,11 +100,28 @@ export function plainLetterPrompt(prompt: string, projects: string[]) {
 
 export function plainLetter(text: string, known: string[], selected: string[]) {
   const excluded = known.filter(n => n && !selected.some(s => skillKey(s) === skillKey(n)));
-  return text.split(/\r?\n/).filter(line =>
-    !/^\s*(?:Having read the job description|I have read the job description and feel)/i.test(line) &&
-    !excluded.some(n => namesRequirement(line,n)))
-    .map(line=>line.replace(/^\s*\d+[.)]\s+(?:[^:]{1,65}:\s*)?/,""))
-    .join("\n").replace(/\n{3,}/g,"\n\n").trim();
+  return text.split(/\r?\n/).map(line => {
+    const body = line.replace(/^\s*\d+[.)]\s+(?:[^:]{1,65}:\s*)?/,"");
+    return splitSentences(body).filter(sentence =>
+      !/^(?:Having read the job description|I have read the job description and feel)/i.test(sentence) &&
+      !excluded.some(n => namesRequirement(sentence,n))).join(" ");
+  }).join("\n").replace(/\n{3,}/g,"\n\n").trim();
+}
+
+export function recoverLetter(sections: Parameters<typeof finishWording>[0], input: Omit<LetterFromEvidenceInput, "evidence"> & {
+  known: string[]; selected: string[]; rules: readonly RetiredClaim[];
+}) {
+  const draft = finishWording(sections, input.rules);
+  if (letterIsComplete(draft.coverLetter) || !input.roleTitle || !input.companyName) return draft;
+  const evidence = parseMasterExperience(input.cvText).flatMap(role =>
+    role.bullets.map(b => ({id:b.id, bulletText:b.text, roleTitle:roleNames(role.header).title, employer:roleNames(role.header).employer}))
+  ).filter(b => plainLetter(b.bulletText, input.known, input.selected)).slice(0,3);
+  if (!evidence.length) return draft;
+  const built = buildLetterFromEvidence({...input, evidence});
+  if (!built.sentences.some(s => s.kind === "evidence")) return draft;
+  const filtered = plainLetter(built.letter, input.known, input.selected);
+  const retry = finishWording({...sections, coverLetter:filtered}, input.rules);
+  return letterIsComplete(retry.coverLetter) && retry.coverLetter.length > draft.coverLetter.length ? retry : draft;
 }
 
 export const basicGroups = {

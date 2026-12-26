@@ -218,3 +218,8 @@ test("the evidence card prefers three different CV lines over one line repeated"
   assert.match(card([{term:"Go",evidence:null},{term:"Python",evidence:shared},{term:"SQL",evidence:shared}]),
     /Python.*SQL.*Go/);
 });
+
+test("ready status and free retry follow completeness, including saved results", () => {
+  assert.match(tailorSource(), /letterIsComplete\(result.coverLetter\)\s*\?\s*"CV and cover letter ready"\s*:\s*result\.coverLetter\?\.trim\(\)\s*\?\s*"The cover letter needs another go\."\s*:\s*"No cover letter yet"/);
+  assert.match(readFileSync("src/app/app/LetterTools.tsx","utf8"), /!letterIsComplete\(result.coverLetter\)[\s\S]*Write letter free/);
+});

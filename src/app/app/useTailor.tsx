@@ -2011,7 +2011,7 @@ export function useTailor() {
           companyName: realValue(result.analysis?.company_name) || "",
           profileName: displayProfile?.name || "",
           whyCompany: null,
-          rtwStatement: null,
+          rtwStatement: result.rightToWork?.statement ?? null,
           template: "corporate",
         }),
       });

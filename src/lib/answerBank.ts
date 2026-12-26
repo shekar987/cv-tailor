@@ -15,7 +15,7 @@
 //
 import { rightToWorkStatement } from "./rightToWorkText.ts";
 
-export type AnswerKey = "sponsorship" | "sponsorship_future" | "right_to_work" | "visa_details" | "start_date" | "full_time" | "salary_expectation";
+export type AnswerKey = "sponsorship" | "sponsorship_future" | "right_to_work" | "visa_details" | "start_date" | "full_time" | "salary_expectation" | "office_days";
 export type BlockedKind = "consent" | "convictions";
 
 export type AnswerEntry = {
@@ -31,6 +31,7 @@ export type QuestionMatch = { key: AnswerKey | null; blocked: BlockedKind | null
 // The Eligibility fields the bank reads (lib/knockouts Eligibility).
 export type AnswerFacts = {
   salaryExpectation?: string;
+  officeDays?: string;
   rightToWork: { status: "full" | "time_limited" | "needs_sponsorship" | "unknown"; countries?: string[]; permissionEnds?: string | null };
   availability: { status: "now" | "from" | "unknown"; from: string | null };
   canWorkFullTime: "yes" | "no" | "unknown";
@@ -43,6 +44,7 @@ export const ANSWER_LABELS: Record<AnswerKey, string> = {
   visa_details: "Visa / sponsorship details (free text)",
   start_date: "When can you start?",
   salary_expectation: "Salary expectation",
+  office_days: "Office days and commute",
   full_time: "Can you work full time? (Yes / No)",
 };
 
@@ -79,6 +81,7 @@ export function buildAnswerBank(f: AnswerFacts | null | undefined): AnswerEntry[
     { key: "start_date", label: ANSWER_LABELS.start_date, kind: "text", answer: availability },
     { key: "full_time", label: ANSWER_LABELS.full_time, kind: "yes_no", answer: !f || f.canWorkFullTime === "unknown" ? null : yesNo(f.canWorkFullTime === "yes") },
     { key: "salary_expectation", label: ANSWER_LABELS.salary_expectation, kind: "text", answer: f?.salaryExpectation?.trim() || null },
+    { key: "office_days", label: ANSWER_LABELS.office_days, kind: "text", answer: f?.officeDays?.trim() || null },
   ];
   return entries;
 }
@@ -125,6 +128,9 @@ export const QUESTION_BANK: Readonly<Record<string, AnswerKey>> = Object.fromEnt
       ["Expected salary", "salary_expectation"],
       ["Desired salary", "salary_expectation"],
       ["What salary are you looking for?", "salary_expectation"],
+      ["How many days a week can you work from the office?", "office_days"],
+      ["Are you able to commute to our office?", "office_days"],
+      ["Are you comfortable with hybrid working?", "office_days"],
       [ANSWER_LABELS.sponsorship, "sponsorship"],
       [ANSWER_LABELS.sponsorship_future, "sponsorship_future"],
       ["Will you now or in the future require sponsorship?", "sponsorship_future"],
@@ -191,7 +197,7 @@ export function matchQuestion(question: string): QuestionMatch {
   let best: { key: AnswerKey; score: number } | null = null;
   for (const [bankQ, key] of Object.entries(QUESTION_BANK)) {
     // "it" only identifies sponsorship in the exact follow-up question.
-    if (key === "salary_expectation") continue; // Never infer pay from a similar question.
+    if (key === "salary_expectation" || key === "office_days") continue; // Exact questions only for personal text.
     if (bankQ === normaliseQuestion(ANSWER_LABELS.sponsorship_future)) continue;
     const score = similarity(words, contentTokens(bankQ));
     if (score >= FUZZY_MIN && (!best || score > best.score)) best = { key, score };

@@ -1,4 +1,5 @@
 "use client";
+import { letterIsComplete } from "@/lib/letterReady";
 import { Suspense } from "react";
 import FormAnswers from "../FormAnswers";
 import TailorGamePopup from "../TailorGamePopup";
@@ -69,7 +70,7 @@ export default function TailorFlow() {
         {!cvLoading && result && (
           <section hidden={flow.screen !== "ready"} className="tailor-sheet ready" ref={resultsRef}>
             <h1>Your CV is ready</h1>
-            <p className="ready-status">{result.coverLetter ? "CV and cover letter ready" : "No cover letter yet"}</p>
+            <p className="ready-status">{letterIsComplete(result.coverLetter) ? "CV and cover letter ready" : result.coverLetter?.trim() ? "The cover letter needs another go." : "No cover letter yet"}</p>
             <RunWarnings view={view} />
             <Review view={view} />
             <div onBlur={onPreviewBlur} onClick={onPreviewClick} onInput={onPreviewInput}>

@@ -13,7 +13,7 @@ import {
 } from "@/lib/routeAuth";
 import { checkBurstLimit } from "@/lib/apiRateLimit";
 import { parseMasterExperience } from "@/lib/bulletIds";
-import { buildLetterFromEvidence, type EvidenceSource } from "@/lib/letterFromEvidence";
+import { buildLetterFromEvidence, roleNames, type EvidenceSource } from "@/lib/letterFromEvidence";
 
 export const runtime = "nodejs";
 export const maxDuration = 10;
@@ -64,25 +64,16 @@ export async function POST(req: NextRequest) {
   // Parse the CV to find the actual bullet texts for the given IDs
   const roles = parseMasterExperience(cvText);
 
-  // Parse a role header "Title | Employer | Dates" or "Title — Employer\tDates"
-  function parseHeader(header: string): { title: string; employer: string } {
-    const parts = header.split(/\s*\|\s*|\s*[—–]\s+/);
-    if (parts.length >= 2) {
-      return { title: parts[0].trim(), employer: parts[1].trim() };
-    }
-    return { title: header.trim(), employer: "" };
-  }
-
   const bulletMap = new Map<string, { text: string; roleTitle: string; employer: string }>();
   for (const role of roles) {
-    const { title, employer } = parseHeader(role.header);
+    const { title, employer } = roleNames(role.header);
     for (const b of role.bullets) {
       bulletMap.set(b.id, { text: b.text, roleTitle: title, employer });
     }
   }
 
   // Build evidence sources from the requested IDs (top 3 max)
-  const evidence: EvidenceSource[] = evidenceIds
+  const evidence: EvidenceSource[] = (evidenceIds.length ? evidenceIds : Array.from(bulletMap.keys()))
     .slice(0, 3)
     .map((id) => {
       const found = bulletMap.get(id);

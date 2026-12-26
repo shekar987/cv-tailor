@@ -1,9 +1,31 @@
+import { roleNames } from "../src/lib/letterFromEvidence.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { repairInvented } from "../src/lib/claimRepair.ts";
 import { seedClaimsFromCv } from "../src/lib/claims.ts";
 import { buildEvidenceMap } from "../src/lib/evidenceMap.ts";
 import * as support from "../src/lib/tailorSupport.ts";
+
+test("grouped skills keep existing lines, separate capabilities and preserve supported tools", () => {
+  const initial = "Functional Competencies: Automated testing\nTechnical Tools:\nCloud & DevOps: CI/CD\nOther: PaperMill";
+  const roles = ["Full-stack engineer","Developer","Software engineering","Full-stack development"];
+  const skills = ["Functional programming","Technical communication","API design","Automated testing"];
+  const tools = ["Python","Docker","Jest","Figma","Excel","C++","Visual Studio Code"];
+  const all = [...roles,...skills,...tools,"Automated testing and CI/CD practices"];
+  const source = all.join(", ");
+  const out = support.placeSkills(initial, support.supported(source,null,[...all,"UnlistedTool"]),true);
+  for (const role of roles) assert.ok(!out.includes(role));
+  for (const skill of skills) assert.ok(out.split("\n")[0].includes(skill));
+  for (const tool of [...tools,"PaperMill","CI/CD"]) assert.ok(out.includes(tool),tool);
+  assert.doesNotMatch(out,/UnlistedTool|practices/);
+  assert.equal(out.match(/Automated testing/g)?.length,1);
+  assert.match(out,/Other: PaperMill, Figma, Excel, C\+\+, Visual Studio Code/);
+  assert.equal(support.placeSkills(initial,roles,true), initial);
+});
+
+test("flat skills keep the existing keyword behaviour", () => {
+  assert.equal(support.placeSkills("Technical Tools: Git",["Software engineering"],false),"Technical Tools: Git | Software engineering");
+});
 
 const cv = "MSc Computing\nExperience\nAcme Engineer 2024\n- Built a platform with Python.\nProjects\nAtlas\n- Built a dashboard with SQL.\nBeacon\n- Built a parser with Rust.\nCurrently studying: Kubernetes, Docker";
 const registry = seedClaimsFromCv(cv, [{ name: "Kubernetes", level: "learning" }]);
@@ -219,4 +241,53 @@ test("skills-only summary names only the listed skill without a placeholder",()=
 test("an empty CV cannot supply an invented summary or a placeholder",()=>{
   const r = support.anchor("",null,evidenceTerms,[],{...draft,summary:"Used Kubernetes."});
   assert.equal(r.summary,"");
+});
+
+test("one excluded sentence leaves all three letter paragraphs intact", () => {
+  const text = "I worked with Dr. Rose.\n\nI saved 2.5 hours. I built Beacon. I tested Atlas.\n\nI welcome a call.";
+  assert.equal(support.plainLetter(text, ["Atlas","Beacon"], ["Atlas"]), text.replace(" I built Beacon.", ""));
+});
+
+test("letter readiness ignores furniture and accepts old missing letters", () => {
+  const frame = (body: string) => "26 December 2026\nDear team,\n\n"+body+"\n\nYours sincerely,\nJo Example";
+  for (const text of [undefined, "", frame("I used Dr. Ray’s tool for 3.5 hours."), frame("One sentence. Another sentence.")])
+    assert.equal(support.letterIsComplete(text), false);
+  assert.ok(support.letterIsComplete(frame("I write tests. I ship tools. I welcome a call.")));
+});
+
+test("lost paragraphs get one free, grounded alternative with the same wording rules", () => {
+  const input = {cvText: cv, roleTitle:"Developer", companyName:"Lake", profileName:"Jo Example",
+    rtwStatement:"I can work in the UK.", known:["Beacon"], selected:[], rules:[{phrase:"platform",replacement:"service"}]};
+  const stripped = support.plainLetter("I built Beacon.\n\nI tested Beacon.\n\nI released Beacon.", input.known, []);
+  assert.equal(stripped, "");
+  const letter = support.recoverLetter({coverLetter:stripped}, input).coverLetter;
+  assert.ok(support.letterIsComplete(letter));
+  assert.match(letter,/service with Python/);
+  assert.match(letter,/I can work in the UK/);
+  assert.doesNotMatch(letter,/Beacon|platform/);
+  assert.equal(support.recoverLetter({coverLetter:letter}, input).coverLetter, letter);
+  assert.equal(support.recoverLetter({}, {...input, cvText:""}).coverLetter, "");
+});
+
+test("the free letter names an employer once, and only when the CV makes it clear", () => {
+  for (const [header, employer] of [
+    ["Software Developer | Acme Ltd | Jan 2022 - Dec 2023","Acme Ltd"], ["Acme Ltd | Software Developer | 2022 - Present","Acme Ltd"],
+    ["Software Developer — Acme Ltd\tJan 2022 – Dec 2023","Acme Ltd"], ["Software Developer | 2022 - 2023",""], ["Acme Ltd | 2022 - 2023",""],
+  ]) assert.equal(roleNames(header).employer, employer, header);
+  const letter = (header: string) => support.recoverLetter({coverLetter:""}, {
+    cvText:`Work Experience\n${header}\n- Built REST APIs in Python\n- Automated releases with GitHub Actions\n- Mentored three junior developers`,
+    roleTitle:"Full Stack Engineer", companyName:"Lake", profileName:"Jo Example", known:[], selected:[], rules:[],
+  }).coverLetter;
+  const named = letter("Software Developer | Acme Ltd | Jan 2022 - Dec 2023");
+  assert.equal(named.match(/At Acme Ltd, I built/g)?.length, 1);
+  assert.equal(named.match(/Acme Ltd/g)?.length, 1);
+  const unnamed = letter("Software Developer | Jan 2022 - Dec 2023");
+  assert.ok(support.letterIsComplete(unnamed));
+  assert.doesNotMatch(named + unnamed, /At ,|At (?:Jan|20)/);
+});
+
+test("a named tool found only in work bullets stays with the tools", () => {
+  const skills = support.placeSkills("Functional Competencies: API design\nTechnical Tools:\nTesting: Jest", ["Kafka"], true, "");
+  assert.match(skills, /^Other: Kafka$/m);
+  assert.doesNotMatch(skills, /Competencies:.*Kafka/);
 });
