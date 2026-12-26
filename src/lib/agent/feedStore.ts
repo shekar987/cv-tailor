@@ -1,3 +1,4 @@
+import { recentApplications } from "./recentApplications.ts";
 import type { RouteSupabase } from "../routeAuth";
 import { normaliseJobUrl } from "./ats.ts";
 import { employers } from "./employers.ts";
@@ -70,16 +71,14 @@ export async function readFeed(db: RouteSupabase, userId: string, limit: number,
     let rows = (await page(0)).data as Omit<Posting,"description">[];
     if (!rows.length) return hidden;
     if (limit <= 0) return {apply, skipped, message: "You’ve used today’s free application allowance."};
-    const [settings, apps, master, profile] = await Promise.all([
+    const [settings, past, master, profile] = await Promise.all([
       db.from("user_settings").select("eligibility,variants,preferences").eq("user_id",userId).maybeSingle().throwOnError(),
-      db.from("applications").select("company_name,date_applied").eq("user_id",userId)
-        .gte("date_applied",new Date(now - 91 * 86400000).toISOString().slice(0,10)).throwOnError(),
+      recentApplications(db,userId,91,now),
       db.from("master_cvs").select("text").eq("user_id",userId).maybeSingle().throwOnError(),
       db.from("cv_profiles").select("data").eq("user_id",userId).maybeSingle().throwOnError(),
     ]);
     if (!master.data?.text?.trim()) return {apply, skipped, message: "We need your CV to match jobs to your skills."};
     const targets = savedRoles(settings.data?.variants, profile.data?.data?.tagline, settings.data?.preferences?.targetRoles);
-    const past = apps.data.map(a => ({ company: a.company_name, date_applied: a.date_applied }));
     const decide = feedVerdict(master.data.text, targets, settings.data?.eligibility, past, now);
     const seen = new Set<string>();
     const screened: {job: Posting; check: ReturnType<typeof decide.screen>}[] = [];

@@ -10,17 +10,24 @@ function literal(value: string) {
 // Keep phone separators on a single line so adjacent dates and counts stay separate.
 const ukPhone = /(\b(?:\d{1,2}[-.]\d{1,2}[-.]\d{4}|\d{4}[-.]\d{1,2}[-.]\d{1,2})\b)|(?<![\d.])(?:\(?(?:\+?44|0044)\)?(?:[ \t\u00a0\u202f().-]*0)?|\(?0)(?:[ \t\u00a0\u202f().-]*\d){9,10}(?!\d)/g;
 const postcode = /\b(?:GIR\s*0AA|[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2})\b/gi;
-const street = /\b(?:(?:flat|unit|apartment|apt)\s*[\w-]+,?\s*)?\d+[a-z]?(?:-\d+)?[ \t]+(?:[\p{L}'’.-]+[ \t]+){1,6}(?:road|rd|street|st|lane|ln|avenue|ave|way|close|drive|dr|crescent|court|square|place|terrace|gardens|grove|park|boulevard|mews|row|walk|hill)\b\.?(?:,[ \t]*[\p{L}'’-]+(?:[ \t]+[\p{L}'’-]+){0,2}(?=,?[ \t]*(?:[A-Z]{1,2}\d|$|[|•]))){0,2}/gimu;
+// Street names are capitalised. "3 juniors and helped drive" is a CV line, not an address.
+const street = /\b(?:(?:[Ff]lat|[Uu]nit|[Aa]partment|[Aa]pt)\s*[\w-]+,?\s*)?\d+[a-z]?(?:-\d+)?[ \t]+(?:\p{Lu}[\p{L}'’.-]*[ \t]+){1,4}(?:Road|Rd|Street|St|Lane|Ln|Avenue|Ave|Way|Close|Drive|Dr|Crescent|Court|Square|Place|Terrace|Gardens|Grove|Park|Boulevard|Mews|Row|Walk|Hill)\b\.?(?:,[ \t]*[\p{L}'’-]+(?:[ \t]+[\p{L}'’-]+){0,2}(?=,?[ \t]*(?:[A-Z]{1,2}\d|$|[|•]))){0,2}/gmu;
 
 function clean(text: string, contact: Contact | null) {
+  const names = [contact?.name, contact?.printedName].flatMap(name => name?.trim() || []);
+  const parts = names.flatMap(name => name.split(/\s+/)).filter(part => part.length > 2);
+  const personal = (site: string) => /\.(?:dev|me|site|xyz|info|design|online|portfolio)(?:\/|$)/i.test(site) ||
+    parts.some(part => site.toLowerCase().includes(part.toLowerCase()));
   let out = text
     .replace(/\b(?:postal |home )?address\s*:[^\n|•;]*/gi, "")
     .replace(/(?:mailto:)?[^\s<>()|,;]+@[^\s<>|,;]+/gi, "")
     .replace(/(?:https?:\/\/|www\.|(?:[\w-]+\.)*(?:linkedin\.com|github\.com|gitlab\.com|bitbucket\.org)\b)[^\s<>|]*/gi, "")
-    .replace(/\b(?:[\w-]+\.)+(?:com|org|net|io|dev|me|app|uk|co|ai|tech|site|xyz|info|design|online|cloud|pro|portfolio)\b(?:\/[^\s<>|]*)?/gi, "");
+    // Keep products and employers such as ASP.NET, Socket.io and Booking.com.
+    .replace(/\b(?:[\w-]+\.)+[a-z]{2,}\b(?:\/[^\s<>|]*)?/gi, site => personal(site) ? "" : site);
   for (const key of ["postalAddress","address","location","email","website","linkedin","github"] as const) {
     const value = contact?.[key]?.trim();
-    if (value) out = out.replace(new RegExp("(?<![\\p{L}\\d])"+literal(value)+"(?![\\p{L}\\d])","giu"), "");
+    // A town alone is not an address, and the job needs it.
+    if (value && (key !== "location" || /\d|,(?!\s*(?:UK|United Kingdom|England|Scotland|Wales|Northern Ireland)\s*$)/i.test(value))) out = out.replace(new RegExp("(?<![\\p{L}\\d])"+literal(value)+"(?![\\p{L}\\d])","giu"), "");
   }
   out = out.replace(ukPhone, (_, date) => date ?? "");
   const digits = contact?.phone?.replace(/\D/g,"").replace(/^(?:0044|44|0)0?(?=\d{10}$)/, "");
@@ -29,9 +36,11 @@ function clean(text: string, contact: Contact | null) {
     out = out.replace(new RegExp("(?<!\\d)\\(?\\+?"+phone+"(?!\\d)","g"), "");
   }
   out = out.replace(street,"").replace(postcode,"");
-  for (const name of [contact?.name, contact?.printedName]) {
-    if (name?.trim()) out = out.replace(new RegExp("(?<![\\p{L}\\d])"+literal(name)+"(?![\\p{L}\\d])","giu"), "the candidate");
+  for (const name of names) {
+    out = out.replace(new RegExp("(?<![\\p{L}\\d])"+literal(name)+"(?![\\p{L}\\d])","giu"), "the candidate");
   }
+  // A letter is often signed with one name.
+  for (const part of parts) out = out.replace(new RegExp("^[ \\t]*"+literal(part)+"[,.]?[ \\t]*$","gimu"), "the candidate");
   return out.replace(/^[ \t|·•,]+$|[ \t]+$/gm,"").replace(/\n{3,}/g,"\n\n").trim();
 }
 

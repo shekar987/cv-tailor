@@ -777,3 +777,45 @@ test("review reads the current document edits at click time and uses no network"
   assert.equal(copied,"");
   assert.equal(network.mock.callCount(),0);
 });
+
+test("review keeps CV lines that only look like contacts, the job's town, and hides a first-name sign-off",async()=>{
+  const {reviewPack}=await import("../src/lib/reviewPack.ts");
+  const lines=["Mentored 3 juniors and helped drive adoption of CI","Wrote 500 records per row and cut 2 steps on the way",
+    "Built 4 services with ASP.NET, Socket.io and Node.js","2 years at Booking.com"];
+  for (const location of ["London","London, UK"]) {
+    const pack=reviewPack("Engineer in London, UK",lines.join("\n")+"\navastone.com","I am in London.\nThanks,\nAva",
+      {name:"Ava Stone",location})!;
+    for (const line of [...lines,"Engineer in London, UK","I am in London."]) assert.ok(pack.includes(line),line);
+    assert.doesNotMatch(pack,/\bAva\b|avastone/);
+  }
+});
+
+test("an application past the first 1,000 recent rows still hides its employer from the feed",async()=>{
+  const {readFeed}=await import("../src/lib/agent/feedStore.ts");
+  const {recentApplications}=await import("../src/lib/agent/recentApplications.ts");
+  const today=new Date().toISOString().slice(0,10);
+  const history=Array.from({length:2300},(_,i)=>({company_name:"Shop "+i,date_applied:today}));
+  history[1700].company_name="Oak";
+  const jobs=["Oak","Elm"].map((company,i)=>({...advert(title),company,external_id:String(i),
+    url:"https://jobs.example/"+i,refreshed_at:new Date().toISOString()}));
+  let offline=false;
+  const db={from(table:string){
+    let from=0,to=999;
+    return {
+      select(){return this;},eq(){return this;},gte(){return this;},in(){return this;},order(){return this;},maybeSingle(){return this;},
+      range(a:number,b:number){from=a;to=Math.min(b,a+999);return this;},
+      throwOnError(){
+        if(table==="applications"){
+          if(offline)throw Error("offline");
+          return {data:history.slice(from,to+1)};
+        }
+        if(table==="public_job_feed")return {data:jobs.slice(from,to+1)};
+        return {data:table==="master_cvs"?{text:software}:table==="apply_jobs"?[]:null};
+      },
+    };
+  }};
+  assert.equal((await recentApplications(db as never,"demo",91)).length,2300);
+  assert.deepEqual((await readFeed(db as never,"demo",10)).apply.map(j=>j.company),["Elm"]);
+  offline=true;
+  await assert.rejects(readFeed(db as never,"demo",10),/offline/);
+});

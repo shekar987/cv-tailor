@@ -17,6 +17,7 @@ import { normalizeFormatStyle } from "@/lib/formatStyles/ids";
 import { isImportFetchHost } from "@/lib/importJob/parse";
 import { readJobFromAnyUrl, type PageFetcher } from "@/lib/importJob/readJob";
 import type { JobFetcher } from "@/lib/importJob/fetchJob";
+import { recentApplications } from "./recentApplications.ts";
 import type { Posting } from "./feed";
 import { payFloor, runFitGate } from "@/lib/fitGate";
 import { normalizeEligibility } from "@/lib/knockouts";
@@ -48,7 +49,6 @@ export type QueueJob = {
   role?: string | null;
 };
 
-const NINETY_DAYS_MS = 90 * 24 * 60 * 60 * 1000;
 const READ_LIMIT = { limit: 100, windowSeconds: 3600 };
 
 const boardFetcher: JobFetcher = async (url, { maxBytes }) => {
@@ -117,11 +117,11 @@ function nameFrom(profileName: string, masterCv: string): string {
 
 async function loadContext(supabase: Supabase, userId: string, freeOnly = false): Promise<TailorContext> {
   const admin = !freeOnly && await sessionIsAdmin(supabase);
-  const [cvRes, profileRes, settingsRes, appsRes, profRes, ownKey] = await Promise.all([
+  const [cvRes, profileRes, settingsRes, existingApps, profRes, ownKey] = await Promise.all([
     supabase.from("master_cvs").select("text").eq("user_id", userId).maybeSingle(),
     supabase.from("cv_profiles").select("data").eq("user_id", userId).maybeSingle(),
     supabase.from("user_settings").select("eligibility, claims, preferences").eq("user_id", userId).maybeSingle(),
-    supabase.from("applications").select("company_name, date_applied").eq("user_id", userId).limit(500),
+    recentApplications(supabase, userId, 90),
     supabase.from("profiles").select("tailor_count, tailor_count_reset_at, claude_tailors_used, is_unlimited").eq("id", userId).maybeSingle(),
     admin
       ? loadOwnOpenRouterKey(supabase, userId)
@@ -133,14 +133,6 @@ async function loadContext(supabase: Supabase, userId: string, freeOnly = false)
   const settings = (settingsRes.data ?? {}) as { eligibility?: unknown; claims?: unknown; preferences?: unknown };
   const preferences = normalizePreferences(settings.preferences);
   const claims = normalizeClaims(settings.claims);
-  const since = Date.now() - NINETY_DAYS_MS;
-  const existingApps = (appsRes.data ?? [])
-    .map((row) => ({
-      company: typeof row.company_name === "string" ? row.company_name : "",
-      date_applied: typeof row.date_applied === "string" ? row.date_applied : "",
-    }))
-    .filter((row) => row.company && row.date_applied && new Date(row.date_applied).getTime() >= since);
-
   const { budget, resetAt } = budgetFromProfile(profRes.data, admin && !!ownKey.key);
   const projects: Project[] = (profile?.projects ?? []).map((project) => ({
     name: project.name,
