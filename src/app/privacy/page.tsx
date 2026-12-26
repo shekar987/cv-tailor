@@ -13,7 +13,7 @@ export const metadata: Metadata = {
 // this page in the same commit.
 export default function PrivacyPage() {
   return (
-    <LegalShell title="Privacy notice" updated="25 December 2026">
+    <LegalShell title="Privacy notice" updated="26 December 2026">
       <h2>Who runs Jobhuntz</h2>
       <p>
         Jobhuntz is built and run by Soma Shekar Keesari. It tailors your CV and cover letter to a job description, checks
@@ -76,6 +76,16 @@ export default function PrivacyPage() {
           timeline records whether that CV passed the same honesty checks as a CV you tailor by hand, and the lines that need your check
           when it did not. Those files are removed when you delete the job or your account. If the day's free tailors are already used,
           the job waits until the next day and no file is stored yet.
+        </li>
+        <li id="extension">
+          <strong>The Jobhuntz Chrome extension.</strong> It works only on jobhuntz.app and four job sites (Greenhouse, Lever, Ashby and
+          Workable), and opens a form only when you ask us to apply. It fills the form with your profile, your saved answers and that
+          job&apos;s CV and letter. The employer&apos;s site may save what is typed or uploaded before you send, under its own privacy terms. We store
+          the form&apos;s questions and the answers filled in, so you can check them, the answers you ask us to remember, when you pressed
+          Send with any notices you accepted, and the confirmation the employer showed. For equality questions we store only that you
+          answered, never your answer, unless you type it on Jobhuntz for that job, when it is kept with that job until you delete it.
+          Chrome keeps a one-day connection key on your computer; Disconnect removes it. Drafting help runs on your own device. We never
+          sell this data or use it for advertising.
         </li>
         <li>
           <strong>Your plan.</strong> The interviews, assessments and deadlines you add (dates, times, meeting links, contact names and
