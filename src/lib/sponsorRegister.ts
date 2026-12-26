@@ -10,6 +10,11 @@ let register: { date: string; names: Set<string> } | undefined;
 // Lazy, once per server process. A missing file must never block a fit check.
 export function sponsorNote(company: string, status: Eligibility["rightToWork"]["status"]) {
   if (status !== "needs_sponsorship" && status !== "time_limited") return null;
+  return registerNote(company);
+}
+
+// Also used to filter the public jobs list regardless of the viewer’s visa status.
+export function registerNote(company: string) {
   const keys: string[] = sponsorNames(company);
   if (!keys.length) return null;
   try {

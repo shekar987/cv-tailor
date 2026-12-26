@@ -12,7 +12,7 @@ export function controls(prefs: Record<string, unknown> = {}) {
 
 export function capacity(policy: ReturnType<typeof controls>, sent: number, pending: number) {
   return {
-    ...policy, sent,
+    ...policy, sent, pending,
     blocked: policy.paused || sent + pending >= policy.cap,
     active: !policy.paused && pending > 0 && sent + pending <= policy.cap,
   };

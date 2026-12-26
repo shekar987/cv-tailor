@@ -1,5 +1,7 @@
 "use client";
 
+import { TodayMatches } from "../jobs/JobResults";
+import type { BoardPage } from "@/lib/agent/jobsBoard";
 import { useApplyReturn } from "@/components/ApplyReturn";
 import { postApplied } from "@/lib/applyReturn";
 import ApplicationLabels from "@/components/ApplicationLabels";
@@ -140,6 +142,7 @@ export default function TodayBoard({ jobs, hasCv: initialCv = null }: Props) {
   type Sent = { id: string; company_name: string; role: string; replied?: boolean; due: boolean; followup_date: string | null };
   const [invites, setInvites] = useState<ReturnType<typeof unreadAssessments>>([]);
   const [recent, setRecent] = useState<Sent[]>([]);
+  const [suggestions, setSuggestions] = useState<BoardPage | null>(null);
   const [view, setView] = useState<TodayView>(seeded);
   const [phase, setPhase] = useState<"loading" | "ready" | "empty" | "error">(
     jobs ? (queuedCount(seeded) === 0 ? "empty" : "ready") : "loading",
@@ -178,6 +181,13 @@ export default function TodayBoard({ jobs, hasCv: initialCv = null }: Props) {
         setRecent((data.outcomes?.recent ?? []).filter(item => !flagged.some(row => row.id === item.id && row.applicationFlags.referralPending)));
         const grouped = groupToday(data.jobs.filter(job => job?.status !== "submitted"));
         setView(grouped);
+        if (!queuedCount(grouped) && data.hasCv !== false) {
+          fetch("/api/jobs?today=1", {cache:"no-store"}).then(async response => {
+            if (!response.ok) return;
+            const page:BoardPage = await response.json();
+            if (!cancel && page.total) setSuggestions(page);
+          }).catch(() => { /* Keep the ordinary empty state if the feed is unavailable. */ });
+        }
         setPhase(queuedCount(grouped) === 0 ? "empty" : "ready");
       } catch {
         if (!cancel) setPhase("error");
@@ -258,6 +268,7 @@ export default function TodayBoard({ jobs, hasCv: initialCv = null }: Props) {
 
       <main className="td-main">
         {applicationReturn.prompt}
+        {phase === "empty" && suggestions && <TodayMatches page={suggestions} />}
         {invites.map(invite => <p key={invite.id} style={{ overflowWrap: "anywhere" }}>
           <a href="/applications">{invite.company} · Assessment invite unread for over 48 hours.</a>
         </p>)}
@@ -285,7 +296,7 @@ export default function TodayBoard({ jobs, hasCv: initialCv = null }: Props) {
             ))}
           </section>
         )}
-        {phase === "empty" && !recent.length && !marked.length ? (
+        {phase === "empty" && !suggestions && !recent.length && !marked.length ? (
           <div className="td-empty">
             <p className="td-date jh-meta">{todayDateLine()}</p>
             <h1 className="td-h1">{hasCv === false ? "Start with your CV" : "Check your first job"}</h1>

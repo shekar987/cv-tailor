@@ -12,11 +12,11 @@ const src = readFileSync(
 );
 
 describe("AppHeader nav (JH-29)", () => {
-  it("NAV_PRIMARY has exactly Today, Tailor, Applications in that order", () => {
+  it("NAV_PRIMARY has exactly Today, Jobs, Tailor, Applications in that order", () => {
     const m = /const NAV_PRIMARY\s*=\s*\[([\s\S]*?)\];/.exec(src);
     assert.ok(m, "NAV_PRIMARY not found in source");
     const labels = [...m[1].matchAll(/label:\s*["']([^"']+)["']/g)].map((x) => x[1]);
-    assert.deepEqual(labels, ["Today", "Tailor", "Applications"]);
+    assert.deepEqual(labels, ["Today", "Jobs", "Tailor", "Applications"]);
   });
 
   it("NAV_MORE has Interviews, To do, Schedule, Auto-apply", () => {
@@ -54,7 +54,7 @@ it("Today uses the same menu and keeps existing signed-in addresses", () => {
   const today = readFileSync(new URL("../src/app/today/TodayBoard.tsx",import.meta.url),"utf8");
   assert.match(today, /<AppHeader/);
   assert.match(today, /href="\/agent"/);
-  for (const route of ["/today","/app","/applications","/interviews","/customize","/settings","/app/actions","/app/next","/agent"]) {
+  for (const route of ["/today","/jobs","/app","/applications","/interviews","/customize","/settings","/app/actions","/app/next","/agent"]) {
     assert.ok(src.includes('href: "' + route + '"'));
     assert.ok(existsSync(new URL("../src/app" + route + "/page.tsx",import.meta.url)),route);
   }

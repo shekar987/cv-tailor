@@ -529,3 +529,147 @@ test("example reads one description for the CV field, falls back to a junior UK 
   assert.equal(await readExample(db as never,"demo"),null);
   assert.equal(await readExample({from(){throw Error("offline")}} as never,"demo"),null);
 });
+
+test("a missing language or framework in the title prevents Apply and explains why",async()=>{
+  const {feedVerdict}=await import("../src/lib/agent/feedMatch.ts");
+  const rate=feedVerdict(software,[],{},[],Date.now());
+  for(const name of ["Go","Ruby","C++","Rust","Django"]) {
+    const result=rate(advert("Software Engineer - "+name));
+    assert.equal(result.verdict,"Skip");
+    assert.ok(result.reason.includes(name), result.reason);
+  }
+  assert.equal(rate(advert("Software Engineer - React")).verdict,"Apply");
+});
+
+function jobsFixture(){
+  const rows=Array.from({length:65},(_,i)=>({...advert(i<40?title:"Software Engineer - Rust"),
+    company:"River "+i, external_id:String(i), url:"https://jobs.lever.co/demo/"+i,
+    location:i===1?"Leeds":"Bristol", refreshed_at:new Date().toISOString()}));
+  const queries:string[]=[];
+  const settings={eligibility:{rightToWork:{status:"needs_sponsorship"},clearance:{held:"none"}},preferences:{agentDailySubmitCap:10}};
+  const queue=[{user_id:"other",job_url_norm:rows[0].url}];
+  const db={from(table:string){
+    let values:any[]=table==="public_job_feed"?rows:table==="apply_jobs"?queue:[];
+    let single=false;
+    return {
+      select(fields:string){if(table==="public_job_feed")queries.push(fields);return this;},
+      eq(key:string,v:string){values=values.filter(row=>row[key]===v);return this;},
+      gte(key:string,v:string){values=values.filter(row=>row[key]>=v);return this;},
+      in(key:string,v:string[]){values=values.filter(row=>v.includes(row[key]));return this;},
+      or(){return this;},order(){return this;},range(a:number,b:number){values=values.slice(a,b+1);return this;},
+      maybeSingle(){single=true;return this;},
+      get data(){return values;},
+      insert(records:Record<string,unknown>[]){values=records;return this;},
+      throwOnError(){return {count:values.length,data:single?(table==="user_settings"?settings:table==="master_cvs"?{text:software}:{}):values};}
+    };
+  }};
+  return {db:db as never,rows,queries,queue,settings};
+}
+
+test("For you returns every match and 20 stretches, All uses light columns, server filters and pages",async()=>{
+  const {readJobs}=await import("../src/lib/agent/jobsBoard.ts");
+  const {db,queries}=jobsFixture();
+  const read=(q:string)=>readJobs(db,"me",new URLSearchParams(q),company=>company==="River 1"?"On the UK sponsor register (checked today)":null);
+  const all=await read("tab=all");
+  assert.equal(all.total,65);
+  assert.equal(all.rows.length,30);
+  assert.equal((await read("tab=all&offset=60")).rows.length,5);
+  assert.equal((await read("tab=all&q=river&place=leeds&level=junior&sponsor=1")).total,1);
+  assert.equal((await read("tab=all&q=rust")).total,25);
+  assert.equal((await read("tab=all&level=intern")).total,0);
+  assert.ok(queries.every(q=>!q.includes("description")&&!q.includes("*")));
+  const mine=await read("");
+  assert.equal(mine.total,40);
+  assert.equal(mine.rows.length,60);
+  assert.ok(mine.rows.slice(40).every(r=>r.stamp==="Stretch"&&r.reason.includes("Rust")));
+  assert.ok(!JSON.stringify(mine).includes("description"));
+  assert.equal((await read("place=Leeds")).total,1);
+});
+
+test("board validation honours daily and batch limits, fresh membership, hard gates and queue ownership",async()=>{
+  const {validateBoard}=await import("../src/lib/agent/jobsBoard.ts");
+  const {db,rows,queue}=jobsFixture();
+  const check=(urls:string[],left=10)=>validateBoard(db,"me",urls,left);
+  const urls=rows.map(row=>row.url);
+  for(const list of [[],urls.slice(0,11),[urls[0],urls[0]]]) assert.ok((await check(list)).error);
+  assert.ok((await check(urls.slice(0,3),2)).error);
+  assert.equal((await check(urls.slice(0,10))).jobs?.length,10);
+  assert.equal((await check([urls[41]])).jobs?.length,1);
+  rows[1].refreshed_at=new Date(Date.now()-37*3600000).toISOString();
+  rows[2].description+=" We cannot provide visa sponsorship.";
+  rows[3].description+=" Current SC clearance is required.";
+  queue.push({user_id:"me",job_url_norm:urls[4]});
+  const bad=[...urls.slice(1,5),"https://jobs.lever.co/demo/unknown"];
+  const result=await check(bad);
+  assert.deepEqual(result.rejected?.map(x=>x.url),bad);
+  assert.ok(result.error);
+  assert.equal(queue[0].user_id,"other");
+});
+
+test("Jobs starts with five labelled choices, keeps stretches optional and pages All without stamps",async()=>{
+  const {readJobs}=await import("../src/lib/agent/jobsBoard.ts");
+  const {JobResults,TodayMatches}=await import("../src/app/jobs/JobResults.tsx");
+  const page=await readJobs(jobsFixture().db,"me",new URLSearchParams(),()=>null);
+  const html=renderToStaticMarkup(createElement(JobResults,{page,remaining:10,all:false}));
+  assert.equal(html.match(/checked=""/g)?.length,5);
+  assert.match(html,/Apply to 5 jobs/);
+  assert.match(html,/Worth a stretch/);
+  assert.match(html,/aria-label="Select Graduate Software Engineer at River 0"/);
+  const today=renderToStaticMarkup(createElement(TodayMatches,{page}));
+  assert.match(today,/40 jobs you can win today/);
+  assert.match(today,/href="\/jobs">See and apply/);
+  assert.equal(today.match(/jobs.lever.co/g)?.length,3);
+  const all=await readJobs(jobsFixture().db,"me",new URLSearchParams("tab=all"),()=>null);
+  const list=renderToStaticMarkup(createElement(JobResults,{page:all,remaining:2,all:true}));
+  assert.match(list,/Show more/);
+  assert.doesNotMatch(list,/td-stamp|checked=""/);
+});
+
+test("board POST uses the signed-in user's cap, accepts the selected stretch and never sets submit mode", async t=>{
+  const {db,rows,queue,settings}=jobsFixture();
+  settings.preferences.agentDailySubmitCap=1;
+  rows[0].description+=" This is a fixed-term contract for 12 months.";
+  let called=0;
+  const mockLib=(path:string,namedExports:Record<string,unknown>)=>t.mock.module(
+    new URL("../src/lib/"+path+".ts",import.meta.url).href,{namedExports});
+  mockLib("routeAuth",{
+    signedIn:async()=>({supabase:db,userId:"me"}),readJsonBody:(r:Request)=>r.json(),
+    unauthorized:()=>new Response(null,{status:401}),invalidBody:()=>new Response(null,{status:400}),
+  });
+  mockLib("apiRateLimit",{checkBurstLimit:async()=>({ok:true})});
+  mockLib("agent/queueTailor",{
+    confirmHeldJob(){},releaseExpiredCvWaits(){},
+    tailorNewJobs:async (_db:unknown,user:string,jobs:{user_id:string;mode:string}[],feed:{url:string}[],accepted:boolean)=>{
+      called++;
+      assert.equal(user,"me");
+      assert.equal(jobs[0].user_id,"me");
+      assert.equal(jobs[0].mode,"dry_run");
+      assert.equal(feed[0].url,rows[0].url);
+      assert.equal(accepted,true);
+    },
+  });
+  const {POST}=await import("../src/app/api/agent/jobs/route.ts");
+  const {NextRequest}=await import("next/server");
+  const send=(urls:string[])=>POST(new NextRequest("https://example.test/api/agent/jobs",{
+    method:"POST",body:JSON.stringify({board:true,urls,userId:"other",mode:"submit"}),
+  }));
+  assert.equal((await send([rows[0].url,rows[1].url])).status,400);
+  assert.equal((await send(["https://jobs.lever.co/demo/expired"])).status,409);
+  assert.equal(called,0);
+  const result=await send([rows[0].url]);
+  assert.equal(result.status,200);
+  assert.equal((await result.json()).queuedCount,1);
+  assert.equal(called,1);
+  assert.deepEqual(queue,[{user_id:"other",job_url_norm:rows[0].url}]);
+});
+
+test("Today receives only three ranked previews with the full count, even when sends are used up",async()=>{
+  const {readJobs,slotsLeft}=await import("../src/lib/agent/jobsBoard.ts");
+  const {db,queue,settings}=jobsFixture();
+  settings.preferences.agentDailySubmitCap=1;
+  queue.push({...{status:"queued",created_at:new Date().toISOString()},user_id:"me",job_url_norm:"https://jobs.lever.co/demo/other"});
+  assert.equal(await slotsLeft(db,"me"),0);
+  const today=await readJobs(db,"me",new URLSearchParams("today=1"),()=>null);
+  assert.equal(today.total,40);
+  assert.equal(today.rows.length,3);
+});

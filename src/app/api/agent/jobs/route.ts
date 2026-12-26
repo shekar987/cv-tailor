@@ -12,26 +12,22 @@ import { detectAts, normaliseJobUrl, isLinkedIn } from "@/lib/agent/ats";
 import { LINKEDIN_BLOCKED, LINKEDIN_BLOCKED_MESSAGE } from "@/lib/agent/guardrails";
 import { runFitGate } from "@/lib/fitGate";
 import { holdKind } from "@/lib/agent/perJobCv";
-import { freeFeedSlots, confirmHeldJob, releaseExpiredCvWaits, tailorNewJobs, type QueueJob } from "@/lib/agent/queueTailor";
+import { slotsLeft, validateBoard } from "@/lib/agent/jobsBoard";
+import { confirmHeldJob, releaseExpiredCvWaits, tailorNewJobs, type QueueJob } from "@/lib/agent/queueTailor";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
 
 const MAX_URLS_PER_REQUEST = 50;
 
-import { readExample, readFeed, feedSlots, selectBatch, type Feed } from "@/lib/agent/feedStore";
+import { readExample, readFeed, selectBatch, type Feed } from "@/lib/agent/feedStore";
 import type { SignedIn } from "@/lib/routeAuth";
 import { readOutcomes } from "@/lib/agent/outcomes";
 import { claimRetry, needsCheck, readControls, updateControls } from "@/lib/agent/controls";
 
 async function dailyFeed({ supabase, userId }: SignedIn): Promise<Feed> {
-  const policy = await readControls(supabase, userId);
-  if (policy.blocked) return {apply: [], skipped: []};
-  const { count } = await supabase.from("apply_events").select("id", { count: "exact", head: true })
-    .eq("user_id", userId).eq("step", "extension_start")
-    .gte("ts", new Date().toISOString().slice(0,10) + "T00:00:00Z").throwOnError();
-  const freeCVs = await freeFeedSlots(supabase, userId);
-  return readFeed(supabase, userId, feedSlots(policy.cap - policy.sent, count ?? 10, freeCVs));
+  const remaining = await slotsLeft(supabase, userId);
+  return remaining ? readFeed(supabase, userId, remaining) : {apply: [], skipped: []};
 }
 
 type QueueMode = "dry_run" | "submit";
@@ -60,20 +56,23 @@ export async function POST(req: NextRequest) {
     const body = await readJsonBody(req);
     if (!body) return invalidBody();
 
-    const mode: QueueMode = body.feed !== true && body.mode === "submit" ? "submit" : "dry_run";
+    const board = body.board === true;
+    const mode: QueueMode = !board && body.feed !== true && body.mode === "submit" ? "submit" : "dry_run";
     const lines = splitUrls(body.urls).map((l) => l.trim()).filter(Boolean);
     if (lines.length === 0) {
       return NextResponse.json({ error: "Paste at least one job link." }, { status: 400 });
     }
-    if (lines.length > MAX_URLS_PER_REQUEST) {
+    if (!board && lines.length > MAX_URLS_PER_REQUEST) {
       return NextResponse.json(
         { error: `Too many links at once — paste up to ${MAX_URLS_PER_REQUEST}.` },
         { status: 400 }
       );
     }
 
-    const batch = body.feed === true ? selectBatch((await dailyFeed(caller)).apply, lines) : null;
-    if (body.feed === true && !batch)
+    const checked = board ? await validateBoard(supabase, userId, body.urls, await slotsLeft(supabase, userId)) : null;
+    if (checked?.error) return NextResponse.json(checked, { status: checked.rejected ? 409 : 400 });
+    const batch = board ? checked?.jobs : body.feed === true ? selectBatch((await dailyFeed(caller)).apply, lines) : null;
+    if ((board || body.feed === true) && !batch)
       return NextResponse.json({ error: "Your matches have changed. Refresh before filling." }, { status: 409 });
 
     // Classify each line. LinkedIn is rejected outright; everything else gets an
@@ -127,6 +126,9 @@ export async function POST(req: NextRequest) {
         return true;
       });
 
+      if (board && duplicates.length) return NextResponse.json({
+        error: "These jobs are already queued.", rejected: duplicates.map(url => ({url, reason:"Already queued."})),
+      }, {status:409});
       if (toInsert.length > 0) {
         // Run the fit gate for each candidate. At queue time we have no job text
         // yet (the PC worker fetches it later), so only the CAPTCHA-ATS check runs.
@@ -184,9 +186,9 @@ export async function POST(req: NextRequest) {
           const { error: evtErr } = await supabase.from("apply_events").insert(eventRows);
           if (evtErr) console.error("agent fit_gate events insert error:", evtErr.message);
         }
-        // A strong job gets its own CV. A stretch waits until the user taps it.
+        // A tick on Jobs already confirms a stretch. Honesty checks still run.
         if (Array.isArray(inserted) && inserted.length > 0) {
-          await tailorNewJobs(supabase, userId, inserted as QueueJob[], batch ?? undefined);
+          await tailorNewJobs(supabase, userId, inserted as QueueJob[], batch ?? undefined, board);
         }
       }
     }

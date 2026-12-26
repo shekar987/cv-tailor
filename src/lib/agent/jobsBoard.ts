@@ -1,0 +1,112 @@
+import type { RouteSupabase } from "../routeAuth";
+import { runFitGate } from "../fitGate.ts";
+import { compareGates, detectGates, normalizeEligibility } from "../knockouts.ts";
+import { skipLabel } from "../todayView.ts";
+import { normaliseJobUrl } from "./ats.ts";
+import { readControls } from "./controls.ts";
+import type { Posting } from "./feed.ts";
+import { lightPage, readFeed } from "./feedStore.ts";
+
+type Light = Omit<Posting,"description">;
+export type JobCard = Pick<Light,"title"|"url"|"company"|"location"|"board"> & {
+  stamp: "Apply"|"Stretch"|null; reason: string; sponsor: string|null; age: string;
+};
+export type BoardPage = { rows: JobCard[]; total: number; message?: string };
+type Lookup = (company:string) => string|null;
+const fresh = () => new Date(Date.now()-36*3600000).toISOString();
+
+export async function slotsLeft(db:RouteSupabase, userId:string) {
+  const since = new Date().toISOString().slice(0,10)+"T00:00:00Z";
+  const [policy, starts, waiting] = await Promise.all([
+    readControls(db,userId),
+    db.from("apply_events").select("id",{count:"exact",head:true}).eq("user_id",userId)
+      .eq("step","extension_start").gte("ts",since).throwOnError(),
+    db.from("apply_jobs").select("id",{count:"exact",head:true}).eq("user_id",userId)
+      .in("status",["queued","needs_review"]).gte("created_at",since).throwOnError(),
+  ]);
+  return policy.blocked ? 0 : Math.max(0,Math.min(policy.cap-policy.sent-policy.pending,10-(starts.count ?? 10)) - (waiting.count ?? 10));
+}
+
+export async function readJobs(db:RouteSupabase, userId:string, params:URLSearchParams, lookup:Lookup):Promise<BoardPage> {
+  const q = params.get("q")?.trim().toLowerCase() || "";
+  const place = params.get("place")?.trim().toLowerCase() || "";
+  const level = params.get("level");
+  const sponsors = params.get("sponsor")==="1";
+  const settings = await db.from("user_settings").select("eligibility").eq("user_id",userId).maybeSingle().throwOnError();
+  const status = normalizeEligibility(settings.data?.eligibility).rightToWork.status;
+  const showNote = status==="time_limited" || status==="needs_sponsorship";
+  const notes = new Map<string,string|null>();
+  function note(company:string) {
+    if (!notes.has(company)) notes.set(company,lookup(company));
+    return notes.get(company) ?? null;
+  }
+  function matches(row:Light) {
+    if (q && ![row.title,row.company].some(s=>s.toLowerCase().includes(q))) return false;
+    if (!row.location.toLowerCase().includes(place)) return false;
+    if (level==="intern" && !/\b(?:interns?|internships?|industrial placement|placement year)\b/i.test(row.title)) return false;
+    if (level==="junior" && !/\b(?:graduates?|junior|jr|entry[ -]level|trainee|apprentice)\b/i.test(row.title)) return false;
+    return !sponsors || !!note(row.company)?.startsWith("On the UK sponsor register");
+  }
+  function card(row:Light, stamp:JobCard["stamp"], reason:string):JobCard {
+    const {title,company,url,location,board}=row;
+    const days=Math.max(0,Math.floor((Date.now()-Date.parse(row.posted_at ?? row.first_seen_at ?? ""))/86400000));
+    const age=Number.isFinite(days) ? (row.posted_at?"Posted ":"First seen ")+days+(days===1?" day":" days")+" ago" : "Date unavailable";
+    return {title,company,url,location,board,stamp,reason,age,sponsor:showNote?note(company):null};
+  }
+  if (params.get("tab")==="all") {
+    const start = Math.max(0,Math.floor(Number(params.get("offset"))||0));
+    const rows:JobCard[]=[];
+    const cutoff=fresh();
+    let total=0;
+    for (let i=0;;i+=500) {
+      const {data}=await lightPage(db,cutoff,i);
+      for (const row of data as Light[]) {
+        if (!matches(row)) continue;
+        if (total++ >= start && rows.length<30) rows.push(card(row,null,"Not checked against your CV yet."));
+      }
+      if (data.length<500) break;
+    }
+    return {rows,total};
+  }
+  const today=params.get("today")==="1";
+  const feed=await readFeed(db,userId,Infinity,{matches, includeStretch:!today});
+  const rows=(today?feed.apply.slice(0,3):feed.apply).map(r=>card(r,"Apply",r.reason));
+  if (!today) for(const r of feed.skipped) rows.push(card(r,"Stretch",r.reason));
+  return {rows,total:feed.apply.length,message:feed.message};
+}
+
+type Checked = {jobs?:Posting[]; error?:string; rejected?:{url:string;reason:string}[]};
+export async function validateBoard(db:RouteSupabase,userId:string,input:unknown,left:number):Promise<Checked> {
+  if (!Array.isArray(input) || !input.length || input.length>10 ||
+      input.some(url=>typeof url!=="string" || !url.trim() || url.length>2000) ||
+      new Set(input.map(normaliseJobUrl)).size!==input.length) return {error:"Choose between 1 and 10 different jobs."};
+  if (input.length>left) return {error:left ? "You can apply to "+left+" more today." : "Check your daily limit or pause setting in Auto-apply."};
+  const urls:string[]=input;
+  const [feed,settings,queue,cv]=await Promise.all([
+    db.from("public_job_feed").select("board,slug,external_id,title,company,url,location,description,posted_at")
+      .gte("refreshed_at",fresh()).in("url",urls).throwOnError(),
+    db.from("user_settings").select("eligibility").eq("user_id",userId).maybeSingle().throwOnError(),
+    db.from("apply_jobs").select("job_url_norm").eq("user_id",userId).in("job_url_norm",urls.map(normaliseJobUrl)).throwOnError(),
+    db.from("master_cvs").select("text").eq("user_id",userId).maybeSingle().throwOnError(),
+  ]);
+  if (!cv.data?.text?.trim()) return {error:"Add your CV on My CV first."};
+  const eligibility=normalizeEligibility(settings.data?.eligibility);
+  const queued=new Set(queue.data.map(r=>r.job_url_norm));
+  const jobs:Posting[]=[];
+  const rejected:NonNullable<Checked["rejected"]>=[];
+  for(const url of urls) {
+    const job=(feed.data as Posting[]).find(row=>row.url===url);
+    if (!job || !["ashby","greenhouse","lever"].includes(job.board)) {
+      rejected.push({url,reason:"This advert is no longer listed."});
+      continue;
+    }
+    const jobText=job.title+"\n"+job.description;
+    const hard=compareGates(detectGates(jobText),eligibility).find(g=>g.verdict==="hard");
+    const gate=runFitGate({jobText,ats:job.board,existingApps:[]});
+    const reason=queued.has(normaliseJobUrl(url)) ? "Already queued." :
+      hard ? skipLabel(hard.reason) : gate.verdict==="skip" ? skipLabel(gate.reasons[0]) : "";
+    if (reason) rejected.push({url,reason});
+    else jobs.push(job);
+  }
+  return rejected.length ? {error:"Unselect these jobs and try again.",rejected} : {jobs};
+}

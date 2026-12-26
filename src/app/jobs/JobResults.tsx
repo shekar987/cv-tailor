@@ -1,0 +1,93 @@
+"use client";
+import { useState } from "react";
+import type { BoardPage, JobCard } from "@/lib/agent/jobsBoard";
+
+export function TodayMatches({page}:{page:BoardPage}) {
+  return <section>
+    <h1 className="td-h1">{page.total.toLocaleString("en-GB")} {page.total===1?"job":"jobs"} you can win today</h1>
+    <ul className="td-list">{page.rows.slice(0,3).map(row=><li key={row.url} className="td-row">
+      <div className="td-copy"><a className="td-title" href={row.url} target="_blank" rel="noopener noreferrer">{row.title}</a>
+        <p className="td-where">{row.company} · {row.location}</p></div>
+      <span className="td-stamp td-stamp--apply">APPLY</span>
+    </li>)}</ul>
+    <a className="td-tailor" href="/jobs">See and apply</a>
+  </section>;
+}
+
+const supported=(r:JobCard)=>["greenhouse","ashby","lever"].includes(r.board);
+export function JobResults({page,all,remaining,search=""}:{page:BoardPage;all:boolean;remaining:number;search?:string}) {
+  const [rows,setRows]=useState(page.rows);
+  const limit=Math.min(remaining,10);
+  const [selected,setSelected]=useState<string[]>(()=>all?[]:rows.filter(r=>r.stamp==="Apply"&&supported(r))
+    .slice(0,Math.min(5,limit)).map(r=>r.url));
+  const [busy,setBusy]=useState(false);
+  const [loading,setLoading]=useState(false);
+  const [error,setError]=useState("");
+  const [reasons,setReasons]=useState<Record<string,string>>({});
+  async function more(){
+    setLoading(true);
+    setError("");
+    try {
+      const res=await fetch("/api/jobs?"+search+"&offset="+rows.length,{cache:"no-store"});
+      if(!res.ok) throw Error();
+      const next:BoardPage=await res.json();
+      if(!next.rows.length) throw Error();
+      setRows([...rows,...next.rows]);
+    } catch {setError("We could not load more jobs. Refresh the page and try again.");}
+    finally {setLoading(false);}
+  }
+  async function apply(){
+    setBusy(true);
+    setError("");
+    try {
+      const res=await fetch("/api/agent/jobs",{method:"POST",headers:{"Content-Type":"application/json"},
+        body:JSON.stringify({board:true,urls:selected})});
+      const data=await res.json();
+      if (!res.ok || data.queuedCount!==selected.length) {
+        const failures: {url:string;reason:string}[]=data.rejected??[];
+        setReasons(Object.fromEntries(failures.map(item=>[item.url,item.reason])));
+        setError(data.error || "Check your queue before trying again.");
+        setBusy(false);
+        return;
+      }
+      window.location.assign("/agent?run=1");
+    } catch {setBusy(false);setError("We could not confirm these jobs. Check your queue before trying again.");}
+  }
+  function list(items:JobCard[]) {
+    return <ul className="jobs-list">{items.map(row=>{
+      const checked=selected.includes(row.url);
+      return <li key={row.url} className={checked?"chosen":""}>
+        {supported(row) && <label className="jobs-tick">
+          <input type="checkbox" checked={checked} disabled={busy||(!checked&&selected.length>=limit)}
+            aria-label={"Select "+row.title+" at "+row.company}
+            onChange={()=>{setSelected(checked?selected.filter(url=>url!==row.url):[...selected,row.url]);setError("");}}/>
+        </label>}
+        <div className="jobs-detail">
+          <a href={row.url} target="_blank" rel="noopener noreferrer">{row.title}</a>
+          <p>{row.company} · {row.location} <span>{row.age}</span></p>
+          <p>{row.reason}</p>
+          {row.sponsor && <p className="jobs-note">{row.sponsor}</p>}
+          {reasons[row.url] && <strong role="alert">{reasons[row.url]}</strong>}
+        </div>
+        {row.stamp && <span className={"td-stamp td-stamp--"+row.stamp.toLowerCase()}>{row.stamp.toUpperCase()}</span>}
+      </li>;
+    })}</ul>;
+  }
+  const stretch=rows.filter(r=>r.stamp==="Stretch");
+  if (!rows.length) return <p role="status">{page.message||"No jobs found. Try a different search or change the filters."}</p>;
+  return <>
+    {list(rows.filter(r=>r.stamp!=="Stretch"))}
+    {!!stretch.length && <><h2>Worth a stretch</h2>{list(stretch)}</>}
+    {all && rows.length<page.total && <button className="jobs-more" onClick={more} disabled={loading}>{loading?"Loading…":"Show more"}</button>}
+    {rows.some(r=>r.sponsor) && <small>Contains public sector information licensed under the Open Government Licence v3.0.</small>}
+    <div className="jobs-bar">
+      {error && <p role="alert">{error}</p>}
+      <div>
+        <span aria-live="polite">{limit ? selected.length+" of "+limit+" selected" : "Check your daily limit or pause setting."}</span>
+        <button className="td-tailor" disabled={!selected.length||busy} onClick={apply}>
+          {busy?"Preparing CVs…":selected.length?"Apply to "+selected.length+(selected.length===1?" job":" jobs"):"Select jobs"}
+        </button>
+      </div>
+    </div>
+  </>;
+}

@@ -58,7 +58,8 @@ export async function availableFeed(db: RouteSupabase, userId: string, limit: nu
   return (await readFeed(db, userId, limit)).apply;
 }
 
-export async function readFeed(db: RouteSupabase, userId: string, limit: number): Promise<Feed> {
+export async function readFeed(db: RouteSupabase, userId: string, limit: number,
+  board?: {matches:(row: Omit<Posting,"description">) => boolean; includeStretch:boolean}): Promise<Feed> {
   const ranked: Rated[] = [];
   const apply: Rated[] = [], skipped: Rated[] = [];
   const hidden = {apply: [], skipped: []};
@@ -85,11 +86,13 @@ export async function readFeed(db: RouteSupabase, userId: string, limit: number)
     let guaranteedSkips = 0;
     for (let offset = 0; rows.length; offset += 500) {
       for (const row of rows) {
+        if (board && !board.matches(row)) continue;
         const url = normaliseJobUrl(row.url);
         if (seen.has(url)) continue;
         seen.add(url);
         const job = {...row, description: ""};
         const check = decide.screen(job);
+        if (board && check !== "read") continue;
         // Skills precede recent applications in the verdict. Only the first three
         // guaranteed skips could need that distinction in the visible preview.
         if (check !== "read" && ++guaranteedSkips > 3) continue;
@@ -137,8 +140,24 @@ export async function readFeed(db: RouteSupabase, userId: string, limit: number)
       const existing = new Set(queued.map(row => row.job_url_norm));
       for (const job of batch) {
         if (!existing.has(normaliseJobUrl(job.url))) apply.push(job);
-        if (apply.length >= Math.min(limit, 10)) return {apply, skipped};
+        if (!board && apply.length >= Math.min(limit, 10)) return {apply, skipped};
       }
+    }
+    if (board) {
+      if (!board.includeStretch) return {apply, skipped: []};
+      const stretch: Rated[] = [];
+      candidates.sort((a,b) => b.progress - a.progress || posted(b) - posted(a));
+      for (let i = 0; i < candidates.length && stretch.length < 20; i += 50) {
+        const batch = candidates.slice(i, i + 50);
+        const {data} = await db.from("apply_jobs").select("job_url_norm").eq("user_id", userId)
+          .in("job_url_norm", batch.map(row => normaliseJobUrl(row.url))).throwOnError();
+        const queued = new Set(data.map(row => row.job_url_norm));
+        for (const job of batch) {
+          if (!queued.has(normaliseJobUrl(job.url)) && decide.canSuggest(job)) stretch.push(job);
+          if (stretch.length === 20) break;
+        }
+      }
+      return {apply, skipped:stretch};
     }
     if (apply.length) return {apply, skipped};
     const message = ranked.length ? "Your matching jobs are already in the queue."
@@ -166,7 +185,7 @@ export function feedSlots(remaining: number, starts: number, freeCVs: number) {
   return Math.max(0, Math.min(remaining, 10 - starts, freeCVs));
 }
 
-function lightPage(db: RouteSupabase, fresh: string, offset: number) {
+export function lightPage(db: RouteSupabase, fresh: string, offset: number) {
   return db.from(table)
     .select("url,board,slug,company,title,location,posted_at,first_seen_at,external_id")
     .gte("refreshed_at", fresh).order("posted_at", { ascending: false, nullsFirst: false })

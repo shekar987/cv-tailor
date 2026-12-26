@@ -50,6 +50,8 @@ export function feedVerdict(cvText: string, targets: readonly string[], settings
   };
   const decide = (job: Posting, check = screen(job)) => {
     if (typeof check !== "string") return check;
+    const missing = overlap.missing(job.title);
+    if (missing) return skip(`The title asks for ${missing}, which your CV does not show.`, "skills");
     const score = overlap(job.title, job.description);
     if (score < 3) return skip(roleReason, "skills");
     if (check === "recent") return skip("You applied to this employer in the last 90 days.");
