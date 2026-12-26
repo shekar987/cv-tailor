@@ -1,4 +1,5 @@
 "use client";
+import { companyNamesMatch } from "@/lib/companyMatch";
 import { useState } from "react";
 import type { BoardPage, JobCard } from "@/lib/agent/jobsBoard";
 
@@ -18,8 +19,14 @@ const supported=(r:JobCard)=>["greenhouse","ashby","lever"].includes(r.board);
 export function JobResults({page,all,remaining,search=""}:{page:BoardPage;all:boolean;remaining:number;search?:string}) {
   const [rows,setRows]=useState(page.rows);
   const limit=Math.min(remaining,10);
-  const [selected,setSelected]=useState<string[]>(()=>all?[]:rows.filter(r=>r.stamp==="Apply"&&supported(r))
-    .slice(0,Math.min(5,limit)).map(r=>r.url));
+  const [selected,setSelected]=useState<string[]>(()=>{
+    const picks:JobCard[]=[];
+    if (!all) for (const row of rows) {
+      if (picks.length>=Math.min(5,limit)) break;
+      if (row.stamp==="Apply" && supported(row) && !picks.some(p=>companyNamesMatch(p.company,row.company))) picks.push(row);
+    }
+    return picks.map(row=>row.url);
+  });
   const [busy,setBusy]=useState(false);
   const [loading,setLoading]=useState(false);
   const [error,setError]=useState("");

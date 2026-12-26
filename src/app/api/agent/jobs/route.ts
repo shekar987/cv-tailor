@@ -25,9 +25,9 @@ import type { SignedIn } from "@/lib/routeAuth";
 import { readOutcomes } from "@/lib/agent/outcomes";
 import { claimRetry, needsCheck, readControls, updateControls } from "@/lib/agent/controls";
 
-async function dailyFeed({ supabase, userId }: SignedIn): Promise<Feed> {
+async function dailyFeed({ supabase, userId }: SignedIn, countAll = false): Promise<Feed> {
   const remaining = await slotsLeft(supabase, userId);
-  return remaining ? readFeed(supabase, userId, remaining) : {apply: [], skipped: []};
+  return remaining ? readFeed(supabase, userId, remaining, undefined, countAll) : {apply: [], skipped: []};
 }
 
 type QueueMode = "dry_run" | "submit";
@@ -217,10 +217,10 @@ export async function GET(request: NextRequest) {
         {headers: {"Cache-Control": "private, no-store"}});
     }
     if (request.nextUrl.searchParams.has("feed")) {
-      const {apply, skipped, closest, message} = await dailyFeed(caller);
+      const {apply, skipped, closest, message, total} = await dailyFeed(caller, true);
       const preview = ({ url, title, company, location, posted_at, verdict, reason }: Feed["apply"][number]) =>
         ({ url, title, company, location, posted_at, verdict, reason });
-      return NextResponse.json({ feed: apply.map(preview), skipped: skipped.map(preview), closest, message },
+      return NextResponse.json({ feed: apply.map(preview), total, skipped: skipped.map(preview), closest, message },
         { headers: { "Cache-Control": "private, no-store" } });
     }
     const timeline = request.nextUrl.searchParams.get("timeline");

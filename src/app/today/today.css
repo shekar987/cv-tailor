@@ -401,3 +401,6 @@
     box-shadow: none;
   }
 }
+
+:is(.td-row, .td-list) a { color: var(--jh-ink); text-decoration: none; }
+:is(.td-row, .td-list) a:is(:hover, :focus) { text-decoration: underline; }

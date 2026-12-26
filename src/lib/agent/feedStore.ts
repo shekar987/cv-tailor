@@ -52,14 +52,14 @@ export async function refreshFeed(server: RouteSupabase, boards: readonly Board[
 }
 
 type Rated = Posting & ReturnType<ReturnType<typeof feedVerdict>>;
-export type Feed = { apply: Rated[]; skipped: Rated[]; closest?: boolean; message?: string };
+export type Feed = { total?: number; apply: Rated[]; skipped: Rated[]; closest?: boolean; message?: string };
 
 export async function availableFeed(db: RouteSupabase, userId: string, limit: number) {
   return (await readFeed(db, userId, limit)).apply;
 }
 
 export async function readFeed(db: RouteSupabase, userId: string, limit: number,
-  board?: {matches:(row: Omit<Posting,"description">) => boolean; includeStretch:boolean}): Promise<Feed> {
+  board?: {matches:(row: Omit<Posting,"description">) => boolean; includeStretch:boolean}, countAll = false): Promise<Feed> {
   const ranked: Rated[] = [];
   const apply: Rated[] = [], skipped: Rated[] = [];
   const hidden = {apply: [], skipped: []};
@@ -132,15 +132,19 @@ export async function readFeed(db: RouteSupabase, userId: string, limit: number,
     const posted = (job: Posting) => Date.parse(job.posted_at ?? job.first_seen_at ?? "");
     ranked.sort((a, b) => b.score - a.score || posted(b) - posted(a) || a.url.localeCompare(b.url));
 
-    // Only query the user's queue for candidates that can still reach the top of the feed.
+    // The agent summary counts every unqueued match but still returns only a capped preview.
+    let total = 0;
     for (let offset = 0; offset < ranked.length; offset += 50) {
       const batch = ranked.slice(offset, offset + 50);
       const { data: queued } = await db.from("apply_jobs").select("job_url_norm").eq("user_id", userId)
         .in("job_url_norm", batch.map(row => normaliseJobUrl(row.url))).throwOnError();
       const existing = new Set(queued.map(row => row.job_url_norm));
       for (const job of batch) {
-        if (!existing.has(normaliseJobUrl(job.url))) apply.push(job);
-        if (!board && apply.length >= Math.min(limit, 10)) return {apply, skipped};
+        if (existing.has(normaliseJobUrl(job.url))) continue;
+        total++;
+        if (countAll && apply.length >= Math.min(limit, 10)) continue;
+        apply.push(job);
+        if (!board && !countAll && apply.length >= Math.min(limit, 10)) return {apply, skipped};
       }
     }
     if (board) {
@@ -160,7 +164,7 @@ export async function readFeed(db: RouteSupabase, userId: string, limit: number,
       }
       return {apply, skipped:stretch};
     }
-    if (apply.length) return {apply, skipped};
+    if (apply.length) return countAll ? {apply, skipped, total} : {apply, skipped};
     const message = ranked.length ? "Your matching jobs are already in the queue."
       : "No new UK jobs match your CV and preferences today.";
     if (ranked.length) return {apply, skipped, message};

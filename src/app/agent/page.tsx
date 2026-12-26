@@ -527,51 +527,21 @@ export default function AgentPage() {
   }
 
   const [daily, setDaily] = useState<DailyJobs>({apply: [], skipped: []});
-  const feed = daily.apply;
-  const [preparing, setPreparing] = useState(false);
   const [working, setWorking] = useState<Record<string, "filling" | "sending">>({});
   const applying = Object.keys(working).length > 0;
   const loaded = jobs !== null;
   useEffect(() => {
-    if (!loaded || policy.blocked || preparing || applying || needsMigration) {
+    if (!loaded || policy.blocked || applying || needsMigration) {
       setDaily({apply: [], skipped: []});
       return;
     }
     const controller = new AbortController();
     fetch("/api/agent/jobs?feed=1", { signal: controller.signal, cache: "no-store" })
       .then(response => response.ok ? response.json() : null)
-      .then(data => { if (!controller.signal.aborted) setDaily({apply: data?.feed ?? [], skipped: data?.skipped ?? [], closest: data?.closest, message: data?.message}); })
+      .then(data => { if (!controller.signal.aborted) setDaily({total: data?.total, apply: data?.feed ?? [], skipped: data?.skipped ?? [], closest: data?.closest, message: data?.message}); })
       .catch(() => { if (!controller.signal.aborted) setDaily({apply: [], skipped: []}); });
     return () => controller.abort();
-  }, [loaded, policy.blocked, policy.cap, policy.sent, preparing, applying, needsMigration, queuing]);
-
-  async function fillFeed() {
-    if (preparing || applying || policy.blocked || !extConnected || !feed.length) return;
-    setPreparing(true);
-    setError("");
-    setNotice("");
-    try {
-      const response = await fetch("/api/agent/jobs", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ feed: true, urls: feed.map(item => item.url), mode: "dry_run" }),
-      });
-      const data = await response.json();
-      if (!response.ok) throw Error(data.error || "Could not prepare the jobs.");
-      const ids = new Set(data.queued.map((item: Job) => item.id));
-      const queue = await fetch("/api/agent/jobs", { cache: "no-store" });
-      if (!queue.ok) throw Error("Could not check the prepared jobs.");
-      const rows: Job[] = (await queue.json()).jobs;
-      const byUrl = new Map(rows.filter(item => ids.has(item.id)).map(item => [item.job_url, item]));
-      const prepared = readyJobs(feed.flatMap(item => byUrl.get(item.url) ?? []));
-      if (prepared.length < feed.length) setNotice("Some jobs need review or were already queued. Check Your jobs below.");
-      if (prepared.length) await applyJobs(prepared);
-    } catch (error) {
-      setError(error instanceof Error ? error.message : "Could not prepare the jobs.");
-    } finally {
-      await loadJobs();
-      setPreparing(false);
-    }
-  }
+  }, [loaded, policy.blocked, policy.cap, policy.sent, applying, needsMigration, queuing]);
 
   const ready = readyJobs(jobs ?? []);
   const priority = (j: Job) => (readyJobs([j]).length ? 0 : j.status === "needs_human" ? 1 : 2);
@@ -624,11 +594,11 @@ export default function AgentPage() {
     history.replaceState(null, "", location.pathname);
   }, []);
   useEffect(() => {
-    if (!autoRun || !extConnected || extOld || !loaded || policy.blocked || applying || preparing) return;
+    if (!autoRun || !extConnected || extOld || !loaded || policy.blocked || applying) return;
     setAutoRun(false);
     void applyJobs(ready);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoRun, extConnected, extOld, loaded, policy.blocked, applying, preparing]);
+  }, [autoRun, extConnected, extOld, loaded, policy.blocked, applying]);
 
   const activeDevices = (devices ?? []).filter((d) => !d.revoked);
 
@@ -701,7 +671,7 @@ export default function AgentPage() {
           jobs={jobs ?? []}
           working={working}
           left={left}
-          disabled={!extConnected || policy.blocked || applying || preparing}
+          disabled={!extConnected || policy.blocked || applying}
           onAnswer={answers => void answerJobs(answers)}
           onSend={ids => void applyJobs((jobs ?? []).filter(job => ids.includes(job.id)), true)}
           onShow={id => void showForm(id)}
@@ -710,8 +680,7 @@ export default function AgentPage() {
           onDrop={id => void patchJob(id, "cancel")}
         />
 
-        <JobFeed onOpen={openedJob} data={daily} preparing={preparing} disabled={!extConnected || policy.blocked || applying}
-          onFill={() => void fillFeed()} />
+        <JobFeed onOpen={openedJob} data={daily} />
 
         {/* The live queue */}
         {(!jobs?.length || !!boardRows.length) && <Card variant="ruled" data-queue-table>
@@ -724,7 +693,7 @@ export default function AgentPage() {
             </div>
             {!!ready.length && <Button
               type="button"
-              disabled={!extConnected || policy.blocked || applying || preparing}
+              disabled={!extConnected || policy.blocked || applying}
               onClick={() => void applyJobs(ready)}
             >
               {applying ? "Working…" : ready.length > 1 ? `Fill ${Math.min(ready.length, left)} forms` : "Fill the form"}
@@ -852,7 +821,7 @@ export default function AgentPage() {
                               <Button
                                 type="button"
                                 variant="secondary"
-                                disabled={!extConnected || policy.blocked || applying || preparing}
+                                disabled={!extConnected || policy.blocked || applying}
                                 onClick={() => void applyJobs([j])}
                               >
                                 Fill the form
