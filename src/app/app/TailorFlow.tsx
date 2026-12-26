@@ -22,6 +22,7 @@ import Review from "./Review";
 import Document from "./Document";
 import ProjectTools from "./ProjectTools";
 import LetterTools from "./LetterTools";
+import CopyForReview from "./CopyForReview";
 import ResultChecks from "./ResultChecks";
 import Visibility from "./Visibility";
 import Research from "./Research";
@@ -83,6 +84,7 @@ export default function TailorFlow() {
                 <details><summary>Form answers</summary><FormAnswers facts={eligibility} /></details>
                 <details>
                   <summary>Checks</summary>
+                  <CopyForReview view={view} />
                   <Quality view={view} />
                   <ProjectTools view={view} />
                   <ResultChecks view={view} />

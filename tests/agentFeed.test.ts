@@ -734,3 +734,46 @@ test("agent total excludes queued roles without enlarging the application allowa
   assert.equal(result.apply.length,2);
   assert.equal((await readFeed(db,"me",2)).apply.length,2);
 });
+
+test("Copy for review removes saved and patterned contacts throughout every section", async()=>{
+  const {reviewPack}=await import("../src/lib/reviewPack.ts");
+  const person={name:"Ava Stone",phone:"07700 900123",email:"ava@example.org",location:"West Park, Leeds",linkedin:"ava-profile",github:"avacode",website:"example.dev"};
+  const contacts=[
+    "Ava Stone","AVA  STONE","ava@example.org","other@sample.co.uk","West Park, Leeds","ava-profile","avacode",
+    "https://www.linkedin.com/in/other","github.com/other/portfolio","https://folio.dev/me","www.work.co.uk","example.dev",
+    "07700900123","7700 900123","+44 (0) 7700 900 123","(+44) 7700-900-123","(020) 7946 0958","0044 7700 900456",
+    "12 Garden Road, Bristol, BS1 4AA","Flat 4, 18 High Street, Leeds LS1 1AA",
+  ];
+  for (const contact of contacts) {
+    const raw="Ava Stone\nWriter\n"+contact+"\nFooter: "+contact;
+    const pack=reviewPack(raw,raw,raw,person)!;
+    assert.ok(pack.includes("the candidate"));
+    for (const secret of [contact,"900123","900456","0958","Garden Road","High Street","BS1","LS1","Stone"])
+      assert.ok(!pack.includes(secret),contact+" leaked "+secret);
+  }
+});
+
+test("review keeps figures, dates and pay, skips an absent letter and refuses unreadable CVs", async()=>{
+  const {reviewPack}=await import("../src/lib/reviewPack.ts");
+  const text="01.01.2025 - 01.02.2026, 2021-2024, 12/09/2026, 2,413 tests, 40%, £45,000";
+  assert.equal(reviewPack("Job","  ","Letter",null),null);
+  const pack=reviewPack("Role",text,"",null)!;
+  assert.ok(pack.endsWith("JOB\nRole\n\nCV\n"+text));
+  assert.doesNotMatch(pack,/LETTER/);
+});
+
+test("review reads the current document edits at click time and uses no network",async t=>{
+  const {copyReview}=await import("../src/lib/reviewPack.ts");
+  const network=t.mock.method(globalThis,"fetch",()=>{throw Error("unexpected network");});
+  let copied="";
+  const write=async(text:string)=>{copied=text;};
+  let cv="Old CV",letter="Old letter";
+  const read=()=>({cv,letter});
+  cv="Edited CV";letter="Edited letter";
+  assert.equal(await copyReview("Job",read,null,write),"Copied without your name or contact details.");
+  assert.ok(copied.endsWith("CV\nEdited CV\n\nLETTER\nEdited letter"));
+  copied="";
+  assert.equal(await copyReview("Job",()=>{throw Error()},null,write),"We could not prepare this. Copy the CV yourself.");
+  assert.equal(copied,"");
+  assert.equal(network.mock.callCount(),0);
+});
