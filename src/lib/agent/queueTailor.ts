@@ -5,9 +5,8 @@
 // the paths, the writer (pipeline or Smart Match) and any lines the honesty
 // gate flagged. No new table and no new column.
 //
-// The daily counter is the same one /app uses. Smart Match spends a daily
-// slot and no Claude credit. The paid pipeline spends both, through
-// resolveLlmRoute. When the daily cap is already used, the job waits.
+// Feed jobs use reviewed Smart Match without spending the daily CV allowance.
+// Pasted links keep the usual counter and wait behaviour.
 
 import { tailorSectionsForAgent } from "@/app/api/tailor/route";
 import { checkBurstLimit } from "@/lib/apiRateLimit";
@@ -110,14 +109,6 @@ function budgetFromProfile(row: {
   };
 }
 
-export async function freeFeedSlots(supabase: Supabase, userId: string) {
-  const profile = await supabase.from("profiles").select("tailor_count,tailor_count_reset_at")
-    .eq("id", userId).maybeSingle().throwOnError();
-  if (!profile.data) return 0;
-  const { budget } = budgetFromProfile(profile.data, false);
-  return Math.max(0, budget.dailyLimit - budget.dailyUsed);
-}
-
 function nameFrom(profileName: string, masterCv: string): string {
   if (profileName.trim()) return profileName.trim().slice(0, 80);
   const line = masterCv.split("\n").map((l) => l.trim()).find((l) => l && !/^[A-Z\s]{4,}$/.test(l));
@@ -166,7 +157,7 @@ async function loadContext(supabase: Supabase, userId: string, freeOnly = false)
     eligibility: normalizeEligibility(settings.eligibility),
     preferences,
     profile,
-    budget: freeOnly ? { ...budget, aiCredit: false, hasOwnKey: false, unlimited: false } : budget,
+    budget: freeOnly ? { ...budget, feed: true, aiCredit: false, hasOwnKey: false, unlimited: false } : budget,
     resetAt,
     existingApps,
   };
@@ -331,6 +322,10 @@ async function produce(
   };
 
   if (path === "smart") {
+    if (ctx.budget.feed) {
+      const result = await preparePerJobCv({ ...input, budget: ctx.budget });
+      return { result, waitUntil: null };
+    }
     const slot = await incrementDaily(supabase, userId);
     if (!slot.ok) return { result: waitResult(), waitUntil: slot.resetAt ?? ctx.resetAt };
     try {
@@ -449,7 +444,7 @@ export async function tailorQueuedJob(
   await writeOutcome(supabase, userId, job, company || "Company", role || "Role", result, waitUntil);
 }
 
-export async function tailorNewJobs(supabase: Supabase, userId: string, jobs: QueueJob[], feed?: Posting[]): Promise<void> {
+export async function tailorNewJobs(supabase: Supabase, userId: string, jobs: QueueJob[], feed?: Posting[], acceptedStretch = false): Promise<void> {
   // A feed row stays off the worker queue until the CV passes the same checks as a pasted link.
   const queued = jobs.filter(job => feed
     ? job.status === "needs_review" && feed.some(item => item.url === job.job_url)
@@ -458,7 +453,7 @@ export async function tailorNewJobs(supabase: Supabase, userId: string, jobs: Qu
   const ctx = await loadContext(supabase, userId, !!feed);
   for (const job of queued) {
     try {
-      await tailorQueuedJob(supabase, userId, job, ctx, false, feed?.find(item => item.url === job.job_url));
+      await tailorQueuedJob(supabase, userId, job, ctx, acceptedStretch, feed?.find(item => item.url === job.job_url));
     } catch (err) {
       console.error("agent tailor failed:", err instanceof Error ? err.message : "unknown");
     }

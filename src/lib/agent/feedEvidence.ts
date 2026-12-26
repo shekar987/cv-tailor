@@ -25,7 +25,7 @@ function field(raw: string) {
   // "Software Engineer Recruiter" and "Software Engineering Manager" are other jobs.
   const otherJob = /\b(?:recruit\w*|talent|sales|marketing|account|manager|teacher|lecturer|trainer)\b/.test(title);
   if (otherJob) return title;
-  if (/^(?:back ?end|front ?end|full ?stack|software|web|mobile|ios|android|ai|ml|machine learning|artificial intelligence|applications?|api|product|founding|forward deployed|(?:generative|gen|applied) ai|llm|react|python|java|javascript|typescript|\.net|c#|c\+\+)(?: software| development)? (?:engineer(?:ing)?|developer|programmer)\b/.test(title)
+  if (/^(?:back ?end|front ?end|full ?stack|software|web|mobile|ios|android|ai|ml|machine learning|artificial intelligence|applications?|api|product|founding|forward deployed|(?:generative|gen|applied) ai|llm|go|golang|ruby|rust|django|angular|vue|kotlin|swift|react|python|java|javascript|typescript|\.net|c#|c\+\+)(?: software| development)? (?:engineer(?:ing)?|developer|programmer)\b/.test(title)
     || /^(?:developer|programmer|software engineering|back ?end|front ?end|full ?stack)$/.test(title))
     return "software";
   if (group === "platform" && /^(?:cloud|platform|devops|site reliability|infrastructure)(?: engineer(?:ing)?)?$/.test(title))
@@ -37,6 +37,15 @@ function field(raw: string) {
 
 const section = /^(?:(?:(?:work|professional|relevant) )?experience|work history|employment(?: history)?|career history|(?:personal |selected |key |side )?projects?|portfolio|(?:(?:technical|core|key|clinical) )?(?:skills|competencies|tools|technologies)|tech stack|education|qualifications|certifications?|training|summary|professional summary|profile|objective|interests|languages|awards|references|volunteering|about me)(?::\s*|$)/i;
 const learning = /^(?:currently\s+)?(?:learning|studying|training in)\b|\bcurrently (?:learning|studying)\b|\b(?:learning|studying)\s*:/i;
+
+// Keep punctuation in C++ and C# and do not mistake JavaScript for Java.
+const technology = /(?<![\w.])(?:C\+\+|C#|\.NET|Go(?:lang)?(?!-to-)|Ruby|Rails|Rust|Python|JavaScript|Java|TypeScript|Kotlin|Scala|Swift|PHP|Django|Flask|React(?:\.js|JS)?|Angular|Vue(?:\.js)?|Node\.?js|Next\.?js|Laravel|Spring Boot|Svelte|Flutter)(?![\w+#])/gi;
+function titleSkills(text: string) {
+  return (text.match(technology) ?? []).filter(name => name !== "go");
+}
+function techKey(name: string) {
+  return name.toLowerCase().replace(/^golang$/, "go").replace(/\.?js$/, "");
+}
 
 // Collect listed skills plus named tools used in work or projects. Keep headings,
 // learning sections, profile prose and qualifications outside the skill evidence.
@@ -87,5 +96,7 @@ export function feedEvidence(cv: string, targets: readonly string[]) {
     if (!cv.trim() || keywords.length < 3 || !hasRole(title)) return 0;
     return matchAtsKeywords(description, keywords).matched;
   };
-  return Object.assign(overlap, {hasRole});
+  const shown = new Set(titleSkills(evidence).map(techKey));
+  const missing = (title: string) => titleSkills(title).find(name => !shown.has(techKey(name)));
+  return Object.assign(overlap, {hasRole, missing});
 }

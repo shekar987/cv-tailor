@@ -31,6 +31,8 @@ const MAX_FLAG_CHARS = 240;
 export type JobSections = HonestyDoc;
 
 export type TailorBudget = {
+  /** Public feed jobs always use free, reviewed Smart Match. */
+  feed?: boolean;
   /** Tailors already counted in the open 24-hour window. A closed window is 0. */
   dailyUsed: number;
   dailyLimit: number;
@@ -46,6 +48,7 @@ export type TailorPath = "pipeline" | "smart" | "wait";
 
 /** Which writer to use. The daily cap wins, except for an unlimited account. */
 export function chooseTailorPath(budget: TailorBudget): TailorPath {
+  if (budget.feed) return "smart";
   if (!budget.unlimited && budget.dailyUsed >= budget.dailyLimit) return "wait";
   if (budget.unlimited || budget.aiCredit || budget.hasOwnKey) return "pipeline";
   return "smart";

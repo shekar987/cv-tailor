@@ -146,3 +146,13 @@ test("the newest hold tells a tap what it is confirming", () => {
   assert.equal(holdKind([{ step: "fit_gate", data: { verdict: "stretch" } }]), "stretch");
   assert.equal(holdKind([{ step: "cv_accepted" }, { step: "honesty_hold" }]), "none");
 });
+
+test("board and feed jobs use Smart Match with honesty review even after the daily allowance", async () => {
+  const budget = {...NO_CREDIT, dailyUsed:3, aiCredit:true, feed:true};
+  assert.equal(chooseTailorPath(budget),"smart");
+  const result = await preparePerJobCv({budget, masterCv:MASTER, jdText:JD, company:"Lake", role:"Software Engineer",
+    candidateName:"Jo Example", runPipeline:async()=>{throw Error("AI must stay off");}});
+  assert.equal(result.source,"smart");
+  assert.equal(result.outcome,"ready");
+  assert.ok(result.files?.cvPdf);
+});

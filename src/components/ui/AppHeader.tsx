@@ -18,6 +18,7 @@ import FirstRunBanner from "@/components/FirstRunBanner";
 
 const NAV_PRIMARY = [
   { href: "/today", label: "Today" },
+  { href: "/jobs", label: "Jobs" },
   { href: "/app", label: "Tailor" },
   { href: "/applications", label: "Applications" },
 ];
@@ -250,7 +251,7 @@ export default function AppHeader({
         </div>
       )}
       {/* An account with no master CV: the first step, on every page that has no first-run state of its own. */}
-      {pathname !== "/app" && pathname !== "/today" && <FirstRunBanner />}
+      {pathname !== "/app" && pathname !== "/today" && pathname !== "/jobs" && <FirstRunBanner />}
     </header>
   );
 }

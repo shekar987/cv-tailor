@@ -1,0 +1,20 @@
+import { NextRequest, NextResponse } from "next/server";
+import { signedIn, unauthorized } from "@/lib/routeAuth";
+import { readJobs, slotsLeft } from "@/lib/agent/jobsBoard";
+import { registerNote } from "@/lib/sponsorRegister";
+
+export async function GET(request: NextRequest) {
+  const caller = await signedIn();
+  if (!caller) return unauthorized();
+  const {supabase, userId} = caller;
+  const params = request.nextUrl.searchParams;
+  try {
+    const [page, remaining] = await Promise.all([
+      readJobs(supabase, userId, params, registerNote),
+      params.has("today") ? undefined : slotsLeft(supabase, userId),
+    ]);
+    return NextResponse.json({...page, remaining}, {headers: {"Cache-Control":"private, no-store"}});
+  } catch {
+    return NextResponse.json({error:"We could not load jobs. Please try again."},{status:503});
+  }
+}
