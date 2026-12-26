@@ -288,3 +288,13 @@ test("numbered cover-letter lines stay attached to their sentence and bare list 
     ["Claim needing review."]
   );
 });
+
+test("a degree correction supplies the subject only at a sentence boundary", () => {
+  const fix = (text: string) => fixHeldDegrees(text, ["MSc Computer Science"]).text;
+  const start = "Cut query times by 30%. ";
+  assert.equal(fix(start+"Completed MSc Computer Science."), start+"I am completing MSc Computer Science.");
+  assert.equal(fix("Hold an MSc Computer Science."), "I am completing an MSc Computer Science.");
+  assert.equal(fix("I write code and hold an MSc Computer Science."), "I write code and am completing an MSc Computer Science.");
+  for (const text of ["I am completing MSc Computer Science.", "Jo Ames built Am Studio.", "• Cut query times by 30%.", "Am I eligible?", "I am based in Bath."])
+    assert.equal(fix(text),text);
+});
