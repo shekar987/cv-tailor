@@ -1,3 +1,8 @@
+import { splitSentences } from "./speechText.ts";
+import { letterIsComplete } from "./letterReady.ts";
+export { letterIsComplete } from "./letterReady.ts";
+import { buildLetterFromEvidence, type LetterFromEvidenceInput } from "./letterFromEvidence.ts";
+import { finishWording, type RetiredClaim } from "./retiredClaims.ts";
 import { learningText, namesRequirement, skillKey, type ClaimsRegistry } from "./claims.ts";
 import { impliedSkills } from "./defensibleSkills.ts";
 import { BULLET_RE, projectFacts } from "./evidenceMap.ts";
@@ -63,11 +68,28 @@ export function plainLetterPrompt(prompt: string, projects: string[]) {
 
 export function plainLetter(text: string, known: string[], selected: string[]) {
   const excluded = known.filter(n => n && !selected.some(s => skillKey(s) === skillKey(n)));
-  return text.split(/\r?\n/).filter(line =>
-    !/^\s*(?:Having read the job description|I have read the job description and feel)/i.test(line) &&
-    !excluded.some(n => namesRequirement(line,n)))
-    .map(line=>line.replace(/^\s*\d+[.)]\s+(?:[^:]{1,65}:\s*)?/,""))
-    .join("\n").replace(/\n{3,}/g,"\n\n").trim();
+  return text.split(/\r?\n/).map(line => {
+    const body = line.replace(/^\s*\d+[.)]\s+(?:[^:]{1,65}:\s*)?/,"");
+    return splitSentences(body).filter(sentence =>
+      !/^(?:Having read the job description|I have read the job description and feel)/i.test(sentence) &&
+      !excluded.some(n => namesRequirement(sentence,n))).join(" ");
+  }).join("\n").replace(/\n{3,}/g,"\n\n").trim();
+}
+
+export function recoverLetter(sections: Parameters<typeof finishWording>[0], input: Omit<LetterFromEvidenceInput, "evidence"> & {
+  known: string[]; selected: string[]; rules: readonly RetiredClaim[];
+}) {
+  const draft = finishWording(sections, input.rules);
+  if (letterIsComplete(draft.coverLetter) || !input.roleTitle || !input.companyName) return draft;
+  const evidence = parseMasterExperience(input.cvText).flatMap(role =>
+    role.bullets.map(b => ({id:b.id, bulletText:b.text, roleTitle:role.header, employer:""}))
+  ).filter(b => plainLetter(b.bulletText, input.known, input.selected)).slice(0,3);
+  if (!evidence.length) return draft;
+  const built = buildLetterFromEvidence({...input, evidence});
+  if (!built.sentences.some(s => s.kind === "evidence")) return draft;
+  const filtered = plainLetter(built.letter, input.known, input.selected);
+  const retry = finishWording({...sections, coverLetter:filtered}, input.rules);
+  return letterIsComplete(retry.coverLetter) && retry.coverLetter.length > draft.coverLetter.length ? retry : draft;
 }
 
 export const basicGroups = {

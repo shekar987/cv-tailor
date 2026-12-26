@@ -220,3 +220,29 @@ test("an empty CV cannot supply an invented summary or a placeholder",()=>{
   const r = support.anchor("",null,evidenceTerms,[],{...draft,summary:"Used Kubernetes."});
   assert.equal(r.summary,"");
 });
+
+test("one excluded sentence leaves all three letter paragraphs intact", () => {
+  const text = "I worked with Dr. Rose.\n\nI saved 2.5 hours. I built Beacon. I tested Atlas.\n\nI welcome a call.";
+  assert.equal(support.plainLetter(text, ["Atlas","Beacon"], ["Atlas"]), text.replace(" I built Beacon.", ""));
+});
+
+test("letter readiness ignores furniture and accepts old missing letters", () => {
+  const frame = (body: string) => "26 December 2026\nDear team,\n\n"+body+"\n\nYours sincerely,\nJo Example";
+  for (const text of [undefined, "", frame("I used Dr. Ray’s tool for 3.5 hours."), frame("One sentence. Another sentence.")])
+    assert.equal(support.letterIsComplete(text), false);
+  assert.ok(support.letterIsComplete(frame("I write tests. I ship tools. I welcome a call.")));
+});
+
+test("lost paragraphs get one free, grounded alternative with the same wording rules", () => {
+  const input = {cvText: cv, roleTitle:"Developer", companyName:"Lake", profileName:"Jo Example",
+    rtwStatement:"I can work in the UK.", known:["Beacon"], selected:[], rules:[{phrase:"platform",replacement:"service"}]};
+  const stripped = support.plainLetter("I built Beacon.\n\nI tested Beacon.\n\nI released Beacon.", input.known, []);
+  assert.equal(stripped, "");
+  const letter = support.recoverLetter({coverLetter:stripped}, input).coverLetter;
+  assert.ok(support.letterIsComplete(letter));
+  assert.match(letter,/service with Python/);
+  assert.match(letter,/I can work in the UK/);
+  assert.doesNotMatch(letter,/Beacon|platform/);
+  assert.equal(support.recoverLetter({coverLetter:letter}, input).coverLetter, letter);
+  assert.equal(support.recoverLetter({}, {...input, cvText:""}).coverLetter, "");
+});

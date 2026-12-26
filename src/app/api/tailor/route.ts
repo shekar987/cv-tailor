@@ -15,7 +15,7 @@ import { isAdminEmail } from "@/lib/admin";
 import { tailorPostWhenNoAiCredit } from "@/lib/smartMatchFallback";
 import { chooseFallback, openRouterLimitMessage, fallbackExhaustedMessage, type FallbackReason } from "@/lib/fallbackRoute";
 import { MAX_CV_CHARS, MAX_JD_CHARS, MAX_POOL_CHARS, MAX_CLAIMS_JSON, MAX_ELIGIBILITY_JSON, CV_TOO_LONG, JD_TOO_LONG, POOL_TOO_LONG, CLAUDE_LIFETIME_LIMIT } from "@/lib/limits";
-import { anchor, plainLetter, plainLetterPrompt, jobTerms, supported, placeSkills, usage } from "@/lib/tailorSupport";
+import { anchor, recoverLetter, plainLetter, plainLetterPrompt, jobTerms, supported, placeSkills, usage } from "@/lib/tailorSupport";
 import { normalizeClaims, renderClaimsBlock, checkClaims, isLearningTech, looksLikeRefusal, demoteProjectTools, skillsFromCv, type ClaimsRegistry } from "@/lib/claims";
 import { normalizeVariants, renderVariantBlock, productionLeadSkills, type Variant } from "@/lib/variants";
 import { normalizePreferences, pageTargetFor, type CvLength } from "@/lib/preferences";
@@ -1431,7 +1431,7 @@ async function runPipeline(opts: {
   }
 
   // Grounding can restore original CV wording. Apply the user's list last.
-  const finished = finishWording({
+  const finished = recoverLetter({
     headline: generatedText(headline, evidenceText, "headline"),
     summary: typeof summary === "string" ? clean(summary) : "",
     skills: typeof skillsFinal === "string" ? clean(skillsFinal) : "",
@@ -1439,7 +1439,11 @@ async function runPipeline(opts: {
     projects: projectsFinal && typeof projectsFinal === "object"
       ? generatedProjects(projectsFinal as Record<string, string[]>, evidenceText) : {},
     coverLetter: typeof coverLetter === "string" ? clean(coverLetter) : "",
-  }, retiredClaims);
+  }, {
+    cvText: cv, roleTitle, companyName: company, profileName: (profile as { name?: string } | null)?.name ?? "",
+    known: [...projectNames, ...projectFacts(cv, projectsPool).projects.map(p => p.name)], selected: letterProjects,
+    rules: retiredClaims, rtwStatement: rightToWork.statement,
+  });
   if (projectsPool) selectedFinal = selectedFinal.map((p, i) => ({
     ...p, bullets: finished.projects[String(i)] ?? p.bullets,
   }));

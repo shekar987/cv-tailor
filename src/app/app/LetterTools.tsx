@@ -1,4 +1,5 @@
 import CoverLetterPreview from "../CoverLetterPreview";
+import { letterIsComplete } from "@/lib/letterReady";
 import FreePractice from "../applications/[id]/interview/FreePractice";
 import Button from "@/components/ui/Button";
 import StatusText from "@/components/ui/StatusText";
@@ -10,8 +11,7 @@ export default function LetterTools({ view }: { view: TailorView }) {
   return (<>
             <details id="cover-letter">
               <summary>Cover letter</summary>
-              {!result.coverLetter && !result.isFreeMatch && <p>No letter was returned for this job.</p>}
-              {result.isFreeMatch && !result.coverLetter && (
+              {!letterIsComplete(result.coverLetter) && (
                 <div className="inputCard" style={{ marginTop: "var(--space-6)" }}>
                   <p className="cardNote" style={{ marginBottom: "var(--space-4)" }}>
                     Built only from your CV. Nothing invented.

@@ -82,7 +82,7 @@ export async function POST(req: NextRequest) {
   }
 
   // Build evidence sources from the requested IDs (top 3 max)
-  const evidence: EvidenceSource[] = evidenceIds
+  const evidence: EvidenceSource[] = (evidenceIds.length ? evidenceIds : Array.from(bulletMap.keys()))
     .slice(0, 3)
     .map((id) => {
       const found = bulletMap.get(id);
