@@ -74,6 +74,24 @@ export function bulletInCv(bulletText: string, cvText: string): boolean {
   return matches / contentWords.length >= 0.6;
 }
 
+// ── roleNames ─────────────────────────────────────────────────────────────────
+
+const JOB_TITLE = /\b(?:engineer|developer|programmer|architect|analyst|manager|consultant|designer|specialist|officer|lead|intern|scientist|assistant|administrator|associate|director|technician|tester|trainee|apprentice|founder)\b/i;
+const DATE_PART = /\b(?:19|20)\d\d\b|\bpresent\b/i;
+
+/**
+ * The title and employer in a CV role header, in either order. The employer
+ * is empty when the header does not make it clear: a letter then leaves it
+ * out, and never says "At ,".
+ */
+export function roleNames(header: string): { title: string; employer: string } {
+  const parts = header.replace(/\*\*/g, "").split(/\s*[|\t]\s*|\s+[—–-]\s+/)
+    .map((p) => p.trim()).filter((p) => p && !DATE_PART.test(p));
+  const titles = parts.filter((p) => JOB_TITLE.test(p));
+  if (titles.length !== 1) return { title: parts[0] ?? "", employer: "" };
+  return { title: titles[0], employer: parts.find((p) => p !== titles[0]) ?? "" };
+}
+
 // ── bulletToFirstPerson ───────────────────────────────────────────────────────
 
 /**
@@ -184,8 +202,12 @@ export function buildLetterFromEvidence(
     // Evidence paragraph: each valid evidence bullet as a first-person sentence
     if (validEvidence.length > 0) {
       const evidenceLines: string[] = [];
+      let lastEmployer = "";
       for (const ev of validEvidence.slice(0, 3)) {
-        const sent = `At ${ev.employer}, ${bulletToFirstPerson(ev.bulletText)}`;
+        const own = bulletToFirstPerson(ev.bulletText);
+        // The employer is named once, and only when the CV makes it clear.
+        const sent = ev.employer && ev.employer !== lastEmployer ? `At ${ev.employer}, ${own}` : own;
+        lastEmployer = ev.employer;
         sentences.push({ text: sent, kind: "evidence", evidenceId: ev.id });
         evidenceLines.push(sent);
       }

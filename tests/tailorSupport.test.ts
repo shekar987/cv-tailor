@@ -1,3 +1,4 @@
+import { roleNames } from "../src/lib/letterFromEvidence.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { repairInvented } from "../src/lib/claimRepair.ts";
@@ -266,4 +267,27 @@ test("lost paragraphs get one free, grounded alternative with the same wording r
   assert.doesNotMatch(letter,/Beacon|platform/);
   assert.equal(support.recoverLetter({coverLetter:letter}, input).coverLetter, letter);
   assert.equal(support.recoverLetter({}, {...input, cvText:""}).coverLetter, "");
+});
+
+test("the free letter names an employer once, and only when the CV makes it clear", () => {
+  for (const [header, employer] of [
+    ["Software Developer | Acme Ltd | Jan 2022 - Dec 2023","Acme Ltd"], ["Acme Ltd | Software Developer | 2022 - Present","Acme Ltd"],
+    ["Software Developer — Acme Ltd\tJan 2022 – Dec 2023","Acme Ltd"], ["Software Developer | 2022 - 2023",""], ["Acme Ltd | 2022 - 2023",""],
+  ]) assert.equal(roleNames(header).employer, employer, header);
+  const letter = (header: string) => support.recoverLetter({coverLetter:""}, {
+    cvText:`Work Experience\n${header}\n- Built REST APIs in Python\n- Automated releases with GitHub Actions\n- Mentored three junior developers`,
+    roleTitle:"Full Stack Engineer", companyName:"Lake", profileName:"Jo Example", known:[], selected:[], rules:[],
+  }).coverLetter;
+  const named = letter("Software Developer | Acme Ltd | Jan 2022 - Dec 2023");
+  assert.equal(named.match(/At Acme Ltd, I built/g)?.length, 1);
+  assert.equal(named.match(/Acme Ltd/g)?.length, 1);
+  const unnamed = letter("Software Developer | Jan 2022 - Dec 2023");
+  assert.ok(support.letterIsComplete(unnamed));
+  assert.doesNotMatch(named + unnamed, /At ,|At (?:Jan|20)/);
+});
+
+test("a named tool found only in work bullets stays with the tools", () => {
+  const skills = support.placeSkills("Functional Competencies: API design\nTechnical Tools:\nTesting: Jest", ["Kafka"], true, "");
+  assert.match(skills, /^Other: Kafka$/m);
+  assert.doesNotMatch(skills, /Competencies:.*Kafka/);
 });

@@ -1,7 +1,7 @@
 import { splitSentences } from "./speechText.ts";
 import { letterIsComplete } from "./letterReady.ts";
 export { letterIsComplete } from "./letterReady.ts";
-import { buildLetterFromEvidence, type LetterFromEvidenceInput } from "./letterFromEvidence.ts";
+import { buildLetterFromEvidence, roleNames, type LetterFromEvidenceInput } from "./letterFromEvidence.ts";
 import { finishWording, type RetiredClaim } from "./retiredClaims.ts";
 import { isPracticePhrase } from "./formatRules.ts";
 import { sectionsOf, learningText, namesRequirement, skillKey, type ClaimsRegistry } from "./claims.ts";
@@ -35,7 +35,7 @@ export function supported(cv: string, registry: ClaimsRegistry | null, terms: st
 }
 
 const jobLabel = /\b(?:engineer|developer|programmer|architect|analyst|manager|consultant|designer|specialist|officer|lead|intern|scientist)$|^(?:software|full[ -]?stack|front[ -]?end|back[ -]?end|web|application|mobile) (?:engineering|development)$/i;
-const otherTool = /^(?:C[+#]+|F#|\.NET|Microsoft (?:365|Office|Teams|Excel|Word|PowerPoint)|Visual Studio(?: Code)?|VS Code|Office 365|Excel|Word|PowerPoint|Teams|Outlook|SharePoint|Power BI|Tableau|Figma|Jira|Confluence|Slack|Notion|GitHub|GitLab|Bitbucket|Vim|IntelliJ IDEA|n8n|Zapier|Salesforce|SAP|MATLAB|R)$/i;
+const otherTool = /^(?:C[+#]+|F#|\.NET|Microsoft (?:365|Office|Teams|Excel|Word|PowerPoint)|Visual Studio(?: Code)?|VS Code|Office 365|Excel|Word|PowerPoint|Teams|Outlook|SharePoint|Power BI|Tableau|Figma|Jira|Confluence|Slack|Notion|GitHub|GitLab|Bitbucket|Vim|IntelliJ IDEA|n8n|Zapier|Salesforce|SAP|MATLAB|R|(?:Apache )?(?:Kafka|Spark|Airflow)|RabbitMQ)$/i;
 
 function addGroupedTerm(text: string, term: string, masterTools: Set<string>) {
   const block = parseSkillsBlock(text, SKILLS_SHAPE.careerset);
@@ -114,7 +114,7 @@ export function recoverLetter(sections: Parameters<typeof finishWording>[0], inp
   const draft = finishWording(sections, input.rules);
   if (letterIsComplete(draft.coverLetter) || !input.roleTitle || !input.companyName) return draft;
   const evidence = parseMasterExperience(input.cvText).flatMap(role =>
-    role.bullets.map(b => ({id:b.id, bulletText:b.text, roleTitle:role.header, employer:""}))
+    role.bullets.map(b => ({id:b.id, bulletText:b.text, roleTitle:roleNames(role.header).title, employer:roleNames(role.header).employer}))
   ).filter(b => plainLetter(b.bulletText, input.known, input.selected)).slice(0,3);
   if (!evidence.length) return draft;
   const built = buildLetterFromEvidence({...input, evidence});
