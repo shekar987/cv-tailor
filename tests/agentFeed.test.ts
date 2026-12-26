@@ -306,7 +306,7 @@ test("missing or empty storage keeps the old screen, no matches offer a single p
   const {readFeed} = await import("../src/lib/agent/feedStore.ts");
   const {default: JobFeed} = await import("../src/app/agent/JobFeed.tsx");
   const render = (data:React.ComponentProps<typeof JobFeed>["data"]) =>
-    renderToStaticMarkup(createElement(JobFeed,{data,preparing:false,disabled:false,onFill(){}}));
+    renderToStaticMarkup(createElement(JobFeed,{data}));
   for (const from of [()=>{throw {code:"PGRST205"};},()=>({
     select(){return this;},gte(){return this;},order(){return this;},range(){return this;},throwOnError(){return {data:[]};}
   })]) assert.equal(render(await readFeed({from} as never,"demo",3)),"");
@@ -316,8 +316,11 @@ test("missing or empty storage keeps the old screen, no matches offer a single p
   assert.match(empty,/Paste a job link/);
   assert.equal(empty.match(/<button/g)?.length,1);
   const html = render({apply:[{...job,verdict:"Apply",reason:"Three skills match."}],skipped:[job]});
-  assert.match(html,/Apply.*Three skills match/);
-  assert.match(html,/Skip.*Requires clearance/);
+  assert.match(html,/1 job you can win/);
+  assert.match(html,/href="\/jobs">Choose jobs/);
+  assert.doesNotMatch(html,/Three skills match|Requires clearance|<button/);
+  assert.match(render({apply:[job,job,job],total:40,skipped:[]}),/40 jobs you can win/);
+  assert.match(empty,/Skip.*Requires clearance/);
   assert.doesNotMatch(html,/%/);
 });
 
@@ -334,8 +337,7 @@ test("still-listed adverts use six months for eligibility and label only known p
       continue;
     }
     assert.equal(result.verdict, "Apply");
-    const html = renderToStaticMarkup(createElement(JobFeed, {data:{apply:[{...job,...result}],skipped:[]},
-      preparing:false,disabled:false,onFill(){}}));
+    const html = renderToStaticMarkup(createElement(JobFeed, {data:{apply:[],skipped:[{...job,...result}],closest:true,message:"No matches"}}));
     if (days && days > 30) assert.ok(html.includes(`Posted ${days} days ago. Still listed by the employer.`));
     else assert.doesNotMatch(html,/Still listed/);
   }
@@ -426,7 +428,7 @@ async function closestFixture(withMatch = false, hardOnly = false) {
   };}};
   const result = await readFeed(db as never,"demo",3);
   const {default: JobFeed} = await import("../src/app/agent/JobFeed.tsx");
-  const html = renderToStaticMarkup(createElement(JobFeed,{data:result,preparing:false,disabled:false,onFill(){}}));
+  const html = renderToStaticMarkup(createElement(JobFeed,{data:result}));
   return {result,html};
 }
 
@@ -440,10 +442,10 @@ test("closest jobs favour later checks and exclude overseas and hard failures ev
   assert.doesNotMatch(html,/Clearance|Visa|Overseas|%|add this skill/i);
 });
 
-test("a match keeps the normal feed without closest suggestions", async()=>{
+test("a match links to Jobs without closest suggestions", async()=>{
   const {result,html} = await closestFixture(true);
   assert.deepEqual(result.apply.map(j=>j.company),["Pine"]);
-  assert.match(html,/Apply to this job/);
+  assert.match(html,/1 job you can win.*Choose jobs/);
   assert.doesNotMatch(html,/closest|Nothing you can win/);
 });
 
@@ -692,4 +694,128 @@ test("the jobs list shows a sponsor only when the register has it", async () => 
   const {db} = jobsFixture();
   const page = (note: string) => readJobs(db, "me", new URLSearchParams("tab=all"), () => note);
   assert.ok((await page("Not found on the UK sponsor register.")).rows.every(row => row.sponsor === null));
+});
+
+test("defaults keep the first supported job per employer and respect the remaining allowance",async()=>{
+  const {readJobs}=await import("../src/lib/agent/jobsBoard.ts");
+  const {JobResults}=await import("../src/app/jobs/JobResults.tsx");
+  const page=await readJobs(jobsFixture().db,"me",new URLSearchParams(),()=>null);
+  const rows=["Quantexa Ltd","QUANTEXA","Quantexa Limited","River"].map((company,i)=>({...page.rows[i],company,title:"Job "+i}));
+  const render=(remaining:number)=>renderToStaticMarkup(createElement(JobResults,{page:{...page,rows},remaining,all:false}));
+  const boxes=render(2).match(/<input[^>]*>/g)!;
+  assert.deepEqual(boxes.map(x=>x.includes('checked=""')),[true,false,false,true]);
+  assert.doesNotMatch(render(0),/checked=""/);
+  assert.equal(render(1).match(/checked=""/g)?.length,1);
+  assert.doesNotMatch(render(5).match(/<input[^>]*>/g)![1],/disabled/);
+});
+
+test("mobile titles need platform evidence without relaxing Swift or Kotlin titles",async()=>{
+  const {feedEvidence}=await import("../src/lib/agent/feedEvidence.ts");
+  const {feedVerdict}=await import("../src/lib/agent/feedMatch.ts");
+  for(const [platform,tools] of Object.entries({iOS:["iOS","Swift","SwiftUI","Objective-C"],Android:["Android","Kotlin"]})){
+    const role="Junior "+platform+" Engineer";
+    assert.equal(feedVerdict(software,[],{},[],Date.now())(advert(role)).reason,
+      "The title asks for "+platform+", which your CV does not show.");
+    for(const tool of tools) for(const heading of ["Skills","Experience","Projects"])
+      assert.equal(feedEvidence(software+"\n"+heading+"\n"+tool,[]).missing(role),undefined);
+    assert.equal(feedEvidence(software+"\nEducation\n"+platform,[]).missing(role),platform);
+  }
+  const evidence=feedEvidence(software+", iOS, SwiftUI, Android",[]);
+  assert.equal(evidence.missing("Swift Developer"),"Swift");
+  assert.equal(evidence.missing("Kotlin Developer"),"Kotlin");
+});
+
+test("agent total excludes queued roles without enlarging the application allowance", async()=>{
+  const {readFeed}=await import("../src/lib/agent/feedStore.ts");
+  const {db,queue,rows}=jobsFixture();
+  queue.push({user_id:"me",job_url_norm:rows[0].url});
+  const result=await readFeed(db,"me",2,undefined,true);
+  assert.equal(result.total,39);
+  assert.equal(result.apply.length,2);
+  assert.equal((await readFeed(db,"me",2)).apply.length,2);
+});
+
+test("Copy for review removes saved and patterned contacts throughout every section", async()=>{
+  const {reviewPack}=await import("../src/lib/reviewPack.ts");
+  const person={name:"Ava Stone",phone:"07700 900123",email:"ava@example.org",location:"West Park, Leeds",linkedin:"ava-profile",github:"avacode",website:"example.dev"};
+  const contacts=[
+    "Ava Stone","AVA  STONE","ava@example.org","other@sample.co.uk","West Park, Leeds","ava-profile","avacode",
+    "https://www.linkedin.com/in/other","github.com/other/portfolio","https://folio.dev/me","www.work.co.uk","example.dev",
+    "07700900123","7700 900123","+44 (0) 7700 900 123","(+44) 7700-900-123","(020) 7946 0958","0044 7700 900456",
+    "12 Garden Road, Bristol, BS1 4AA","Flat 4, 18 High Street, Leeds LS1 1AA",
+  ];
+  for (const contact of contacts) {
+    const raw="Ava Stone\nWriter\n"+contact+"\nFooter: "+contact;
+    const pack=reviewPack(raw,raw,raw,person)!;
+    assert.ok(pack.includes("the candidate"));
+    for (const secret of [contact,"900123","900456","0958","Garden Road","High Street","BS1","LS1","Stone"])
+      assert.ok(!pack.includes(secret),contact+" leaked "+secret);
+  }
+});
+
+test("review keeps figures, dates and pay, skips an absent letter and refuses unreadable CVs", async()=>{
+  const {reviewPack}=await import("../src/lib/reviewPack.ts");
+  const text="01.01.2025 - 01.02.2026, 2021-2024, 12/09/2026, 2,413 tests, 40%, £45,000";
+  assert.equal(reviewPack("Job","  ","Letter",null),null);
+  const pack=reviewPack("Role",text,"",null)!;
+  assert.ok(pack.endsWith("JOB\nRole\n\nCV\n"+text));
+  assert.doesNotMatch(pack,/LETTER/);
+});
+
+test("review reads the current document edits at click time and uses no network",async t=>{
+  const {copyReview}=await import("../src/lib/reviewPack.ts");
+  const network=t.mock.method(globalThis,"fetch",()=>{throw Error("unexpected network");});
+  let copied="";
+  const write=async(text:string)=>{copied=text;};
+  let cv="Old CV",letter="Old letter";
+  const read=()=>({cv,letter});
+  cv="Edited CV";letter="Edited letter";
+  assert.equal(await copyReview("Job",read,null,write),"Copied without your name or contact details.");
+  assert.ok(copied.endsWith("CV\nEdited CV\n\nLETTER\nEdited letter"));
+  copied="";
+  assert.equal(await copyReview("Job",()=>{throw Error()},null,write),"We could not prepare this. Copy the CV yourself.");
+  assert.equal(copied,"");
+  assert.equal(network.mock.callCount(),0);
+});
+
+test("review keeps CV lines that only look like contacts, the job's town, and hides a first-name sign-off",async()=>{
+  const {reviewPack}=await import("../src/lib/reviewPack.ts");
+  const lines=["Mentored 3 juniors and helped drive adoption of CI","Wrote 500 records per row and cut 2 steps on the way",
+    "Built 4 services with ASP.NET, Socket.io and Node.js","2 years at Booking.com"];
+  for (const location of ["London","London, UK"]) {
+    const pack=reviewPack("Engineer in London, UK",lines.join("\n")+"\navastone.com","I am in London.\nThanks,\nAva",
+      {name:"Ava Stone",location})!;
+    for (const line of [...lines,"Engineer in London, UK","I am in London."]) assert.ok(pack.includes(line),line);
+    assert.doesNotMatch(pack,/\bAva\b|avastone/);
+  }
+});
+
+test("an application past the first 1,000 recent rows still hides its employer from the feed",async()=>{
+  const {readFeed}=await import("../src/lib/agent/feedStore.ts");
+  const {recentApplications}=await import("../src/lib/agent/recentApplications.ts");
+  const today=new Date().toISOString().slice(0,10);
+  const history=Array.from({length:2300},(_,i)=>({company_name:"Shop "+i,date_applied:today}));
+  history[1700].company_name="Oak";
+  const jobs=["Oak","Elm"].map((company,i)=>({...advert(title),company,external_id:String(i),
+    url:"https://jobs.example/"+i,refreshed_at:new Date().toISOString()}));
+  let offline=false;
+  const db={from(table:string){
+    let from=0,to=999;
+    return {
+      select(){return this;},eq(){return this;},gte(){return this;},in(){return this;},order(){return this;},maybeSingle(){return this;},
+      range(a:number,b:number){from=a;to=Math.min(b,a+999);return this;},
+      throwOnError(){
+        if(table==="applications"){
+          if(offline)throw Error("offline");
+          return {data:history.slice(from,to+1)};
+        }
+        if(table==="public_job_feed")return {data:jobs.slice(from,to+1)};
+        return {data:table==="master_cvs"?{text:software}:table==="apply_jobs"?[]:null};
+      },
+    };
+  }};
+  assert.equal((await recentApplications(db as never,"demo",91)).length,2300);
+  assert.deepEqual((await readFeed(db as never,"demo",10)).apply.map(j=>j.company),["Elm"]);
+  offline=true;
+  await assert.rejects(readFeed(db as never,"demo",10),/offline/);
 });

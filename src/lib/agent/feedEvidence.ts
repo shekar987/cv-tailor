@@ -39,9 +39,10 @@ const section = /^(?:(?:(?:work|professional|relevant) )?experience|work history
 const learning = /^(?:currently\s+)?(?:learning|studying|training in)\b|\bcurrently (?:learning|studying)\b|\b(?:learning|studying)\s*:/i;
 
 // Keep punctuation in C++ and C# and do not mistake JavaScript for Java.
-const technology = /(?<![\w.])(?:C\+\+|C#|\.NET|Go(?:lang)?(?!-to-)|Ruby|Rails|Rust|Python|JavaScript|Java|TypeScript|Kotlin|Scala|Swift|PHP|Django|Flask|React(?:\.js|JS)?|Angular|Vue(?:\.js)?|Node\.?js|Next\.?js|Laravel|Spring Boot|Svelte|Flutter)(?![\w+#])/gi;
+const technology = /(?<![\w.])(?:C\+\+|C#|\.NET|Go(?:lang)?(?!-to-)|Ruby|Rails|Rust|Python|JavaScript|Java|TypeScript|iOS|Android|Kotlin|Scala|Swift|PHP|Django|Flask|React(?:\.js|JS)?|Angular|Vue(?:\.js)?|Node\.?js|Next\.?js|Laravel|Spring Boot|Svelte|Flutter)(?![\w+#])/gi;
 function titleSkills(text: string) {
-  return (text.match(technology) ?? []).filter(name => name !== "go");
+  return (text.match(technology) ?? []).filter(name => name !== "go")
+    .map(name => /^ios$/i.test(name) ? "iOS" : /^android$/i.test(name) ? "Android" : name);
 }
 function techKey(name: string) {
   return name.toLowerCase().replace(/^golang$/, "go").replace(/\.?js$/, "");
@@ -97,6 +98,8 @@ export function feedEvidence(cv: string, targets: readonly string[]) {
     return matchAtsKeywords(description, keywords).matched;
   };
   const shown = new Set(titleSkills(evidence).map(techKey));
+  if (/\b(?:SwiftUI|Objective-C)\b/i.test(evidence) || shown.has("swift")) shown.add("ios");
+  if (shown.has("kotlin")) shown.add("android");
   const missing = (title: string) => titleSkills(title).find(name => !shown.has(techKey(name)));
   return Object.assign(overlap, {hasRole, missing});
 }
