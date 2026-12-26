@@ -173,7 +173,7 @@ test("visa and salary answers come from the user's own facts and are always show
   assert.equal(own(future, true)?.value, "Yes");
   for (const label of ["Do you have the right to work in the United States?", "Are you authorised to work in the US?",
     "Do you have the right to work in the UK without sponsorship?", "What is your current salary?",
-    "Are you authorised to work in Brazil?", "Do you have the right to work in the UK or Norway?", "Are you authorised to work in the UK indefinitely?",
+    "Are you authorised to work in Brazil?", "Are you authorised to work in brazil?", "ARE YOU AUTHORISED TO WORK IN BRAZIL?", "do you have the right to work in new zealand?", "Do you have the right to work in the UK or Norway?", "Are you authorised to work in the UK indefinitely?",
     "Do you have permanent right to work in the UK?", "Do you have the right to work in the UK with no restrictions?", "Do you have indefinite leave or the right to work in the UK?",
     "What is your expected hourly pay in USD?", "Expected day rate", "What is your desired salary in €?"]) assert.equal(own(label, true), null, label);
 });
@@ -249,14 +249,18 @@ test("Send stops when the form no longer holds what the user approved", async ()
   assert.ok(!sameAnswers(approved, [approved[0], { label: "Need a visa?", value: "No" }], []));
   assert.ok(!sameAnswers(approved, [approved[0]], []));
   assert.ok(!sameAnswers([], approved, []));
+  const twins = (a: string, b: string) => [{ label: "Referee", value: a }, { label: "Referee", value: b }];
+  assert.ok(sameAnswers(twins("Fern", "Oak"), twins("Oak", "Fern"), []) && !sameAnswers(twins("Fern", "Oak"), twins("Fern", "Fern"), []));
 });
 
-test("a redirect to another employer on the same board is never the same form or proof", async () => {
-  const { sameEmployer, queueState } = await import("../src/lib/agent/oneClick.ts");
-  assert.ok(sameEmployer("https://jobs.lever.co/oak/1/apply", "https://jobs.lever.co/Oak/1/thanks"));
-  assert.ok(sameEmployer("https://boards.greenhouse.io/embed/job_app?for=oak&token=1", "https://job-boards.greenhouse.io/oak/jobs/1"));
-  assert.ok(!sameEmployer("https://jobs.lever.co/oak/1", "https://jobs.lever.co/elm/1"));
-  assert.ok(!sameEmployer("https://jobs.lever.co/", "https://jobs.lever.co/"));
+test("a redirect to another employer or another job is never the same form or proof", async () => {
+  const { sameJob, queueState } = await import("../src/lib/agent/oneClick.ts");
+  assert.ok(sameJob("https://jobs.lever.co/oak/1/apply", "https://jobs.lever.co/Oak/1/thanks"));
+  assert.ok(sameJob("https://boards.greenhouse.io/embed/job_app?for=oak&token=1", "https://job-boards.greenhouse.io/oak/jobs/1/confirmation"));
+  assert.ok(sameJob("https://jobs.lever.co/oak/thanks", "https://jobs.lever.co/oak") && !sameJob("https://jobs.lever.co/oak/2/apply", "https://jobs.lever.co/oak/1/apply"));
+  assert.ok(!sameJob("https://job-boards.greenhouse.io/oak/jobs/2", "https://job-boards.greenhouse.io/oak/jobs/1"));
+  assert.ok(!sameJob("https://jobs.lever.co/oak/1", "https://jobs.lever.co/elm/1"));
+  assert.ok(!sameJob("https://jobs.lever.co/", "https://jobs.lever.co/"));
   assert.equal(queueState({ jobId: "1", status: "submitted", proofText: "Thank you for applying", proofUrl: "https://boards.greenhouse.io/other/jobs/1" }, url), null);
 });
 

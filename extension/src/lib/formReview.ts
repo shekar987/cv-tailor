@@ -30,7 +30,7 @@ export function reviewFields(fields: FormField[]): FormReview {
   const seen = new Set<string>();
   for (const { label, kind, required, value, options, check, invalid } of fields) {
     if (value && !invalid) {
-      review.filled.push({ label: label || "Answer", value: value.slice(0, 500), ...(check ? { check } : {}) });
+      review.filled.push({ label: label || "Answer", value: value.slice(0, 4000), ...(check ? { check } : {}) });
       continue;
     }
     if (!required && !invalid) {
@@ -76,8 +76,13 @@ export function decisionsFor(asks: Ask[], submitted: unknown): ReviewDecision[] 
 
 /** True when the form still holds what the user approved. Anything new or changed goes back to them. */
 export function sameAnswers(approved: Filled[], now: Filled[], consents: Consent[]) {
-  const key = (item: Filled) => JSON.stringify([item.label, item.value]);
-  const seen = new Set(approved.map(key)), accepted = new Set(consents.map(key));
-  const current = now.filter(item => !accepted.has(key(item)));
-  return current.length === approved.length && current.every(item => seen.has(key(item)));
+  const rows = (items: Filled[]) => items.map(item => JSON.stringify([item.label, item.value]));
+  // Two fields can share a label, so match one for one.
+  const left = [...rows(approved), ...rows(consents)];
+  for (const row of rows(now)) {
+    const at = left.indexOf(row);
+    if (at < 0) return false;
+    left.splice(at, 1);
+  }
+  return !left.length;
 }

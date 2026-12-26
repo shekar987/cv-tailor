@@ -6,6 +6,12 @@ import { acceptOption, answer, choice, diversity, normal, notice, sensitive } fr
 import { reviewFields, sameAnswers, type FormField, type FormReview } from "./lib/formReview.ts";
 import type { JobApplyRequest } from "./lib/types.ts";
 
+// Chrome runs this file again each time we return to the tab, so what must
+// survive lives on the page's extension world, not in this file.
+type Kept = { filling: number; reviewed: string | null };
+const context = globalThis as typeof globalThis & { jhInstalled?: boolean; jhKept?: Kept };
+const kept = (context.jhKept ??= { filling: 0, reviewed: null });
+
 type Control = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 type Field = {
   label: string;
@@ -169,8 +175,8 @@ function combobox(el: HTMLInputElement): Pick<Field, "kind" | "read" | "options"
           if (index < 0 && matchFieldLabel(titleOf(el) || ownLabel(el)).key === "location")
             index = near.find(i => rest.length && rest.every(r => names[i].includes(normal(r)))) ??
               near.find(i => /united kingdom|\buk\b/.test(names[i])) ??
-              // A bare city name is fine. "Paris, France" for a Paris elsewhere is not.
-              near.find(i => near.length === 1 && !names[i].includes(",")) ?? -1;
+              // A bare city name is fine. A London somewhere else is not.
+              near.find(i => names[i] === normal(first)) ?? -1;
         }
         const option = list()[index];
         if (!option) { close(); return false; }
@@ -354,7 +360,19 @@ async function read(root: Element, job: JobApplyRequest, checks: Set<string>, dr
   return review;
 }
 
-async function fill(job: JobApplyRequest): Promise<{ review?: FormReview; problem?: string }> {
+/** Everything the form would send and where to, kept in this tab only. It includes
+ *  what the review leaves out: equality answers, and the address it posts to. */
+function fingerprint(root: Element, consents: { label: string }[]) {
+  const accepted = new Set(consents.map(item => item.label));
+  const button = submitButton(root);
+  return JSON.stringify([
+    root instanceof HTMLFormElement ? [root.getAttribute("action"), root.method, root.target] : null,
+    button?.getAttribute("formaction") ?? null,
+    fieldsOf(root).filter(field => !accepted.has(field.label)).map(field => [field.label, field.read()]),
+  ]);
+}
+
+async function fill(job: JobApplyRequest): Promise<{ review?: FormReview; problem?: string; changed?: boolean }> {
   await until(() => !!application() && !!submitButton(document), 10000);
   let root = application();
   if (!root) return { problem: wall() ?? "We could not read this form. Finish it in its tab." };
@@ -388,9 +406,9 @@ async function fill(job: JobApplyRequest): Promise<{ review?: FormReview; proble
       } else {
         let value = given.value;
         if (el.type === "number") {
-          const numbers = value.replace(/(\d),(?=\d{3})/g, "$1").match(/\d+(?:\.\d+)?/g) ?? [];
-          if (numbers.length !== 1) continue;
-          value = numbers[0]!;
+          const numbers = [...value.replace(/(\d),(?=\d{3})/g, "$1").matchAll(/(\d+(?:\.\d+)?)\s*(k\b)?/gi)];
+          if (numbers.length !== 1) continue; // "£30k to £35k" is not one number.
+          value = String(Number(numbers[0][1]) * (numbers[0][2] ? 1000 : 1));
         }
         focus(el);
         setValue(el, value);
@@ -400,8 +418,15 @@ async function fill(job: JobApplyRequest): Promise<{ review?: FormReview; proble
     await wait(350);
     root = application() ?? root;
   }
+  // The tab still open from the review: compare before touching anything else.
+  if (job.send && kept.reviewed !== null && kept.reviewed !== fingerprint(root, job.consents ?? [])) {
+    kept.reviewed = null;
+    return { review: await read(root, job, checks, false), changed: true };
+  }
   if (job.send) await acceptNotices(root, job.consents ?? []);
-  return { review: await read(root, job, checks, !job.send) };
+  const review = await read(root, job, checks, !job.send);
+  kept.reviewed = fingerprint(root, job.send ? job.consents ?? [] : review.consents);
+  return { review };
 }
 
 /** Only the notices listed on the review the user approved. */
@@ -430,37 +455,35 @@ async function click(job: JobApplyRequest): Promise<{ clicked: boolean; changed?
   const root = application();
   if (!root || !job.send) return { clicked: false };
   const now = await read(root, job, new Set(), false);
-  if (now.asks.length || now.blocks.length || now.consents.length || !sameAnswers(job.approved ?? [], now.filled, job.consents ?? []))
+  if (now.asks.length || now.blocks.length || now.consents.length || kept.reviewed !== fingerprint(root, job.consents ?? []) || !sameAnswers(job.approved ?? [], now.filled, job.consents ?? []))
     return { clicked: false, changed: true };
+  kept.reviewed = null;
   const button = submitButton(root);
   return { clicked: !!button && !button.matches(":disabled,[aria-disabled=true]") };
 }
 
-// While we fill, nothing may send the form: some dropdown options are plain
-// buttons, and a plain button in a form submits it.
-let filling = 0;
-window.addEventListener("submit", (event) => {
-  if (!filling) return;
-  event.preventDefault();
-  event.stopImmediatePropagation();
-}, true);
-
-const context = globalThis as typeof globalThis & { jhInstalled?: boolean };
 if (!context.jhInstalled) {
   context.jhInstalled = true;
+  // While we fill, nothing may send the form: some dropdown options are plain
+  // buttons, and a plain button in a form submits it.
+  window.addEventListener("submit", (event) => {
+    if (!kept.filling) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }, true);
   chrome.runtime.onMessage.addListener((msg, sender, send) => {
     if (sender.id !== chrome.runtime.id) return false;
     if (msg.type === "JH_FILL") {
-      filling++;
+      kept.filling++;
       fill(msg.job).then(send, () => send({ problem: "We could not read this form. Finish it in its tab." }))
-        .finally(() => { filling--; });
+        .finally(() => { kept.filling--; });
       return true;
     }
     if (msg.type === "JH_STATE") send(state());
     if (msg.type === "JH_CLICK") {
-      filling++;
+      kept.filling++;
       click(msg.job).catch(() => ({ clicked: false })).then((result) => {
-        filling--;
+        kept.filling--;
         send(result);
         if (result.clicked) submitButton(application() ?? document)?.click();
       });

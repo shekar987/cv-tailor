@@ -5,7 +5,7 @@ import {
   boardOf,
   confirmation,
   formFrame,
-  sameEmployer,
+  sameJob,
 } from "../../src/lib/agent/oneClick.ts";
 import { shouldRenew, paired, loadCredential, saveCredential, clearCredential, practiceOnly } from "./lib/storage.ts";
 import { request, report, flush } from "./lib/transport.ts";
@@ -41,7 +41,7 @@ async function selectForm(tabId: number, url: string): Promise<{ frameId: number
     if (!tab) return { problem: "The form’s tab was closed. Try this job again." };
     if (tab.status !== "complete" && i < 20) continue;
     if (!tab.url || tab.url === "about:blank") continue;
-    if (!sameEmployer(tab.url, url)) return { problem: "This employer uses its own form. Apply on its page." };
+    if (!sameJob(tab.url, url)) return { problem: "This employer uses its own form. Apply on its page." };
     const frames = await look(tabId, () => {
       const count = document.querySelectorAll("input:not([type=hidden]),select,textarea").length;
       const real = count > 2 || !!document.querySelector("input[type=email],input[type=file]");
@@ -53,7 +53,7 @@ async function selectForm(tabId: number, url: string): Promise<{ frameId: number
         score: real ? count + (document.querySelector("input[type=file]") ? 100 : 0) : 0,
       };
     });
-    const own = frames.flatMap((f) => f.result && sameEmployer(f.result.url, url) ? [{ frameId: f.frameId, ...f.result }] : []);
+    const own = frames.flatMap((f) => f.result && sameJob(f.result.url, url) ? [{ frameId: f.frameId, ...f.result }] : []);
     const frameId = formFrame(own.map((f) => ({ frameId: f.frameId, result: f.score })));
     if (frameId !== undefined) return { frameId };
     if (tab.status === "complete" && own.some((f) => f.closed)) return { problem: "This job has closed." };
@@ -66,7 +66,7 @@ async function evidence(tabId: number, frameId: number, url: string) {
   for (const frame of frames) {
     if (frame.frameId !== frameId && frame.frameId !== 0) continue;
     const page = frame.result;
-    if (page && sameEmployer(page.url, url)) {
+    if (page && sameJob(page.url, url)) {
       const proof = confirmation(page.url, page.text);
       if (proof) return proof;
     }
@@ -123,7 +123,7 @@ async function run(job: JobApplyRequest, cred: ExtCredential): Promise<ApplyStat
     return needs("Your tailored CV could not be downloaded. Try again.");
   }
   const send = (type: string) => chrome.tabs.sendMessage(tabId, { type, job }, { frameId });
-  const filled: { review?: FormReview; problem?: string } | undefined = await send("JH_FILL");
+  const filled: { review?: FormReview; problem?: string; changed?: boolean } | undefined = await send("JH_FILL");
   if (!filled?.review) return needs(filled?.problem ?? "We could not read this form. Finish it in its tab.");
   const { review } = filled;
   if (review.blocks.length || review.asks.length)
@@ -131,7 +131,7 @@ async function run(job: JobApplyRequest, cred: ExtCredential): Promise<ApplyStat
   const ready: ApplyStatus = { jobId, status: "filled_dry_run", review };
   if (!job.send || (await practiceOnly())) return ready;
   // A notice or an answer the user has not seen: back to the review, never sent.
-  if (review.consents.length || !sameAnswers(job.approved ?? [], review.filled, job.consents ?? [])) return { ...ready, error: CHANGED };
+  if (filled.changed || review.consents.length || !sameAnswers(job.approved ?? [], review.filled, job.consents ?? [])) return { ...ready, error: CHANGED };
 
   if (await evidence(tabId, frameId, jobUrl)) return needs("This page already shows a confirmation. Check its tab.", review);
   const active = await (await request(cred, jobId, "active")).json();

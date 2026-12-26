@@ -81,8 +81,15 @@ export function remember(label: string, value: string): { key: string; value: st
 }
 
 const UK = /\b(uk|u\.k\.?|united kingdom|britain|england|london)\b/i;
-const ELSEWHERE = /\b(usa|u\.s\.|united states|america|eu|europe\w*|ireland|germany|france|netherlands|spain|poland|portugal|sweden|canada|australia|singapore|india|japan|hong kong|switzerland|israel)\b/;
-
+/** Every country Chrome knows by name, except ours, plus the usual short forms. */
+const ELSEWHERE = (() => {
+  const region = new Intl.DisplayNames(["en"], { type: "region", fallback: "none" });
+  const letters = [..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"];
+  const names = letters.flatMap(x => letters.map(y => region.of(x + y))).filter((n): n is string => !!n && n !== "United Kingdom");
+  const short = ["usa", "u.s.", "america", "eu", "eea", "europe", "european union", "uae", "holland", "czech republic", "ivory coast", "burma"];
+  const escape = (n: string) => n.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return new RegExp("(?<![a-z])(?:" + [...names, ...short].map(escape).join("|") + ")(?![a-z])");
+})();
 /** Another country is named, so a UK answer would be wrong. "Tell us" is not the US. */
 function elsewhere(label: string) {
   if (ELSEWHERE.test(label.replace(/\bUS\b/g, "usa").toLowerCase())) return true;

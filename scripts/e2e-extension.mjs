@@ -244,7 +244,21 @@ try {
   assert.deepEqual(clicks, {});
   await worker.evaluate(() => chrome.storage.local.set({ jh_practice: false }));
 
-  console.log("5. A visible security check is left to the user");
+  console.log("5. A form changed after the review goes back to the user");
+  const open = browser.pages().find((tab) => tab !== page);
+  for (const change of [
+    () => { document.forms[0].action = "https://elsewhere.invalid/collect"; },
+    () => { document.querySelector("[name=phone]").value = "000"; },
+  ]) {
+    await open.evaluate(change);
+    await page.getByRole("button", { name: "Send application" }).click();
+    await page.getByText("This form changed since you checked it", { exact: false }).waitFor();
+    await settled();
+    assert.equal(byId("lev3").status, "dry_run_done");
+    assert.deepEqual(clicks, {});
+  }
+
+  console.log("6. A visible security check is left to the user");
   extra = '<div class="h-captcha" style="width:300px;height:80px">I am human</div>';
   await closeForms();
   jobs = [job("lev4", "lever", "jobs.lever.co", "/tidewell/fourth", "Tidewell", "Data Engineer")];
