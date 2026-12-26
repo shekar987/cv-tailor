@@ -1,3 +1,6 @@
+/** Raised when the site and the extension must change together. Older extensions are asked to update. */
+export const PROTOCOL = 3;
+
 export const boards = {
   "jobs.lever.co": "lever",
   "jobs.eu.lever.co": "lever",
@@ -48,7 +51,7 @@ export function confirmation(url: string, text: string) {
   const path = new URL(url).pathname;
   const proofText =
     line?.slice(0, 500) ||
-    (/\/(?:confirmation|application[-_]submitted|thank[-_]?you|success)\/?$/i.test(path) ? path : null);
+    (/\/(?:confirmation|application[-_]submitted|thanks|thank[-_]?you|success)\/?$/i.test(path) ? path : null);
   return proofText ? { proofUrl: url, proofText } : null;
 }
 import type { ApplyStatus } from "../../../extension/src/lib/types.ts";

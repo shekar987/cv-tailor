@@ -5,148 +5,35 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>Jobhuntz</title>
 <style>
-  * { box-sizing: border-box; margin: 0; padding: 0; }
-  body {
-    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-    font-size: 14px;
-    background: #1a1a1a;
-    color: #e0e0e0;
-    width: 280px;
-    min-height: 160px;
-    padding: 16px;
-  }
-  .header {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-bottom: 14px;
-  }
-  .logo {
-    width: 24px; height: 24px;
-    background: #d97706;
-    border-radius: 4px;
-    display: flex; align-items: center; justify-content: center;
-    font-weight: 700; font-size: 15px; color: #fff;
-  }
-  h1 { font-size: 15px; font-weight: 600; }
-  .status-row {
-    display: flex; align-items: center; gap: 8px;
-    padding: 10px 12px;
-    background: #262626;
-    border-radius: 8px;
-    margin-bottom: 12px;
-  }
-  .dot {
-    width: 8px; height: 8px; border-radius: 50%;
-    flex-shrink: 0;
-  }
-  .dot-connected { background: #22c55e; }
-  .dot-disconnected { background: #6b7280; }
-  .status-text { font-size: 13px; color: #9ca3af; }
-
-  .toggle-row {
-    display: flex; align-items: center; justify-content: space-between;
-    padding: 8px 12px;
-    background: #262626;
-    border-radius: 8px;
-    margin-bottom: 10px;
-  }
-  .toggle-label { font-size: 13px; }
-
-  /* Toggle switch */
-  .switch { position: relative; display: inline-block; width: 40px; height: 22px; }
-  .switch input { opacity: 0; width: 0; height: 0; }
-  .slider {
-    position: absolute; cursor: pointer;
-    top: 0; left: 0; right: 0; bottom: 0;
-    background: #374151;
-    border-radius: 22px;
-    transition: .2s;
-  }
-  .slider:before {
-    position: absolute; content: "";
-    height: 16px; width: 16px;
-    left: 3px; bottom: 3px;
-    background: white; border-radius: 50%;
-    transition: .2s;
-  }
-  input:checked + .slider { background: #d97706; }
-  input:checked + .slider:before { transform: translateX(18px); }
-
-  .btn-disconnect {
-    width: 100%;
-    padding: 8px;
-    background: transparent;
-    border: 1px solid #374151;
-    color: #9ca3af;
-    border-radius: 6px;
-    cursor: pointer;
-    font-size: 13px;
-    transition: background 0.15s;
-  }
-  .btn-disconnect:hover { background: #262626; }
-  .btn-open {
-    width: 100%;
-    padding: 8px;
-    background: #d97706;
-    border: none;
-    color: #fff;
-    border-radius: 6px;
-    cursor: pointer;
-    font-size: 13px;
-    font-weight: 500;
-    margin-bottom: 8px;
-    transition: background 0.15s;
-  }
-  .btn-open:hover { background: #b45309; }
-  .note { font-size: 12px; color: #6b7280; margin-top: 8px; text-align: center; }
-  .dry-run-warn {
-    font-size: 11px;
-    color: #f59e0b;
-    background: #292524;
-    padding: 6px 10px;
-    border-radius: 6px;
-    margin-bottom: 8px;
-  }
+  * { box-sizing: border-box; margin: 0; }
+  body { width: 300px; padding: 18px; background: #F2EFE8; color: #15130F; font: 15px/1.45 system-ui, "Segoe UI", sans-serif; }
+  h1 { font-size: 20px; letter-spacing: -.02em; line-height: 1.2; }
+  p { margin-top: 6px; color: #514b43; }
+  button { width: 100%; min-height: 44px; margin-top: 14px; border-radius: 4px; border: 1px solid #15130F; font: inherit; font-weight: 700; cursor: pointer; }
+  .main { background: #E8552B; color: #15130F; }
+  .quiet { margin-top: 6px; border: 0; background: none; color: #514b43; font-weight: 600; text-decoration: underline; }
+  button:focus-visible, input:focus-visible { outline: 2px solid #15130F; outline-offset: 2px; }
+  label { display: flex; gap: 10px; align-items: flex-start; margin-top: 14px; padding-top: 14px; border-top: 1px solid #cfc8ba; cursor: pointer; }
+  input { flex: none; width: 20px; height: 20px; margin: 1px 0 0; accent-color: #15130F; }
+  small { display: block; color: #514b43; font-size: 13px; }
 </style>
 </head>
 <body>
-<div class="header">
-  <div class="logo">J</div>
-  <h1>Jobhuntz</h1>
+<div id="state-connected" hidden>
+  <h1>Connected to Jobhuntz</h1>
+  <p>Forms are sent only when you press Send on Jobhuntz.</p>
+  <button class="main" id="btn-open-agent">Open Jobhuntz</button>
+  <label>
+    <input type="checkbox" id="practice-toggle" />
+    <span>Practice only<small>Fill the forms, but never send them.</small></span>
+  </label>
+  <button class="quiet" id="btn-disconnect">Disconnect</button>
 </div>
-
-<div id="state-connected" style="display:none">
-  <div class="status-row">
-    <div class="dot dot-connected"></div>
-    <span class="status-text" id="device-label">Connected</span>
-  </div>
-
-  <div class="toggle-row">
-    <span class="toggle-label">Submit for real</span>
-    <label class="switch">
-      <input type="checkbox" id="submit-toggle" />
-      <span class="slider"></span>
-    </label>
-  </div>
-
-  <div class="dry-run-warn" id="dry-run-note">
-    Dry run: form fills but nothing is submitted.
-  </div>
-
-  <button class="btn-open" id="btn-open-agent">Open Jobhuntz</button>
-  <button class="btn-disconnect" id="btn-disconnect">Disconnect this device</button>
+<div id="state-disconnected" hidden>
+  <h1>Not connected yet</h1>
+  <p>Open Jobhuntz, sign in and press Connect.</p>
+  <button class="main" id="btn-go-connect">Open Jobhuntz</button>
 </div>
-
-<div id="state-disconnected" style="display:none">
-  <div class="status-row">
-    <div class="dot dot-disconnected"></div>
-    <span class="status-text">Not connected</span>
-  </div>
-  <button class="btn-open" id="btn-go-connect">Connect on Jobhuntz</button>
-  <p class="note">Go to jobhuntz.app/agent and click&nbsp;Connect.</p>
-</div>
-
 <script src="popup.js"></script>
 </body>
 </html>

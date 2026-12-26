@@ -60,11 +60,13 @@ test("matchSensitiveQuestion returns null for safe label", () => {
   assert.equal(matchSensitiveQuestion("Phone Number"), null);
 });
 
-test("time-limited sponsorship stays blank even with a previously saved answer", async () => {
+test("a time-limited applicant answers unclear sponsorship wording once, and it is flagged every time", async () => {
   const { answer, normal } = await import("../extension/src/lib/questions.ts");
   const facts = { rightToWork: { status: "time_limited" }, availability: { status: "unknown", from: null }, canWorkFullTime: "unknown" } as const;
-  for (const label of ["Do you need UK visa sponsorship to start?", "Will you need UK visa sponsorship now or in the future?", "Do you require sponsorship?", "Will you need it now or in the future?"]) {
-    assert.equal(answer(label, {}, facts), null);
-    assert.equal(answer(label, { [normal(label)]: "No" }, facts), null);
+  for (const label of ["Do you need UK visa sponsorship to start?", "Do you require sponsorship?"]) {
+    assert.equal(answer(label, {}, facts, true), null);
+    assert.deepEqual(answer(label, { [normal(label)]: "No" }, facts, true), { value: "No", check: true });
   }
+  assert.deepEqual(answer("Will you need UK visa sponsorship now or in the future?", {}, facts), { value: "Yes", check: true });
+  assert.equal(answer("Will you need it now or in the future?", {}, facts, true), null);
 });

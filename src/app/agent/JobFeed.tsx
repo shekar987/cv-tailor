@@ -21,14 +21,14 @@ function advert(item: Advert, opened?: (job: ApplyJob) => void, closest = false)
 export default function JobFeed({data, preparing, disabled, onFill, onOpen}: {
   data: DailyJobs; preparing: boolean; disabled: boolean; onFill: () => void; onOpen?: (job: ApplyJob) => void;
 }) {
-  if (preparing) return <Card variant="ruled" role="status">Preparing your applications…</Card>;
+  if (preparing) return <Card variant="ruled" role="status">Making a CV for each job…</Card>;
   if (!data.apply.length && !data.message) return null;
   return <Card variant="ruled">
     <h2>Today’s jobs</h2>
     {data.apply.length ? <>
       {data.apply.map(item => advert(item, onOpen))}
-      <p className="cvHelp">Free tailoring. Forms stop before sending unless you enabled Submit for real in Chrome.</p>
-      <Button type="button" disabled={disabled} onClick={onFill}>Tailor and fill all</Button>
+      <p className="cvHelp">Each gets its own CV and a filled form. Nothing is sent until you press Send.</p>
+      <Button type="button" disabled={disabled} onClick={onFill}>Apply to {data.apply.length === 1 ? "this job" : `these ${data.apply.length}`}</Button>
     </> : <>
       {data.closest ? <>
         <p>Nothing you can win today. The {data.skipped.length} closest:</p>

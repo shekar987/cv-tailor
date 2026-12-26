@@ -443,7 +443,7 @@ test("closest jobs favour later checks and exclude overseas and hard failures ev
 test("a match keeps the normal feed without closest suggestions", async()=>{
   const {result,html} = await closestFixture(true);
   assert.deepEqual(result.apply.map(j=>j.company),["Pine"]);
-  assert.match(html,/Tailor and fill all/);
+  assert.match(html,/Apply to this job/);
   assert.doesNotMatch(html,/closest|Nothing you can win/);
 });
 

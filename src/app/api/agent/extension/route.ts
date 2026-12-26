@@ -6,12 +6,12 @@ import { normalizeProfile } from "@/lib/profile";
 import { normalizeEligibility } from "@/lib/knockouts";
 import { SENT_CV_BUCKET } from "@/lib/sentCv";
 import { extractPdfText } from "@/lib/pdfTextCheck";
-import { decisionsFor, seenChoicesFor, type ReviewDecision } from "../../../../../extension/src/lib/formReview";
-import { manual, normal, diversity } from "../../../../../extension/src/lib/questions";
+import { decisionsFor, type ReviewDecision } from "../../../../../extension/src/lib/formReview";
+import { normal, remember } from "../../../../../extension/src/lib/questions";
 import { safeDraft } from "@/lib/agent/draftCheck";
 import { createHash } from "node:crypto";
 import type { ApplyStatus } from "../../../../../extension/src/lib/types";
-import { boardOf, queueState } from "@/lib/agent/oneClick";
+import { boardOf, PROTOCOL, queueState } from "@/lib/agent/oneClick";
 
 import { claimRetry, readControls } from "@/lib/agent/controls";
 
@@ -53,61 +53,27 @@ export async function POST(req: NextRequest) {
     if (!path?.startsWith(userId + "/" + jobId + "/") || path.includes("..")) return null;
     return (await db.storage.from(SENT_CV_BUCKET).download(path)).data;
   };
-  const savedReview = async (): Promise<{ decisions: ReviewDecision[]; seenChoices: string[] }> => {
+  const savedDecisions = async (): Promise<ReviewDecision[]> => {
     const { data } = await events().eq("step", "form_review").limit(1).maybeSingle().throwOnError();
-    return { decisions: data?.data?.decisions ?? [], seenChoices: data?.data?.seenChoices ?? [] };
+    return data?.data?.decisions ?? [];
   };
-  if (action === "review") {
-    const { data: last } = await events().eq("step", "extension").limit(1).maybeSingle();
-    const review = last?.data?.review;
-    const open = review?.open;
-    if (job.status !== "needs_human" || last?.data?.status !== "needs_you" || !Array.isArray(open) ||
-        !Array.isArray(review.choices) || JSON.stringify(body.questions) !== JSON.stringify(open)) return invalidBody();
-    const acknowledged = seenChoicesFor(review, body.seenChoices ?? []);
-    if (!acknowledged || (!open.length && !acknowledged.length)) return invalidBody();
-    const choices = decisionsFor(open, body.values);
-    if (!choices) return invalidBody();
-    const previous = await savedReview();
-    const decisions = [...previous.decisions.filter(d => !open.includes(d.question)), ...choices];
-    const seenChoices = [...new Set([...previous.seenChoices, ...acknowledged])];
-    await db.from("apply_events").insert({
-      job_id: jobId, user_id: userId, step: "form_review",
-      message: "Form choices saved", data: { decisions, ...(seenChoices.length ? { seenChoices } : {}) },
-    }).throwOnError();
+  const lastReport = async () =>
+    (await events().eq("step", "extension").limit(1).maybeSingle().throwOnError()).data?.data as ApplyStatus | undefined;
+  if (action === "answers") {
+    const last = await lastReport();
+    if (job.status !== "needs_human" || last?.status !== "needs_you" || !last.review?.asks) return invalidBody();
+    const answers = decisionsFor(last.review.asks, body.answers);
+    if (!answers) return invalidBody();
+    const changed = new Set(answers.map(a => normal(a.question)));
+    const decisions = [...(await savedDecisions()).filter(d => !changed.has(normal(d.question))), ...answers];
+    const kept = answers.flatMap(a => remember(a.question, a.value) ?? []);
+    await db.from("apply_events").insert([
+      { job_id: jobId, user_id: userId, step: "form_review", message: "Answers saved for this job", data: { decisions } },
+      ...kept.map(data => ({ job_id: jobId, user_id: userId, step: "approved_answer", message: "Answer saved for next time", data })),
+    ]).throwOnError();
     return reply({ ok: true });
   }
-  if (action === "answer") {
-    const { data: last } = await events().eq("step", "extension").limit(1).maybeSingle();
-    const question = last?.data?.questions?.[0];
-    if (
-      job.status !== "needs_human" ||
-      last?.data?.status !== "needs_you" ||
-      !question ||
-      question !== body.question ||
-      last.data.review ||
-      last.data.manual ||
-      manual(question) ||
-      typeof body.value !== "string" ||
-      !body.value.trim() ||
-      body.value.length > 4000
-    )
-      return invalidBody();
-    const save = (key: string, value: string) =>
-      db
-        .from("apply_events")
-        .insert({
-          job_id: jobId,
-          user_id: userId,
-          step: "approved_answer",
-          message: "Answer approved",
-          data: { key, value },
-        })
-        .throwOnError();
-    await save(normal(question), body.value.trim());
-    if (diversity(question) && body.prefer === true) await save("@diversity", "Prefer not to say");
-    return reply({ ok: true });
-  }
-  if (action !== "prepare" && action !== "answer") {
+  if (action !== "prepare") {
     const token = req.headers.get("x-jh-device");
     if (!token) return unauthorized();
     const { data: device } = await db
@@ -123,12 +89,16 @@ export async function POST(req: NextRequest) {
       Date.now() - Date.parse(device.created_at) > 86400000
     )
       return unauthorized();
-    const { data: previous } = await events().in("step", ["extension", "retry_checked"]).limit(1).maybeSingle().throwOnError();
+    const { data: previous } = await events().in("step", ["extension", "retry_checked", "send_approved"]).limit(1).maybeSingle().throwOnError();
     if (action === "claim") {
+      if (body.v !== PROTOCOL) return conflict("Update the Jobhuntz extension, then try again.");
       if ((await readControls(db, userId)).blocked) return conflict("Paused or daily limit reached.");
-      const resume = body.resume === true && previous?.data?.status === "needs_you";
+      // Sending needs the user's own press on the review, which "prepare" records.
+      const send = body.send === true;
+      if (send && previous?.data?.approved !== true) return conflict("Review this application before sending it.");
+      const resume = send || (body.resume === true && previous?.data?.status === "needs_you");
       if (
-        job.status !== (resume ? "needs_human" : "queued") ||
+        job.status !== (send ? "dry_run_done" : resume ? "needs_human" : "queued") ||
         ["check_needed", "submitted"].includes(previous?.data?.status)
       )
         return conflict("This job has already started.");
@@ -180,29 +150,24 @@ export async function POST(req: NextRequest) {
     if (!status) return invalidBody();
     if (job.status !== "processing" && !(job.status === status && previous?.data?.status === result.status))
       return conflict("Job closed.");
-    if (result.draft) {
+    if (JSON.stringify(result).length > 200000) return invalidBody();
+    const drafted = result.review?.asks?.filter(ask => ask.draft) ?? [];
+    if (drafted.length) {
       const [master, settings, saved] = await Promise.all([
         db.from("master_cvs").select("text").eq("user_id", userId).maybeSingle(),
         db.from("user_settings").select("claims").eq("user_id", userId).maybeSingle(),
         db.from("apply_events").select("data").eq("user_id", userId).eq("step", "approved_answer").limit(500),
       ]);
-      if (
-        settings.error ||
-        !safeDraft(
-          result.draft,
-          master.data?.text ?? "",
-          (saved.data ?? []).map((e) => e.data.value),
-          settings.data?.claims,
-        )
-      )
-        delete result.draft;
+      const own = (saved.data ?? []).map((e) => e.data.value);
+      for (const ask of drafted)
+        if (settings.error || !safeDraft(ask.draft!, master.data?.text ?? "", own, settings.data?.claims)) delete ask.draft;
     }
     const proof = status === "submitted";
     const message = proof
       ? result.proofText
       : result.error ||
         result.questions?.join(" · ") ||
-        (result.status === "check_needed" ? "We pressed Submit but saw no confirmation" : "Filled, not sent");
+        (result.status === "check_needed" ? "We pressed Submit but saw no confirmation" : "Filled and ready to send");
     if (job.status === "processing") {
       await db
         .from("apply_events")
@@ -254,9 +219,11 @@ export async function POST(req: NextRequest) {
     }
     return reply({ ok: true });
   }
-  if (action !== "prepare" || !["queued", "needs_human"].includes(job.status))
+  const send = body.send === true;
+  const reviewed = send ? await lastReport() : undefined;
+  if (send ? job.status !== "dry_run_done" || reviewed?.status !== "filled_dry_run" : !["queued", "needs_human"].includes(job.status))
     return conflict("This job is not ready.");
-  const [profile, settings, master, saved, letter, review] = await Promise.all([
+  const [profile, settings, master, saved, letter, decisions, advert] = await Promise.all([
     db.from("cv_profiles").select("data").eq("user_id", userId).maybeSingle(),
     db.from("user_settings").select("eligibility,claims").eq("user_id", userId).maybeSingle(),
     db.from("master_cvs").select("text").eq("user_id", userId).maybeSingle(),
@@ -268,11 +235,19 @@ export async function POST(req: NextRequest) {
       .order("ts", { ascending: false })
       .limit(500),
     download(cv.letterPath),
-    savedReview(),
+    savedDecisions(),
+    // Our feed holds UK jobs only.
+    db.from("public_job_feed").select("url").eq("url", job.job_url).limit(1).maybeSingle(),
   ]);
   const p = normalizeProfile(profile.data?.data);
   if (!p?.name || settings.error || saved.error || master.error)
     return conflict("Check your profile and saved answers.");
+  const consents = reviewed?.review?.consents ?? [];
+  if (send) {
+    await db.from("apply_events").insert({ job_id: jobId, user_id: userId, step: "send_approved",
+      message: consents.length ? "You pressed Send and accepted: " + consents.join(" · ").slice(0, 400) : "You pressed Send",
+      data: { approved: true, consents } }).throwOnError();
+  }
   const [firstName, ...rest] = p.name.trim().split(/\s+/);
   const answers = Object.fromEntries((saved.data ?? []).reverse().map((e) => [e.data.key, e.data.value]));
   return reply(
@@ -291,7 +266,9 @@ export async function POST(req: NextRequest) {
         website: p.website,
       },
       answers,
-      ...review,
+      decisions,
+      uk: !!advert.data,
+      ...(send ? { send, consents } : {}),
       facts: normalizeEligibility(settings.data?.eligibility),
       cvLines: (master.data?.text ?? "").split("\n").filter(Boolean),
       cvName: cv.cvFileName,

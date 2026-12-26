@@ -1,9 +1,9 @@
-# Privacy notice for One-click Apply
+# Privacy notice for the Jobhuntz extension
 
 Draft for publication with the extension.
 
-When you connect, Jobhuntz creates a device credential. Chrome stores it locally for up to one day. You can revoke the device in Auto-apply. The extension requests access to supported hiring sites when you choose to fill an application.
+When you connect, Jobhuntz creates a device credential. Chrome stores it locally for up to one day. You can revoke the device in Auto-apply. Its access covers jobhuntz.app and the four supported hiring sites, and it opens a form only when you ask Jobhuntz to apply.
 
-The extension uses your profile, CV, cover letter and answers to enter information into the chosen employer’s form. A website may save input or attachments as soon as they are entered, even in dry runs. Its own privacy terms apply. Only enable real submission if you want the extension to click Submit.
+The extension uses your profile, CV, cover letter and answers to enter information into the chosen employer’s form. A website may save input or attachments as soon as they are entered, even before anything is sent. Its own privacy terms apply. The extension clicks Submit, and accepts the notices listed on your review, only after you press Send on Jobhuntz.
 
-Optional suggestions use Chrome’s on-device model. Jobhuntz receives questions and suggested answers for review, your approved answers for reuse, and job outcomes including confirmation text and URL. They are stored with your account and confirmed applications appear in the tracker. Chrome can hold pending results locally until delivery. Disconnecting does not erase your Jobhuntz records. No data is sold or used for advertising.
+Optional suggestions use Chrome’s on-device model. Jobhuntz receives the form’s questions, the answers filled in and any suggested answers so you can review them, your approved answers for reuse, whether equality questions were answered (never what you chose), and job outcomes including confirmation text and URL. They are stored with your account and confirmed applications appear in the tracker. Chrome can hold pending results locally until delivery. Disconnecting does not erase your Jobhuntz records. No data is sold or used for advertising.

@@ -1,5 +1,6 @@
 import type { ApplyStatus, ExtCredential } from "./types.ts";
 import { clearCredential, loadCredential } from "./storage.ts";
+import { PROTOCOL } from "../../../src/lib/agent/oneClick.ts";
 
 export async function request(cred: ExtCredential, jobId: string, action: string, extra: object = {}) {
   const res = await fetch(cred.origin + "/api/agent/extension", {
@@ -7,7 +8,7 @@ export async function request(cred: ExtCredential, jobId: string, action: string
     credentials: "include",
     redirect: "error",
     headers: { "content-type": "application/json", "x-jh-device": cred.token },
-    body: JSON.stringify({ jobId, deviceId: cred.deviceId, action, ...extra }),
+    body: JSON.stringify({ jobId, deviceId: cred.deviceId, action, v: PROTOCOL, ...extra }),
   });
   if (res.status === 401) await clearCredential();
   if (!res.ok) throw Error((await res.json().catch(() => null))?.error || "Sign in and retry.");
@@ -19,11 +20,13 @@ export async function report(cred: ExtCredential, result: ApplyStatus) {
   await request(cred, result.jobId, "report", { result });
   await chrome.storage.local.remove(key);
 }
-export async function flush() {
+/** Send results that never reached the site, except for jobs still being filled. */
+export async function flush(running: ReadonlySet<string> = new Set()) {
   const cred = await loadCredential();
   if (!cred) return;
   const stored = await chrome.storage.local.get(null);
   for (const [key, result] of Object.entries(stored)) {
-    if (key.startsWith("pending:" + cred.userId + ":")) await report(cred, result as ApplyStatus);
+    const prefix = "pending:" + cred.userId + ":";
+    if (key.startsWith(prefix) && !running.has(key.slice(prefix.length))) await report(cred, result as ApplyStatus);
   }
 }
