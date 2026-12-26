@@ -16,14 +16,14 @@ export function TodayMatches({page}:{page:BoardPage}) {
 }
 
 const supported=(r:JobCard)=>["greenhouse","ashby","lever"].includes(r.board);
-export function JobResults({page,all,remaining,search=""}:{page:BoardPage;all:boolean;remaining:number;search?:string}) {
+export function JobResults({page,all,remaining,paused=false,search=""}:{page:BoardPage;all:boolean;remaining:number;paused?:boolean;search?:string}) {
   const [rows,setRows]=useState(page.rows);
   const limit=Math.min(remaining,10);
   const [selected,setSelected]=useState<string[]>(()=>{
     const picks:JobCard[]=[];
     if (!all) for (const row of rows) {
       if (picks.length>=Math.min(5,limit)) break;
-      if (row.stamp==="Apply" && supported(row) && !picks.some(p=>companyNamesMatch(p.company,row.company))) picks.push(row);
+      if (!row.older && row.stamp==="Apply" && supported(row) && !picks.some(p=>companyNamesMatch(p.company,row.company))) picks.push(row);
     }
     return picks.map(row=>row.url);
   });
@@ -80,21 +80,27 @@ export function JobResults({page,all,remaining,search=""}:{page:BoardPage;all:bo
       </li>;
     })}</ul>;
   }
-  const stretch=rows.filter(r=>r.stamp==="Stretch");
+  const current=all ? rows : rows.filter(row=>!row.older);
+  const older=all ? [] : rows.filter(row=>row.older);
+  const capped=selected.length>=remaining && rows.some(row=>supported(row) && !selected.includes(row.url));
+  const stretch=current.filter(r=>r.stamp==="Stretch");
   if (!rows.length) return <p role="status">{page.message||"No jobs found. Try a different search or change the filters."}</p>;
   return <>
-    {list(rows.filter(r=>r.stamp!=="Stretch"))}
+    {list(current.filter(r=>r.stamp!=="Stretch"))}
     {!!stretch.length && <><h2>Worth a stretch</h2>{list(stretch)}</>}
+    {!!older.length && <><h2>Older, still listed</h2>{list(older)}</>}
     {all && rows.length<page.total && <button className="jobs-more" onClick={more} disabled={loading}>{loading?"Loading…":"Show more"}</button>}
     {rows.some(r=>r.sponsor) && <small>Contains public sector information licensed under the Open Government Licence v3.0.</small>}
     <div className="jobs-bar">
       {error && <p role="alert">{error}</p>}
       <div>
-        <span aria-live="polite">{limit ? selected.length+" of "+limit+" selected" : "Check your daily limit or pause setting."}</span>
+        <span aria-live="polite">{selected.length} selected</span>
         <button className="td-tailor" disabled={!selected.length||busy} onClick={apply}>
-          {busy?"Preparing CVs…":selected.length?"Apply to "+selected.length+(selected.length===1?" job":" jobs"):"Select jobs"}
+          {busy?"Preparing CVs…":selected.length?"Prepare "+selected.length+(selected.length===1?" application":" applications"):"Select jobs"}
         </button>
       </div>
+      <small>You check each one before it is sent.</small>
+      {paused ? <small>Auto-apply is paused.</small> : capped && <small role="status">You can apply to {remaining} more today.</small>}
     </div>
   </>;
 }

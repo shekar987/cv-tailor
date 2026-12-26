@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { signedIn, unauthorized } from "@/lib/routeAuth";
-import { readJobs, slotsLeft } from "@/lib/agent/jobsBoard";
+import { readJobs, boardCapacity } from "@/lib/agent/jobsBoard";
 import { registerNote } from "@/lib/sponsorRegister";
 
 export async function GET(request: NextRequest) {
@@ -9,11 +9,11 @@ export async function GET(request: NextRequest) {
   const {supabase, userId} = caller;
   const params = request.nextUrl.searchParams;
   try {
-    const [page, remaining] = await Promise.all([
+    const [page, capacity] = await Promise.all([
       readJobs(supabase, userId, params, registerNote),
-      params.has("today") ? undefined : slotsLeft(supabase, userId),
+      params.has("today") ? undefined : boardCapacity(supabase, userId),
     ]);
-    return NextResponse.json({...page, remaining}, {headers: {"Cache-Control":"private, no-store"}});
+    return NextResponse.json({...page, ...capacity}, {headers: {"Cache-Control":"private, no-store"}});
   } catch {
     return NextResponse.json({error:"We could not load jobs. Please try again."},{status:503});
   }

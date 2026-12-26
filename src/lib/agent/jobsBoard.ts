@@ -9,7 +9,7 @@ import { lightPage, readFeed } from "./feedStore.ts";
 
 type Light = Omit<Posting,"description">;
 export type JobCard = Pick<Light,"title"|"url"|"company"|"location"|"board"> & {
-  stamp: "Apply"|"Stretch"|null; reason: string; sponsor: string|null; age: string;
+  stamp: "Apply"|"Stretch"|null; reason: string; sponsor: string|null; age: string; older?: boolean;
 };
 export type BoardPage = { rows: JobCard[]; total: number; message?: string };
 type Lookup = (company:string) => string|null;
@@ -18,6 +18,10 @@ const REGISTERED = "On the UK sponsor register";
 const fresh = () => new Date(Date.now()-36*3600000).toISOString();
 
 export async function slotsLeft(db:RouteSupabase, userId:string) {
+  return (await boardCapacity(db,userId)).remaining;
+}
+
+export async function boardCapacity(db:RouteSupabase, userId:string) {
   const since = new Date().toISOString().slice(0,10)+"T00:00:00Z";
   const [policy, starts, waiting] = await Promise.all([
     readControls(db,userId),
@@ -26,7 +30,8 @@ export async function slotsLeft(db:RouteSupabase, userId:string) {
     db.from("apply_jobs").select("id",{count:"exact",head:true}).eq("user_id",userId)
       .in("status",["queued","needs_review"]).gte("created_at",since).throwOnError(),
   ]);
-  return policy.blocked ? 0 : Math.max(0,Math.min(policy.cap-policy.sent-policy.pending,10-(starts.count ?? 10)) - (waiting.count ?? 10));
+  const remaining = policy.blocked ? 0 : Math.max(0,Math.min(policy.cap-policy.sent-policy.pending,10-(starts.count ?? 10)) - (waiting.count ?? 10));
+  return {remaining, paused:policy.paused};
 }
 
 export async function readJobs(db:RouteSupabase, userId:string, params:URLSearchParams, lookup:Lookup):Promise<BoardPage> {
@@ -53,7 +58,7 @@ export async function readJobs(db:RouteSupabase, userId:string, params:URLSearch
     const {title,company,url,location,board}=row;
     const days=Math.max(0,Math.floor((Date.now()-Date.parse(row.posted_at ?? row.first_seen_at ?? ""))/86400000));
     const age=Number.isFinite(days) ? (row.posted_at?"Posted ":"First seen ")+days+(days===1?" day":" days")+" ago" : "Date unavailable";
-    return {title,company,url,location,board,stamp,reason,age,sponsor:showNote && note(company)?.startsWith(REGISTERED) ? note(company) : null};
+    return {title,company,url,location,board,stamp,reason,age,older:days>60,sponsor:showNote && note(company)?.startsWith(REGISTERED) ? note(company) : null};
   }
   if (params.get("tab")==="all") {
     const start = Math.max(0,Math.floor(Number(params.get("offset"))||0));

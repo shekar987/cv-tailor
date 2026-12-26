@@ -614,7 +614,7 @@ test("Jobs starts with five labelled choices, keeps stretches optional and pages
   const page=await readJobs(jobsFixture().db,"me",new URLSearchParams(),()=>null);
   const html=renderToStaticMarkup(createElement(JobResults,{page,remaining:10,all:false}));
   assert.equal(html.match(/checked=""/g)?.length,5);
-  assert.match(html,/Apply to 5 jobs/);
+  assert.match(html,/Prepare 5 applications/);
   assert.match(html,/Worth a stretch/);
   assert.match(html,/aria-label="Select Graduate Software Engineer at River 0"/);
   const today=renderToStaticMarkup(createElement(TodayMatches,{page}));
@@ -818,4 +818,25 @@ test("an application past the first 1,000 recent rows still hides its employer f
   assert.deepEqual((await readFeed(db as never,"demo",10)).apply.map(j=>j.company),["Elm"]);
   offline=true;
   await assert.rejects(readFeed(db as never,"demo",10),/offline/);
+});
+
+test("For you keeps day 60 in the picks and puts day 61 after stretches, unticked", async()=>{
+  const {readJobs}=await import("../src/lib/agent/jobsBoard.ts");
+  const {JobResults}=await import("../src/app/jobs/JobResults.tsx");
+  const {db,rows}=jobsFixture();
+  Object.assign(rows[0], {posted_at:new Date(Date.now()-61*86400000).toISOString()});
+  Object.assign(rows[1], {posted_at:new Date(Date.now()-60*86400000).toISOString()});
+  const page=await readJobs(db,"me",new URLSearchParams(),()=>null);
+  const recent=page.rows.find(r=>r.company==="River 1")!;
+  const old=page.rows.find(r=>r.company==="River 0")!;
+  const render=(remaining:number,all=false)=>renderToStaticMarkup(createElement(JobResults,{
+    page:{...page,rows:[old,recent,page.rows[2],page.rows[3],page.rows.at(-1)!]},remaining,all}));
+  const html=render(10);
+  assert.match(html,/River 1.*Worth a stretch.*Older, still listed.*River 0/);
+  assert.doesNotMatch(html.split("Older, still listed")[1],/checked=""/);
+  assert.match(html,/3 selected.*Prepare 3 applications.*You check each one before it is sent\./);
+  assert.doesNotMatch(html,/more today/);
+  assert.match(render(1),/You can apply to 1 more today\./);
+  assert.match(render(1),/Prepare 1 application</);
+  assert.doesNotMatch(render(10,true),/Older, still listed/);
 });
