@@ -511,6 +511,14 @@ export default function AgentPage() {
     if (errors.length) setError(errors.join(" "));
     await applyJobs((jobs ?? []).filter(job => answers.has(job.id)));
   }
+  async function sentMyself(jobId: string) {
+    const response = await fetch("/api/agent/extension", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "sent", jobId }),
+    }).catch(() => null);
+    if (response?.ok) setNotice("Saved in your tracker as sent.");
+    else setError("Could not save that. Try again.");
+    await loadJobs();
+  }
   async function showForm(jobId: string) {
     const shown = extId && await chrome.runtime.sendMessage(extId, { type: "JH_SHOW", jobId }).catch(() => null);
     const job = jobs?.find(row => row.id === jobId);
@@ -600,6 +608,7 @@ export default function AgentPage() {
         }
       });
       if (errors.length) setError(errors.join(" "));
+      if (errors.some(message => /reconnect/i.test(message))) setPairedId(null); // Shows Connect again.
       if (sent) setNotice(`${sent} ${sent === 1 ? "application" : "applications"} sent and saved in your tracker.`);
     } finally {
       await loadJobs();
@@ -697,6 +706,7 @@ export default function AgentPage() {
           onSend={ids => void applyJobs((jobs ?? []).filter(job => ids.includes(job.id)), true)}
           onShow={id => void showForm(id)}
           onAgain={id => void applyJobs((jobs ?? []).filter(job => job.id === id))}
+          onSent={id => void sentMyself(id)}
           onDrop={id => void patchJob(id, "cancel")}
         />
 
@@ -893,7 +903,7 @@ export default function AgentPage() {
                                   Cancel
                                 </button>
                               )}
-                            {(stale || (j.extension?.status !== "needs_you" &&
+                            {(stale || j.status === "cancelled" || (j.extension?.status !== "needs_you" &&
                               !(outcomes?.holdStretch && j.fit_gate?.verdict === "stretch" && j.status === "needs_review") &&
                               j.cv_hold?.kind !== "waiting" &&
                               (j.status === "failed" ||

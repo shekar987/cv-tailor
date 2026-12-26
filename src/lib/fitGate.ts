@@ -33,8 +33,10 @@ export type FitGateInput = {
 
 /** "£35,000", "35k" or "around 32,000 to 36,000" on Customize: the lowest yearly figure. */
 export function payFloor(expectation: string | undefined): number {
-  const figures = [...(expectation ?? "").matchAll(/(\d[\d,]*(?:\.\d+)?)\s*(k\b)?/gi)]
-    .map((m) => Number(m[1].replace(/,/g, "")) * (m[2] ? 1000 : 1)).filter((n) => n >= 10_000 && n < 1_000_000);
+  const found = [...(expectation ?? "").matchAll(/(\d[\d,]*(?:\.\d+)?)\s*(k\b)?/gi)];
+  const thousands = found.some((m) => m[2]); // "£30-35k"
+  const figures = found.map((m) => Number(m[1].replace(/,/g, ""))).map((n) => thousands && n < 1000 ? n * 1000 : n)
+    .filter((n) => n >= 14_000 && n < 1_000_000);
   return figures.length ? Math.min(...figures) : 0;
 }
 

@@ -59,6 +59,46 @@ export async function POST(req: NextRequest) {
   };
   const lastReport = async () =>
     (await events().eq("step", "extension").limit(1).maybeSingle().throwOnError()).data?.data as ApplyStatus | undefined;
+  /** One tracker row for each job, including retried deliveries. */
+  const track = async (proof: (string | undefined)[]) => {
+    if (job.application_id) return true;
+    // The tracker enforces a unique session per user.
+    const key = "extension-" + jobId;
+    const lookup = () =>
+      db.from("applications").select("id").eq("user_id", userId).eq("tailor_session_id", key).maybeSingle();
+    let id = (await lookup()).data?.id;
+    if (!id) {
+      const { data: fit } = await events().eq("step", "fit_gate").limit(1).maybeSingle().throwOnError();
+      const { detail, ...dates } = trackerDetail(fit?.data?.verdict ?? "unknown", boardOf(job.job_url)!,
+        job.status === "submitted" && job.heartbeat_at ? Date.parse(job.heartbeat_at) : Date.now());
+      const inserted = await db
+        .from("applications")
+        .insert({
+          status: "applied",
+          ...dates,
+          user_id: userId,
+          tailor_session_id: key,
+          company_name: job.company || new URL(job.job_url).hostname,
+          role: job.role || "Application",
+          cv_reference: cv.cvFileName,
+          source: "tailored",
+          notes: [detail, job.job_url, ...proof].filter(Boolean).join("\n"),
+        })
+        .select("id")
+        .single();
+      id = inserted.data?.id || (await lookup()).data?.id;
+      if (!id) return false;
+    }
+    await db.from("apply_jobs").update({ application_id: id }).eq("user_id", userId).eq("id", jobId).throwOnError();
+    return true;
+  };
+  if (action === "sent") {
+    if (!["needs_human", "dry_run_done"].includes(job.status)) return conflict("This job is not waiting for you.");
+    if (!(await track(["You sent this yourself."]))) return reply({ error: "Tracker unavailable." }, { status: 503 });
+    await db.from("apply_jobs").update({ status: "submitted" }).eq("user_id", userId).eq("id", jobId).eq("status", job.status).throwOnError();
+    await db.from("apply_events").insert({ job_id: jobId, user_id: userId, step: "sent_by_user", message: "You sent this yourself" }).throwOnError();
+    return reply({ ok: true });
+  }
   if (action === "answers") {
     const last = await lastReport();
     if (job.status !== "needs_human" || last?.status !== "needs_you" || !last.review?.asks) return invalidBody();
@@ -66,7 +106,7 @@ export async function POST(req: NextRequest) {
     if (!answers) return invalidBody();
     const changed = new Set(answers.map(a => normal(a.question)));
     const decisions = [...(await savedDecisions()).filter(d => !changed.has(normal(d.question))), ...answers];
-    const kept = answers.flatMap(a => remember(a.question, a.value) ?? []);
+    const kept = answers.flatMap(a => remember(a.question, a.value, last.review!.asks.find(ask => ask.label === a.question)?.long) ?? []);
     await db.from("apply_events").insert([
       { job_id: jobId, user_id: userId, step: "form_review", message: "Answers saved for this job", data: { decisions } },
       ...kept.map(data => ({ job_id: jobId, user_id: userId, step: "approved_answer", message: "Answer saved for next time", data })),
@@ -148,7 +188,7 @@ export async function POST(req: NextRequest) {
     if (action !== "report" || result?.jobId !== jobId) return invalidBody();
     const status = queueState(result, job.job_url);
     if (!status) return invalidBody();
-    if (job.status !== "processing" && !(job.status === status && previous?.data?.status === result.status))
+    if (job.status !== "processing" && !(job.status === status && (await lastReport())?.status === result.status))
       return conflict("Job closed.");
     if (JSON.stringify(result).length > 200000) return invalidBody();
     const drafted = result.review?.asks?.filter(ask => ask.draft) ?? [];
@@ -182,41 +222,7 @@ export async function POST(req: NextRequest) {
       });
       if (!updated) return conflict("Could not save status.");
     }
-    if (proof && !job.application_id) {
-      // The tracker enforces a unique session per user, including retried deliveries.
-      const key = "extension-" + jobId;
-      const lookup = () =>
-        db.from("applications").select("id").eq("user_id", userId).eq("tailor_session_id", key).maybeSingle();
-      let id = (await lookup()).data?.id;
-      if (!id) {
-        const { data: fit } = await events().eq("step", "fit_gate").limit(1).maybeSingle().throwOnError();
-        const { detail, ...dates } = trackerDetail(fit?.data?.verdict ?? "unknown", boardOf(job.job_url)!,
-          job.status === "submitted" && job.heartbeat_at ? Date.parse(job.heartbeat_at) : Date.now());
-        const inserted = await db
-          .from("applications")
-          .insert({
-            status: "applied",
-            ...dates,
-            user_id: userId,
-            tailor_session_id: key,
-            company_name: job.company || new URL(job.job_url).hostname,
-            role: job.role || "Application",
-            cv_reference: cv.cvFileName,
-            source: "tailored",
-            notes: [detail, job.job_url, result.proofText, result.proofUrl].join("\n"),
-          })
-          .select("id")
-          .single();
-        id = inserted.data?.id || (await lookup()).data?.id;
-        if (!id) return reply({ error: "Tracker unavailable." }, { status: 503 });
-      }
-      await db
-        .from("apply_jobs")
-        .update({ application_id: id })
-        .eq("user_id", userId)
-        .eq("id", jobId)
-        .throwOnError();
-    }
+    if (proof && !(await track([result.proofText, result.proofUrl]))) return reply({ error: "Tracker unavailable." }, { status: 503 });
     return reply({ ok: true });
   }
   const send = body.send === true;

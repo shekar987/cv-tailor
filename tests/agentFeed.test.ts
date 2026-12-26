@@ -677,7 +677,7 @@ test("Today receives only three ranked previews with the full count, even when s
 test("pay holds a job back only when it is below what this user asked for", async () => {
   const {feedVerdict} = await import("../src/lib/agent/feedMatch.ts");
   const {payFloor} = await import("../src/lib/fitGate.ts");
-  assert.deepEqual(["£35,000", "around 32k to 36k", "Open", "", undefined, "£250 a day"].map(payFloor), [35000, 32000, 0, 0, 0, 0]);
+  assert.deepEqual(["£35,000", "around 32k to 36k", "Open", "", undefined, "£250 a day", "£30-35k", "£35k, 10000 bonus"].map(payFloor), [35000, 32000, 0, 0, 0, 0, 30000, 35000]);
   const job = {...advert(title)};
   const paid = {...job, description: job.description + "\nSalary: £31,000 per annum"};
   const read = (settings: object, item = paid) => feedVerdict(software, [], settings, [], Date.now())(item);

@@ -24,6 +24,8 @@ test("only new board evidence after a click is proof", async () => {
   assert.equal(confirmation(url, "Your application was not submitted"), null);
   assert.equal(confirmation(url, "Thank you for applying!")?.proofUrl, url);
   assert.ok(confirmation(url + "/confirmation", ""));
+  const long = confirmation(url, "x ".repeat(400) + "Your application was successfully submitted")!;
+  assert.ok(confirmation(url, long.proofText), "a shortened proof is still proof");
 });
 
 test("tracker requires proof from the same board", async () => {
@@ -178,6 +180,51 @@ test("visa and salary answers come from the user's own facts and are always show
     "What is your expected hourly pay in USD?", "Expected day rate", "What is your desired salary in €?"]) assert.equal(own(label, true), null, label);
 });
 
+test("only the plain visa questions are answered for the user", async () => {
+  const { answer } = await import("../extension/src/lib/questions.ts");
+  const as = (status: "full" | "time_limited" | "needs_sponsorship", label: string) => answer(label, {}, { ...facts, rightToWork: { ...facts.rightToWork, status } }, true)?.value ?? null;
+  const cases: [string, (string | null)[]][] = [
+    ["Do you have the right to work in the UK?", ["Yes", "Yes", "No"]],
+    ["Are you legally authorised to work in the United Kingdom?", ["Yes", "Yes", "No"]],
+    ["Do you currently have the legal right to work in the country where this role is based?", ["Yes", "Yes", "No"]],
+    ["Will you now or in the future require sponsorship for employment visa status (e.g. H-1B)?", ["No", "Yes", "Yes"]],
+    ["Will you, now or at any point in the future, require visa sponsorship to work in the UK?", ["No", "Yes", "Yes"]],
+    ["Do you require visa sponsorship?", ["No", null, "Yes"]],
+  ];
+  for (const [label, want] of cases) assert.deepEqual([as("full", label), as("time_limited", label), as("needs_sponsorship", label)], want, label);
+  for (const label of ["Have you ever been refused a visa or right to work in the UK?", "Can you work in the UK with no sponsorship now or in the future?",
+    "Do you currently have the right to work in the UK, now and in the future, with no sponsorship?", "Are you able to work in the UK independently of sponsorship?",
+    "Is your right to work in the UK time-limited?", "Is your right to work in the UK subject to any conditions?", "Are there any restrictions on your right to work in the UK?",
+    "Do you have the right to work in the UK for at least the next 2 years?", "Have you ever been sponsored to work in the UK?", "Do you hold a visa that allows you to work in the UK?",
+    "Are you currently sponsored by another employer in the UK?", "Please provide your right to work share code", "Do you have the right to work in the UK (without sponsorship)?"])
+    for (const status of ["full", "time_limited", "needs_sponsorship"] as const) assert.equal(as(status, label), null, status + ": " + label);
+});
+
+test("a visa answer never picks an option that says more than the question", async () => {
+  const { choice } = await import("../extension/src/lib/questions.ts");
+  const right = "Do you have the right to work in the UK?", future = "Will you now or in the future require sponsorship to work in the UK?";
+  assert.equal(choice(["Yes, I have the right to work in the UK", "No"], "Yes", right), 0);
+  assert.equal(choice(["No, I will not require sponsorship", "Yes, I will require sponsorship"], "Yes", future), 1);
+  for (const option of ["Yes, I am a British or Irish citizen", "Yes, I have permanent right to work", "Yes, I have unrestricted right to work in the UK", "Yes (no sponsorship required now or in future)"])
+    assert.equal(choice([option, "I have a time-limited visa", "No"], "Yes", right), -1, option);
+  assert.equal(choice(["Yes, I need sponsorship now", "Not now, but in the future", "No"], "Yes", future), -1);
+});
+
+test("written, local and full-time questions are not answered by accident", async () => {
+  const { answer, remember } = await import("../extension/src/lib/questions.ts");
+  for (const label of ["Why are you applying?", "What motivates you?", "Additional information", "Message to the hiring manager", "Are you able to work from the office 3 days a week?",
+    "Do you live within commuting distance?", "Are you related to anyone who works at the firm?"]) assert.equal(remember(label, "Yes"), null, label);
+  assert.equal(remember("Tell me something", "I always wanted to work at Oak", true), null);
+  for (const label of ["Are you a full-time student?", "Are you currently in full-time education?", "Is there anything preventing you from working 40 hours a week?",
+    "How many years of full-time experience do you have?", "Does a salary of £28,000 meet your expectations?", "Is your notice period more than 4 weeks?"])
+    assert.equal(answer(label, {}, facts, true), null, label);
+  assert.deepEqual(answer("Are you able to work full time?", {}, facts), { value: "Yes", check: true });
+  assert.equal(answer("When can you start?", { "when can you start?": "Next year" }, facts)?.value, "I am available immediately for full-time employment.");
+  const prefer = { "@diversity": "Prefer not to say" };
+  assert.equal(answer("Do you need any adjustments because of a disability?", prefer, facts), null);
+  assert.equal(answer("What is your ethnicity?", prefer, facts, true, false), null);
+});
+
 test("loosely worded fields never receive a visa or start date answer", async () => {
   const { answer } = await import("../extension/src/lib/questions.ts");
   for (const label of ["If 'other', please provide details", "Please provide details", "Describe your current status", "Additional information"])
@@ -208,7 +255,8 @@ test("Send may accept a privacy notice, never marketing or a statement of fact",
   for (const label of ["I have read the Candidate Privacy Notice", "Data Consent", "I confirm the information provided is true and complete"])
     assert.ok(notice(label), label);
   for (const label of ["I agree to marketing emails and the privacy policy", "Keep my data for future opportunities", "I confirm I have the right to work in the UK",
-    "I confirm I did not use AI and accept the privacy policy", "I consent to processing my diversity data", "I confirm I can work from the London office"])
+    "I confirm I did not use AI and accept the privacy policy", "I consent to processing my diversity data", "I confirm the information provided is accurate and I am a UK resident",
+    "I agree to the processing of my personal data and to a background check", "I accept the privacy policy and agree to be added to the careers list", "I confirm I can work from the London office"])
     assert.ok(!notice(label), label);
   assert.equal(acceptOption(["I acknowledge"]), 0);
   assert.equal(acceptOption(["Yes, I consent to Oakline storing my data", "No"]), 0);
@@ -253,6 +301,20 @@ test("Send stops when the form no longer holds what the user approved", async ()
   assert.ok(sameAnswers(twins("Fern", "Oak"), twins("Oak", "Fern"), []) && !sameAnswers(twins("Fern", "Oak"), twins("Fern", "Fern"), []));
 });
 
+test("a refused report is dropped, a lost one is kept, and neither stops the next job", async t => {
+  const store: Record<string, unknown> = { jh_credential: { origin: site, token: "t", userId: "me", deviceId: "d", expiresAt: Date.now() + 1e6 },
+    "pending:me:closed": { jobId: "closed" }, "pending:me:lost": { jobId: "lost" }, "pending:me:busy": { jobId: "busy" } };
+  const world = globalThis as { chrome?: unknown };
+  const before = world.chrome;
+  world.chrome = { storage: { local: { get: async () => store, set: async (o: object) => void Object.assign(store, o), remove: async (k: string) => void delete store[k] } } };
+  t.after(() => { world.chrome = before; });
+  t.mock.method(globalThis, "fetch", async (_: string, init: RequestInit) =>
+    Response.json({ error: "x" }, { status: JSON.parse(String(init.body)).jobId === "closed" ? 409 : 503 }));
+  const { flush } = await import("../extension/src/lib/transport.ts");
+  await flush(new Set(["busy"]));
+  assert.deepEqual(Object.keys(store).filter(k => k.startsWith("pending")), ["pending:me:lost", "pending:me:busy"]);
+});
+
 test("a redirect to another employer or another job is never the same form or proof", async () => {
   const { sameJob, queueState } = await import("../src/lib/agent/oneClick.ts");
   assert.ok(sameJob("https://jobs.lever.co/oak/1/apply", "https://jobs.lever.co/Oak/1/thanks"));
@@ -261,6 +323,7 @@ test("a redirect to another employer or another job is never the same form or pr
   assert.ok(!sameJob("https://job-boards.greenhouse.io/oak/jobs/2", "https://job-boards.greenhouse.io/oak/jobs/1"));
   assert.ok(!sameJob("https://jobs.lever.co/oak/1", "https://jobs.lever.co/elm/1"));
   assert.ok(!sameJob("https://jobs.lever.co/", "https://jobs.lever.co/"));
+  assert.ok(sameJob("https://apply.workable.com/j/ABC", "https://apply.workable.com/acme/j/ABC/apply/") && !sameJob("https://apply.workable.com/j/ABD", "https://apply.workable.com/acme/j/ABC"));
   assert.equal(queueState({ jobId: "1", status: "submitted", proofText: "Thank you for applying", proofUrl: "https://boards.greenhouse.io/other/jobs/1" }, url), null);
 });
 
@@ -297,7 +360,7 @@ test("the desk offers Send only for filled forms and never while something is mi
   const { default: ApplyDesk } = await import("../src/app/agent/ApplyDesk.tsx");
   const none = () => {};
   const render = (jobs: never[], left = 10) => renderToStaticMarkup(createElement(ApplyDesk, { jobs, working: {}, disabled: false, left,
-    onAnswer: none, onSend: none, onShow: none, onAgain: none, onDrop: none }));
+    onAnswer: none, onSend: none, onShow: none, onAgain: none, onDrop: none, onSent: none }));
   const ready = (id: string) => ({ ...deskJob(id, []) as object, status: "dry_run_done", extension: { jobId: id, status: "filled_dry_run",
     review: { asks: [], consents: [{ label: "Privacy notice", value: "I agree" }], filled: [{ label: "Need a visa?", value: "Yes", check: true }], blank: [], blocks: [] } } }) as never;
   assert.equal(render([]), "");
@@ -309,6 +372,8 @@ test("the desk offers Send only for filled forms and never while something is mi
   assert.match(render([ready("Oak"), ready("Elm")], 1), /Your daily limit allows 1 more today/);
   const uncertain = render([deskJob("Oak", [], { extension: { jobId: "Oak", status: "check_needed" } })]);
   assert.match(uncertain, /Check your email before trying again/);
+  assert.match(uncertain, /I sent it myself/);
+  assert.match(render([deskJob("Old", [], { extension: { jobId: "Old", status: "needs_you", review: { open: [], choices: [] } } })]), /Check it again/);
   assert.doesNotMatch(uncertain, /Check it again|Send/);
 });
 

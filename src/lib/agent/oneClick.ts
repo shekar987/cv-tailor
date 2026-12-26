@@ -26,6 +26,7 @@ function advert(raw: string) {
   if (!board) return null;
   const url = new URL(raw);
   const [first, second, third] = url.pathname.split("/").filter(Boolean);
+  if (first === "j") return { board, employer: undefined, id: second ?? null };
   if (first === "embed") return { board, employer: url.searchParams.get("for")?.toLowerCase(), id: url.searchParams.get("token") };
   return { board, employer: first?.toLowerCase(), id: (board === "greenhouse" || board === "workable" ? third : second) ?? null };
 }
@@ -33,7 +34,10 @@ function advert(raw: string) {
  *  A thank-you page may leave the job number out, but it may not name a different one. */
 export function sameJob(a: string, b: string) {
   const one = advert(a), two = advert(b);
-  return !!one?.employer && one.board === two?.board && one.employer === two.employer && (!one.id || !two.id || one.id === two.id);
+  if (!one || !two || one.board !== two.board) return false;
+  const sameId = !!one.id && one.id === two.id;
+  if (!one.employer || !two.employer) return sameId; // Some links leave the employer out.
+  return one.employer === two.employer && (sameId || !one.id || !two.id);
 }
 
 /** Open the application itself, leaving source and referral query parameters intact. */
@@ -54,18 +58,16 @@ export function readyJobs<T extends Candidate>(jobs: T[]) {
 }
 export function confirmation(url: string, text: string) {
   if (!boardOf(url)) return null;
+  const said = /\b(?:thank(?:s| you) for (?:applying|your application)|(?:your )?application (?:has been |was )?(?:successfully )?(?:received|submitted|sent)|we(?:'ve| have) received your application)\b/i;
   const line = text
     .split(/\n/)
     .map((s) => s.trim())
     .find(
-      (s) =>
-        /\b(?:thank(?:s| you) for (?:applying|your application)|(?:your )?application (?:has been |was )?(?:successfully )?(?:received|submitted|sent)|we(?:'ve| have) received your application)\b/i.test(
-          s,
-        ) && !/\b(?:not|failed|unable|error|if|when|once|unsuccessful)\b/i.test(s),
+      (s) => said.test(s) && !/\b(?:not|failed|unable|error|if|when|once|unsuccessful)\b/i.test(s),
     );
   const path = new URL(url).pathname;
   const proofText =
-    line?.slice(0, 500) ||
+    line?.slice(Math.max(0, line.search(said) - 100)).slice(0, 500) ||
     (/\/(?:confirmation|application[-_]submitted|thanks|thank[-_]?you|success)\/?$/i.test(path) ? path : null);
   return proofText ? { proofUrl: url, proofText } : null;
 }

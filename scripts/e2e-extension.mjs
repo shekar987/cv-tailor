@@ -89,7 +89,9 @@ await browser.route("**/*", async (route) => {
     }
     if (path === "/api/agent/extension") {
       const body = req.postDataJSON(), row = jobs.find((j) => j.id === body.jobId);
+      if (!row) return json({ error: "Job closed." }, 409);
       switch (body.action) {
+        case "sent": row.status = "submitted"; return json({ ok: true });
         case "prepare":
           if (body.send) { assert.equal(row.status, "dry_run_done"); assert.deepEqual(body.review, row.extension.review); sent.push(row.id); }
           return json({ jobId: row.id, userId: "alex", jobUrl: row.job_url, uk: true, facts, answers, decisions: decisions[row.id] ?? [],
@@ -100,7 +102,7 @@ await browser.route("**/*", async (route) => {
           const own = decisionsFor(row.extension.review.asks, body.answers);
           assert.ok(own, "only offered answers are saved");
           decisions[row.id] = own;
-          for (const item of own.flatMap((a) => remember(a.question, a.value) ?? [])) answers[item.key] = item.value;
+          for (const item of own.flatMap((a) => remember(a.question, a.value, row.extension.review.asks.find((ask) => ask.label === a.question)?.long) ?? [])) answers[item.key] = item.value;
           return json({ ok: true });
         }
         case "claim":
@@ -221,9 +223,15 @@ try {
   await settled();
   assert.equal(await page.locator("[data-ready-job]").count(), 1, JSON.stringify(byId("lev2").extension));
 
-  console.log("3. No confirmation: check your email, never 'not sent'");
-  extra = "<script>window.stay = true</script>";
+  console.log("3. A closed tab is filled again and asked about, never sent blind");
   await closeForms();
+  await page.getByRole("button", { name: "Send application" }).click();
+  await page.getByText("You closed this form’s tab", { exact: false }).waitFor();
+  await settled();
+  assert.deepEqual(clicks, {});
+
+  console.log("4. No confirmation: check your email, never 'not sent'");
+  await browser.pages().find((tab) => tab !== page).evaluate(() => { window.stay = true; });
   await page.getByRole("button", { name: "Send application" }).click();
   await page.locator(".ad-busy li").first().waitFor();
   await settled();
@@ -231,7 +239,7 @@ try {
   assert.equal(clicks.lev2.length, 1);
   await page.getByText("Check your email before trying again", { exact: false }).waitFor();
 
-  console.log("4. Practice only never sends");
+  console.log("5. Practice only never sends");
   extra = ""; clicks = {}; sent = [];
   await closeForms();
   await worker.evaluate(() => chrome.storage.local.set({ jh_practice: true }));
@@ -244,7 +252,7 @@ try {
   assert.deepEqual(clicks, {});
   await worker.evaluate(() => chrome.storage.local.set({ jh_practice: false }));
 
-  console.log("5. A form changed after the review goes back to the user");
+  console.log("6. A form changed after the review goes back to the user");
   const open = browser.pages().find((tab) => tab !== page);
   for (const change of [
     () => { document.forms[0].action = "https://elsewhere.invalid/collect"; },
@@ -258,7 +266,17 @@ try {
     assert.deepEqual(clicks, {});
   }
 
-  console.log("6. A visible security check is left to the user");
+  console.log("7. Sent by hand in the form's tab: counted once, and an old undeliverable report blocks nothing");
+  await worker.evaluate(() => chrome.storage.local.set({ "pending:alex:ghost": { jobId: "ghost", status: "filled_dry_run" } }));
+  await open.locator("button[type=submit]").click();
+  await open.getByText("Application submitted!").waitFor();
+  await page.getByRole("button", { name: "Send application" }).click();
+  await page.getByText("1 application sent and saved in your tracker.").waitFor();
+  assert.equal(byId("lev3").status, "submitted");
+  assert.equal(clicks.lev3.length, 1);
+  clicks = {};
+
+  console.log("8. A visible security check is left to the user");
   extra = '<div class="h-captcha" style="width:300px;height:80px">I am human</div>';
   await closeForms();
   jobs = [job("lev4", "lever", "jobs.lever.co", "/tidewell/fourth", "Tidewell", "Data Engineer")];

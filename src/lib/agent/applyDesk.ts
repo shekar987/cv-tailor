@@ -52,7 +52,7 @@ export function sendable(jobs: DeskJob[]) {
 /** Forms with a step only the user can do. */
 export function stuck(jobs: DeskJob[]) {
   return jobs.filter(job => job.status === "needs_human" &&
-    (job.extension?.status === "check_needed" || (job.extension?.status === "needs_you" && !!job.extension.review?.blocks?.length)));
+    (job.extension?.status === "check_needed" || (job.extension?.status === "needs_you" && (!job.extension.review?.asks || !!job.extension.review.blocks.length))));
 }
 
 /** Shown on the desk. A job with no confirmation is also listed below it, for its history and Retry. */

@@ -1,5 +1,5 @@
 import { matchSensitiveQuestion } from "../../../src/lib/agent/guardrails.ts";
-import { answerFor, type AnswerFacts } from "../../../src/lib/answerBank.ts";
+import { answerFor, normaliseQuestion, type AnswerFacts } from "../../../src/lib/answerBank.ts";
 
 export const normal = (s: string) => s.replace(/[*✱]/g, "").replace(/\s+/g, " ").trim().toLowerCase();
 
@@ -8,7 +8,7 @@ export function roleChoice(label: string) {
 }
 /** A declaration or a choice of role: never answered from a saved answer or a profile. */
 export function manual(label: string) {
-  if (roleChoice(label) && !heard(label) &&
+  if (roleChoice(label) && !heard(label) && !VISA.test(label) &&
       !/^(why|explain|describe|tell us|how|what (?:appeals|attracts|interests|motivates|makes|would))\b/i.test(label.trim())) return true;
   return /\b(consent|agree|agreeing|accept|opt[ -]?in|declare|declaration|certif\w*|attest|confirm|acknowledge|authorise|authorize|privacy|gdpr|terms|subscribe|permission|truthful|accurate|understand|read and|policy)\b/i.test(
     label,
@@ -16,14 +16,14 @@ export function manual(label: string) {
 }
 
 /** Optional extras an applicant should never be signed up to by us. */
-const EXTRAS = /\b(marketing|newsletter|mailing list|subscribe|sms|text messages?|whatsapp|talent (?:pool|community|network)|(?:future|other|similar) (?:roles?|jobs?|opportunit\w+|vacanc\w+|positions?))\b/i;
+const EXTRAS = /\b(marketing|promotion\w*|partners?|careers list|suitable|newsletter|mailing list|subscribe|sms|text messages?|whatsapp|talent (?:pool|community|network)|(?:future|other|similar) (?:roles?|jobs?|opportunit\w+|vacanc\w+|positions?))\b/i;
 /** Privacy notices and "my answers are true". Anything else that says "confirm" is a fact to ask about. */
 const NOTICE = /\b(privacy|gdpr|data protection|data consent|(?:my|your|personal|candidate|applicant) (?:personal )?(?:data|information)|terms (?:and|&) conditions|terms of (?:use|service)|(?:true|accurate|correct|truthful)\b.*\b(?:complete|accurate|correct|knowledge|belief)|information .*\b(?:true|accurate|correct))\b/i;
 
 /** A required notice that one press of Send may accept, once its wording has been shown. */
 export function notice(label: string) {
   return NOTICE.test(label) && !EXTRAS.test(label) && !matchSensitiveQuestion(label) && !diversity(label) &&
-    !/\b(ai|artificial intelligence|chatgpt|relocat\w*|office|years?|experience|convict\w*|criminal)\b/i.test(label);
+    !/\b(ai|artificial intelligence|chatgpt|relocat\w*|office|years?|experience|convict\w*|criminal|resident|citizen|(?:background|credit|reference) checks?|screening)\b/i.test(label);
 }
 /** The one option that accepts a notice, or -1 when it is not clear. */
 export function acceptOption(options: string[]) {
@@ -33,16 +33,26 @@ export function acceptOption(options: string[]) {
   return yes.length === 1 ? yes[0] : -1;
 }
 
+const VISA = /\b(visa|spons\w*|permit|right to work|authori[sz]\w*|eligible|entitled|permitted|allowed|legally|immigration|residency)\b/i;
+/** Brackets can carry the catch: "(without sponsorship)". Only examples and "(Yes/No)" are dropped. */
+const whole = (s: string) => normaliseQuestion(s.replace(/\((?:e\.?g\.?|for example|such as|yes|y\/n|required|optional)[^()]*\)/gi, " ").replace(/[()]/g, " "));
+const words = (s: string) => whole(s).split(" ");
 const PREFER_NOT = /\b(prefer not|rather not|decline to|(?:do not|don.?t) (?:wish|want) to)\b/i;
 const unique = (options: string[], test: (option: string) => boolean) => {
   const hits = options.flatMap((option, i) => test(option) ? [i] : []);
   return hits.length === 1 ? hits[0] : -1;
 };
 /** Exact wording first, then a single option that can only mean the same thing. */
-export function choice(options: string[], value: string) {
+export function choice(options: string[], value: string, label = "") {
   const want = normal(value);
   const exact = options.findIndex((x) => normal(x) === want);
   if (exact >= 0 || !want) return exact;
+  // "Yes, I am a British citizen" is not "Yes" for someone on a visa. The option
+  // may only repeat the question.
+  if ((want === "yes" || want === "no") && VISA.test(label)) {
+    const said = new Set([...words(label), ..."yes no i do am will have not the a to require need".split(" ")]);
+    return unique(options, x => words(x)[0] === want && words(x).every(w => said.has(w) && !/^(now|future|currently)$/.test(w)));
+  }
   if (want === "yes" || want === "no") return unique(options, x => new RegExp("^" + want + "\\b(?![, ]*(?:but|if|unless|except))").test(normal(x)));
   if (PREFER_NOT.test(want)) return unique(options, x => PREFER_NOT.test(x));
   if (want === "united kingdom") return unique(options, x => /^(?:united kingdom|uk|great britain)\b/.test(normal(x)));
@@ -67,14 +77,16 @@ export function heard(label: string) {
 /** True when an answer only holds for this one employer, so it is never reused for another. */
 export function oneEmployer(label: string) {
   return !heard(label) && (roleChoice(label) || manual(label) ||
-    /\b(us|our|we|here|this (?:company|team|job|opportunity|business)|the company|before|previously applied)\b/i.test(label) ||
+    /\b(us|our|we|here|this (?:company|team|job|opportunity|business)|the (?:company|firm|office|team)|before|previously applied|office|onsite|on-site|hybrid|commut\w*|relocat\w*|related to)\b/i.test(label) ||
     /\b(convict\w*|criminal|offen[cs]e\w*|dbs)\b/i.test(label));
 }
 function answerKey(label: string) {
   return heard(label) ? "@heard" : diversity(label) ? "@diversity" : normal(label);
 }
 /** How to remember an answer for later jobs, or null when it belongs to this job only. */
-export function remember(label: string, value: string): { key: string; value: string } | null {
+export function remember(label: string, value: string, long = false): { key: string; value: string } | null {
+  // Written answers often name the employer. They are never carried to the next one.
+  if (long || /^(?:why|what (?:motivates|attracts|interests|appeals|excites)|tell us|describe|explain|additional|further|any(?:thing)? (?:else|other)|message|cover)\b/i.test(label.trim())) return null;
   if (diversity(label)) return PREFER_NOT.test(value) ? { key: "@diversity", value: "Prefer not to say" } : null;
   if (oneEmployer(label) && !/\b(sponsor\w*|visa|right to work)\b/i.test(label)) return null;
   return { key: answerKey(label), value };
@@ -97,36 +109,66 @@ function elsewhere(label: string) {
   return places.some(place => !/^(?:United|Kingdom|Great|Britain|England|London|Scotland|Wales|Visa|Skilled|Worker|Graduate|Yes|No|Please|If)$/.test(place));
 }
 
+/** Visa questions we may answer: the plain forms, word for word. Anything extra ("ever
+ *  refused", "no restrictions", "for the next two years") changes the meaning, so we ask. */
+const PLACE = "in the of within uk united kingdom great britain england london country where this role job position is based located for";
+const PLAIN = {
+  right_to_work: [/^(?:do you (?:currently )?have|have you got|i have|are you|can you|right to work)\b/,
+    "do you currently have got i are can a legal legally valid right to work eligible entitled authorized permitted allowed " + PLACE],
+  sponsorship: [/^(?:do|will|would) you\b.*\b(?:require|need)\b.*\bsponsor/,
+    "do will would you now or either and at any point time future currently require requires need a an from us our by employer visa visas status immigration employment based work working permit sponsor sponsorship to start continue " + PLACE],
+} as const;
+function plain(label: string, kind: keyof typeof PLAIN) {
+  const [shape, known] = PLAIN[kind];
+  const text = whole(label);
+  const allowed = new Set(known.split(" "));
+  return shape.test(text) && text.split(" ").every(word => allowed.has(word));
+}
+const VISA_DETAILS = /^(?:please )?(?:(?:provide|give|describe|explain|state|outline)(?: us with)? (?:the )?(?:details of )?your (?:current )?(?:visa|immigration|right to work)(?: (?:status|type|details|situation|requirements|and sponsorship requirements))?|what is your (?:current )?(?:visa|immigration|right to work)(?: status| type)?|what (?:type of )?visa do you (?:currently )?(?:have|hold)|(?:visa|immigration|right to work) status)(?: in the (?:uk|united kingdom))?$/;
+const FULL_TIME = /^(?:(?:are you (?:able|available|free|happy|willing) to|can you|will you be able to) work|are you available(?: for)?(?: work)?) (?:on a )?full ?time(?: basis| hours| work)?$/;
+const YES_NO = /^\s*(?:is|are|do|does|did|can|could|will|would|have|has)\b/i;
+
 export type Given = { value: string; check?: boolean };
-/** The user's own answer to a question, or null when only they can say. `check` marks answers to show before sending. */
-export function answer(label: string, saved: Record<string, string>, facts?: AnswerFacts, ukJob = false): Given | null {
+/** The user's own answer to a question, or null when only they can say. `check` marks answers to show before sending.
+ *  `options`: the form offers a list, so "Prefer not to say" can be picked. */
+export function answer(label: string, saved: Record<string, string>, facts?: AnswerFacts, ukJob = false, options = true): Given | null {
   if (manual(label)) return null;
-  const match = answerFor(label, facts);
-  // The bank matches loosely ("please provide details"). Be sure the form asks about this at all.
-  const topic = { start_date: /\b(start|notice|availab\w*|join)\b/i, full_time: /\bfull[\s-]?time\b|\bhours\b/i }[match.key as string] ??
-    (/^(?:right|spons|visa)/.test(match.key ?? "") ? /\b(visa|spons\w*|permit|right to work|authori[sz]\w*|eligib\w*|entitled|permitted|allowed|legal\w*|immigration|residency)\b/i : null);
-  if (topic && !topic.test(label)) match.answer = match.key = null;
-  const visa = ["right_to_work", "sponsorship", "sponsorship_future", "visa_details"].includes(match.key ?? "");
-  const key = Object.hasOwn(saved, normal(label)) ? normal(label) : answerKey(label);
-  const own = (!oneEmployer(label) || visa) && Object.hasOwn(saved, key) && saved[key]
-    ? { value: saved[key], ...(sensitive(label) && !diversity(label) ? { check: true } : {}) } : null;
-  if (diversity(label) || !facts || match.blocked || /\b(not|without|outside|except|no longer)\b/i.test(label)) return own;
+  const show = (value?: string | null): Given | null => value?.trim() ? { value: value.trim(), check: true } : null;
+  if (diversity(label)) {
+    const plainQuestion = options && !/\b(adjustments?|accommodations?|support|describe|experience|explain)\b/i.test(label);
+    return plainQuestion && saved["@diversity"] === "Prefer not to say" ? { value: "Prefer not to say" } : null;
+  }
+  const visa = VISA.test(label);
+  const shared = answerKey(label);
+  const key = Object.hasOwn(saved, normal(label)) ? normal(label) : shared;
+  const own = (!oneEmployer(label) || visa) && Object.hasOwn(saved, key) ? show(saved[key]) : null;
+  if (!facts) return own;
+  const { status } = facts.rightToWork;
   if (visa) {
-    if (elsewhere(label) || (!UK.test(label) && !ukJob)) return null;
-    const limited = facts.rightToWork.status === "time_limited";
-    // "Do you need sponsorship?" has no safe answer for a time-limited visa: it
-    // could mean today or later. The applicant answers that wording once. A visa
-    // with an end date is also not a permanent right to work.
-    const unclear = match.key === "sponsorship" || (match.key === "right_to_work" &&
-      /\b(permanent\w*|indefinite\w*|unrestricted|unlimited|restrictions?|citizen\w*|settled|ongoing|time limit\w*|expir\w*)\b/i.test(label));
-    // Otherwise today's visa details win over an answer saved before they changed.
-    return limited && unclear ? own : match.answer ? { value: match.answer, check: true } : own;
+    if (elsewhere(label)) return null;
+    if (!UK.test(label) && !ukJob) return own;
+    const text = whole(label);
+    const bank = (question: string) => show(answerFor(question, facts).answer);
+    // Today's visa details win over an answer saved before they changed.
+    if (VISA_DETAILS.test(text)) return bank("What is your current immigration status?") ?? own;
+    if (plain(label, "right_to_work")) return bank("Do you have the right to work in the UK?") ?? own;
+    if (plain(label, "sponsorship")) {
+      if (/\bfuture\b|\bany (?:point|time)\b/.test(text)) return bank("Will you now or in the future require sponsorship?") ?? own;
+      // "Do you need sponsorship?" could mean today or later. On a time-limited
+      // visa those differ, so the applicant answers that wording once.
+      return status === "time_limited" ? own : bank("Do you require visa sponsorship?") ?? own;
+    }
+    return own;
   }
   if (/\b(salary|compensation|pay|rate)\b/i.test(label)) {
     // The saved figure is yearly pay in pounds. Any other unit is a different question.
-    if (/\b(hour\w*|day|daily|week\w*|month\w*|usd|eur|euros?|dollars?)\b|[$€]/i.test(label)) return own;
-    const wanted = /\b(expect\w*|desired|target|looking for)\b/i.test(label) && !/\b(current|previous|last)\b/i.test(label);
-    return wanted && facts.salaryExpectation?.trim() ? { value: facts.salaryExpectation.trim(), check: true } : own;
+    const wanted = /\b(expect\w*|desired|target|looking for)\b/i.test(label) && !YES_NO.test(label) &&
+      !/\b(current|previous|last|hour\w*|day|daily|week\w*|month\w*|usd|eur|euros?|dollars?)\b|[$€]/i.test(label);
+    return (wanted ? show(facts.salaryExpectation) : null) ?? own;
   }
-  return own ?? (match.answer ? { value: match.answer, ...(sensitive(label) ? { check: true } : {}) } : null);
+  const match = answerFor(label, facts);
+  if (match.key === "start_date" && !YES_NO.test(label) && /\b(start|notice|availab\w*|join)\b/i.test(label)) return show(match.answer) ?? own;
+  if (FULL_TIME.test(whole(label))) return show(answerFor("Can you work full time?", facts).answer) ?? own;
+  if (match.key === "office_days" || match.key === "salary_expectation") return show(match.answer) ?? own;
+  return own;
 }

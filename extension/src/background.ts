@@ -92,7 +92,13 @@ async function run(job: JobApplyRequest, cred: ExtCredential): Promise<ApplyStat
   if (!destination) return needs("We cannot fill this employer’s form yet.");
   if (!(await chrome.permissions.contains({ origins: [new URL(destination).origin + "/*"] })))
     return needs("Chrome has switched off this site for Jobhuntz. Allow it in the extension’s settings.");
+  // The user may have finished and sent it in the form's own tab. That counts, once.
+  if (tab?.id && tab.url && !tab.discarded) {
+    const proof = await evidence(tab.id, 0, jobUrl);
+    if (proof) return { jobId, status: "submitted", ...proof };
+  }
   let tabId = tab?.url && !tab.discarded && formUrl(tab.url) === destination ? tab.id : undefined;
+  const reopened = !!job.send && !tabId;
   if (!tabId) {
     tabId = (await chrome.tabs.create({ url: "about:blank", active: false })).id;
     if (tabId) {
@@ -129,11 +135,12 @@ async function run(job: JobApplyRequest, cred: ExtCredential): Promise<ApplyStat
   if (review.blocks.length || review.asks.length)
     return { jobId, status: "needs_you", questions: [...review.blocks, ...review.asks.map((a) => a.label)], review };
   const ready: ApplyStatus = { jobId, status: "filled_dry_run", review };
-  if (!job.send || (await practiceOnly())) return ready;
+  if (!job.send) return ready;
+  if (await practiceOnly()) return { ...ready, error: "Practice mode is on in the extension, so nothing was sent." };
+  if (reopened) return { ...ready, error: "You closed this form’s tab, so we filled it again. If you already sent it there, press “I sent it myself”. If not, press Send." };
   // A notice or an answer the user has not seen: back to the review, never sent.
   if (filled.changed || review.consents.length || !sameAnswers(job.approved ?? [], review.filled, job.consents ?? [])) return { ...ready, error: CHANGED };
 
-  if (await evidence(tabId, frameId, jobUrl)) return needs("This page already shows a confirmation. Check its tab.", review);
   const active = await (await request(cred, jobId, "active")).json();
   if (!active.ok || (await loadCredential())?.deviceId !== cred.deviceId) throw Error("Device disconnected");
   const uncertain: ApplyStatus = { jobId, status: "check_needed", review };

@@ -49,9 +49,10 @@ type Props = {
   onShow: (id: string) => void;
   onAgain: (id: string) => void;
   onDrop: (id: string) => void;
+  onSent: (id: string) => void;
 };
 
-export default function ApplyDesk({ jobs, working, disabled, left, onAnswer, onSend, onShow, onAgain, onDrop }: Props) {
+export default function ApplyDesk({ jobs, working, disabled, left, onAnswer, onSend, onShow, onAgain, onDrop, onSent }: Props) {
   const [values, setValues] = useState<Record<string, string>>({});
   const [off, setOff] = useState<ReadonlySet<string>>(new Set());
   const busy = jobs.filter(job => working[job.id]);
@@ -136,6 +137,7 @@ export default function ApplyDesk({ jobs, working, disabled, left, onAnswer, onS
                       {!!review.blank.length && <p className="ad-note">Left blank, optional: {review.blank.join(", ")}</p>}
                     </details>
                     <button type="button" className="ad-quiet" onClick={() => onShow(job.id)}>Open the form</button>
+                    <button type="button" className="ad-quiet" onClick={() => onSent(job.id)}>I sent it myself</button>
                     <button type="button" className="ad-quiet" onClick={() => onDrop(job.id)}>Don’t apply</button>
                   </div>
                 </li>
@@ -162,9 +164,10 @@ export default function ApplyDesk({ jobs, working, disabled, left, onAnswer, onS
                   <span className="ad-pick">{name(job)}</span>
                   <p className="ad-reason">{pressed
                     ? job.extension!.error ?? "We pressed Submit but saw no confirmation. Check your email before trying again."
-                    : job.extension!.review!.blocks.join(" ")}</p>
+                    : job.extension!.review?.blocks?.join(" ") || "Check this form again."}</p>
                   <div className="ad-links">
                     <button type="button" className="ad-quiet" onClick={() => onShow(job.id)}>Open the form</button>
+                    <button type="button" className="ad-quiet" onClick={() => onSent(job.id)}>I sent it myself</button>
                     {!pressed && <button type="button" className="ad-quiet" disabled={disabled} onClick={() => onAgain(job.id)}>Check it again</button>}
                     {!pressed && <button type="button" className="ad-quiet" onClick={() => onDrop(job.id)}>Don’t apply</button>}
                   </div>

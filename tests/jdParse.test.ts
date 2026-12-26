@@ -64,6 +64,15 @@ describe("extractSalary", () => {
     }
   });
 
+  test("the ways UK adverts write a range", () => {
+    const read = (text: string) => { const s = extractSalary(text); return s && [s.min, s.max]; };
+    for (const text of ["Salary: £28-32k", "Salary £28 - 32k DOE", "Competitive (£28-32k)", "Pay: 28k-32k"]) assert.deepEqual(read(text), [28000, 32000], text);
+    assert.deepEqual(read("Salary: 30,000 GBP"), [30000, null]);
+    assert.deepEqual(read("£30,000 per annum plus £5,000 bonus"), [30000, null]);
+    assert.deepEqual(read("Salary: £33,882 rising to £38,784"), [33882, 38784]);
+    assert.equal(read("We manage £30,000 grants. Competitive salary."), null);
+  });
+
   test("the top of a range decides, and only in pounds", () => {
     const low = (pay: string) => runRules("Junior Developer\nSalary: " + pay, { salaryFloor: 35_000 }).red_flags.some((f) => f.code === "SALARY_BELOW_FLOOR");
     assert.equal(low("£30,000 – £34,000 per annum"), true);

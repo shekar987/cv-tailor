@@ -125,7 +125,7 @@ function leave(el: HTMLElement) {
 const press = (el: Element, type: string) =>
   el.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0 }));
 
-function combobox(el: HTMLInputElement): Pick<Field, "kind" | "read" | "options" | "pick"> {
+function combobox(el: HTMLInputElement, label: string): Pick<Field, "kind" | "read" | "options" | "pick"> {
   const control = () => el.closest(".select__control") ?? el;
   const shell = () => el.closest(".select-shell,.select__container,[data-field-path]") ?? control().parentElement!;
   const many = !!el.closest(".select__value-container--is-multi");
@@ -163,14 +163,14 @@ function combobox(el: HTMLInputElement): Pick<Field, "kind" | "read" | "options"
     pick: async (value) => {
       for (const part of value.split("\n")) {
         await open();
-        let index = choice(list().map(text), part);
+        let index = choice(list().map(text), part, label);
         if (index < 0) {
           // A long or remote list: search it, the way a person would.
           const [first, ...rest] = part.split(",").map(s => s.trim());
           setValue(el, first);
           await until(() => list().some(o => normal(text(o)).includes(normal(first))), 6000);
           const names = list().map(o => normal(text(o)));
-          index = choice(names, part);
+          index = choice(names, part, label);
           const near = names.flatMap((name, i) => name.startsWith(normal(first)) ? [i] : []);
           if (index < 0 && matchFieldLabel(titleOf(el) || ownLabel(el)).key === "location")
             index = near.find(i => rest.length && rest.every(r => names[i].includes(normal(r)))) ??
@@ -219,7 +219,7 @@ function fieldsOf(root: Element): Field[] {
         /(?:^|[\s_-])(?:active|selected|checked)(?:$|[\s_-])/i.test(b.className);
       const read = () => text(buttons.find(on)) || ((el as HTMLInputElement).checked ? "Yes" : "");
       fields.push({ ...base, kind: "one", read, options: () => buttons.map(text), pick: async value => {
-        const button = buttons[choice(buttons.map(text), value)];
+        const button = buttons[choice(buttons.map(text), value, label)];
         button?.click();
         return !!button && until(() => normal(read()) === normal(text(button)), 1000);
       } });
@@ -228,7 +228,7 @@ function fieldsOf(root: Element): Field[] {
       const many = el.type === "checkbox";
       const read = () => names.filter((_, i) => group[i].checked).join("\n");
       fields.push({ ...base, kind: many ? "many" : "one", read, options: () => names, pick: async value => {
-        const picks = value.split("\n").map(part => choice(names, part));
+        const picks = value.split("\n").map(part => choice(names, part, label));
         if (picks.includes(-1) || (!many && picks.length > 1)) return false;
         for (const i of picks) if (!group[i].checked) group[i].click();
         await wait(100);
@@ -248,7 +248,7 @@ function fieldsOf(root: Element): Field[] {
         options: () => real.length > 60 ? [] : real.map(o => o.text.trim()),
         pick: async value => {
           const picks = (el.multiple ? value.split("\n") : [value]).map(part =>
-            real[choice(real.map(o => o.text), part)] ?? real[choice(real.map(o => o.value), part)]);
+            real[choice(real.map(o => o.text), part, label)] ?? real[choice(real.map(o => o.value), part, label)]);
           if (picks.includes(undefined as never)) return false;
           if (!el.multiple) setValue(el, picks[0].value);
           else {
@@ -259,7 +259,7 @@ function fieldsOf(root: Element): Field[] {
           return picks.every(option => option.selected);
         } });
     } else if (el.getAttribute("role") === "combobox") {
-      fields.push({ ...base, ...combobox(el as HTMLInputElement) });
+      fields.push({ ...base, ...combobox(el as HTMLInputElement, label) });
     } else if (el.type === "file") {
       fields.push({ ...base, kind: "file", read: () => (el as HTMLInputElement).files?.[0]?.name ?? "" });
     } else {
@@ -281,7 +281,7 @@ function valueFor(field: Field, job: JobApplyRequest): { value: string; check?: 
   const { label, kind, el } = field;
   const own = job.decisions?.find(d => normal(d.question) === normal(label));
   if (own) return { value: own.value, ...(diversity(label) ? {} : { check: true }) };
-  const given = answer(label, job.answers, job.facts, job.uk);
+  const given = answer(label, job.answers, job.facts, job.uk, !!field.options);
   if (given) return given;
   const { profile } = job;
   if (/^(?:full |your |legal |full legal )*name$/i.test(label))
