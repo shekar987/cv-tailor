@@ -62,11 +62,17 @@ async function selectForm(tabId: number, url: string): Promise<{ frameId: number
 }
 
 async function evidence(tabId: number, frameId: number, url: string) {
-  const frames = await look(tabId, () => ({ url: location.href, text: document.body?.innerText || "" }));
+  const frames = await look(tabId, () => ({
+    url: location.href,
+    // "Thank you for applying" above a form that is still open is not proof.
+    text: document.querySelector("input[type=file]") || document.querySelectorAll("input:not([type=hidden]),select,textarea").length > 4
+      ? "" : document.body?.innerText || "",
+    open: !!document.querySelector("input[type=file]"),
+  }));
   for (const frame of frames) {
     if (frame.frameId !== frameId && frame.frameId !== 0) continue;
     const page = frame.result;
-    if (page && sameJob(page.url, url)) {
+    if (page && !page.open && sameJob(page.url, url)) {
       const proof = confirmation(page.url, page.text);
       if (proof) return proof;
     }
@@ -75,6 +81,7 @@ async function evidence(tabId: number, frameId: number, url: string) {
 }
 
 const CHANGED = "This form changed since you checked it. Look again, then send.";
+const REOPENED = "This form’s tab was closed, so we filled it again. If you already sent it there, press “I sent it myself”.";
 const blocked = (jobId: string, problem: string, review?: FormReview): ApplyStatus => ({
   jobId,
   status: "needs_you",
@@ -97,8 +104,11 @@ async function run(job: JobApplyRequest, cred: ExtCredential): Promise<ApplyStat
     const proof = await evidence(tab.id, 0, jobUrl);
     if (proof) return { jobId, status: "submitted", ...proof };
   }
-  let tabId = tab?.url && !tab.discarded && formUrl(tab.url) === destination ? tab.id : undefined;
-  const reopened = !!job.send && !tabId;
+  // Boards move forms to a new address, so ask the page, not the link.
+  const still = tab?.id && tab.url && !tab.discarded && sameJob(tab.url, jobUrl)
+    ? await look(tab.id, () => document.querySelectorAll("input:not([type=hidden]),select,textarea").length > 2) : [];
+  let tabId = still.some((f) => f.result) ? tab!.id : undefined;
+  const reopened = (job.send || job.resume) && !tabId ? REOPENED : undefined;
   if (!tabId) {
     tabId = (await chrome.tabs.create({ url: "about:blank", active: false })).id;
     if (tabId) {
@@ -133,11 +143,11 @@ async function run(job: JobApplyRequest, cred: ExtCredential): Promise<ApplyStat
   if (!filled?.review) return needs(filled?.problem ?? "We could not read this form. Finish it in its tab.");
   const { review } = filled;
   if (review.blocks.length || review.asks.length)
-    return { jobId, status: "needs_you", questions: [...review.blocks, ...review.asks.map((a) => a.label)], review };
-  const ready: ApplyStatus = { jobId, status: "filled_dry_run", review };
+    return { jobId, status: "needs_you", questions: [...review.blocks, ...review.asks.map((a) => a.label)], review, error: reopened };
+  const ready: ApplyStatus = { jobId, status: "filled_dry_run", review, error: reopened };
   if (!job.send) return ready;
   if (await practiceOnly()) return { ...ready, error: "Practice mode is on in the extension, so nothing was sent." };
-  if (reopened) return { ...ready, error: "You closed this form’s tab, so we filled it again. If you already sent it there, press “I sent it myself”. If not, press Send." };
+  if (reopened) return ready;
   // A notice or an answer the user has not seen: back to the review, never sent.
   if (filled.changed || review.consents.length || !sameAnswers(job.approved ?? [], review.filled, job.consents ?? [])) return { ...ready, error: CHANGED };
 

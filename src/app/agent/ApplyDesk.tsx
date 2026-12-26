@@ -86,6 +86,8 @@ export default function ApplyDesk({ jobs, working, disabled, left, onAnswer, onS
             event.preventDefault();
             onAnswer(answersByJob(asked, Object.fromEntries(asked.map(q => [q.id, valueOf(q)]))));
           }}>
+            {[...new Set(waiting(idle).flatMap(job => job.extension!.error ? [`${name(job)}: ${job.extension!.error}`] : []))].map(note =>
+              <p key={note} className="ad-note"><strong>{note}</strong></p>)}
             {asked.map(question => (
               <fieldset key={question.id} className="ad-question">
                 <legend>{question.label}</legend>
@@ -164,7 +166,7 @@ export default function ApplyDesk({ jobs, working, disabled, left, onAnswer, onS
                   <span className="ad-pick">{name(job)}</span>
                   <p className="ad-reason">{pressed
                     ? job.extension!.error ?? "We pressed Submit but saw no confirmation. Check your email before trying again."
-                    : job.extension!.review?.blocks?.join(" ") || "Check this form again."}</p>
+                    : job.extension!.review?.blocks?.join(" ") || "Check this form again."}{!pressed && job.extension!.error && ` ${job.extension!.error}`}</p>
                   <div className="ad-links">
                     <button type="button" className="ad-quiet" onClick={() => onShow(job.id)}>Open the form</button>
                     <button type="button" className="ad-quiet" onClick={() => onSent(job.id)}>I sent it myself</button>

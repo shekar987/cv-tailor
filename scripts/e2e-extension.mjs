@@ -226,12 +226,18 @@ try {
   console.log("3. A closed tab is filled again and asked about, never sent blind");
   await closeForms();
   await page.getByRole("button", { name: "Send application" }).click();
-  await page.getByText("You closed this form’s tab", { exact: false }).waitFor();
+  await page.getByText("This form’s tab was closed", { exact: false }).waitFor();
   await settled();
   assert.deepEqual(clicks, {});
 
   console.log("4. No confirmation: check your email, never 'not sent'");
-  await browser.pages().find((tab) => tab !== page).evaluate(() => { window.stay = true; });
+  // The board also moves the form to another address, which must not matter. A
+  // "thank you" above the open form is not proof either.
+  await browser.pages().find((tab) => tab !== page).evaluate(() => {
+    window.stay = true;
+    history.replaceState(null, "", location.pathname + "?moved=1");
+    document.body.prepend("Thank you for applying to Tidewell. Please complete every field below.");
+  });
   await page.getByRole("button", { name: "Send application" }).click();
   await page.locator(".ad-busy li").first().waitFor();
   await settled();

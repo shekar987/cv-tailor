@@ -23,7 +23,7 @@ const NOTICE = /\b(privacy|gdpr|data protection|data consent|(?:my|your|personal
 /** A required notice that one press of Send may accept, once its wording has been shown. */
 export function notice(label: string) {
   return NOTICE.test(label) && !EXTRAS.test(label) && !matchSensitiveQuestion(label) && !diversity(label) &&
-    !/\b(ai|artificial intelligence|chatgpt|relocat\w*|office|years?|experience|convict\w*|criminal|resident|citizen|(?:background|credit|reference) checks?|screening)\b/i.test(label);
+    !/\b(ai|artificial intelligence|chatgpt|relocat\w*|office|years?|experience|convict\w*|criminal|resident|citizen|(?:background|credit|reference) checks?|screening|over 18|age|employments?)\b/i.test(label);
 }
 /** The one option that accepts a notice, or -1 when it is not clear. */
 export function acceptOption(options: string[]) {
@@ -33,7 +33,7 @@ export function acceptOption(options: string[]) {
   return yes.length === 1 ? yes[0] : -1;
 }
 
-const VISA = /\b(visa|spons\w*|permit|right to work|authori[sz]\w*|eligible|entitled|permitted|allowed|legally|immigration|residency)\b/i;
+export const VISA = /\b(visa|spons\w*|permit|right to work|authori[sz]\w*|eligible|entitled|permitted|allowed|legally|immigration|residency)\b/i;
 /** Brackets can carry the catch: "(without sponsorship)". Only examples and "(Yes/No)" are dropped. */
 const whole = (s: string) => normaliseQuestion(s.replace(/\((?:e\.?g\.?|for example|such as|yes|y\/n|required|optional)[^()]*\)/gi, " ").replace(/[()]/g, " "));
 const words = (s: string) => whole(s).split(" ");
@@ -84,7 +84,8 @@ function answerKey(label: string) {
   return heard(label) ? "@heard" : diversity(label) ? "@diversity" : normal(label);
 }
 /** How to remember an answer for later jobs, or null when it belongs to this job only. */
-export function remember(label: string, value: string, long = false): { key: string; value: string } | null {
+export function remember(label: string, value: string, long = false, ukJob = true): { key: string; value: string } | null {
+  if (VISA.test(label) && !UK.test(label) && !ukJob) return null;
   // Written answers often name the employer. They are never carried to the next one.
   if (long || /^(?:why|what (?:motivates|attracts|interests|appeals|excites)|tell us|describe|explain|additional|further|any(?:thing)? (?:else|other)|message|cover)\b/i.test(label.trim())) return null;
   if (diversity(label)) return PREFER_NOT.test(value) ? { key: "@diversity", value: "Prefer not to say" } : null;
@@ -146,7 +147,7 @@ export function answer(label: string, saved: Record<string, string>, facts?: Ans
   const { status } = facts.rightToWork;
   if (visa) {
     if (elsewhere(label)) return null;
-    if (!UK.test(label) && !ukJob) return own;
+    if (!UK.test(label) && !ukJob) return null; // It may be another country's question.
     const text = whole(label);
     const bank = (question: string) => show(answerFor(question, facts).answer);
     // Today's visa details win over an answer saved before they changed.

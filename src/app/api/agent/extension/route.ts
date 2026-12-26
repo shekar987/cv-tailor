@@ -59,6 +59,8 @@ export async function POST(req: NextRequest) {
   };
   const lastReport = async () =>
     (await events().eq("step", "extension").limit(1).maybeSingle().throwOnError()).data?.data as ApplyStatus | undefined;
+  // Our feed holds UK jobs only.
+  const isUkJob = async () => !!(await db.from("public_job_feed").select("url").eq("url", job.job_url).limit(1).maybeSingle()).data;
   /** One tracker row for each job, including retried deliveries. */
   const track = async (proof: (string | undefined)[]) => {
     if (job.application_id) return true;
@@ -106,7 +108,8 @@ export async function POST(req: NextRequest) {
     if (!answers) return invalidBody();
     const changed = new Set(answers.map(a => normal(a.question)));
     const decisions = [...(await savedDecisions()).filter(d => !changed.has(normal(d.question))), ...answers];
-    const kept = answers.flatMap(a => remember(a.question, a.value, last.review!.asks.find(ask => ask.label === a.question)?.long) ?? []);
+    const uk = await isUkJob();
+    const kept = answers.flatMap(a => remember(a.question, a.value, last.review!.asks.find(ask => ask.label === a.question)?.long, uk) ?? []);
     await db.from("apply_events").insert([
       { job_id: jobId, user_id: userId, step: "form_review", message: "Answers saved for this job", data: { decisions } },
       ...kept.map(data => ({ job_id: jobId, user_id: userId, step: "approved_answer", message: "Answer saved for next time", data })),
@@ -232,7 +235,7 @@ export async function POST(req: NextRequest) {
   // The press counts for the review the user was looking at, not a newer one.
   if (send && JSON.stringify(body.review) !== JSON.stringify(reviewed?.review))
     return conflict("This application changed. Check it again, then send.");
-  const [profile, settings, master, saved, letter, decisions, advert] = await Promise.all([
+  const [profile, settings, master, saved, letter, decisions, uk] = await Promise.all([
     db.from("cv_profiles").select("data").eq("user_id", userId).maybeSingle(),
     db.from("user_settings").select("eligibility,claims").eq("user_id", userId).maybeSingle(),
     db.from("master_cvs").select("text").eq("user_id", userId).maybeSingle(),
@@ -245,8 +248,7 @@ export async function POST(req: NextRequest) {
       .limit(500),
     download(cv.letterPath),
     savedDecisions(),
-    // Our feed holds UK jobs only.
-    db.from("public_job_feed").select("url").eq("url", job.job_url).limit(1).maybeSingle(),
+    isUkJob(),
   ]);
   const p = normalizeProfile(profile.data?.data);
   if (!p?.name || settings.error || saved.error || master.error)
@@ -276,7 +278,7 @@ export async function POST(req: NextRequest) {
       },
       answers,
       decisions,
-      uk: !!advert.data,
+      uk,
       ...(send ? { send, consents, approved: reviewed?.review?.filled ?? [] } : {}),
       facts: normalizeEligibility(settings.data?.eligibility),
       cvLines: (master.data?.text ?? "").split("\n").filter(Boolean),

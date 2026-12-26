@@ -158,7 +158,7 @@ test("choices match exact wording first, then one option that can only mean the 
 });
 
 test("visa and salary answers come from the user's own facts and are always shown before sending", async () => {
-  const { answer } = await import("../extension/src/lib/questions.ts");
+  const { answer, remember } = await import("../extension/src/lib/questions.ts");
   const own = (label: string, uk = false, saved = {}) => answer(label, saved, facts, uk);
   assert.deepEqual(own("Do you have the legal right to work in the UK?"), { value: "Yes", check: true });
   assert.deepEqual(own("Will you now or in the future require sponsorship to work in the UK?"), { value: "Yes", check: true });
@@ -173,6 +173,9 @@ test("visa and salary answers come from the user's own facts and are always show
   const future = "Do you require visa sponsorship either now, or at any point in the future?";
   assert.equal(own(future), null);
   assert.equal(own(future, true)?.value, "Yes");
+  const role = "Do you have the right to work in the country where this job is based?";
+  assert.equal(own(role, false, { [role.toLowerCase()]: "Yes" }), null, "another country's job");
+  assert.equal(remember(role, "Yes", false, false), null);
   for (const label of ["Do you have the right to work in the United States?", "Are you authorised to work in the US?",
     "Do you have the right to work in the UK without sponsorship?", "What is your current salary?",
     "Are you authorised to work in Brazil?", "Are you authorised to work in brazil?", "ARE YOU AUTHORISED TO WORK IN BRAZIL?", "do you have the right to work in new zealand?", "Do you have the right to work in the UK or Norway?", "Are you authorised to work in the UK indefinitely?",

@@ -2,7 +2,7 @@ import { checkAvailability, draftFreeTextAnswer } from "./lib/promptApi.ts";
 import { boardOf } from "../../src/lib/agent/oneClick.ts";
 import { buildAnswerMap } from "./lib/answerBank.ts";
 import { matchFieldLabel } from "./lib/fieldMatcher.ts";
-import { acceptOption, answer, choice, diversity, normal, notice, sensitive } from "./lib/questions.ts";
+import { VISA, acceptOption, answer, choice, diversity, normal, notice, sensitive } from "./lib/questions.ts";
 import { reviewFields, sameAnswers, type FormField, type FormReview } from "./lib/formReview.ts";
 import type { JobApplyRequest } from "./lib/types.ts";
 
@@ -248,15 +248,15 @@ function fieldsOf(root: Element): Field[] {
         options: () => real.length > 60 ? [] : real.map(o => o.text.trim()),
         pick: async value => {
           const picks = (el.multiple ? value.split("\n") : [value]).map(part =>
-            real[choice(real.map(o => o.text), part, label)] ?? real[choice(real.map(o => o.value), part, label)]);
-          if (picks.includes(undefined as never)) return false;
-          if (!el.multiple) setValue(el, picks[0].value);
+            real[choice(real.map(o => o.text), part, label)] ?? (VISA.test(label) ? undefined : real[choice(real.map(o => o.value), part)]));
+          if (picks.some(option => !option)) return false;
+          if (!el.multiple) setValue(el, picks[0]!.value);
           else {
             for (const option of real) option.selected = picks.includes(option);
             el.dispatchEvent(new Event("input", { bubbles: true }));
             el.dispatchEvent(new Event("change", { bubbles: true }));
           }
-          return picks.every(option => option.selected);
+          return picks.every(option => option!.selected);
         } });
     } else if (el.getAttribute("role") === "combobox") {
       fields.push({ ...base, ...combobox(el as HTMLInputElement, label) });
