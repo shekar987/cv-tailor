@@ -56,6 +56,23 @@ describe("extractSalary", () => {
     assert.equal(s!.period, "daily");
   });
 
+  test("numbers that are not pay never become a salary", () => {
+    for (const text of ["We work with the FTSE 200. Competitive salary and 41 days of leave.", "Salary reviewed yearly. 401(k) matching.",
+      "A weekly lunch stipend of $75/£75 and a $500 home office stipend. Competitive package.", "We raised $140M. Great compensation.",
+      "24 countries, 202 people, annual bonus and a fair salary."]) {
+      assert.ok(!runRules("Junior Developer\n" + text).red_flags.some((f) => f.code === "SALARY_BELOW_FLOOR"), text);
+    }
+  });
+
+  test("the top of a range decides, and only in pounds", () => {
+    const low = (pay: string) => runRules("Junior Developer\nSalary: " + pay, { salaryFloor: 35_000 }).red_flags.some((f) => f.code === "SALARY_BELOW_FLOOR");
+    assert.equal(low("£30,000 – £34,000 per annum"), true);
+    assert.equal(low("£30,000 – £40,000 per annum"), false);
+    assert.equal(low("£30k-34k"), true);
+    assert.equal(low("$30,000 per year"), false);
+    assert.equal(low("£2,500 per month"), false);
+  });
+
   test("no salary text returns null", () => {
     assert.equal(extractSalary("Come join our team. Great benefits."), null);
   });

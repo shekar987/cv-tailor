@@ -78,10 +78,8 @@ describe("todayLayout (JH-25)", () => {
     assert.equal(page.includes("next/font/google"), false);
     assert.equal(board.includes("next/font"), false);
     assert.match(stencil, /next\/font\/local/);
-    assert.match(board, /Fill forms: coming soon/);
-    assert.match(board, /<p className="td-soon">Fill forms: coming soon<\/p>/);
-    assert.doesNotMatch(board, /<button[^>]*>\s*Fill forms/);
-    assert.doesNotMatch(board, /<a[^>]*>\s*Fill forms/);
+    assert.doesNotMatch(board, /coming soon/);
+    assert.match(board, /<Link href="\/agent">See your applications<\/Link>/);
     assert.match(board, /Start with your CV/);
     assert.match(board, /Check your first job/);
     assert.match(board, /href="\/agent"/);
@@ -120,7 +118,7 @@ describe("todayLayout (JH-25)", () => {
 
 it("counts checked jobs including stretches and hides sending details under More", () => {
   assert.match(board, /todaySummary\(total, skippedCount\)/);
-  assert.match(board, /<details[^>]*>\s*<summary>More<\/summary>[^]*Before anything is sent[^]*Fill forms: coming soon[^]*<\/details>/);
+  assert.match(board, /<details[^>]*>\s*<summary>More<\/summary>[^]*Before anything is sent[^]*See your applications[^]*<\/details>/);
   assert.doesNotMatch(board, /jobs you can win today/);
   assert.match(board, /className="td-where"[^]*row.age[^]*className="td-meta"/);
 });

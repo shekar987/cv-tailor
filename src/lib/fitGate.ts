@@ -27,7 +27,16 @@ export type FitGateInput = {
    * date_applied is an ISO date string or ISO timestamp.
    */
   existingApps?: Array<{ company: string; date_applied: string }>;
+  /** The yearly pay the user asked for. Without one, pay never holds a job back. */
+  salaryFloor?: number;
 };
+
+/** "£35,000", "35k" or "around 32,000 to 36,000" on Customize: the lowest yearly figure. */
+export function payFloor(expectation: string | undefined): number {
+  const figures = [...(expectation ?? "").matchAll(/(\d[\d,]*(?:\.\d+)?)\s*(k\b)?/gi)]
+    .map((m) => Number(m[1].replace(/,/g, "")) * (m[2] ? 1000 : 1)).filter((n) => n >= 10_000 && n < 1_000_000);
+  return figures.length ? Math.min(...figures) : 0;
+}
 
 export type FitGateOutput = {
   verdict: "strong" | "stretch" | "skip";
@@ -46,7 +55,7 @@ export type FitGateOutput = {
 };
 
 export function runFitGate(input: FitGateInput): FitGateOutput {
-  const { jobText, ats, existingApps = [] } = input;
+  const { jobText, ats, existingApps = [], salaryFloor = 0 } = input;
 
   // ── 1. CAPTCHA ATS ──────────────────────────────────────────────────────────
   // Check before any JD reading — no point fetching the text if the agent can
@@ -70,7 +79,7 @@ export function runFitGate(input: FitGateInput): FitGateOutput {
   // ── 3. Rule-based analysis ──────────────────────────────────────────────────
   // staleDays: 30 — the chunk spec treats "older than 30 days" as a skip, so
   // we override the default 60-day threshold to fire STALE_POSTING earlier.
-  const rules = runRules(jobText, { staleDays: 30 });
+  const rules = runRules(jobText, { staleDays: 30, salaryFloor });
 
   const total = rules.must_have.length;
 
