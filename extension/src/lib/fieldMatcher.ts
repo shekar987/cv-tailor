@@ -117,10 +117,10 @@ export function matchFieldLabel(label: string): FieldMatch {
   const exact = EXACT_MAP[n];
   if (exact) return { key: exact, confidence: "exact" };
 
-  // 2. Keyword (pad with spaces so " cv " doesn't match "receive")
-  const padded = " " + n + " ";
+  // 2. Keyword, whole words only ("capacity" is not "city", "receive" is not "cv")
+  const padded = " " + n.replace(/[/-]/g, " ") + " ";
   for (const [kw, key] of KEYWORD_MAP) {
-    if (padded.includes(kw)) return { key, confidence: "high" };
+    if (padded.includes(" " + kw.trim().replace(/-/g, " ") + " ")) return { key, confidence: "high" };
   }
 
   // 3. Unknown

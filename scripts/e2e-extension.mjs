@@ -1,8 +1,9 @@
-// Offline only. The browser cannot resolve external hosts. Serve the production
-// page component, extension bundle and saved board HTML with a fictional account.
+// Offline only. The browser cannot resolve external hosts. Serves the production
+// page component, the built extension and saved board forms with a fictional account.
+//   npm run build:ext && node scripts/e2e-extension.mjs [screenshots folder]
 import assert from "node:assert/strict";
-import { readFileSync, writeFileSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
-import { join, resolve, dirname } from "node:path";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { chromium } from "playwright";
 import JSZip from "jszip";
@@ -13,474 +14,295 @@ const archive = await JSZip.loadAsync(readFileSync("public/jobhuntz-extension.zi
 const ext = mkdtempSync(join(tmpdir(), "jh-boards-"));
 for (const [name, file] of Object.entries(archive.files)) {
   if (file.dir) continue;
-  const path = join(ext, name);
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, await file.async("nodebuffer"));
+  mkdirSync(dirname(join(ext, name)), { recursive: true });
+  writeFileSync(join(ext, name), await file.async("nodebuffer"));
 }
-// Pre-grant the board hosts in this temporary profile. Leave the distributed ZIP alone.
-const manifest = JSON.parse(read(join(ext, "manifest.json")));
-manifest.host_permissions.push(...manifest.optional_host_permissions);
-delete manifest.optional_host_permissions;
-writeFileSync(join(ext, "manifest.json"), JSON.stringify(manifest));
 const pageBuild = await build({
-  bundle: true,
-  write: false,
-  platform: "browser",
-  jsx: "automatic",
+  bundle: true, write: false, platform: "browser", jsx: "automatic",
   define: { "process.env.NODE_ENV": '"production"' },
-  stdin: {
-    resolveDir: process.cwd(),
-    loader: "tsx",
-    contents: `
+  stdin: { resolveDir: process.cwd(), loader: "tsx", contents: `
     import {createRoot} from 'react-dom/client';
     import AgentPage from './src/app/agent/page';
-    createRoot(document.getElementById('app')).render(<AgentPage/>);
-  `,
-  },
-  plugins: [
-    {
-      name: "offline",
-      setup(b) {
-        b.onResolve({ filter: /^(next\/(link|navigation)|@\/lib\/supabase\/client)$/ }, (a) => ({
-          path: a.path,
-          namespace: "mock",
-        }));
-        b.onLoad({ filter: /.*/, namespace: "mock" }, () => ({
-          contents: `
+    createRoot(document.getElementById('app')).render(<AgentPage/>);` },
+  plugins: [{ name: "offline", setup(b) {
+    b.onResolve({ filter: /^(next\/(link|navigation)|@\/lib\/supabase\/client)$/ }, (a) => ({ path: a.path, namespace: "mock" }));
+    b.onLoad({ filter: /.*/, namespace: "mock" }, () => ({ contents: `
       export const useRouter=()=>({}),usePathname=()=>'/agent';
       export default "a";
-      export const createClient=()=>({auth:{getSession:async()=>({data:{session:null}}),getUser:async()=>({data:{user:null}})}});
-    `,
-        }));
-      },
-    },
-  ],
+      export const createClient=()=>({auth:{getSession:async()=>({data:{session:null}}),getUser:async()=>({data:{user:null}})}});` }));
+  } }],
 });
-const html =
-  '<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>' +
-  read("src/app/globals.css") +
-  read("src/app/design.css") +
-  ":root{--font-geist-sans:system-ui}" +
-  '</style><div id="app"></div><script src="/page.js"></script>';
+const css = ["src/app/globals.css", "src/app/design.css", "src/app/paperPage.css", "src/app/agent/agent.css"].map(read).join("\n");
+const html = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css}
+  :root{--font-geist-sans:system-ui}</style><div data-look="verdict" class="paperPage" id="app"></div><script src="/page.js"></script>`;
+
+// Use Playwright's own browser, or the only full Chromium on this computer.
+const store = process.env.PLAYWRIGHT_BROWSERS_PATH;
+const local = store && existsSync(store) && readdirSync(store).map((d) => join(store, d, "chrome-linux64/chrome")).find(existsSync);
 const browser = await chromium.launchPersistentContext("", {
-  channel: "chromium",
+  ...(local ? { executablePath: local } : { channel: "chromium" }),
   headless: true,
   args: ["--disable-extensions-except=" + ext, "--load-extension=" + ext, "--host-resolver-rules=MAP * ~NOTFOUND"],
 });
 const site = "https://jobhuntz.app";
-const hosts = {
-  greenhouse: "boards.greenhouse.io",
-  lever: "jobs.lever.co",
-  ashby: "jobs.ashbyhq.com",
-  workable: "apply.workable.com",
-};
-const shots = process.argv[2] && !process.argv[2].startsWith("--") && resolve(process.argv[2]);
-const prefix = process.env.AUDIT_PREFIX || "aa9a";
-let paused = false;
-let feedReady = false;
+const shots = process.argv[2] && resolve(process.argv[2]);
+const live = process.env.LIVE_FORMS; // a folder with other builds of the same forms
+const forms = Object.fromEntries(["greenhouse", "ashby", "lever"].map((b) => [b, read(join(live || "tests/fixtures", b + "-live.html"))]));
 const page = browser.pages()[0];
-page.setDefaultTimeout(45000);
-page.on("console", (m) => {
-  if (m.type() === "error") console.log(m.text().slice(0, 200));
-});
+page.setDefaultTimeout(60000);
 page.on("pageerror", (e) => console.error("page", e.message));
-let decisions = [];
-let seenChoices = [];
-let row,
-  devices = [],
-  answers = {},
-  mode,
-  board,
-  clicks = 0,
-  changes = 0;
-const profile = {
-  firstName: "Alex",
-  lastName: "Green",
-  email: "alex@example.test",
-  phone: "01234567890",
-  location: "Leeds",
-  linkedin: "https://example.test/in/alex",
-  website: "https://example.test/alex",
-};
-const cvName = "Alex_Green_Northstar_CV.pdf";
-const form = () => {
-  if (mode === "unreadable") return '<form><input type="text"></form>';
-  if (mode === "review") return read("tests/fixtures/open-questions.html") +
-    "<script>document.forms[0].onsubmit=e=>{e.preventDefault();fetch('/click')}</script>";
-  let fixture = read("tests/fixtures/" + board + "-form.html");
-  if (mode === "question")
-    fixture = fixture.replace(
-      "</form>",
-      '<label>Which city can you commute to?<input required id="commute"></label></form>',
-    );
-  return fixture.replace(
-    "</form>",
-    `
-    <label>Preferred hours<select required id="hours"><option value="">Select</option><option>Full time</option></select></label>
-    <fieldset><legend>Right to work in the UK?</legend><label><input name="rtw" required type="radio" value="Yes">Yes</label><label><input name="rtw" type="radio" value="No">No</label></fieldset>
-    <label><input id="remote" type="checkbox" required>Remote available</label>
-    <label><input id="consent" type="checkbox" ${mode === "question" ? "required" : ""} ${["proof", "uncertain"].includes(mode) ? "checked" : ""}>I consent to data processing</label>
-    </form><script>
-    document.addEventListener('change',e=>{if(e.target.type==='email')fetch('/change')});
-    document.forms[0].onsubmit=e=>{e.preventDefault();fetch('/click');if('${mode}'==='proof')document.body.innerHTML='<h1>Thank you for applying!</h1>'};
-    </script>`,
-  );
-};
-async function screenshot(name) {
+
+const job = (id, board, host, path, company, role) => ({ id, ats: board, board, company, role, job_url: `https://${host}${path}`,
+  status: "queued", mode: "dry_run", attempts: 0, created_at: new Date().toISOString(), tailored_cv: { cvFileName: "Alex_Green_" + company + "_CV.pdf", stored: true } });
+let jobs = [], devices = [], decisions = {}, answers = {}, clicks = {}, extra = "", sent = [];
+const facts = { rightToWork: { status: "time_limited", countries: ["UK"], permissionEnds: "2028-01" },
+  availability: { status: "now", from: null }, canWorkFullTime: "yes", salaryExpectation: "£35,000" };
+const { remember } = await bundled("extension/src/lib/questions.ts");
+const { decisionsFor } = await bundled("extension/src/lib/formReview.ts");
+async function bundled(path) {
+  const out = await build({ entryPoints: [path], bundle: true, write: false, format: "esm", platform: "node" });
+  return import("data:text/javascript;base64," + Buffer.from(out.outputFiles[0].contents).toString("base64"));
+}
+
+await browser.route("**/*", async (route) => {
+  const req = route.request(), u = new URL(req.url()), path = u.pathname;
+  if (u.protocol === "chrome-extension:") return route.continue();
+  const json = (data, status = 200) => route.fulfill({ status, json: data });
+  if (u.origin === site) {
+    if (path === "/agent") return route.fulfill({ contentType: "text/html", body: html });
+    if (path === "/page.js") return route.fulfill({ contentType: "application/javascript", body: pageBuild.outputFiles[0].text });
+    if (path === "/api/agent/devices") {
+      if (req.method() === "POST") {
+        devices = [{ id: "device1", name: "Chrome", created_at: new Date().toISOString(), revoked: false }];
+        return json({ deviceId: "device1", token: "fictional", userId: "alex" });
+      }
+      return json({ devices });
+    }
+    if (path === "/api/agent/jobs") {
+      if (u.searchParams.has("feed")) return json({ feed: [] });
+      if (req.method() === "PATCH") {
+        const patch = req.postDataJSON();
+        if (patch.action === "cancel") jobs.find((j) => j.id === patch.id).status = "cancelled";
+        return json({});
+      }
+      return json({ jobs, controls: { paused: false, blocked: false, cap: 10, sent: 0 } });
+    }
+    if (path === "/api/agent/extension") {
+      const body = req.postDataJSON(), row = jobs.find((j) => j.id === body.jobId);
+      if (!row) return json({ error: "Job closed." }, 409);
+      switch (body.action) {
+        case "sent": row.status = "submitted"; return json({ ok: true });
+        case "prepare":
+          if (body.send) { assert.equal(row.status, "dry_run_done"); assert.deepEqual(body.review, row.extension.review); sent.push(row.id); }
+          return json({ jobId: row.id, userId: "alex", jobUrl: row.job_url, uk: true, facts, answers, decisions: decisions[row.id] ?? [],
+            profile: { firstName: "Alex", lastName: "Green", email: "alex@example.test", phone: "+447700900123", location: "London, UK", linkedin: "https://example.test/in/alex" },
+            cvName: row.tailored_cv.cvFileName, letterName: "Alex_Green_Letter.pdf", coverLetterText: "Dear team", cvLines: ["Built APIs in Python."],
+            ...(body.send ? { send: true, consents: row.extension.review.consents, approved: row.extension.review.filled } : {}) });
+        case "answers": {
+          const own = decisionsFor(row.extension.review.asks, body.answers);
+          assert.ok(own, "only offered answers are saved");
+          decisions[row.id] = own;
+          for (const item of own.flatMap((a) => remember(a.question, a.value, row.extension.review.asks.find((ask) => ask.label === a.question)?.long) ?? [])) answers[item.key] = item.value;
+          return json({ ok: true });
+        }
+        case "claim":
+          assert.equal(body.v, 3);
+          if (body.send) assert.ok(sent.includes(row.id));
+          row.status = "processing";
+          return json({ ok: true, url: row.job_url });
+        case "active": return json({ ok: true });
+        case "file": return route.fulfill({ contentType: "application/pdf", body: "%PDF-1.7\nfixture\n%%EOF" });
+        case "report":
+          console.log(" ", row.id, body.result.status, (body.result.questions ?? []).join(" | "));
+          row.extension = body.result;
+          row.status = { needs_you: "needs_human", check_needed: "needs_human", filled_dry_run: "dry_run_done", submitted: "submitted" }[body.result.status];
+          return json({ ok: true });
+      }
+    }
+  }
+  const row = jobs.find((j) => new URL(j.job_url).hostname === u.hostname && u.pathname.startsWith(new URL(j.job_url).pathname)) ??
+    jobs.find((j) => new URL(j.job_url).hostname === u.hostname);
+  if (row && path === "/click") {
+    (clicks[row.id] ??= []).push(req.postDataJSON());
+    return json({});
+  }
+  if (row && live && path.endsWith(".js")) return route.fulfill({ contentType: "application/javascript", body: read(join(live, path)) });
+  if (row) return route.fulfill({ contentType: "text/html", body: forms[row.board] + extra });
+  return route.abort();
+});
+
+const three = () => [
+  job("gh", "greenhouse", "job-boards.greenhouse.io", "/oakline/jobs/1", "Oakline", "Software Engineer"),
+  job("ash", "ashby", "jobs.ashbyhq.com", "/fernhill/10063310", "Fernhill", "Full-Stack Developer"),
+  job("lev", "lever", "jobs.lever.co", "/tidewell/0881a6eb", "Tidewell", "Junior Engineer"),
+];
+async function shot(name) {
   if (!shots) return;
   mkdirSync(shots, { recursive: true });
   for (const width of [375, 1280]) {
     await page.setViewportSize({ width, height: 900 });
-    await page.screenshot({ path: join(shots, prefix + "-" + name + "-" + width + ".png"), fullPage: true });
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: join(shots, name + "-" + width + ".png"), fullPage: true });
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "page overflow");
   }
 }
+const settled = () => page.waitForFunction(() => !document.querySelector(".ad-busy"), null, { timeout: 150000 });
+const byId = (id) => jobs.find((j) => j.id === id);
+const closeForms = async () => { for (const tab of browser.pages()) if (tab !== page) await tab.close(); };
+
 try {
-  await browser.route("**/*", async (route) => {
-    const req = route.request(),
-      u = new URL(req.url()),
-      path = u.pathname;
-    if (u.protocol === "chrome-extension:") return route.continue();
-    const json = (data) => route.fulfill({ json: data });
-    const content = (body) => route.fulfill({ contentType: "text/html", body });
-    if (u.hostname === "preview.invalid" || u.origin === site) {
-      if (path === "/agent" || path === "/install-preview") return content(html);
-      if (path === "/page.js")
-        return route.fulfill({ contentType: "application/javascript", body: pageBuild.outputFiles[0].text });
-      if (path === "/api/agent/devices") {
-        if (req.method() === "POST") {
-          devices = [{ id: "device1", name: "Chrome", created_at: new Date().toISOString(), revoked: false }];
-          return json({ deviceId: "device1", token: "fictional", userId: "alex" });
-        }
-        return json({ devices });
-      }
-      if (path === "/api/agent/jobs") {
-        if (u.searchParams.has("feed")) return json({ feed: !feedReady ? [] : [
-          { url: row.job_url, title: row.role, company: row.company, location: "London, UK" },
-        ] });
-        if (req.method() === "POST") {
-          assert.deepEqual(req.postDataJSON(), { feed: true, urls: [row.job_url], mode: "dry_run" });
-          feedReady = false;
-          return json({ queued: [row] });
-        }
-        if (u.searchParams.has("timeline")) return json({ events: [
-          { ts: "2026-12-17T08:00:00Z", step: "fit_gate", message: "Strong match" },
-          { ts: "2026-12-17T08:01:00Z", step: "tailored_cv" },
-          { ts: "2026-12-17T08:02:00Z", step: "extension_start" },
-        ] });
-        if (req.method() === "PATCH") {
-          const patch = req.postDataJSON();
-          if (patch.action === "retry") {
-            assert.equal(patch.checked, true);
-            row.status = "queued";
-          } else paused = patch.paused;
-        }
-        return json({ jobs: row && !feedReady ? [row] : [], outcomes: { summary: "4 replies from 14 sent", holdStretch: true }, controls: { paused, blocked: paused, cap: 10, sent: 0 } });
-      }
-      if (path === "/api/agent/extension") {
-        const body = req.postDataJSON();
-        switch (body.action) {
-          case "prepare":
-            return json({
-              jobId: row.id,
-              userId: "alex",
-              jobUrl: row.job_url,
-              profile,
-              cvName,
-              letterName: "Alex_Letter.pdf",
-              coverLetterText: "Dear Northstar team",
-              cvLines: ["Built APIs in Python."],
-              answers, decisions, seenChoices,
-            });
-          case "claim":
-            row.status = "processing";
-            return json({ ok: true, url: row.job_url });
-          case "review":
-            seenChoices.push(...body.seenChoices);
-            decisions = body.questions.map((question, i) => ({question, value:body.values[i]}));
-            return json({ ok: true });
-          case "answer":
-            answers[body.question.toLowerCase()] = body.value;
-            return json({ ok: true });
-          case "active":
-            return json({ ok: true });
-          case "file":
-            return route.fulfill({ contentType: "application/pdf", body: "%PDF-1.7\nfixture\n%%EOF" });
-          case "report":
-            console.log("Report", body.result.status);
-            row.extension = body.result;
-            row.status = {
-              needs_you: "needs_human",
-              submitted: "submitted",
-              filled_dry_run: "dry_run_done",
-              check_needed: "needs_human",
-            }[body.result.status];
-            row.confirmation_url = body.result.proofUrl;
-            return json({ ok: true });
-        }
-      }
-    }
-    if (u.hostname === hosts[board]) {
-      if (path === "/click") {
-        clicks++;
-        return json({});
-      }
-      if (path === "/change") {
-        changes++;
-        return json({});
-      }
-      if (mode === "frame" && path !== "/embedded") return content('<iframe src="/embedded"></iframe>');
-      return content(form());
-    }
-    return route.abort();
-  });
-  const worker = browser.serviceWorkers()[0] ?? (await browser.waitForEvent("serviceworker", { timeout: 12000 }));
-  const popup = await browser.newPage();
-  popup.on("pageerror", (e) => console.log("popup error", e.message));
-  popup.on("console", (m) => console.log("popup console", m.text().slice(0, 160)));
-  await popup.goto(new URL("popup.html", worker.url()).href);
-  const reload = async () => {
-    await page.goto(site + "/agent", { waitUntil: "domcontentloaded" });
-    await page.waitForSelector("[data-ext-connected]");
-  };
-  if (shots) {
-    await page.goto("https://preview.invalid/install-preview", { waitUntil: "domcontentloaded" });
-    await page.locator("[data-ext-not-found]").waitFor();
-    await screenshot("install");
-  }
-  await page.goto(site + "/agent", { waitUntil: "domcontentloaded" });
+  const worker = browser.serviceWorkers()[0] ?? (await browser.waitForEvent("serviceworker", { timeout: 15000 }));
+
+  console.log("1. Two presses send three applications");
+  jobs = three();
+  await page.goto(site + "/agent?run=1", { waitUntil: "domcontentloaded" });
   await page.getByRole("button", { name: "Connect", exact: true }).waitFor();
-  await screenshot("connect");
+  await shot("1-connect");
   await page.getByRole("button", { name: "Connect", exact: true }).click();
-  await page.waitForSelector("[data-ext-connected]");
-  await page.getByText("4 replies from 14 sent", { exact: false }).waitFor();
-  await screenshot("connected");
-  await worker.evaluate(async () => {
-    const { jh_credential } = await chrome.storage.local.get("jh_credential");
-    await chrome.storage.local.set({ jh_credential: { ...jh_credential, expiresAt: 1 }, jh_submit_real: true });
-  });
-  await reload();
-  assert.ok(await worker.evaluate(async () => {
-    const { jh_credential, jh_submit_real } = await chrome.storage.local.get(null);
-    return jh_credential.expiresAt > Date.now() && jh_submit_real === false;
-  }));
-  // Simulate an interrupted, already claimed job across a reload.
-  row = {
-    id: "recovery",
-    job_url: "https://boards.greenhouse.io/demo",
-    status: "processing",
-    ats: "greenhouse",
-    attempts: 1,
-    mode: "dry_run",
-  };
-  await worker.evaluate(() =>
-    chrome.storage.local.set({
-      "pending:alex:recovery": {
-        jobId: "recovery",
-        status: "needs_you",
-        manual: true,
-        questions: ["Interrupted"],
-      },
-    }),
-  );
-  await reload();
-  assert.equal(row.extension?.status, "needs_you");
-  await page.getByRole("button", { name: "Pause all" }).click();
-  await page.getByText("Chrome applications paused").waitFor();
-  await page.getByText("Timeline", { exact: true }).click();
-  await page.getByText("Started filling the form").waitFor();
-  await screenshot("paused");
-  await page.getByRole("button", { name: "Resume" }).click();
-  await page.getByRole("button", { name: "Pause all" }).waitFor();
-  const hoursAgo = hours => new Date(Date.now() - hours * 3600000).toISOString();
-  row = { ...row, extension: null, status: "processing", claimed_at: hoursAgo(72), heartbeat_at: hoursAgo(1) };
-  await reload();
-  await page.locator("[data-status=processing]").waitFor();
-  const retry = page.getByRole("button", { name: "Retry", exact: true });
-  assert.equal(await retry.count(), 0);
-  row.heartbeat_at = hoursAgo(72);
-  await reload();
-  await retry.click();
-  await page.getByText("Check your email before retrying", { exact: true }).waitFor();
-  assert.equal(row.status, "processing");
-  await page.getByRole("button", { name: "I checked, retry" }).click();
-  await page.locator("[data-status=queued]").waitFor();
-  const reviewOnly = process.argv.includes("--review-only");
-  for (board of reviewOnly ? ["greenhouse"] : Object.keys(hosts)) {
-    const cases = reviewOnly ? ["review", "unreadable"] : process.argv.includes("--screens") ? ["dry", "question"] :
-      ["dry", "question", "proof", "uncertain", "frame", "review", "unreadable"];
-    for (mode of cases) {
-      decisions = [];
-      seenChoices = [];
-      clicks = changes = 0;
-      answers = {
-        "which programme?": "Engineering",
-        "i accept the privacy policy": "Yes",
-        "preferred hours": "Full time",
-        "right to work in the uk?": "Yes",
-        "remote available": "Yes",
-        "i consent to data processing": "Yes",
-      };
-      row = {
-        id: board + mode,
-        company: "Northstar",
-        role: "Junior Developer",
-        ats: board,
-        status: "queued",
-        mode: "dry_run",
-        attempts: 0,
-        job_url:
-          "https://" +
-          hosts[board] +
-          "/fictional/" +
-          (board === "workable" ? "j/" : "") +
-          mode +
-          { greenhouse: "", lever: "/apply", ashby: "/application", workable: "/apply/" }[board],
-        tailored_cv: { cvFileName: cvName, stored: true },
-      };
-      await popup.goto(new URL("popup.html?case=" + mode, worker.url()).href);
-      // Exercise consent through the real popup.
-      const real = ["proof", "uncertain"].includes(mode);
-      await popup.waitForSelector("#state-connected", { timeout: 35000 });
-      if ((await popup.locator("#submit-toggle").isChecked()) !== real) await popup.locator(".slider").click();
-      feedReady = board === "greenhouse" && mode === "dry";
-      await reload();
-      if (feedReady) await page.getByText("Ready for you today", { exact: false }).waitFor();
-      if (mode === "dry") await screenshot(board + "-ready");
-      console.log("Filling", board, mode);
-      const opened = browser.waitForEvent("page", { timeout: 15000 });
-      await page.getByRole("button", { name: feedReady ? "Tailor and fill all" : "Apply", exact: true }).click();
-      const tab = await opened;
-      await tab.waitForLoadState("domcontentloaded");
-      await tab.waitForURL((url) => url.hostname === hosts[board]);
-      assert.equal(await tab.locator("form,iframe").count(), 1);
-      if (mode === "unreadable") {
-        await page.getByText("Check this form yourself", {exact:true}).first().waitFor();
-        assert.equal(row.extension.status, "needs_you");
-        assert.equal(clicks, 0);
-        await tab.close();
-        console.log("PASS", board, mode);
-        continue;
-      }
-      if (mode === "review") {
-        await page.setViewportSize({width:375,height:900});
-        await page.getByText("Questions only you can answer").waitFor();
-        await page.getByText("Choices and consent").waitFor();
-        const why = "Why do you want to join us?";
-        assert.deepEqual(row.extension.questions, [why, "Which programme?", "I accept the privacy policy"]);
-        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-        await page.getByText("Which programme? (optional)", {exact:true}).waitFor();
-        // A required question stays editable after an attempted skip.
-        await tab.locator("#why").evaluate(box => { box.required = true; });
-        await page.getByLabel("Skip", {exact:true}).check();
-        const reported = browser.waitForEvent("response", res => res.url().endsWith("/api/agent/extension") &&
-          res.request().postDataJSON()?.action === "report");
-        await page.getByText("Save and check the form").click();
-        await reported;
-        await reload();
-        assert.equal(await page.getByLabel("Skip", {exact:true}).isChecked(), true);
-        assert.equal(await tab.locator("#why").inputValue(), "");
-        assert.deepEqual(row.extension.questions, [why]);
-        // A board can promote a choice to required after it was acknowledged.
-        await tab.locator("#programme,#privacy").evaluateAll(boxes => boxes.forEach(box => {box.required=true;}));
-        await page.getByLabel("Answer", {exact:true}).check();
-        await page.getByLabel(why).fill("I enjoy building accessible tools.");
-        await page.getByText("Save and check the form").click();
-        await page.getByText("Check the form again").waitFor();
-        assert.equal(await tab.locator("#why").inputValue(), "I enjoy building accessible tools.");
-        assert.deepEqual(row.extension.questions, ["Which programme?", "I accept the privacy policy"]);
-        assert.equal(await tab.locator("#programme").inputValue(), "");
-        assert.equal(await tab.locator("#privacy").isChecked(), false);
-        assert.equal(clicks, 0);
-        await tab.close();
-        console.log("PASS", board, mode);
-        continue;
-      }
-      if (mode === "question") {
-        const input = page.locator('textarea[name="answer-0"]');
-        await input.waitFor();
-        assert.equal(clicks, 0);
-        await screenshot(board + "-question");
-        await input.fill("Leeds");
-        await page.getByText("Save and check the form").click();
-        await input.waitFor({ state: "detached" });
-      }
-      if (!real) {
-        const frame = mode === "frame" ? tab.frames()[1] : tab.mainFrame();
-        await page.getByText("Check the form again").waitFor();
-        assert.equal(await frame.locator("#consent").isChecked(), false);
-        assert.equal(clicks, 0);
-        if (mode === "question") await frame.locator("#consent").check();
-        await page.getByText("Check the form again").click();
-        await page.getByText("Filled, not sent", { exact:true }).first().waitFor();
-      }
-      await page.locator("[data-job-row]:not([data-status=queued]):not([data-status=processing])").waitFor();
-      const expected = real ? (mode === "proof" ? "submitted" : "check_needed") : "filled_dry_run";
-      assert.equal(row.extension.status, expected);
-      await page
-        .getByText(
-          expected === "submitted"
-            ? "Submitted"
-            : real
-              ? "We pressed Submit but saw no confirmation"
-              : "Filled, not sent",
-          { exact: true },
-        )
-        .first()
-        .waitFor();
-      assert.equal(clicks, real ? 1 : 0);
-      assert.equal(changes, 1);
-      if (mode === "proof") {
-        assert.equal(row.extension.screenshot, undefined);
-        assert.equal(row.extension.proofText, "Thank you for applying!");
-        assert.equal(row.extension.proofUrl, row.job_url);
-      } else {
-        const frame = mode === "frame" ? tab.frames()[1] : tab.mainFrame();
-        assert.equal(await frame.locator("input[type=email]").inputValue(), profile.email);
-        if (board === "lever" || board === "ashby")
-          assert.equal(await frame.locator("input").first().inputValue(), "Alex Green");
-        else assert.equal(await frame.locator("input").first().inputValue(), "Alex");
-        if (board !== "greenhouse")
-          assert.equal(await frame.locator("textarea").first().inputValue(), "Dear Northstar team");
-        assert.equal(
-          await frame
-            .locator("input[type=file]")
-            .first()
-            .evaluate((x) => x.files[0].name),
-          cvName,
-        );
-        assert.equal(await frame.locator("#consent").isChecked(), real || mode === "question");
-        assert.equal(await frame.locator("#remote").isChecked(), true);
-        assert.equal(await frame.locator("#hours").inputValue(), "Full time");
-        assert.equal(await frame.locator("input[name=rtw]:checked").inputValue(), "Yes");
-        if (mode === "question") assert.equal(await frame.locator("#commute").inputValue(), "Leeds");
-        if (mode === "dry") await screenshot(board + "-filled");
-      }
-      if (mode === "uncertain") {
-        await page.getByRole("button", { name: "Retry", exact: true }).click();
-        await page.getByText("Check your email before retrying", { exact: true }).waitFor();
-        await page.getByRole("button", { name: "Cancel", exact: true }).last().click();
-        assert.equal(clicks, 1);
-      }
-      console.log("PASS", board, mode, expected);
-      await tab.close();
-    }
+  await page.locator(".ad-busy li").first().waitFor();
+  await settled();
+  // Everything we already know is filled. Only what we cannot know is asked, once.
+  await page.locator("[data-answer-once]").waitFor();
+  const asked = await page.locator(".ad-question legend").allInnerTexts();
+  console.log("  asked:", asked);
+  assert.deepEqual(new Set(asked), new Set(["How did you hear about these jobs?", "Which of our offices would you prefer to work from?",
+    "I identify my gender as", "Why do you want to work at Fernhill?", "Which languages do you use?"]));
+  assert.deepEqual(clicks, {});
+  await shot("2-questions");
+  const box = (legend) => page.locator(".ad-question", { hasText: legend });
+  const pick = (legend, option) => box(legend).getByLabel(option, { exact: true }).check();
+  await pick("hear about these jobs", "LinkedIn");
+  await pick("Which of our offices", "London");
+  await pick("gender", "I don't wish to answer");
+  await pick("languages", "Python");
+  await pick("languages", "TypeScript");
+  await box("Why do you want").locator("textarea").fill("I want to build tools people use every day.");
+  await page.getByRole("button", { name: "Save and finish the forms" }).click();
+  await page.locator(".ad-busy li").first().waitFor();
+  await settled();
+  assert.equal(await page.locator("[data-ready-job]").count(), 3, JSON.stringify(jobs.map((j) => [j.id, j.extension])));
+  assert.deepEqual(clicks, {}, "nothing is sent before Send");
+  const consents = (id) => byId(id).extension.review.consents;
+  assert.deepEqual([consents("gh"), consents("ash"), consents("lev")], [[{ label: "I have read the Candidate Privacy Notice", value: "I acknowledge" }],
+    [{ label: "Data Consent", value: "Yes, I consent to Fernhill storing my data" }], []]);
+  const visa = byId("gh").extension.review.filled.find((f) => /sponsorship/.test(f.label));
+  assert.deepEqual([visa.value, visa.check], ["Yes", true]);
+  assert.ok(!JSON.stringify(byId("gh").extension).includes("wish to answer"), "equality answers are not copied back");
+  await shot("3-ready");
+  await page.getByRole("button", { name: "Send all 3" }).click();
+  await page.locator(".ad-busy li").first().waitFor();
+  await settled();
+  assert.deepEqual(jobs.map((j) => j.status), ["submitted", "submitted", "submitted"]);
+  assert.deepEqual(Object.values(clicks).map((c) => c.length), [1, 1, 1]);
+  await page.getByText("3 applications sent and saved in your tracker.").waitFor();
+  const [gh] = clicks.gh, [ash] = clicks.ash, lev = clicks.lev[0];
+  console.log("  sent:", JSON.stringify({ gh, ash, lev }));
+  if (!live) {
+    assert.deepEqual(gh, { country: "United Kingdom +44", "candidate-location": "London, England, United Kingdom", question_1: "Yes", question_2: "Yes",
+      question_3: ["London"], question_5: "I acknowledge", 4001: "I don't wish to answer" });
+    assert.equal(ash._systemfield_name, "Alex Green");
+    assert.equal(ash.a3, "Yes");
+    assert.equal(ash.a5, "35000");
+    assert.equal(ash.a7, "", "an unrelated question is left alone");
+    assert.equal(ash.a6, "LinkedIn");
+    assert.equal(ash._systemfield_data_consent_ack, "Yes, I consent to Fernhill storing my data");
+    const field = (name) => lev.filter(([k]) => k === name).map(([, v]) => v);
+    assert.deepEqual(field("cards[1][field2]"), ["Python", "TypeScript"]);
+    assert.deepEqual(field("resume"), ["Alex_Green_Tidewell_CV.pdf"]);
+    assert.deepEqual(field("comments"), ["Dear team"]);
+    assert.deepEqual(field("consent[marketing]"), [], "marketing is never ticked");
   }
-} catch (e) {
-  console.error(e.message);
-  console.error(
-    "Scenario",
-    board,
-    mode,
-    row?.extension?.status,
-    row?.extension?.questions,
-    await page
-      .locator("body")
-      .innerText({ timeout: 1000 })
-      .then((s) => s.slice(0, 540))
-      .catch(() => ""),
-  );
-  throw e;
+  await shot("4-sent");
+
+  console.log("2. Next time nothing about the user is asked again");
+  await closeForms();
+  clicks = {}; decisions = {}; sent = [];
+  jobs = [job("lev2", "lever", "jobs.lever.co", "/tidewell/second", "Tidewell", "Backend Developer")];
+  await page.goto(site + "/agent?run=1", { waitUntil: "domcontentloaded" });
+  await page.locator(".ad-busy li").first().waitFor();
+  await settled();
+  assert.equal(await page.locator("[data-ready-job]").count(), 1, JSON.stringify(byId("lev2").extension));
+
+  console.log("3. A closed tab is filled again and asked about, never sent blind");
+  await closeForms();
+  await page.getByRole("button", { name: "Send application" }).click();
+  await page.getByText("This form’s tab was closed or reloaded", { exact: false }).waitFor();
+  await settled();
+  assert.deepEqual(clicks, {});
+
+  console.log("4. No confirmation: check your email, never 'not sent'");
+  // The board also moves the form to another address, which must not matter. A
+  // "thank you" above the open form is not proof either.
+  await browser.pages().find((tab) => tab !== page).evaluate(() => {
+    window.stay = true;
+    history.replaceState(null, "", location.pathname + "?moved=1");
+    document.body.prepend("Thank you for applying to Tidewell. Please complete every field below.");
+  });
+  await page.getByRole("button", { name: "Send application" }).click();
+  await page.locator(".ad-busy li").first().waitFor();
+  await settled();
+  assert.equal(byId("lev2").extension.status, "check_needed");
+  assert.equal(clicks.lev2.length, 1);
+  await page.getByText("Check your email before trying again", { exact: false }).waitFor();
+
+  console.log("5. Practice only never sends");
+  extra = ""; clicks = {}; sent = [];
+  await closeForms();
+  await worker.evaluate(() => chrome.storage.local.set({ jh_practice: true }));
+  jobs = [job("lev3", "lever", "jobs.lever.co", "/tidewell/third", "Tidewell", "Platform Engineer")];
+  await page.goto(site + "/agent?run=1", { waitUntil: "domcontentloaded" });
+  await page.getByRole("button", { name: "Send application" }).click();
+  await page.locator(".ad-busy li").first().waitFor();
+  await settled();
+  assert.equal(byId("lev3").status, "dry_run_done");
+  assert.deepEqual(clicks, {});
+  await worker.evaluate(() => chrome.storage.local.set({ jh_practice: false }));
+
+  console.log("6. A form changed after the review goes back to the user");
+  const open = browser.pages().find((tab) => tab !== page);
+  for (const change of [
+    () => { document.forms[0].action = "https://elsewhere.invalid/collect"; },
+    () => { document.querySelector("[name=phone]").value = "000"; },
+    () => { document.querySelector("[name=postingId]").value = "2"; },
+  ]) {
+    await open.evaluate(change);
+    await page.getByRole("button", { name: "Send application" }).click();
+    await page.getByText("This form changed since you checked it", { exact: false }).waitFor();
+    await settled();
+    assert.equal(byId("lev3").status, "dry_run_done");
+    assert.deepEqual(clicks, {});
+  }
+
+  await open.reload();
+  await page.getByRole("button", { name: "Send application" }).click();
+  await page.getByText("closed or reloaded", { exact: false }).waitFor();
+  await settled();
+  assert.deepEqual(clicks, {});
+
+  console.log("7. Sent by hand in the form's tab: counted once, and an old undeliverable report blocks nothing");
+  await worker.evaluate(() => chrome.storage.local.set({ "pending:alex:ghost": { jobId: "ghost", status: "filled_dry_run" } }));
+  await open.locator("button[type=submit]").click();
+  await open.getByText("Application submitted!").waitFor();
+  await page.getByRole("button", { name: "Send application" }).click();
+  await page.getByText("1 application sent and saved in your tracker.").waitFor();
+  assert.equal(byId("lev3").status, "submitted");
+  assert.equal(clicks.lev3.length, 1);
+  clicks = {};
+
+  console.log("8. A visible security check is left to the user");
+  extra = '<div class="h-captcha" style="width:300px;height:80px">I am human</div>';
+  await closeForms();
+  jobs = [job("lev4", "lever", "jobs.lever.co", "/tidewell/fourth", "Tidewell", "Data Engineer")];
+  await page.goto(site + "/agent?run=1", { waitUntil: "domcontentloaded" });
+  await page.locator("[data-stuck-job]").waitFor();
+  await page.getByText("Complete the security check", { exact: false }).waitFor();
+  await shot("5-stuck");
+  assert.deepEqual(clicks, {});
+  console.log("PASS");
+} catch (error) {
+  console.error(JSON.stringify(jobs.map((j) => ({ id: j.id, status: j.status, extension: j.extension })), null, 1).slice(0, 6000));
+  console.error((await page.locator("body").innerText().catch(() => "")).slice(0, 900));
+  throw error;
 } finally {
   await browser.close();
   rmSync(ext, { recursive: true, force: true });

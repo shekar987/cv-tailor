@@ -2,9 +2,7 @@
 // Checks availability first; falls back gracefully when unavailable.
 // Docs: developer.chrome.com/docs/ai/prompt-api
 //
-// Used only for:
-//   (i)  mapping an unusual field label to a known field key
-//   (ii) drafting an answer to a novel free-text question
+// Used only to draft an answer to a novel free-text question.
 //
 // Every result is shown to the user BEFORE it is submitted.
 
@@ -39,47 +37,6 @@ type LanguageModelAPI = {
 function getLanguageModel(): LanguageModelAPI | null {
   const lm = (window as unknown as { LanguageModel?: LanguageModelAPI }).LanguageModel;
   return lm ?? null;
-}
-
-/**
- * Ask Gemini Nano to map an unusual label to a known field key.
- * Returns null when the API is unavailable or the mapping is uncertain.
- */
-export async function mapLabelToFieldKey(
-  unknownLabel: string,
-  knownKeys: string[]
-): Promise<string | null> {
-  const lm = getLanguageModel();
-  if (!lm) return null;
-
-  const schema = {
-    type: "object",
-    properties: {
-      key: { type: "string", enum: [...knownKeys, "unknown"] },
-    },
-    required: ["key"],
-  };
-
-  let session: LanguageModelSession | null = null;
-  try {
-    session = await lm.create({
-      initialPrompts:[{role:"system",content:"Map labels to field types. Respond with JSON only."}],
-    });
-    const prompt =
-      `Which field type does this application form label match? Label: "${unknownLabel}"\n` +
-      `Options: ${knownKeys.join(", ")}, unknown\n` +
-      `Respond with JSON: { "key": "<one of the options>" }`;
-
-    const raw = await session.prompt(prompt, { responseConstraint: schema });
-    const parsed = JSON.parse(raw) as { key?: string };
-    const key = parsed.key;
-    if (key && key !== "unknown" && knownKeys.includes(key)) return key;
-    return null;
-  } catch {
-    return null;
-  } finally {
-    session?.destroy();
-  }
 }
 
 /**

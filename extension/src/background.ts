@@ -5,79 +5,74 @@ import {
   boardOf,
   confirmation,
   formFrame,
-  boards,
+  sameJob,
 } from "../../src/lib/agent/oneClick.ts";
-import { shouldRenew, paired, loadCredential, saveCredential, clearCredential, submitEnabled } from "./lib/storage.ts";
+import { shouldRenew, paired, loadCredential, saveCredential, clearCredential, practiceOnly } from "./lib/storage.ts";
 import { request, report, flush } from "./lib/transport.ts";
+import { sameAnswers, type FormReview } from "./lib/formReview.ts";
 import type { JobApplyRequest, ApplyStatus, ExtCredential, SiteMessage } from "./lib/types.ts";
 
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 void chrome.storage.local.setAccessLevel({ accessLevel: "TRUSTED_CONTEXTS" });
-let busy = false;
+/** Jobs being filled now. The page runs a few side by side. */
+const running = new Set<string>();
 
-async function grant(url: string) {
-  const origins = Object.keys(boards)
-    .filter((host) => boardOf("https://" + host) === boardOf(url))
-    .map((host) => "https://" + host + "/*");
-  if (await chrome.permissions.contains({ origins })) return;
-  const tab = await chrome.tabs.create({
-    url: chrome.runtime.getURL("popup.html") + "?board=" + new URL(url).hostname,
-  });
-  for (let i = 0; i < 80; i++) {
-    await pause(250);
-    if (await chrome.permissions.contains({ origins })) {
-      if (tab.id) await chrome.tabs.remove(tab.id).catch(() => {});
-      return;
-    }
-  }
-  throw Error("Allow access to this board and try again.");
+/** Look inside the page and its frames. A frame that never answers (some security
+ *  checks) would hold up the whole call, so fall back to the page itself. */
+const stuckFrames = new Set<number>();
+async function look<T>(tabId: number, func: () => T) {
+  const target = (allFrames: boolean) => ({ tabId, ...(allFrames ? { allFrames } : { frameIds: [0] }) });
+  const ask = (allFrames: boolean) => Promise.race([
+    chrome.scripting.executeScript({ target: target(allFrames), func }).catch(() => null),
+    pause(3000).then(() => null),
+  ]);
+  const all = stuckFrames.has(tabId) ? null : await ask(true);
+  if (all) return all;
+  stuckFrames.add(tabId);
+  return (await ask(false)) ?? [];
 }
 
-async function selectForm(tabId: number, url: string) {
-  for (let i = 0; i < 24; i++) {
+/** Wait for the form. A slow connection can take half a minute. */
+async function selectForm(tabId: number, url: string): Promise<{ frameId: number } | { problem: string }> {
+  const stop = Date.now() + 45000;
+  for (let i = 0; Date.now() < stop; i++) {
     await pause(400);
-    const tab = await chrome.tabs.get(tabId);
-    if (tab.status !== "complete") continue;
+    const tab = await chrome.tabs.get(tabId).catch(() => null);
+    if (!tab) return { problem: "The form’s tab was closed. Try this job again." };
+    if (tab.status !== "complete" && i < 20) continue;
     if (!tab.url || tab.url === "about:blank") continue;
-    if (boardOf(tab.url) !== boardOf(url)) break;
-    const frames = await chrome.scripting
-      .executeScript({
-        target: { tabId, allFrames: true },
-        func: () => {
-          const count = document.querySelectorAll(
-            "form input:not([type=hidden]),form select,form textarea",
-          ).length;
-          return {
-            url: location.href,
-            score: count + (document.querySelector("form input[type=file]") ? 100 : 0),
-          };
-        },
-      })
-      .catch(() => []);
-    const frame = formFrame(
-      frames
-        .filter((f) => f.result && boardOf(f.result.url) === boardOf(url))
-        .map((f) => ({ frameId: f.frameId, result: f.result!.score })),
-    );
-    if (frame !== undefined) return frame;
+    if (!sameJob(tab.url, url)) return { problem: "This employer uses its own form. Apply on its page." };
+    const frames = await look(tabId, () => {
+      const count = document.querySelectorAll("input:not([type=hidden]),select,textarea").length;
+      const real = count > 2 || !!document.querySelector("input[type=email],input[type=file]");
+      const closed = /\b(?:no longer (?:open|available|accepting)|job (?:not found|has closed|is closed)|position has been filled|page (?:not found|doesn.t exist))\b/i
+        .test(document.body?.innerText ?? "");
+      return {
+        url: location.href,
+        closed,
+        score: real ? count + (document.querySelector("input[type=file]") ? 100 : 0) : 0,
+      };
+    });
+    const own = frames.flatMap((f) => f.result && sameJob(f.result.url, url) ? [{ frameId: f.frameId, ...f.result }] : []);
+    const frameId = formFrame(own.map((f) => ({ frameId: f.frameId, result: f.score })));
+    if (frameId !== undefined) return { frameId };
+    if (tab.status === "complete" && own.some((f) => f.closed)) return { problem: "This job has closed." };
   }
-  return undefined;
+  return { problem: "The form did not load. Try again, or open it yourself." };
 }
 
 async function evidence(tabId: number, frameId: number, url: string) {
-  const frames = await chrome.scripting
-    .executeScript({
-      target: { tabId, allFrames: true },
-      func: () => ({
-        url: location.href,
-        text: document.body?.innerText || "",
-      }),
-    })
-    .catch(() => []);
+  const frames = await look(tabId, () => ({
+    url: location.href,
+    // "Thank you for applying" above a form that is still open is not proof.
+    text: document.querySelector("input[type=file]") || document.querySelectorAll("input:not([type=hidden]),select,textarea").length > 4
+      ? "" : document.body?.innerText || "",
+    open: !!document.querySelector("input[type=file]"),
+  }));
   for (const frame of frames) {
     if (frame.frameId !== frameId && frame.frameId !== 0) continue;
     const page = frame.result;
-    if (page && boardOf(page.url) === boardOf(url)) {
+    if (page && !page.open && sameJob(page.url, url)) {
       const proof = confirmation(page.url, page.text);
       if (proof) return proof;
     }
@@ -85,20 +80,35 @@ async function evidence(tabId: number, frameId: number, url: string) {
   return null;
 }
 
+const CHANGED = "This form changed since you checked it. Look again, then send.";
+const REOPENED = "This form’s tab was closed or reloaded, so we filled it again. If you already sent it there, press “I sent it myself”.";
+const blocked = (jobId: string, problem: string, review?: FormReview): ApplyStatus => ({
+  jobId,
+  status: "needs_you",
+  questions: [problem],
+  review: { ...(review ?? { asks: [], consents: [], filled: [], blank: [] }), blocks: [problem] },
+});
+
 async function run(job: JobApplyRequest, cred: ExtCredential): Promise<ApplyStatus> {
   const { jobId, jobUrl } = job;
-  const needs = (question: string): ApplyStatus => ({
-    jobId,
-    status: "needs_you",
-    manual: true,
-    questions: [question],
-  });
+  const needs = (problem: string, review?: FormReview) => blocked(jobId, problem, review);
   const tabKey = "tab:" + jobId;
-  const prior = job.resume && ((await chrome.storage.session.get(tabKey))[tabKey] as number);
+  const prior = (job.resume || job.send) && ((await chrome.storage.session.get(tabKey))[tabKey] as number);
   const tab = prior ? await chrome.tabs.get(prior).catch(() => null) : null;
   const destination = formUrl(jobUrl);
-  if (!destination) return needs("Unsupported board");
-  let tabId = tab?.url && formUrl(tab.url) === destination ? tab.id : undefined;
+  if (!destination) return needs("We cannot fill this employer’s form yet.");
+  if (!(await chrome.permissions.contains({ origins: [new URL(destination).origin + "/*"] })))
+    return needs("Chrome has switched off this site for Jobhuntz. Allow it in the extension’s settings.");
+  // The user may have finished and sent it in the form's own tab. That counts, once.
+  if (tab?.id && tab.url && !tab.discarded) {
+    const proof = await evidence(tab.id, 0, jobUrl);
+    if (proof) return { jobId, status: "submitted", ...proof };
+  }
+  // Boards move forms to a new address, so ask the page, not the link.
+  const still = tab?.id && tab.url && !tab.discarded && sameJob(tab.url, jobUrl)
+    ? await look(tab.id, () => document.querySelectorAll("input:not([type=hidden]),select,textarea").length > 2) : [];
+  let tabId = still.some((f) => f.result) ? tab!.id : undefined;
+  const reopened = (job.send || job.resume) && !tabId ? REOPENED : undefined;
   if (!tabId) {
     tabId = (await chrome.tabs.create({ url: "about:blank", active: false })).id;
     if (tabId) {
@@ -106,10 +116,11 @@ async function run(job: JobApplyRequest, cred: ExtCredential): Promise<ApplyStat
       await chrome.tabs.update(tabId, { url: destination });
     }
   }
-  if (!tabId) return needs("Check this form yourself");
+  if (!tabId) return needs("Chrome could not open the form. Try again.");
   await chrome.storage.session.set({ [tabKey]: tabId });
-  const frameId = await selectForm(tabId, jobUrl);
-  if (frameId === undefined) return needs("Check this form yourself");
+  const found = await selectForm(tabId, jobUrl);
+  if ("problem" in found) return needs(found.problem);
+  const { frameId } = found;
   await chrome.scripting.executeScript({
     target: { tabId, frameIds: [frameId] },
     files: ["content-board.js"],
@@ -125,63 +136,90 @@ async function run(job: JobApplyRequest, cred: ExtCredential): Promise<ApplyStat
   try {
     job.files = { cv: await pdf(false), letter: job.letterName ? await pdf(true) : undefined };
   } catch {
-    return needs("Check the tailored PDF. It could not be downloaded.");
+    return needs("Your tailored CV could not be downloaded. Try again.");
   }
   const send = (type: string) => chrome.tabs.sendMessage(tabId, { type, job }, { frameId });
-  const filled = await send("JH_FILL");
-  if (!filled?.questions) return needs("Check this form yourself");
-  if (filled.questions.length) return { ...filled, jobId, status: "needs_you" };
-  if (await evidence(tabId, frameId, jobUrl)) return needs("A confirmation already exists. Check the job tab");
+  const filled: { review?: FormReview; problem?: string; changed?: boolean; reloaded?: boolean } | undefined = await send("JH_FILL");
+  if (!filled?.review) return needs(filled?.problem ?? "We could not read this form. Finish it in its tab.");
+  const { review } = filled;
+  if (review.blocks.length || review.asks.length)
+    return { jobId, status: "needs_you", questions: [...review.blocks, ...review.asks.map((a) => a.label)], review, error: reopened };
+  const ready: ApplyStatus = { jobId, status: "filled_dry_run", review, error: reopened };
+  if (!job.send) return ready;
+  if (await practiceOnly()) return { ...ready, error: "Practice mode is on in the extension, so nothing was sent." };
+  if (reopened || filled.reloaded) return { ...ready, error: REOPENED };
+  // A notice or an answer the user has not seen: back to the review, never sent.
+  if (filled.changed || review.consents.length || !sameAnswers(job.approved ?? [], review.filled, job.consents ?? [])) return { ...ready, error: CHANGED };
+
   const active = await (await request(cred, jobId, "active")).json();
   if (!active.ok || (await loadCredential())?.deviceId !== cred.deviceId) throw Error("Device disconnected");
-  if (!(await submitEnabled())) return { status: "filled_dry_run", jobId };
-  const uncertain: ApplyStatus = { jobId, status: "check_needed" };
-  // Across a restart after authorisation, err on the side of checking manually.
+  const uncertain: ApplyStatus = { jobId, status: "check_needed", review };
+  // If Chrome stops after this line, say "check your email", never "not sent".
   await chrome.storage.local.set({ ["pending:" + cred.userId + ":" + jobId]: uncertain });
-  if (!(await submitEnabled())) return { status: "filled_dry_run", jobId };
   const clicked = await send("JH_CLICK").catch(() => null);
-  if (clicked?.questions) return { ...clicked, status: "needs_you", jobId };
-  if (!clicked?.clicked) return uncertain;
-  for (let i = 0; i < 20; i++) {
+  if (clicked?.changed) return { ...ready, error: CHANGED };
+  if (clicked?.clicked === false) return needs("The Submit button is switched off. Check the form’s tab.", review);
+  if (!clicked) return uncertain;
+  const stop = Date.now() + 30000;
+  for (let i = 0; Date.now() < stop; i++) {
     await pause(400);
     const proof = await evidence(tabId, frameId, jobUrl);
-    if (proof) return { jobId, status: "submitted", ...proof };
+    if (proof) return { jobId, status: "submitted", review, ...proof };
+    if (i % 5 !== 4) continue;
+    const now = await send("JH_STATE").catch(() => null);
+    // Probably refused, but only the employer can say. Never invite a second send.
+    if (now?.errors?.length) return { ...uncertain, error: "The form showed a problem after Submit: " + now.errors.join(", ") + ". Check its tab and your email." };
+    if (now?.wall) {
+      await chrome.tabs.update(tabId, { active: true }).catch(() => {});
+      // Solving it may send the form, so this stays "check", not "not sent".
+      return { ...uncertain, error: "A security check appeared after Submit. Finish it in the form’s tab." };
+    }
   }
   return uncertain;
 }
 
 async function apply(job: JobApplyRequest, origin: string) {
-  if (busy) throw Error("Another application is being filled.");
-  busy = true;
+  if (running.has(job.jobId)) throw Error("This application is already being filled.");
+  running.add(job.jobId);
   try {
     const cred = await loadCredential();
     if (!cred || cred.origin !== origin || cred.userId !== job.userId || !boardOf(job.jobUrl))
       throw Error("Reconnect on Jobhuntz.");
-    await flush();
-    await grant(job.jobUrl);
-    const claim = await (await request(cred, job.jobId, "claim", { resume: job.resume })).json();
+    // Anything still stored for this job is from an earlier run, so send that first.
+    await flush(new Set([...running].filter((id) => id !== job.jobId)));
+    const claim = await (await request(cred, job.jobId, "claim", { resume: job.resume, send: job.send })).json();
     if (claim.url !== job.jobUrl) throw Error("The job changed. Refresh the queue.");
     await chrome.storage.local.set({
-      ["pending:" + cred.userId + ":" + job.jobId]: {
-        jobId: job.jobId,
-        status: "needs_you",
-        manual: true,
-        questions: ["Filling was interrupted. Check the job tab before continuing."],
-      },
+      ["pending:" + cred.userId + ":" + job.jobId]: blocked(job.jobId, "Filling was interrupted. Try this job again."),
     });
-    const result = await run(job, cred).catch(
-      (): ApplyStatus => ({
-        jobId: job.jobId,
-        status: "needs_you",
-        manual: true,
-        questions: ["Check this form yourself"],
-      }),
-    );
+    const result = await run(job, cred).catch(() => null);
+    if (!result) {
+      // Keep "check your email" if we had already pressed Submit.
+      const key = "pending:" + cred.userId + ":" + job.jobId;
+      const kept = (await chrome.storage.local.get(key))[key] as ApplyStatus | undefined;
+      const status = kept?.status === "check_needed" ? kept : blocked(job.jobId, "Something went wrong on this form. Try again, or finish it in its tab.");
+      await report(cred, status);
+      return { ok: true, status: status.status };
+    }
     await report(cred, result);
+    if (result.status === "submitted") {
+      const key = "tab:" + job.jobId;
+      const tabId = (await chrome.storage.session.get(key))[key] as number | undefined;
+      if (tabId) await chrome.tabs.remove(tabId).catch(() => {});
+    }
     return { ok: true, status: result.status };
   } finally {
-    busy = false;
+    running.delete(job.jobId);
   }
+}
+
+/** Bring the form's own tab to the front, for the few things only the user can do. */
+async function show(jobId: string) {
+  const key = "tab:" + jobId;
+  const tabId = (await chrome.storage.session.get(key))[key] as number | undefined;
+  const tab = tabId ? await chrome.tabs.update(tabId, { active: true }).catch(() => null) : null;
+  if (tab) await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
+  return { ok: !!tab };
 }
 
 async function external(msg: SiteMessage, origin: string) {
@@ -203,7 +241,7 @@ async function external(msg: SiteMessage, origin: string) {
   if (msg.type === "JH_PAIRED") {
     const cred = await loadCredential(true);
     if (!cred || cred.origin !== origin) return { ok: false };
-    if (!busy && shouldRenew(cred, origin)) {
+    if (!running.size && shouldRenew(cred, origin)) {
       const res = await fetch(origin + "/api/agent/devices", {
         method: "POST", credentials: "include", redirect: "error",
         headers: { "content-type": "application/json", "x-jh-device": cred.token },
@@ -215,13 +253,14 @@ async function external(msg: SiteMessage, origin: string) {
         return { ok: false };
       await saveCredential({ ...cred, token: renewed.token, expiresAt: Date.now() + 86400000 });
     }
-    if (!busy) await flush();
+    await flush(running);
     return { ok: true, deviceId: cred.deviceId };
   }
   if (msg.type === "JH_DISCONNECT") {
     if ((await loadCredential(true))?.deviceId === msg.deviceId) await clearCredential();
     return { ok: true };
   }
+  if (msg.type === "JH_SHOW") return show(msg.jobId);
   if (msg.type === "JH_APPLY") return apply(msg.job, origin);
   return { ok: false };
 }
@@ -230,6 +269,11 @@ chrome.runtime.onMessageExternal.addListener((msg: SiteMessage, sender, send) =>
   if (!allowedSite(origin) || sender.frameId !== 0 || !sender.url || new URL(sender.url).pathname !== "/agent")
     return false;
   external(msg, origin).then(send, (e) => send({ ok: false, error: e.message }));
+  return true;
+});
+chrome.runtime.onMessage.addListener((msg, sender, send) => {
+  if (sender.id !== chrome.runtime.id || msg?.type !== "JH_WAIT") return false;
+  setTimeout(send, Math.min(Number(msg.ms) || 0, 1000));
   return true;
 });
 chrome.runtime.onStartup.addListener(() => {

@@ -7,7 +7,7 @@ const CRED_KEY = "jh_credential";
 const STATUS_PREFIX = "jh_status_";
 
 export async function saveCredential(cred: ExtCredential): Promise<void> {
-  await chrome.storage.local.set({ [CRED_KEY]: cred, jh_submit_real: false });
+  await chrome.storage.local.set({ [CRED_KEY]: cred });
 }
 
 export function shouldRenew(cred: ExtCredential, origin: string) {
@@ -47,8 +47,9 @@ export async function isConnected(): Promise<boolean> {
   const cred = await loadCredential();
   return cred !== null;
 }
-export async function submitEnabled(
-  read: () => Promise<Record<string, unknown>> = () => chrome.storage.local.get("jh_submit_real"),
+/** Off by default: Send on Jobhuntz is the user's say-so. On: fill forms, never send. */
+export async function practiceOnly(
+  read: () => Promise<Record<string, unknown>> = () => chrome.storage.local.get("jh_practice"),
 ) {
-  return (await read()).jh_submit_real === true;
+  return (await read()).jh_practice === true;
 }

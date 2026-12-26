@@ -1,0 +1,73 @@
+<!doctype html><meta charset="utf-8"><title>Software Engineer at Oakline</title>
+<!-- The shape of a 2026 job-boards.greenhouse.io form: searchable dropdowns that
+     open on focus and mousedown, hidden required mirrors and an async city list. -->
+<form id="application-form">
+  <div class="input-wrapper"><label for="first_name">First Name<span>*</span></label><input id="first_name" type="text" aria-required="true"></div>
+  <div class="input-wrapper"><label for="last_name">Last Name<span>*</span></label><input id="last_name" type="text" aria-required="true"></div>
+  <div class="input-wrapper"><label for="email">Email<span>*</span></label><input id="email" type="text" aria-required="true"></div>
+  <div data-select="country" data-label="Country" data-options="United Kingdom +44|France +33"></div>
+  <div class="input-wrapper"><label for="phone">Phone</label><input id="phone" type="tel"></div>
+  <div data-select="candidate-location" data-label="Location (City)*" data-async data-options="Paris, France|London, Ontario, Canada|London, England, United Kingdom"></div>
+  <div class="file-upload" role="group" aria-labelledby="upload-label-resume"><div id="upload-label-resume" class="label">Resume/CV<span>*</span></div><div id="resume-name"></div><button type="button">Attach</button><label class="visually-hidden" for="resume">Attach</label><input id="resume" class="visually-hidden" type="file"></div>
+  <div class="file-upload" role="group" aria-labelledby="upload-label-cover_letter"><div id="upload-label-cover_letter" class="label">Cover Letter</div><button type="button">Attach</button><label class="visually-hidden" for="cover_letter">Attach</label><input id="cover_letter" type="file"></div>
+  <div data-select="question_1" data-label="Do you have the legal right to work in the UK?*" data-options="Yes|No"></div>
+  <div data-select="question_2" data-label="Will you now or in the future require sponsorship to work in the UK?*" data-options="Yes|No"></div>
+  <div data-select="question_3" data-label="Which of our offices would you prefer to work from?*" data-options="London|Bristol" data-multi></div>
+  <div class="input-wrapper"><label for="question_4">How did you first hear about Oakline?<span>*</span></label><input id="question_4" type="text" aria-required="true"></div>
+  <div data-select="question_5" data-label="I have read the Candidate Privacy Notice*" data-options="I acknowledge"></div>
+  <div data-select="4001" data-label="I identify my gender as*" data-options="Woman|Man|I don't wish to answer"></div>
+  <button type="submit">Submit application</button>
+</form>
+<div class="grecaptcha-badge" style="position:fixed;right:0;bottom:0;width:256px;height:60px"><iframe title="reCAPTCHA" width="256" height="60" srcdoc="" data-src="recaptcha/api2/anchor?size=invisible"></iframe></div>
+<script>
+window.picked = {};
+for (const host of document.querySelectorAll("[data-select]")) {
+  const { select: id, label, options, async, multi } = host.dataset;
+  const all = options.split("|"), required = label.endsWith("*");
+  host.className = "select__container";
+  host.innerHTML = `<label id="${id}-label" for="${id}" class="select__label">${label.replace("*", required ? '<span class="required">*</span>' : "")}</label>
+    <div class="select-shell"><div class="select__control"><div class="select__value-container${multi === undefined ? "" : " select__value-container--is-multi"}">
+    <input class="select__input" id="${id}" role="combobox" type="text" aria-autocomplete="list" aria-expanded="false" autocomplete="off"></div></div>
+    ${required ? '<input required tabindex="-1" aria-hidden="true" style="position:absolute;opacity:0">' : ""}</div>`;
+  const input = host.querySelector("[role=combobox]"), control = host.querySelector(".select__control"), shell = host.querySelector(".select-shell");
+  let focused = false, menu = null;
+  const close = () => { menu?.remove(); menu = null; input.removeAttribute("aria-controls"); };
+  const draw = names => {
+    close();
+    menu = document.createElement("div");
+    menu.id = id + "-list"; menu.setAttribute("role", "listbox");
+    input.setAttribute("aria-controls", menu.id);
+    for (const name of names) {
+      const option = document.createElement("button"); // No type: it would submit the form.
+      option.setAttribute("role", "option"); option.textContent = name;
+      option.onclick = () => {
+        const value = host.querySelector(".select__value-container");
+        if (multi === undefined) value.querySelector(".select__single-value")?.remove();
+        const chosen = document.createElement("div");
+        chosen.className = multi === undefined ? "select__single-value" : "select__multi-value__label";
+        chosen.textContent = name; value.prepend(chosen);
+        picked[id] = multi === undefined ? name : [...(picked[id] ?? []), name];
+        const mirror = host.querySelector("[aria-hidden]"); if (mirror) mirror.required = false;
+        input.value = ""; close();
+      };
+      menu.append(option);
+    }
+    shell.append(menu);
+  };
+  const open = () => async === undefined && draw(all);
+  // Like react-select: a press opens the list only after focus has registered.
+  input.addEventListener("focusin", () => setTimeout(() => { focused = true; }, 20));
+  input.addEventListener("focusout", () => { focused = false; input.value = ""; close(); });
+  control.addEventListener("mousedown", () => { if (focused && !menu) open(); });
+  input.addEventListener("input", () => {
+    const wanted = input.value.toLowerCase();
+    const show = () => draw(all.filter(x => x.toLowerCase().includes(wanted)));
+    if (wanted) async === undefined ? show() : setTimeout(show, 500);
+  });
+}
+document.forms[0].onsubmit = event => {
+  event.preventDefault();
+  fetch("/click", { method: "POST", body: JSON.stringify(picked) });
+  if (!window.stay) document.body.innerHTML = "<h1>Thank you for applying.</h1>";
+};
+</script>

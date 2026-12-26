@@ -443,7 +443,7 @@ test("closest jobs favour later checks and exclude overseas and hard failures ev
 test("a match keeps the normal feed without closest suggestions", async()=>{
   const {result,html} = await closestFixture(true);
   assert.deepEqual(result.apply.map(j=>j.company),["Pine"]);
-  assert.match(html,/Tailor and fill all/);
+  assert.match(html,/Apply to this job/);
   assert.doesNotMatch(html,/closest|Nothing you can win/);
 });
 
@@ -672,4 +672,24 @@ test("Today receives only three ranked previews with the full count, even when s
   const today=await readJobs(db,"me",new URLSearchParams("today=1"),()=>null);
   assert.equal(today.total,40);
   assert.equal(today.rows.length,3);
+});
+
+test("pay holds a job back only when it is below what this user asked for", async () => {
+  const {feedVerdict} = await import("../src/lib/agent/feedMatch.ts");
+  const {payFloor} = await import("../src/lib/fitGate.ts");
+  assert.deepEqual(["£35,000", "around 32k to 36k", "Open", "", undefined, "£250 a day", "£30-35k", "£35k, 10000 bonus"].map(payFloor), [35000, 32000, 0, 0, 0, 0, 30000, 35000]);
+  const job = {...advert(title)};
+  const paid = {...job, description: job.description + "\nSalary: £31,000 per annum"};
+  const read = (settings: object, item = paid) => feedVerdict(software, [], settings, [], Date.now())(item);
+  assert.equal(read({}).verdict, "Apply");
+  assert.equal(read({salaryExpectation: "£30,000"}).verdict, "Apply");
+  assert.deepEqual([read({salaryExpectation: "£35,000"}).verdict, read({salaryExpectation: "£35,000"}).reason], ["Skip", "The pay is below what you asked for."]);
+  assert.equal(read({salaryExpectation: "£35,000"}, {...job, description: job.description + "\nFTSE 200 clients. Competitive salary, 25 days off."}).verdict, "Apply");
+});
+
+test("the jobs list shows a sponsor only when the register has it", async () => {
+  const {readJobs} = await import("../src/lib/agent/jobsBoard.ts");
+  const {db} = jobsFixture();
+  const page = (note: string) => readJobs(db, "me", new URLSearchParams("tab=all"), () => note);
+  assert.ok((await page("Not found on the UK sponsor register.")).rows.every(row => row.sponsor === null));
 });

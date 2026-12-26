@@ -64,7 +64,14 @@ export interface JobApplyRequest {
   coverLetterText?: string;
   profile: Profile;
   resume?: boolean;
-  seenChoices?: string[];
+  /** Set only after the user pressed Send on the review of this exact form. */
+  send?: boolean;
+  /** The notices shown on that review. No other notice may be accepted. */
+  consents?: import("./formReview.ts").Consent[];
+  /** The answers shown on that review. */
+  approved?: import("./formReview.ts").Filled[];
+  /** The advert is a UK job, so "the country of this role" means the UK. */
+  uk?: boolean;
   decisions?: import("./formReview.ts").ReviewDecision[];
 }
 
@@ -73,8 +80,6 @@ export interface ApplyStatus {
   status: "filling" | "needs_you" | "filled_dry_run" | "check_needed" | "submitted" | "skipped";
   questions?: string[];
   review?: import("./formReview.ts").FormReview;
-  manual?: boolean;
-  draft?: string;
   pauseReason?: PauseReason;
   pauseLabel?: string;
   pausedField?: string;
@@ -88,5 +93,5 @@ export type SiteMessage =
   | { type: "JH_CONNECT" }
   | { type: "JH_PAIRED" }
   | { type: "JH_APPLY"; job: JobApplyRequest }
-  | { type: "JH_STATUS_REQUEST"; jobId: string }
+  | { type: "JH_SHOW"; jobId: string }
   | { type: "JH_DISCONNECT"; deviceId: string };
