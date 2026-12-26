@@ -478,12 +478,6 @@ export function useTailor() {
   // The in-page confirm (components/ConfirmDialog) — never window.confirm.
   const [confirm, confirmDialog] = useConfirm();
   const router = useRouter();
-  // Read directly from window.location rather than useSearchParams() so this
-  // page can stay statically prerendered (same pattern as auth/login/page.tsx).
-  const [showWelcome, setShowWelcome] = useState(() =>
-    typeof window !== "undefined" &&
-    new URLSearchParams(window.location.search).get("welcome") === "1"
-  );
   const [loading, setLoading] = useState(false);
   // The opt-in waiting-room game (TailorGamePopup). A run starts with the
   // inline progress card; `open` becomes true only when the user clicks
@@ -506,6 +500,7 @@ export function useTailor() {
 
   // Master CV — read-only here. Uploading/editing/replacing it lives on
   // /customize; this page only needs to know whether one exists.
+  const [masterCvUpdatedAt, setMasterCvUpdatedAt] = useState<number>();
   const [masterCvText, setMasterCvText] = useState("");
   const [profile, setProfile] = useState<Profile | null>(null);
   // The contact details every generated CV prints, checked (lib/contactCheck):
@@ -832,6 +827,7 @@ export function useTailor() {
       setSetupReadFailed(route === "unknown");
       if (stored) {
         setMasterCvText(stored.text);
+        setMasterCvUpdatedAt(stored.updatedAt);
         setProjectsPool(stored.projectsPool ?? "");
         setProfile(profileRead.data);
         setEligibility(settings.eligibility);
@@ -1063,6 +1059,7 @@ export function useTailor() {
     const cards = preferences.projectCards;
     const pool = cards.length ? cardsToPoolText(cards) : cv.data.projectsPool ?? "";
     setMasterCvText(cv.data.text);
+    setMasterCvUpdatedAt(cv.data.updatedAt);
     setClaims(registry);
     setProjectsPool(pool);
     setProfile(details.data);
@@ -2446,9 +2443,7 @@ export function useTailor() {
     omittedCount,
     cvLoading,
     setupReadFailed,
-    showWelcome,
     result,
-    setShowWelcome,
     handleImport,
     importUrl,
     setImportUrl,
@@ -2553,6 +2548,7 @@ export function useTailor() {
     setPolishError,
     setPolishProgress,
     masterCvText,
+    masterCvUpdatedAt,
     editedSections,
     claims,
     projectsPool,

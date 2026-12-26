@@ -364,3 +364,12 @@ for (const hasCv of [false, true, null]) {
     assert.match(html, /<summary>More<\/summary>.*href="\/agent">Auto-apply/);
   });
 }
+
+test("returning users with an empty queue can check another job",async()=>{
+  const {createElement} = await import("react");
+  const {renderToStaticMarkup} = await import("react-dom/server");
+  const {default:Today} = await import("../src/app/today/TodayBoard.tsx");
+  const html=renderToStaticMarkup(createElement(Today,{jobs:[],hasCv:true,returning:true}));
+  assert.match(html,/<h1[^>]*>Check a job<\/h1>/);
+  assert.doesNotMatch(html,/first job/);
+});

@@ -129,13 +129,15 @@ function JobRow({
 }
 
 type Props = {
+  returning?: boolean;
   hasCv?: boolean | null;
   /** Fixture rows for a local preview. Omitted on /today, which reads the queue. */
   jobs?: unknown[];
 };
 
-export default function TodayBoard({ jobs, hasCv: initialCv = null }: Props) {
+export default function TodayBoard({ jobs, returning: initialReturning = false, hasCv: initialCv = null }: Props) {
   const seeded = jobs ? groupToday(jobs) : EMPTY;
+  const [returning, setReturning] = useState(initialReturning);
   const [hasCv, setHasCv] = useState<boolean | null>(initialCv);
   type Marked = { id: string; company_name: string; role: string; applicationFlags: ApplicationFlags };
   const [marked, setMarked] = useState<Marked[]>([]);
@@ -169,12 +171,13 @@ export default function TodayBoard({ jobs, hasCv: initialCv = null }: Props) {
           window.location.assign("/auth/login?next=/today");
           return;
         }
-        const data = (await res.json().catch(() => null)) as { hasCv?: boolean | null; jobs?: unknown; flaggedApplications?: Marked[]; outcomes?: { recent: Sent[] } } | null;
+        const data = (await res.json().catch(() => null)) as { returning?:boolean; hasCv?: boolean | null; jobs?: unknown; flaggedApplications?: Marked[]; outcomes?: { recent: Sent[] } } | null;
         if (!res.ok || !data || !Array.isArray(data.jobs)) {
           if (!cancel) setPhase("error");
           return;
         }
         if (cancel) return;
+        setReturning(!!data.returning);
         setHasCv(data.hasCv ?? null);
         const flagged = data.flaggedApplications ?? [];
         setMarked(flagged);
@@ -299,7 +302,7 @@ export default function TodayBoard({ jobs, hasCv: initialCv = null }: Props) {
         {phase === "empty" && !suggestions && !recent.length && !marked.length ? (
           <div className="td-empty">
             <p className="td-date jh-meta">{todayDateLine()}</p>
-            <h1 className="td-h1">{hasCv === false ? "Start with your CV" : "Check your first job"}</h1>
+            <h1 className="td-h1">{hasCv === false ? "Start with your CV" : returning ? "Check a job" : "Check your first job"}</h1>
             <p className="td-actions">
               {hasCv === false ? <Link className="td-tailor" href="/start?setup=1">Add my CV</Link>
                 : <Link className="td-tailor" href="/app">Check a job</Link>}

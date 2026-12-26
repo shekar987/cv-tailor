@@ -79,6 +79,10 @@ export default function JobFields({ view, check }: { view: TailorView; check?: (
         <button type="button" className="tailor-primary" disabled={busy || !!profile} onClick={submit}>Make my CV</button>
         {left !== null && <small data-usage-free>{left} free CV{left === 1 ? "" : "s"} left</small>}
       </div>
+      {!cvLoading && masterCvText?.trim() && !!view.masterCvUpdatedAt && Number.isFinite(view.masterCvUpdatedAt) &&
+        <small>Using your CV saved on {new Date(view.masterCvUpdatedAt).toLocaleDateString("en-GB", {
+          day:"numeric", month:"short", year:"numeric", timeZone:"Europe/London",
+        })}</small>}
       <ExampleLink view={view} example={example} choose={job => edit(exampleText(job))} />
       {example && jobDescription === exampleText(example) && <p role="status" style={{overflowWrap:"anywhere"}}>
         Example from {example.company}. Nothing is sent.

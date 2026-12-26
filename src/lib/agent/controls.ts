@@ -47,7 +47,11 @@ export async function readControls(db: RouteSupabase, userId: string, now = Date
     .throwOnError();
   const sent = rows.filter(row => row.status === "submitted" && row.confirmation_url &&
     today.format(new Date(row.heartbeat_at)) === today.format(now)).length;
-  return capacity(controls(data?.preferences ?? {}), sent, rows.filter(row => claimRetry(row, false, now) === "live").length);
+  const prefs = data?.preferences ?? {};
+  return {
+    ...capacity(controls(prefs), sent, rows.filter(row => claimRetry(row, false, now) === "live").length),
+    hasCheckedJob: !!(prefs.first_verdict_at || prefs.first_tailored_at || prefs.first_download_at),
+  };
 }
 
 const steps: Record<string, string> = {

@@ -3,7 +3,7 @@ import Skeleton from "@/components/ui/Skeleton";
 import { type TailorView } from "./useTailor";
 
 export default function Setup({ view }: { view: TailorView }) {
-  const { omittedCount, cvLoading, setupReadFailed, showWelcome, result, setShowWelcome } = view;
+  const { omittedCount, cvLoading, setupReadFailed } = view;
   return (<>
         {omittedCount > 0 && (
           <p className="limitNotice" role="status">
@@ -24,21 +24,5 @@ export default function Setup({ view }: { view: TailorView }) {
             We couldn&apos;t check your saved details. <button type="button" className="inlineLink" onClick={() => window.location.reload()}>Reload to try again</button>
           </p>
         )}
-
-        {/* Welcome banner — shown on ?welcome=1 until dismissed or the user tailors their first CV */}
-        {showWelcome && !result && !cvLoading && !setupReadFailed && (
-          <div className="limitNotice" role="status" data-welcome-banner>
-            <div className="limitNotice__title">Step 3 of 3: Tailor for a real job</div>
-            <div className="limitNotice__body">
-              Paste a job description below and tailor your CV for it. This is what Jobhuntz does — your CV, matched to a real role, with nothing invented.
-            </div>
-            <div className="actions">
-              <button type="button" className="inlineLink" onClick={() => setShowWelcome(false)}>
-                Dismiss
-              </button>
-            </div>
-          </div>
-        )}
-
   </>);
 }

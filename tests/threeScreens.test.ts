@@ -223,3 +223,16 @@ test("ready status and free retry follow completeness, including saved results",
   assert.match(tailorSource(), /letterIsComplete\(result.coverLetter\)\s*\?\s*"CV and cover letter ready"\s*:\s*result\.coverLetter\?\.trim\(\)\s*\?\s*"The cover letter needs another go\."\s*:\s*"No cover letter yet"/);
   assert.match(readFileSync("src/app/app/LetterTools.tsx","utf8"), /!letterIsComplete\(result.coverLetter\)[\s\S]*Write letter free/);
 });
+
+test("Make my CV identifies the loaded CV by its UK save date only when available", () => {
+  const render = (masterCvUpdatedAt?:number) => renderToStaticMarkup(createElement(JobFields,{view:{...view, masterCvUpdatedAt}}));
+  assert.match(render(Date.parse("2026-06-03T23:30:00Z")), /Make my CV.*Using your CV saved on 4 Jun 2026/);
+  assert.doesNotMatch(render(), /Using your CV/);
+  assert.doesNotMatch(render(NaN), /Using your CV/);
+});
+
+test("setup has no step banner underneath the job box", async()=>{
+  const {default:Setup} = await import("../src/app/app/Setup.tsx");
+  const welcome = {...view, showWelcome:true};
+  assert.doesNotMatch(renderToStaticMarkup(createElement(Setup,{view:welcome})), /Step 3 of 3|description below|data-welcome-banner/);
+});
