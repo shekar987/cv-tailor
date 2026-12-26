@@ -368,11 +368,14 @@ function fingerprint(root: Element, consents: { label: string }[]) {
   return JSON.stringify([
     root instanceof HTMLFormElement ? [root.getAttribute("action"), root.method, root.target] : null,
     button?.getAttribute("formaction") ?? null,
+    // Which job it is for. Other hidden values (tokens, times) change by themselves.
+    [...root.querySelectorAll<HTMLInputElement>("input[type=hidden]")]
+      .filter(input => /job|posting|vacancy|requisition|position|opening|role/i.test(input.name || input.id)).map(input => [input.name, input.value]),
     fieldsOf(root).filter(field => !accepted.has(field.label)).map(field => [field.label, field.read()]),
   ]);
 }
 
-async function fill(job: JobApplyRequest): Promise<{ review?: FormReview; problem?: string; changed?: boolean }> {
+async function fill(job: JobApplyRequest): Promise<{ review?: FormReview; problem?: string; changed?: boolean; reloaded?: boolean }> {
   await until(() => !!application() && !!submitButton(document), 10000);
   let root = application();
   if (!root) return { problem: wall() ?? "We could not read this form. Finish it in its tab." };
@@ -418,10 +421,16 @@ async function fill(job: JobApplyRequest): Promise<{ review?: FormReview; proble
     await wait(350);
     root = application() ?? root;
   }
-  // The tab still open from the review: compare before touching anything else.
-  if (job.send && kept.reviewed !== null && kept.reviewed !== fingerprint(root, job.consents ?? [])) {
-    kept.reviewed = null;
-    return { review: await read(root, job, checks, false), changed: true };
+  // Compare with what the user reviewed before touching anything else. A tab that
+  // was reloaded has nothing to compare with, so it goes back to them once too.
+  if (job.send) {
+    const now = fingerprint(root, job.consents ?? []);
+    const problem = kept.reviewed === null ? "reloaded" : kept.reviewed !== now ? "changed" : null;
+    if (problem) {
+      const review = await read(root, job, checks, false);
+      kept.reviewed = fingerprint(root, review.consents);
+      return { review, [problem]: true };
+    }
   }
   if (job.send) await acceptNotices(root, job.consents ?? []);
   const review = await read(root, job, checks, !job.send);

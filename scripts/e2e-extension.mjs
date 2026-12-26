@@ -226,7 +226,7 @@ try {
   console.log("3. A closed tab is filled again and asked about, never sent blind");
   await closeForms();
   await page.getByRole("button", { name: "Send application" }).click();
-  await page.getByText("This form’s tab was closed", { exact: false }).waitFor();
+  await page.getByText("This form’s tab was closed or reloaded", { exact: false }).waitFor();
   await settled();
   assert.deepEqual(clicks, {});
 
@@ -263,6 +263,7 @@ try {
   for (const change of [
     () => { document.forms[0].action = "https://elsewhere.invalid/collect"; },
     () => { document.querySelector("[name=phone]").value = "000"; },
+    () => { document.querySelector("[name=postingId]").value = "2"; },
   ]) {
     await open.evaluate(change);
     await page.getByRole("button", { name: "Send application" }).click();
@@ -271,6 +272,12 @@ try {
     assert.equal(byId("lev3").status, "dry_run_done");
     assert.deepEqual(clicks, {});
   }
+
+  await open.reload();
+  await page.getByRole("button", { name: "Send application" }).click();
+  await page.getByText("closed or reloaded", { exact: false }).waitFor();
+  await settled();
+  assert.deepEqual(clicks, {});
 
   console.log("7. Sent by hand in the form's tab: counted once, and an old undeliverable report blocks nothing");
   await worker.evaluate(() => chrome.storage.local.set({ "pending:alex:ghost": { jobId: "ghost", status: "filled_dry_run" } }));

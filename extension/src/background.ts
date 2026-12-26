@@ -81,7 +81,7 @@ async function evidence(tabId: number, frameId: number, url: string) {
 }
 
 const CHANGED = "This form changed since you checked it. Look again, then send.";
-const REOPENED = "This form’s tab was closed, so we filled it again. If you already sent it there, press “I sent it myself”.";
+const REOPENED = "This form’s tab was closed or reloaded, so we filled it again. If you already sent it there, press “I sent it myself”.";
 const blocked = (jobId: string, problem: string, review?: FormReview): ApplyStatus => ({
   jobId,
   status: "needs_you",
@@ -139,7 +139,7 @@ async function run(job: JobApplyRequest, cred: ExtCredential): Promise<ApplyStat
     return needs("Your tailored CV could not be downloaded. Try again.");
   }
   const send = (type: string) => chrome.tabs.sendMessage(tabId, { type, job }, { frameId });
-  const filled: { review?: FormReview; problem?: string; changed?: boolean } | undefined = await send("JH_FILL");
+  const filled: { review?: FormReview; problem?: string; changed?: boolean; reloaded?: boolean } | undefined = await send("JH_FILL");
   if (!filled?.review) return needs(filled?.problem ?? "We could not read this form. Finish it in its tab.");
   const { review } = filled;
   if (review.blocks.length || review.asks.length)
@@ -147,7 +147,7 @@ async function run(job: JobApplyRequest, cred: ExtCredential): Promise<ApplyStat
   const ready: ApplyStatus = { jobId, status: "filled_dry_run", review, error: reopened };
   if (!job.send) return ready;
   if (await practiceOnly()) return { ...ready, error: "Practice mode is on in the extension, so nothing was sent." };
-  if (reopened) return ready;
+  if (reopened || filled.reloaded) return { ...ready, error: REOPENED };
   // A notice or an answer the user has not seen: back to the review, never sent.
   if (filled.changed || review.consents.length || !sameAnswers(job.approved ?? [], review.filled, job.consents ?? [])) return { ...ready, error: CHANGED };
 

@@ -35,7 +35,7 @@ export function acceptOption(options: string[]) {
 
 export const VISA = /\b(visa|spons\w*|permit|right to work|authori[sz]\w*|eligible|entitled|permitted|allowed|legally|immigration|residency)\b/i;
 /** Brackets can carry the catch: "(without sponsorship)". Only examples and "(Yes/No)" are dropped. */
-const whole = (s: string) => normaliseQuestion(s.replace(/\((?:e\.?g\.?|for example|such as|yes|y\/n|required|optional)[^()]*\)/gi, " ").replace(/[()]/g, " "));
+const whole = (s: string) => normaliseQuestion(s.replace(/\((?:(?:e\.?g\.?|for example|such as)\b[^()]*|yes\s*(?:\/|or)\s*no|y\s*\/\s*n|required|optional)\)/gi, " ").replace(/[()]/g, " "));
 const words = (s: string) => whole(s).split(" ");
 const PREFER_NOT = /\b(prefer not|rather not|decline to|(?:do not|don.?t) (?:wish|want) to)\b/i;
 const unique = (options: string[], test: (option: string) => boolean) => {

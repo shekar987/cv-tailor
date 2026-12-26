@@ -192,6 +192,7 @@ test("only the plain visa questions are answered for the user", async () => {
     ["Do you currently have the legal right to work in the country where this role is based?", ["Yes", "Yes", "No"]],
     ["Will you now or in the future require sponsorship for employment visa status (e.g. H-1B)?", ["No", "Yes", "Yes"]],
     ["Will you, now or at any point in the future, require visa sponsorship to work in the UK?", ["No", "Yes", "Yes"]],
+    ["Do you have the right to work in the UK? (Yes / No)", ["Yes", "Yes", "No"]],
     ["Do you require visa sponsorship?", ["No", null, "Yes"]],
   ];
   for (const [label, want] of cases) assert.deepEqual([as("full", label), as("time_limited", label), as("needs_sponsorship", label)], want, label);
@@ -199,7 +200,8 @@ test("only the plain visa questions are answered for the user", async () => {
     "Do you currently have the right to work in the UK, now and in the future, with no sponsorship?", "Are you able to work in the UK independently of sponsorship?",
     "Is your right to work in the UK time-limited?", "Is your right to work in the UK subject to any conditions?", "Are there any restrictions on your right to work in the UK?",
     "Do you have the right to work in the UK for at least the next 2 years?", "Have you ever been sponsored to work in the UK?", "Do you hold a visa that allows you to work in the UK?",
-    "Are you currently sponsored by another employer in the UK?", "Please provide your right to work share code", "Do you have the right to work in the UK (without sponsorship)?"])
+    "Are you currently sponsored by another employer in the UK?", "Please provide your right to work share code", "Do you have the right to work in the UK (without sponsorship)?",
+    "Do you have the right to work in the UK? (Yes only if you have permanent right to work)"])
     for (const status of ["full", "time_limited", "needs_sponsorship"] as const) assert.equal(as(status, label), null, status + ": " + label);
 });
 
