@@ -36,7 +36,7 @@ test("other Eligibility answers give their own true answers; unanswered gives no
 
 test("no consent or conviction answer exists in the bank", () => {
   const keys = buildAnswerBank(CAN_WORK_NOW).map((e) => e.key);
-  assert.deepEqual(keys, ["sponsorship", "sponsorship_future", "right_to_work", "visa_details", "start_date", "full_time", "salary_expectation"]);
+  assert.deepEqual(keys, ["sponsorship", "sponsorship_future", "right_to_work", "visa_details", "start_date", "full_time", "salary_expectation", "office_days"]);
 });
 
 // ── matchQuestion: ten form questions ───────────────────────────────────────
@@ -176,4 +176,18 @@ test("Form answers offers Copy for salary and a My CV prompt when unset", () => 
   assert.match(render({...CAN_WORK_NOW,salaryExpectation:"Negotiable"}),/Negotiable[^]*data-copy-answer="salary_expectation"/);
   assert.match(render(null),/Not set: add it on My CV/);
   assert.doesNotMatch(render(CAN_WORK_NOW),/data-copy-answer="salary_expectation"/);
+});
+
+test("office days use exact questions and the current user's own words only", () => {
+  const officeDays = "Two mornings a week in Bristol, by train";
+  const saved = normalizeEligibility({officeDays});
+  for (const question of ["How many days a week can you work from the office?", "Are you able to commute to our office?", "Are you comfortable with hybrid working?"]) {
+    assert.equal(matchQuestion(question).key,"office_days");
+    assert.equal(answerFor(question,saved).answer,officeDays);
+    assert.equal(answerFor(question,CAN_WORK_NOW).answer,null);
+  }
+  assert.equal(answerFor("Are you comfortable with hybrid working abroad?",saved).answer,null);
+  assert.equal(normalizeEligibility({officeDays:"a".repeat(210)}).officeDays,"a".repeat(200));
+  const html = renderToStaticMarkup(createElement(FormAnswers,{facts:saved}));
+  assert.match(html,/Office days and commute[^]*Two mornings a week in Bristol, by train[^]*data-copy-answer="office_days"/);
 });

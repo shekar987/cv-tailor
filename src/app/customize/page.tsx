@@ -142,6 +142,7 @@ function eligibilityAnswered(e: Eligibility): number {
   if (e.employmentTypes.length > 0) n++;
   if (e.availability.status !== "unknown") n++;
   if (e.salaryExpectation?.trim()) n++;
+  if (e.officeDays?.trim()) n++;
   if (e.canWorkFullTime !== "unknown") n++;
   return n;
 }
@@ -1486,6 +1487,15 @@ export default function CustomizePage() {
                     onChange={event => {
                       const salaryExpectation = event.target.value;
                       updateElig(x => ({ ...x, salaryExpectation }));
+                    }} />
+                </label>
+                <label>
+                  Office days and commute (optional)
+                  <input className="textInput" type="text" maxLength={200}
+                    placeholder="Up to 3 days a week in central London" value={eligibility.officeDays ?? ""}
+                    onChange={event => {
+                      const officeDays = event.target.value;
+                      updateElig(x => ({ ...x, officeDays }));
                     }} />
                 </label>
                 <label>
