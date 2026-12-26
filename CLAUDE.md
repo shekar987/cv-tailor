@@ -19,6 +19,48 @@ The core product promise: **nothing is invented**. Every claim in the output mus
 
 ---
 
+## Current state (26 December 2026) — read this first
+
+Most of this file was written up to 3 December. **Where an older passage disagrees with this section, this section is right**; the lib rules below it still hold unless named here. Keep it current: a change to a route, a gate or who may use what updates the bullet here in the same commit.
+
+**Navigation and entry**
+- `components/ui/AppHeader`: Today · Jobs · Tailor · Applications, then More (Interviews, To do, Schedule, Auto-apply) and Account (My CV, Settings).
+- Sign-in with no `?next=` still lands on `/app/next` (lib/safeNext). `/app/next` and `/app` send an account that hasn't finished setup to `/start?setup=1` (lib/startRouting `setupRoute`, lib/startStep: a CV, confirmed details, right to work AND years; 0 years is an answer, null is not). A failed read is `unknown` and never redirects. The proxy sends a signed-in visit to plain `/start` to `/today`.
+- `/start` guided setup · `/today` the board of jobs to act on (lib/todayView) · `/jobs` the UK jobs board · `/agent` Auto-apply · `/profile` the structured master profile (lib/profile/schema) · `/design` the design system page.
+
+**`/app` is three screens** (job → check → ready), not one long page. `app/app/page.tsx` only mounts `TailorFlow.tsx`; the state and every request live in `useTailor.tsx`, the screen changes and browser Back in `useScreens.ts`, each card in its own file. An Apply or Stretch verdict (or a check that failed with no triage Skip) starts the tailor by itself after 1 second; a Skip, or a check that failed on a triage Skip, waits for "Make it anyway". The waiting-room game opens only from its button. `/applications` is the same shape: `page.tsx` mounts `ApplicationsBoard.tsx`.
+
+**The look is Verdict** (paper, ink, one stamp colour) on `/`, `/app`, `/today`, `/jobs`, `/applications` and the pages wrapped in `app/Paper.tsx`: tokens in `lib/design/tokens.ts` and `app/design.css` under `[data-look="verdict"]`, page CSS beside each page. The charcoal + amber `:root` tokens in globals.css remain for screens that don't opt in. The Trace and Board looks are deprecated. The "desk lamp" hero (HeroCanvas, heroShader) is deleted; the landing page is verdict-first (`(home)/VerdictBoard`, lib/landing/verdictSample: made-up companies only, no percentages).
+
+**Who may use what**
+- `ADMIN_EMAILS` (lib/admin, server only, empty = nobody) gates the API-key screens, `/api/keys` (404 for everyone else) and any use of a saved OpenRouter key. It also decides who sees who logged a row and the "Agent: …" marks in notes (lib/notePrivacy). `profiles.is_unlimited` is a separate switch.
+- A user who has used their 3 free AI CVs is never asked for a key: `POST /api/tailor` answers `{ mode: "smart", redirect: "/api/tailor/smart" }` before any quota or model call (lib/smartMatchFallback). **Never show a non-admin an "add your own key" message** (tests/noUserKeys).
+- **Smart Match** (lib/smartMatch, `/api/tailor/smart`) reorders the user's own bullets and skills with no model call and no credit; the free letter is `/api/tailor/letter-smart` (lib/letterFromEvidence); free interview practice is lib/freePractice.
+
+**Honesty changes**
+- Skill levels are production / project / **familiar** / learning. "Familiar with" is listed in the skills section and is no longer read as learning; only "currently studying / learning", "studying" or a "Learning:" label is. A job entry that shows the skill wins over both. A level the user set by hand (`manual`) survives a re-read of the CV.
+- Skill placement rules no longer hold a download. An invented figure or tool does, and so does a check that didn't finish (lib/claimsHold). Invented facts are removed during tailoring (lib/claimRepair `repairInvented`: the false clause first, then the user's own CV line, then the sentence), and what was left out is shown. The "Fix it" button is gone from the page; `/api/fix-claims` and `fixClaims` in useTailor remain with nothing calling them.
+- lib/tailorSupport: a job term reaches the skills section only when the CV supports it (`supported`, plus lib/defensibleSkills' one-way implications: FastAPI ⇒ Python, never the reverse). lib/retiredClaims `finishWording` runs LAST, because grounding can bring CV wording back. lib/generatedText drops an availability claim the user never made. lib/honestyGate and lib/honestyTrace check the finished document and each sentence.
+- The letter is 3–4 plain paragraphs, with no numbered reasons or template lines (`plainLetter`). A draft under three full sentences is incomplete (lib/letterReady) and is rebuilt from CV evidence.
+
+**Job feed and Auto-apply**
+- `public_job_feed` holds UK adverts from about 115 employers' public Greenhouse, Lever and Ashby boards (lib/agent/employers). Two Vercel crons, `/api/cron/job-feed/1` and `/2` (vercel.json, 03:00 and 05:00 UTC), refresh half each. A row not refreshed for 36 hours is not shown. The table is public postings only: **never store a user's fit or eligibility in it**.
+- lib/agent/feedMatch decides Apply or Skip per user in code (title match, three evidenced skills, seniority, gates, no application to that employer in 90 days, advert under 180 days old). lib/agent/jobsBoard serves `/jobs`; its Stretch rows are near misses with no hard failure. lib/sponsorRegister reads `data/sponsors.json.gz` and is shown only to someone who needs, or will need, sponsorship; "not found" is never proof an employer can't sponsor.
+- Queueing (`/api/agent/jobs`) runs lib/fitGate, then lib/agent/queueTailor attaches a CV and letter. Feed jobs always use Smart Match and don't spend the daily allowance; pasted links do. Any flagged line holds the job for the user (lib/agent/perJobCv).
+- The Chrome extension (`extension/`, MV3) fills Greenhouse, Lever, Ashby and Workable forms through `/api/agent/extension`. Rules that must hold: at most 10 a day (lib/agent/controls, the user can lower it or pause); a job is `submitted` only with the board's own confirmation text on the same board; Submit pressed with no confirmation is `check_needed` and is retried only after the user has checked their email; consent and declaration questions are never answered for the user, a diversity question only with a saved "Prefer not to say" (extension/src/lib/questions); a real Submit needs the popup's "Submit for real" toggle on; LinkedIn is refused; a job with "Referral pending" (lib/applicationFlags, kept as a tag line in the notes) is never sent.
+- `agent/` is a Python worker for the user's own PC, on device-token RPCs with no service key; dry run by default. `/api/tailor-jobs` queues a summary for its local Ollama model; the website never calls Ollama. `lib/browserAi` polishes Smart Match lines in the browser (WebGPU), loaded only on a click.
+
+**Applications API** (docs/api.md is the reference for sweeps)
+- New status `submitted_unconfirmed` ("Submitted, unconfirmed"): sent, not confirmed. It counts as live.
+- New routes: `GET /api/applications/followups-due`, `GET /api/applications/reply-rates`, `POST /api/check/outreach` (lib/outreachCheck, run before any follow-up, cold email or DM is sent), `/api/cold-leads`, `/api/outreach-log`, `/api/calendar/[token]` (private ICS feed, only the token's hash is stored).
+- `user_settings.preferences` has two writers now, so write it with lib/preferenceWrites `patchPreferences` (retries on `updated_at`), never as a whole snapshot. `first_verdict_at` / `first_tailored_at` / `first_download_at` in it are written once, by the server (lib/firstCv).
+
+**Database since 12 November** (all hand-applied; see supabase/schema.md): `apply_jobs`, `apply_events`, `agent_devices` (20261119120000); bucket `agent-artifacts` (20261121120000); `calendar_feeds` and event kinds chore / call (20261122120000); `tailor_jobs` (20261125120000); `cold_leads`, `outreach_log` and the new status (20261128190239); `public_job_feed` (20261217120000). These files say what the repo expects, not what the live project has: check the live one before relying on a table.
+
+**Build and tests:** `prebuild` runs the CV round-trip and then `build:ext`, which writes `extension/dist` and `public/jobhuntz-extension.zip` (both generated; never commit them). `npm run test:extension` drives the built extension offline. A new suite must still be added by name to `npm test`.
+
+---
+
 ## Stack
 
 | Layer | Technology |
@@ -278,7 +320,8 @@ eval/                         ← Tailoring evaluation harness: pairs.json (5 sy
 - `/app` — the tool itself (requires auth — redirected to login if unauthenticated)
 - `/app/next` — What's next, the page after sign-in (requires auth, covered by the `/app` prefix)
 - `/customize` — master CV, extracted details, section order (requires auth)
-- `/settings` — account & usage plus API-key management (requires auth). OpenRouter is presented as the key that runs tailoring; Gemini as optional/not used for tailoring yet — keep that framing honest if the tailor route's Path C ever changes.
+- `/start`, `/today`, `/jobs`, `/agent`, `/profile` — guided setup, today's board, the UK jobs board, Auto-apply, the structured profile (all require auth; see *Current state*)
+- `/settings` — account & usage (requires auth); API-key management for `ADMIN_EMAILS` accounts only. There, OpenRouter is presented as the key that runs tailoring; Gemini as optional/not used for tailoring yet — keep that framing honest if the tailor route's Path C ever changes.
 - `/applications` — application tracker (requires auth)
 - `/applications/[id]/prep` — interview prep pack + practice mode for one tracked application (requires auth; covered by the `/applications` prefix in `PROTECTED_PREFIXES`, so deep links round-trip through login)
 - `/applications/[id]/interview` — Stage 5 mock interview for one tracked application (requires auth; under the `/applications` prefix)
@@ -644,7 +687,7 @@ A first-time user with English as a second language met jargon and three names f
 | The user's own key | your own API key (OpenRouter is explained once, in Settings; "OpenRouter key" only beside a Gemini key) | bring your own key, provider key |
 | The action and its result | tailor (verb), tailored CV | a tailor, a run |
 | The list | Applications, an application | tracker, row, sheet |
-| Nav | To do · Schedule · Tailor · Applications · Interview · My CV | Actions, What's next |
+| Nav | Today · Jobs · Tailor · Applications; More: Interviews · To do · Schedule · Auto-apply; Account: My CV · Settings | Actions, What's next |
 | Other | free check · Skill levels · Headlines · Project list · Read my CV again · Job check · Interview pack · Low chance · Not enough results yet · You need to reply · Hide for 1 day · No reply | pre-check, claims registry, positioning, pool, extraction, JD triage, prep pack, long shot, too few to judge, reply owed, snooze, ghosted |
 
 - Kept on purpose: Recruiter search visibility (never "ATS"), Eligibility, Fit Score, Ready to submit, Wins, Knockout.
@@ -668,6 +711,9 @@ npm run typecheck  # tsc --noEmit — faster than a build when you only want typ
 npm run start      # production server (run after build)
 npm run lint       # ESLint
 npm test           # node:test unit suites in tests/ (explicit file list — see gotchas)
+npm run build:ext        # the Chrome extension: extension/dist + public/jobhuntz-extension.zip (also part of `prebuild`)
+npm run test:extension   # builds it, then drives it offline in a browser
+node scripts/refresh-sponsor-register.mjs   # re-downloads the UK sponsor register into data/sponsors.json.gz (needs curl)
 npm run test:roundtrip  # the CV contact-line round trip; runs automatically as `prebuild`, so a broken header fails every build
 node scripts/smoke-sweep-contract.mjs   # the tracker API exactly as the owner's sweeps use it, on the real database, whichever spelling is stored (a server on :3100)
 node scripts/e2e-applications.mjs   # the Applications page in a browser on the real API (PLAYWRIGHT_PATH; Edge): derived stages, counts adding up, nothing clipped at 1280 or 390, the menu, the export, Lighthouse accessibility
@@ -727,12 +773,19 @@ OPENROUTER_MODEL=cohere/north-mini-code:free  # optional pin; unset = the chain 
 GEMINI_API_KEY=AIza...            # env key for the gemini provider
 GEMINI_MODEL=gemini-2.5-flash
 
-# Not read by the app. Present locally only for the smoke-test scripts (admin API for a
-# throwaway user) — never reference it from src/.
+# Server only. Accounts that may use saved API keys and see who logged a row. Empty = nobody.
+ADMIN_EMAILS=you@example.com
+# Required for the job feed crons: Vercel sends it as "Authorization: Bearer …"; unset = 401.
+CRON_SECRET=<random string>
+# Optional: the base address of the private calendar feed. Unset = the request's own origin.
+NEXT_PUBLIC_SITE_URL=https://www.jobhuntz.app
+
+# Read by exactly ONE route, /api/cron/job-feed/[part], to write public_job_feed (503 without
+# it), and by the smoke-test scripts. It bypasses RLS: never reference it anywhere else in src/.
 SUPABASE_SECRET_KEY=sb_secret_...
 ```
 
-The env var is `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (not the legacy `ANON_KEY` name). Its value starts `sb_publishable_...` — the new Supabase key format. The only server-side privilege escalation in the app goes through SECURITY DEFINER functions.
+The env var is `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (not the legacy `ANON_KEY` name). Its value starts `sb_publishable_...` — the new Supabase key format. Server-side privilege escalation goes through SECURITY DEFINER functions, with one exception: the job feed cron, which uses `SUPABASE_SECRET_KEY`.
 
 ---
 
@@ -1135,7 +1188,7 @@ real authenticated request through PostgREST, not by reasoning about reads.
 
 ### Testing the API without a browser
 
-`SUPABASE_SECRET_KEY` (in `.env.local`, never read by `src/`) lets a local script create a throwaway user through the auth admin API, sign in with the password grant, and build the `sb-<ref>-auth-token` cookie the way `@supabase/ssr` does (`"base64-"` + base64url JSON, chunked at 3180 chars into `.0`, `.1`…). With that cookie every route can be exercised end to end against `npm run dev`, including extracting text back out of the generated PDFs with `unpdf`. Skip the tailor/analyze/extract-profile bodies that would reach a model — test their guards only.
+`SUPABASE_SECRET_KEY` (in `.env.local`; in `src/` only the job feed cron reads it) lets a local script create a throwaway user through the auth admin API, sign in with the password grant, and build the `sb-<ref>-auth-token` cookie the way `@supabase/ssr` does (`"base64-"` + base64url JSON, chunked at 3180 chars into `.0`, `.1`…). With that cookie every route can be exercised end to end against `npm run dev`, including extracting text back out of the generated PDFs with `unpdf`. Skip the tailor/analyze/extract-profile bodies that would reach a model — test their guards only.
 
 ### Unit tests: node:test, explicit files, no `@/` in tested modules
 
