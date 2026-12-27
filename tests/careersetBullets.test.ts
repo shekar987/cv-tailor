@@ -68,9 +68,8 @@ test("CareerSet rules: bold, the Highlight prefix and the trailing full stop go 
     ["experience", "used", "applied"],
     ["experience", "successfully", "(removed)"],
     ["experience", "responsible for", "owned"],
-    ["projects", "used", "applied"],
   ]);
-  assert.deepEqual(r.projects, { "0": ["Built a RAG pipeline with LangChain that applied Supabase for storage", "Designed an event-driven AWS pipeline with retries…"] });
+  assert.deepEqual(r.projects, { "0": ["Built a RAG pipeline with LangChain that used Supabase for storage", "Designed an event-driven AWS pipeline with retries…"] });
   const supported = r.report.notes.find((n) => n.bullet.startsWith("Supported"));
   assert.ok(supported && /"supported"/.test(supported.problem) && /customize/.test(supported.problem), JSON.stringify(r.report.notes));
   assert.equal(supported!.owner, "Full Stack Engineer");
@@ -109,7 +108,7 @@ test("the word cap and the opening-verb cap are reported, never rewritten", () =
 test("the helpers: banned words whole-word and case-insensitive, swaps keep case, the full stop rule", () => {
   assert.deepEqual(bannedWordsIn("I used it; it was unused; we worked on it; the workbench", CAREERSET.lint.bannedWords), ["worked on", "used"]);
   assert.equal(swapBanned("Used Docker daily", "used", "applied"), "Applied Docker daily");
-  assert.equal(swapBanned("Tests used Docker", "used", "applied"), "Tests applied Docker");
+  for (const kept of ["Tests used Docker", "Tuned frequently used queries", "I have used Git"]) assert.equal(swapBanned(kept, "used", "applied"), null, "mid-sentence, used stays");
   assert.equal(swapBanned("Successfully shipped it", "successfully", ""), "Shipped it");
   assert.equal(swapBanned("Shipped it successfully, twice", "successfully", ""), "Shipped it, twice");
   assert.equal(swapBanned("Shipped it", "used", "applied"), null);

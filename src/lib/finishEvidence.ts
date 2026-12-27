@@ -1,4 +1,4 @@
-import { learningText, skillKey, type ClaimsRegistry } from "./claims.ts";
+import { learningText, sectionsOf, skillKey, type ClaimsRegistry } from "./claims.ts";
 import { CAREERSET_TOOL_GROUPS } from "./formatStyles/ids.ts";
 import { groupFor, parseLabelLine, splitItems } from "./skillsLines.ts";
 import { splitSentences } from "./speechText.ts";
@@ -156,7 +156,8 @@ export function finishEvidence<T extends Text>(
       })
       .join("\n");
   }
-  const out = { ...sections, skills: cleanSkills(skills) };
+  const own = new Set(sectionsOf(cv).skills.flatMap((line) => splitItems(parseLabelLine(line)?.body ?? line, true)).map((s) => s.trim().toLowerCase()));
+  const out = { ...sections, skills: cleanSkills(skills, own) };
   for (const key of [
     "headline",
     "summary",
@@ -176,7 +177,7 @@ export function finishEvidence<T extends Text>(
 
 // Compare across lines before writing any of them. Prefer specific evidence
 // already present in the draft, without upgrading a general skill by inference.
-function cleanSkills(text: string) {
+function cleanSkills(text: string, own: ReadonlySet<string>) {
   const rows = text.split("\n").map((line) => {
     const label = parseLabelLine(line);
     return {
@@ -198,6 +199,7 @@ function cleanSkills(text: string) {
   for (const { label, items, separator } of rows) {
     for (const item of items) {
       if (
+        !(own.has(item.toLowerCase()) && /^security$/i.test(item)) &&
         /^(?:APIs?|security|technical support\b.*|triage experience|(?:prior|relevant|proven) .+ experience|(?:familiarity with|knowledge of|experience with) .+)$/i.test(
           item,
         )

@@ -1,4 +1,5 @@
 import { generatedText } from "./generatedText.ts";
+import { dutyScore, mainDuties } from "./dutyRank.ts";
 import { splitSentences } from "./speechText.ts";
 //
 // A free, deterministic cover letter builder that uses only the user's own
@@ -122,6 +123,14 @@ export function bulletToFirstPerson(bulletText: string): string {
 
   return text;
 }
+
+// The app's own sentences and the advert's own words: never a claim about the
+// applicant, so the fact check does not ask the user to confirm them.
+export const LETTER_FRAME: readonly RegExp[] = [
+  /^I am applying for the [^.]{2,120} role(?: at [^.]{1,80})?\.?$/,
+  /^Your advert (?:says your mission is|describes) /,
+  /^I would welcome the opportunity to discuss my application further\.?$/,
+];
 
 const filler = /\b(?:I am drawn to|contribute to your team|Agile\s*\/\s*Scrum teams)\b/i;
 
@@ -257,6 +266,7 @@ function groundedBody(input: LetterFromEvidenceInput, evidence: EvidenceSource[]
         !/^(?:build|built|work|working|team|role|project|developed|using|used|will|you|your)$/.test(w),
     );
   const terms = new Set(words(jd));
+  const duties = mainDuties(jd);
   const score = (s: string) => new Set(words(s).filter((w) => terms.has(w))).size;
   const ranked = evidence
     .filter((e) => e.bulletText.trim() && input.cvText.includes(e.bulletText) && !filler.test(e.bulletText))
@@ -264,7 +274,7 @@ function groundedBody(input: LetterFromEvidenceInput, evidence: EvidenceSource[]
       e,
       lines: story(e.bulletText),
       // What was done and what it changed reads better than a list of tools.
-      score: score(e.bulletText) + Number(/\d/.test(e.bulletText)) * 2 + Number(story(e.bulletText).length > 1) * 3,
+      score: score(e.bulletText) + Number(/\d/.test(e.bulletText)) * 2 + Number(story(e.bulletText).length > 1) * 3 + dutyScore(e.bulletText, duties),
     }))
     .sort((a, b) => b.score - a.score || b.lines.length - a.lines.length);
   const body: SentenceRecord[] = [];
