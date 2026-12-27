@@ -28,7 +28,7 @@ test("the server sends on a click only when the switch, a fresh click and a clea
       select: () => chain, order: () => chain, gte: () => chain, range: () => chain, maybeSingle: () => chain, throwOnError: () => chain,
       eq: (key: string, value: unknown) => { eq[key] = value; return chain; }, neq: () => { not = true; return chain; },
       in: (key: string, value: unknown[]) => { if (key === "job_id") list = value; if (key === "step") steps = value as string[]; return chain; },
-      limit: (n: number) => { many = n === 5; return n === 500 && table === "apply_events" ? { data: [] } : chain; },
+      limit: (n: number) => { many = n === 5; if (n === 500 && table === "apply_jobs") return { data: [row, { company: "Fernhill" }] }; return n === 500 && table === "apply_events" ? { data: [] } : chain; },
       insert: (value: Event | Event[]) => { for (const event of [value].flat()) events.push({ ts: new Date().toISOString(), ...event }); return { throwOnError: () => ({}) }; },
       then: (done: (value: unknown) => void) => done(result()),
     };
@@ -116,6 +116,8 @@ test("the server sends on a click only when the switch, a fresh click and a clea
     assert.ok(!events.some(e => ["one_click", "send_approved"].includes(e.step)), "an answer is not a press");
     assert.equal((await answer("Notice period?", "One month, then I can join Oakline")).status, 200);
     assert.ok(!events.some(e => e.step === "approved_answer" && /Oakline/.test(String(e.data?.value))), "an answer that names this employer stays here");
+    assert.equal((await answer("Notice period?", "One month, Fernhill can wait")).status, 200);
+    assert.ok(!events.some(e => e.step === "approved_answer" && /Fernhill/.test(String(e.data?.value))), "nor one that names another employer on the list");
     assert.equal((await answer("Notice period?", "One month")).status, 200);
     assert.deepEqual(events.at(-1)?.data, { key: "notice period?", value: "One month" });
   } finally { mocks.forEach(m => m.restore()); }

@@ -3,8 +3,9 @@
 // question we get wrong costs nothing: the extension reads the real form again and asks there.
 import type { FormQuestion } from "../formCheck.ts";
 import type { Ask } from "../../../extension/src/lib/formReview.ts";
-import { acceptOption, choice, notice } from "../../../extension/src/lib/questions.ts";
+import { acceptOption, choice, notice, stillShared } from "../../../extension/src/lib/questions.ts";
 import type { Profile } from "../profile.ts";
+import { normalizeCompanyName } from "../companyMatch.ts";
 import { known, type Known } from "../../../extension/src/lib/known.ts";
 
 /** Longer labels were cut when they were read, so they would not match the form again. */
@@ -50,8 +51,17 @@ export function formPerson(p: Profile): Known["profile"] {
     linkedin: p.linkedin, github: p.github, website: p.website };
 }
 /** Saved answers from their records, newest first: the newest one counts. */
-export const savedAnswers = (rows: { data: { key: string; value: string } }[]): Record<string, string> =>
-  Object.fromEntries([...rows].reverse().map(({ data }) => [data.key, data.value]));
+export const savedAnswers = (rows: { data: { key: string; value: string; list?: boolean } }[]): Record<string, string> =>
+  Object.fromEntries([...rows].reverse().filter(({ data }) => typeof data?.key === "string" && typeof data.value === "string" && stillShared(data))
+    .map(({ data }) => [data.key, data.value]));
+/** An employer's name, in any of the ways people write it. */
+export function namesEmployer(value: string, companies: readonly (string | null)[]) {
+  const said = ` ${normalizeCompanyName(value)} `;
+  return companies.some(company => {
+    const [first] = normalizeCompanyName(company).split(" ");
+    return first.length > 2 && said.includes(` ${first} `);
+  });
+}
 
 type AskRow = { job_id: string; data: { asks?: unknown } | null };
 type DecisionRow = { job_id: string; data: { decisions?: Known["decisions"] } | null };

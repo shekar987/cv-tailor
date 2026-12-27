@@ -9,7 +9,7 @@ import { extractPdfText } from "@/lib/pdfTextCheck";
 import { decisionsFor, type ReviewDecision } from "../../../../../extension/src/lib/formReview";
 import { normal, remember } from "../../../../../extension/src/lib/questions";
 import { safeDraft } from "@/lib/agent/draftCheck";
-import { formPerson, savedAnswers, savedAsks } from "@/lib/agent/askFirst";
+import { formPerson, namesEmployer, savedAnswers, savedAsks } from "@/lib/agent/askFirst";
 import { createHash } from "node:crypto";
 import type { ApplyStatus } from "../../../../../extension/src/lib/types";
 import { boardOf, PROTOCOL, queueState } from "@/lib/agent/oneClick";
@@ -164,9 +164,14 @@ export async function POST(req: NextRequest) {
     const changed = new Set(answers.map(a => normal(a.question)));
     const decisions = [...(await savedDecisions()).filter(d => !changed.has(normal(d.question))), ...answers];
     const uk = await isUkJob();
-    const kept = answers.flatMap(a => remember(a.question, a.value, asks.find(ask => ask.label === a.question)?.long, uk) ?? [])
-      // An answer that names this employer is not true of the next one.
-      .filter(a => !job.company || !normal(a.value).includes(normal(job.company)));
+    // Typed words that name an employer, this one or another on the list, are not true of the next one.
+    const { data: rows } = await db.from("apply_jobs").select("company").eq("user_id", userId).limit(500);
+    const companies = Array.isArray(rows) ? [job.company, ...rows.map(row => row.company)] : null;
+    const kept = answers.flatMap(a => {
+      const ask = asks.find(item => item.label === a.question);
+      const answer = remember(a.question, a.value, ask?.long, uk, !!ask?.options);
+      return answer && (answer.list || answer.key.startsWith("@") || (companies && !namesEmployer(a.value, companies))) ? [answer] : [];
+    });
     await db.from("apply_events").insert([
       { job_id: jobId, user_id: userId, step: "form_review", message: "Answers saved for this job", data: { decisions } },
       ...kept.map(data => ({ job_id: jobId, user_id: userId, step: "approved_answer", message: "Answer saved for next time", data })),

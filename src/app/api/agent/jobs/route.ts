@@ -255,10 +255,8 @@ export async function GET(request: NextRequest) {
         supabase.from("apply_events").select("data").eq("user_id", userId).eq("step", "approved_answer")
           .order("ts", { ascending: false }).limit(500).throwOnError(),
       ]);
-      const answers = new Map<string, string>();
-      for (const { data } of saved.data) if (typeof data?.key === "string" && !answers.has(data.key)) answers.set(data.key, String(data.value ?? ""));
       return NextResponse.json({ ...applyRules(normalizeProfile(profile.data?.data), normalizeEligibility(settings.data?.eligibility)),
-        saved: [...answers].filter(([, value]) => value.trim()).map(([key, value]) => ({ key, value })) },
+        saved: Object.entries(savedAnswers(saved.data)).filter(([, value]) => value.trim()).map(([key, value]) => ({ key, value })) },
         { headers: { "Cache-Control": "private, no-store" } });
     }
     const timeline = request.nextUrl.searchParams.get("timeline");

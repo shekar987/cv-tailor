@@ -2,18 +2,18 @@
 
 // The questions employers will ask, once, above Apply (JH-109). Leaving them blank is fine:
 // the form asks again when it is open.
-import { answersByJob, questionsFirst, type DeskJob, type Question } from "@/lib/agent/applyDesk";
+import { answersByJob, questionsFirst, typedValues, typeInto, type DeskJob, type Question } from "@/lib/agent/applyDesk";
 import { AnswerBox } from "./ApplyDesk";
 
 const SHOWN = 6;
 const many = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
-export function AskFirst({ jobs, values, onChange, run, oneClick, canApply, busy, onSave, onSkip }: {
+export function AskFirst({ jobs, typed, onType, run, oneClick, canApply, busy, onSave, onSkip }: {
   /** Jobs whose forms have something to ask. */
   jobs: DeskJob[];
   /** What was typed so far. The page keeps it, so a reload of the list never empties a box. */
-  values: Record<string, string>;
-  onChange: (id: string, value: string) => void;
+  typed: Record<string, string>;
+  onType: (change: (typed: Record<string, string>) => Record<string, string>) => void;
   /** How many jobs the button goes on to, after the daily limit and one job at each employer. */
   run: number;
   oneClick: boolean;
@@ -26,13 +26,14 @@ export function AskFirst({ jobs, values, onChange, run, oneClick, canApply, busy
 }) {
   const asked = questionsFirst(jobs);
   if (!asked.length) return null;
+  const values = typedValues(asked, typed);
   const written = jobs.filter(job => job.ask_first?.written).length;
   const answered = asked.filter(question => values[question.id]?.trim()).length;
   const row = (question: Question) => (
     <fieldset key={question.id} className="ad-question">
       <legend>{question.label}</legend>
       <p className="ad-who">{question.jobs.length > 1 ? `Asked by ${question.jobs.length} employers` : question.jobs[0].company}</p>
-      <AnswerBox question={question} value={values[question.id] ?? ""} onChange={value => onChange(question.id, value)} />
+      <AnswerBox question={question} value={values[question.id] ?? ""} onChange={value => onType(all => typeInto(all, question, value))} />
     </fieldset>
   );
   const rest = asked.slice(SHOWN);

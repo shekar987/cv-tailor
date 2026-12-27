@@ -83,21 +83,30 @@ export function oneEmployer(label: string) {
 function answerKey(label: string) {
   return heard(label) ? "@heard" : diversity(label) ? "@diversity" : normal(label);
 }
-/** Asks for the user's own words, which often name the employer. */
-export function written(label: string) {
-  return !heard(label) && /\b(?:why|motivat\w*|tell (?:us|me)|describe|explain|elaborate|outline|share (?!your (?:salary|compensation|expect|notice))|examples?|own words|proud(?:est)?|(?:attracts?|attracted|interests?|excites?|appeals?|draws?) (?:you|to you)|looking for in|(?:most )?interesting project)\b/i.test(label);
-}
+const ABOUT_VISA = /\b(sponsor\w*|visa|right to work|eligib\w* to work)\b/i;
+/** A short fact that is the same whoever asks. */
+const FACT = /\b(?:notice|start date|earliest|start|availab\w*|salary|compensation|pay|(?:day|daily|hourly) rate|linked ?in|git ?hub|git ?lab|portfolio|web ?site|link|url|username|school|university|college|degree|classification|grade|gpa|major|field of study|graduat\w*|qualifications?|job title|employer|(?:first|last|full|legal|middle|preferred|known) name|surname|post ?code|zip|address|city|country|where (?:do you live|are you (?:based|located|living))|phone|languages?|years|how many|driving licen[cs]e)\b/i;
+/** The user's own words. They often name the employer. */
+const OWN_WORDS = /\b(?:why|motivat\w*|describe|explain|elaborate|tell (?:us|me)|example of|proud(?:est)?|in your own words|reasons?|statement|bring|good fit|appl(?:y|ying) (?:for|to)|made you|makes you|drew you|draws you|anything)\b/i;
 /** Longer than a fact. */
 const LONG_ANSWER = 120;
-/** How to remember an answer for later jobs, or null when it belongs to this job only. */
-export function remember(label: string, value: string, long = false, ukJob = true): { key: string; value: string } | null {
+/** One answer is true at every employer: a choice from a list, or a plain fact. Anything written stays with its job. */
+export function shareable(label: string, list: boolean) {
+  if (heard(label) || diversity(label) || ABOUT_VISA.test(label)) return true;
+  return !oneEmployer(label) && (list || (FACT.test(label) && !OWN_WORDS.test(label)));
+}
+/** How to remember an answer for later jobs, or null when it belongs to this job only. `list`: picked from choices, not typed. */
+export function remember(label: string, value: string, long = false, ukJob = true, list = false): { key: string; value: string; list?: true } | null {
   if (VISA.test(label) && !UK.test(label) && !ukJob) return null;
-  // Written answers often name the employer. They are never carried to the next one.
-  const about = /\b(sponsor\w*|visa|right to work)\b/i.test(label);
-  if (long || (!about && (written(label) || value.length > LONG_ANSWER)) || /^(?:why|what (?:motivates|attracts|interests|appeals|excites)|tell us|describe|explain|additional|further|any(?:thing)? (?:else|other)|message|cover)\b/i.test(label.trim())) return null;
+  if (long || !shareable(label, list)) return null;
+  if (!list && value.length > LONG_ANSWER && !ABOUT_VISA.test(label)) return null;
   if (diversity(label)) return PREFER_NOT.test(value) ? { key: "@diversity", value: "Prefer not to say" } : null;
-  if (oneEmployer(label) && !about) return null;
-  return { key: answerKey(label), value };
+  return { key: answerKey(label), value, ...(list ? { list } : {}) };
+}
+/** Older versions kept typed answers to any question, and did not say which were choices. Only short ones to
+ *  a question that does not ask for the user's own words are used again. */
+export function stillShared({ key, value, list }: { key: string; value: string; list?: boolean }) {
+  return key.startsWith("@") || !!list || ABOUT_VISA.test(key) || (!OWN_WORDS.test(key) && value.trim().split(/\s+/).length < 9);
 }
 
 const UK = /\b(uk|u\.k\.?|united kingdom|britain|england|london)\b/i;
