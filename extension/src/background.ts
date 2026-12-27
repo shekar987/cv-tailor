@@ -308,7 +308,8 @@ async function external(msg: SiteMessage, origin: string, windowId:number) {
       await saveCredential({ ...cred, token: renewed.token, expiresAt: Date.now() + 86400000 });
     }
     await flush(running);
-    return { ok: true, deviceId: cred.deviceId };
+    // The site can refuse the saved key while the old results go out. Then this Chrome is not connected any more.
+    return { ok: !!(await loadCredential()), deviceId: cred.deviceId };
   }
   if (msg.type === "JH_PRACTICE") return { ok: true, practice: await practiceOnly(), version: chrome.runtime.getManifest().version };
   if (msg.type === "JH_DISCONNECT") {

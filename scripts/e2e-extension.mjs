@@ -570,6 +570,20 @@ try {
   assert.equal(clicks.gh2.length, 1);
   assert.ok(!Object.keys(answers).some((key) => /offices/.test(key)), "an office is one employer's question");
 
+  console.log("13c. The connection is lost while the page is open: one press connects again and carries on");
+  await closeForms();
+  clicks = {}; sent = [];
+  jobs = [job("lost", "lever", "jobs.lever.co", "/tidewell/lost", "Tidewell", "Junior Engineer")];
+  await page.goto(site + "/agent", { waitUntil: "domcontentloaded" });
+  await page.getByRole("button", { name: "Apply now" }).waitFor();
+  await page.waitForFunction(() => !document.querySelector("[data-check-job] .ad-main")?.disabled);
+  await worker.evaluate(() => chrome.storage.local.remove("jh_credential"));
+  await page.getByRole("button", { name: "Apply now" }).click();
+  await page.locator(".ad-busy li").first().waitFor();
+  await settled();
+  assert.equal(byId("lost").status, "submitted", JSON.stringify(byId("lost").extension));
+  assert.equal(clicks.lost.length, 1);
+
   console.log("14. A legal question or a declaration waits for the user, and practice still sends nothing");
   await closeForms();
   clicks = {}; sent = [];

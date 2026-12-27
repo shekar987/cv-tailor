@@ -5,7 +5,7 @@ import { postApplied, type ApplyJob } from "@/lib/applyReturn";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AskFirst } from "./AskFirst";
 import { panelAnswers, formDestination } from "@/lib/agent/sidePanel";
-import { behind, boardOf, EXTENSION_VERSION, PROTOCOL, readyJobs, UNSUPPORTED_SITE } from "@/lib/agent/oneClick";
+import { behind, boardOf, EXTENSION_VERSION, PROTOCOL, readyJobs, sendsInOneClick, UNSUPPORTED_SITE } from "@/lib/agent/oneClick";
 import { afterSaving, answersByJob, onDesk, pool, questionsFirst, typedValues } from "@/lib/agent/applyDesk";
 import AppHeader from "@/components/ui/AppHeader";
 import Skeleton from "@/components/ui/Skeleton";
@@ -16,7 +16,7 @@ import { ATS_LABELS, type Ats } from "@/lib/agent/ats";
 import { workerPresence } from "@/lib/agent/deviceStatus";
 import { formatDate } from "@/lib/formatDate";
 import ApplyDesk, { AppliedBefore } from "./ApplyDesk";
-import { HeldCv } from "./HeldCv";
+import { CvLinks, HeldCv } from "./HeldCv";
 import { OneClickSetup } from "./OneClickSetup";
 import { clickCounts, onePerEmployer, runSummary } from "@/lib/agent/oneClickSend";
 import { companyNamesMatch } from "@/lib/companyMatch";
@@ -252,14 +252,16 @@ export default function AgentPage() {
   const [extVersion, setExtVersion] = useState<string>();
   const [extConnecting, setExtConnecting] = useState(false);
   const [pairedId, setPairedId] = useState<string | null>(null);
-  const extConnected = !extOld && !!pairedId && !!devices?.some((d) => d.id === pairedId && !d.revoked);
+  // The site takes a connection for a day. The extension renews it when it is asked again.
+  const stale = !!devices?.some((d) => d.id === pairedId && now - Date.parse(d.created_at) > 86_400_000);
+  const extConnected = !extOld && !stale && !!pairedId && !!devices?.some((d) => d.id === pairedId && !d.revoked);
   useEffect(() => {
     if (!extId) return;
     void chrome.runtime
       .sendMessage(extId, { type: "JH_PAIRED" })
       .then((r) => setPairedId(r?.ok ? r.deviceId : null))
       .catch(() => setPairedId(null));
-  }, [extId]);
+  }, [extId, stale]);
 
   // Ask the extension itself, again on every tick: an old job may say "practice" long after
   // the switch went off. An extension older than 0.4.0 does not answer, and we say nothing.
@@ -404,6 +406,7 @@ export default function AgentPage() {
       const res = await chrome.runtime.sendMessage(extId, { type: "JH_CONNECT" });
       if (!res?.ok || !res.deviceId) throw Error();
       setPairedId(res.deviceId);
+      setError("");
       await loadDevices();
     } catch {
       setError("Could not reach the extension. Make sure it is installed and enabled.");
@@ -597,7 +600,7 @@ export default function AgentPage() {
       return;
     }
     setTyped(all => afterSaving(all, questionsFirst(readyJobs(jobs ?? [])), new Set(answers.keys())));
-    if (!extConnected || policy.blocked) {
+    if (!canRun) {
       await loadJobs();
       setNotice("Answers saved.");
       return;
@@ -654,6 +657,9 @@ export default function AgentPage() {
 
   const ready = readyJobs(jobs ?? []);
   const left = policy.cap - policy.sent;
+  /** Connected, but too old to send on one click. Getting the new one comes before anything else. */
+  const tooOld = policy.oneClick && extConnected && extVersion !== undefined && !sendsInOneClick(extVersion);
+  const canRun = extConnected && !tooOld && !policy.blocked;
   // A CV from before 27 December has to be made again before anything else can happen to its job.
   const oldCv = (j: Job) => !!j.tailored_cv?.old && ["needs_review", "queued", "needs_human", "dry_run_done"].includes(j.status) && j.extension?.status !== "check_needed";
   // Making a CV takes up to a minute or two. After that, a job without one needs a button, not patience.
@@ -680,20 +686,24 @@ export default function AgentPage() {
   // Three forms at a time is quick and gentle on a slow connection. One click goes one at a time,
   // so a second job at the same employer is seen before it is sent.
   async function applyJobs(batch: Job[], how: "fill" | "send" | "press" | "pressed" = "fill") {
-    if (!extId || !extConnected || policy.blocked || applying || !batch.length) return;
+    if (!extId || !canRun || applying || !batch.length) return;
     const send = how === "send", oneClick = how === "press" || how === "pressed";
     const { run, later, list } = plan(batch, oneClick);
     setWorking(Object.fromEntries(list.map(row => [row.id, send || oneClick ? "sending" : "filling"])));
     setError("");
     setNotice("");
-    let sent = 0;
+    let sent = 0, lost = false;
     async function deliver(jobId: string, resume: boolean, more: Record<string, unknown> = {}) {
       const job = await toExtension({ action: "prepare", jobId, ...more });
       job.resume = resume;
-      const result = await chrome.runtime.sendMessage(extId!, { type: "JH_APPLY", job });
+      const hand = () => chrome.runtime.sendMessage(extId!, { type: "JH_APPLY", job }).catch(() => null);
+      let result = await hand();
+      // Said before the job is taken, so nothing was filled or sent yet and it is safe to hand over again.
+      if (result?.error === "Reconnect on Jobhuntz." && (await reconnect())) result = await hand();
       if (!result?.ok) throw new Error(result?.error || "Reconnect the extension.");
       return result.status as string;
     }
+    const failed = new Set<string>();
     try {
       const errors = await pool(list, oneClick ? 1 : 3, async row => {
         try {
@@ -706,25 +716,49 @@ export default function AgentPage() {
               status = await deliver(row.id, false, { send: true, oneClick: true, review: filled.extension.review });
           }
           if (status === "submitted") sent++;
+        } catch (cause) {
+          failed.add(row.id);
+          const why = cause instanceof Error ? cause.message : "";
+          if (/reconnect/i.test(why)) { lost = true; throw Error(`${jobTitle(row)} is still here. Chrome needs to be connected again.`); }
+          throw Error(`${jobTitle(row)} ${send ? "was not sent" : "was not finished"}. ${(why || "Something went wrong. Try again.").replace(`${row.company}: `, "")}`);
         } finally {
           await loadJobs();
           setWorking(({ [row.id]: _done, ...rest }) => rest);
         }
       });
       if (errors.length) setError(errors.join(" "));
-      if (errors.some(message => /reconnect/i.test(message))) setPairedId(null); // Shows Connect again.
+      if (lost) { // Shows Connect again. Once connected, the same press carries on.
+        setPairedId(null);
+        if (!send) setAgain({ ids: list.filter(row => failed.has(row.id)).map(row => row.id), how });
+      }
       if (!oneClick && sent) setNotice(`${sent} ${sent === 1 ? "application" : "applications"} sent and saved in your tracker.`);
     } finally {
       const rows = await loadJobs();
       setWorking({});
       if (oneClick && rows) {
         const ids = new Set(list.map(row => row.id));
-        setNotice([runSummary(rows.filter(row => ids.has(row.id))),
+        setNotice([runSummary(rows.filter(row => ids.has(row.id) && !failed.has(row.id))),
           later.length ? `Left for later, one job at each employer: ${later.map(jobTitle).join(", ")}.` : "",
           run.length > list.length ? `Your daily limit left ${run.length - list.length} for tomorrow.` : ""].filter(Boolean).join(" "));
       }
     }
   }
+
+  /** This Chrome was connected before and the user has just pressed Apply, so it is connected again without a second press. */
+  async function reconnect() {
+    const res = await chrome.runtime.sendMessage(extId!, { type: "JH_CONNECT" }).catch(() => null);
+    if (!res?.ok || !res.deviceId) return false;
+    setPairedId(res.deviceId);
+    await loadDevices();
+    return true;
+  }
+  const [again, setAgain] = useState<{ ids: string[]; how: "fill" | "press" | "pressed" } | null>(null);
+  useEffect(() => {
+    if (!again || !canRun || applying) return;
+    setAgain(null);
+    void applyJobs((jobs ?? []).filter(job => again.ids.includes(job.id)), again.how);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [again, canRun, applying]);
 
   // "Apply" on the Jobs page queues the jobs, then lands here with ?run=1.
   const [autoRun, setAutoRun] = useState(false);
@@ -734,14 +768,14 @@ export default function AgentPage() {
     history.replaceState(null, "", location.pathname);
   }, []);
   useEffect(() => {
-    if (!autoRun || !extConnected || extOld || !loaded || policy.blocked || applying) return;
+    if (!autoRun || !canRun || extVersion === undefined || !loaded || applying) return;
     setAutoRun(false);
     // Opening this page never sends anything by itself: each job needs its own recorded press.
     const go = policy.oneClick ? ready.filter(job => clickCounts(job.one_click_at)) : [];
     // A pressed job with a question waits for the answer above Apply, not for one half way through its form.
     void applyJobs(go.length ? go.filter(job => !asksFirst(job)) : ready, go.length ? "pressed" : "fill");
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [autoRun, extConnected, extOld, loaded, policy.blocked, applying]);
+  }, [autoRun, canRun, extVersion, loaded, applying]);
 
   const activeDevices = (devices ?? []).filter((d) => !d.revoked);
   const chromeStatus = devices && !needsMigration ? chromeLine({ connected: extConnected, practice: practiceOn,
@@ -771,12 +805,14 @@ export default function AgentPage() {
     <article key={j.id} className="ad-job" data-check-job>
       <a href={j.job_url} onClick={() => openedJob({ jobUrl: j.job_url, company: j.company || "this employer", title: j.role || jobTitle(j) })}
         target="_blank" rel="noopener noreferrer">{jobTitle(j)}</a>
-      <p className="ad-note">{working[j.id] ? "Filling" : boardOf(j.job_url) ? statusLabel(j) : UNSUPPORTED_SITE}</p>
+      <p className="ad-note">{working[j.id] ? "Filling" : !boardOf(j.job_url) ? UNSUPPORTED_SITE : readyJobs([j]).length ? "CV ready" : statusLabel(j)}</p>
       {!boardOf(j.job_url) && <div className="ad-links">{manualForm(j)}<a className="ad-quiet" href={`/app?job=${encodeURIComponent(j.job_url)}`}>Open it in Tailor</a>
         <button type="button" className="ad-quiet" onClick={() => void patchJob(j.id, "cancel")}>Take it off this list</button></div>}
-      {!!readyJobs([j]).length && <button type="button" className={!policy.oneClick ? "ad-quiet" : ready.length > 1 || first.length ? "ad-setup-btn" : "ad-main"} disabled={!extConnected || policy.blocked || applying || saving}
+      {!!readyJobs([j]).length && <button type="button" className={!policy.oneClick ? "ad-quiet" : ready.length > 1 || first.length ? "ad-setup-btn" : "ad-main"} disabled={!canRun || applying || saving}
         onClick={() => go([j])}>{policy.oneClick ? "Apply now" : "Fill the form"}</button>}
       {(oldCv(j) || noCv(j)) && heldCv(j)}
+      {!!readyJobs([j]).length && <CvLinks jobId={j.id} cv={j.tailored_cv?.source === "own" ? j.tailored_cv.cvFileName : null} letter={!!j.tailored_cv?.letterFileName} busy={cvBusy === j.id || applying}
+        onOwn={file => void changeCv(j.id, () => attachOwnCv(j.id, file))} onDrop={() => void patchJob(j.id, "cancel")} />}
     </article>
   ));
   // One main button at a time: with questions open, "Save and apply" is the one for every ready job.
@@ -784,10 +820,10 @@ export default function AgentPage() {
   const next = plan([...first.filter(job => answered.has(job.id)), ...first.filter(job => !answered.has(job.id)),
     ...(policy.oneClick ? ready.filter(job => !first.includes(job)) : [])], policy.oneClick);
   if (first.length) checkExtra.unshift(<AskFirst key="first" jobs={first} typed={typed} onType={setTyped}
-    run={next.list.length} oneClick={policy.oneClick} canApply={extConnected && !policy.blocked && left > 0} busy={applying || saving}
+    run={next.list.length} oneClick={policy.oneClick} canApply={canRun && left > 0} busy={applying || saving}
     onSave={answers => void answerJobs(answers, next.run.concat(next.later))} onSkip={() => go(next.run.concat(next.later))} />);
   else if (policy.oneClick && ready.length > 1) checkExtra.unshift(
-    <div key="all" className="ad-job"><button type="button" className="ad-main" disabled={!extConnected || policy.blocked || applying}
+    <div key="all" className="ad-job"><button type="button" className="ad-main" disabled={!canRun || applying}
       onClick={() => void applyJobs(ready, "press")}>{plan(ready, true).list.length > 1 ? `Apply to all ${plan(ready, true).list.length}` : "Apply"}</button></div>);
   const jobCard = (j: Job) => (
     <article key={j.id} className="ad-job" data-finish-job>
@@ -839,14 +875,48 @@ export default function AgentPage() {
           </button>
         </section>
       )}
-      {extConnected && extVersion !== undefined && behind(extVersion) && <details className="ad-update" data-ext-update>
-        <summary>A newer Chrome extension is ready ({EXTENSION_VERSION}). Get it before you apply in one click.</summary>
+      {extConnected && extVersion !== undefined && behind(extVersion) && <details className="ad-update" data-ext-update open={tooOld}>
+        <summary>{tooOld ? "Get the new Chrome extension first. Yours is too old to apply in one click, so Apply is off until then." : `A newer Chrome extension is ready (${EXTENSION_VERSION}). It takes a minute.`}</summary>
         <ol className="ad-steps">
-          <li><a className="inlineLink" href="/jobhuntz-extension.zip" download>Download it</a> and unzip it over the old folder.</li>
+          <li><a className={tooOld ? "ad-main ad-get" : "inlineLink"} href="/jobhuntz-extension.zip" download>{tooOld ? `Download version ${EXTENSION_VERSION}` : "Download it"}</a> and unzip it over the old folder.</li>
           <li>Open <strong>chrome://extensions</strong> and press the reload arrow on Jobhuntz.</li>
           <li>Reload this page. You stay connected.</li>
         </ol>
       </details>}
+      {!needsMigration && jobs && <section className="ad-paste" data-queue-form>
+        <form onSubmit={handleQueue}>
+          <label htmlFor="agent-urls">Paste a job link</label>
+          <div>
+            <textarea id="agent-urls" className="ad-input" rows={1} placeholder="https://…" value={urls}
+              onChange={(e) => setUrls(e.target.value)} spellCheck={false} aria-describedby="agent-urls-help" />
+            <button type="submit" className={ready.length || jobs.some(onDeskNow) || !extConnected || tooOld ? "ad-setup-btn" : "ad-main"} disabled={queuing || !urls.trim()}>
+              {policy.oneClick ? "Apply" : "Add"}
+            </button>
+          </div>
+          <p id="agent-urls-help" className="ad-note">From Greenhouse, Lever, Ashby, Workable, Teamtailor or Pinpoint. One link on each line.</p>
+        </form>
+        {queuing && <p role="status" data-making-cv><strong>Making your CV for this job.</strong> It takes about a minute. {policy.oneClick ? "Then we fill the form." : ""}</p>}
+        {queueResult && (
+          <div className="agentQueueResult" role="status">
+            {queueResult.queuedCount > 0 && (
+              <p>{queueResult.queuedCount === 1 ? "1 job is" : `${queueResult.queuedCount} jobs are`} on this page now.</p>
+            )}
+            {queueResult.duplicates.length > 0 && (
+              <p className="ad-note">{queueResult.duplicates.length === 1 ? "1 job was" : `${queueResult.duplicates.length} jobs were`} on this page already.</p>
+            )}
+            {queueResult.rejected.length > 0 && (
+              <ul>
+                {queueResult.rejected.map((r, i) => (
+                  <li key={i}>
+                    <span>{r.url}</span>
+                    <span>{r.reason}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
+      </section>}
       {outcomes?.holdStretch && <p className="ad-note">No replies from your last 10 stretch applications, so new ones wait until you confirm them.</p>}
       {policy.oneClick && <p className="ad-oneclick" data-one-click-on role="status"><strong>Apply in one click is on.</strong> When you press Apply, we fill the form and send it, unless something in it needs you.{" "}
         <button type="button" className="ad-quiet" onClick={() => void patchJob("", "controls", { oneClick: false })}>Switch off</button></p>}
@@ -873,7 +943,7 @@ export default function AgentPage() {
           jobs={(jobs ?? []).filter(job => !oldCv(job))}
           working={working}
           left={left}
-          disabled={!extConnected || policy.blocked || applying || saving}
+          disabled={!canRun || applying || saving}
           onAnswer={answers => void answerJobs(answers)}
           onSend={ids => void applyJobs((jobs ?? []).filter(job => ids.includes(job.id)), "send")}
           onShow={id => void showForm(id)}
@@ -934,49 +1004,8 @@ export default function AgentPage() {
           </section>
         )}
 
-        <section data-queue-form>
-          <h3>Add jobs</h3>
-          <form onSubmit={handleQueue}>
-            <label className="ad-note" htmlFor="agent-urls">
-              Paste one link per line from Greenhouse, Lever, Ashby, Workable, Teamtailor or Pinpoint.
-            </label>
-            <textarea
-              id="agent-urls"
-              className="ad-input"
-              rows={2}
-              placeholder={"https://boards.greenhouse.io/acme/jobs/1234567\nhttps://jobs.lever.co/acme/…"}
-              value={urls}
-              onChange={(e) => setUrls(e.target.value)}
-              spellCheck={false}
-            />
-            <button type="submit" className="ad-main" disabled={queuing || !urls.trim()}>
-              {queuing ? "Making the CV…" : policy.oneClick ? "Apply" : "Add to queue"}
-            </button>
-          </form>
-          {queueResult && (
-            <div className="agentQueueResult" role="status">
-              {queueResult.queuedCount > 0 && (
-                <p>Added {queueResult.queuedCount} {queueResult.queuedCount === 1 ? "job" : "jobs"} to the queue.</p>
-              )}
-              {queueResult.duplicates.length > 0 && (
-                <p className="ad-note">Already queued (skipped): {queueResult.duplicates.length}.</p>
-              )}
-              {queueResult.rejected.length > 0 && (
-                <ul>
-                  {queueResult.rejected.map((r, i) => (
-                    <li key={i}>
-                      <span>{r.url}</span>
-                      <span>{r.reason}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          )}
-        </section>
-
         <details>
-          <summary>PC worker</summary>
+          <summary>For testers: PC worker and devices</summary>
           <p className="ad-note">These settings only affect the PC worker, not Chrome.</p>
           <fieldset className="agentMode">
             <legend className="ad-note">PC worker only</legend>

@@ -6,6 +6,9 @@ export const EXTENSION_VERSION = "0.5.1";
 export const behind = (version: string | undefined) =>
   !version || version.localeCompare(EXTENSION_VERSION, "en", { numeric: true }) < 0;
 
+/** The first extension that tells which answers are ours and names its version. Without that nothing may be sent on a click. */
+export const sendsInOneClick = (version: string | undefined) => !!version && version.localeCompare("0.5.0", "en", { numeric: true }) >= 0;
+
 import { pinpointHost, pinpointId } from "../pinpointHost.ts";
 
 export const boards = {
