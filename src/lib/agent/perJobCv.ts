@@ -8,7 +8,12 @@
 // the queue route does that, against the same daily tailor counter as /app.
 
 import { buildCoverLetterPdf } from "../buildCoverLetterPdf.ts";
-import { buildCvPdf } from "../buildCvPdf.ts";
+import { buildCvPdfWithPages } from "../buildCvPdf.ts";
+import { checkContact, contactBlockMessage } from "../contactCheck.ts";
+import { compareDocumentFacts } from "../documentFacts.ts";
+import { fitToRealPages } from "../onePage.ts";
+import { misplacedBullets, placeBullets, printedBullets } from "../placedBullets.ts";
+import { orderJobProjects, type JobDocument } from "./jobDocument.ts";
 import { parseMasterExperience } from "../bulletIds.ts";
 import { checkClaims, sentencesOf, type ClaimsRegistry } from "../claims.ts";
 import { buildEvidenceMap, graftRules } from "../evidenceMap.ts";
@@ -134,6 +139,8 @@ export type PerJobCvInput = {
   projects?: Project[];
   retiredClaims?: readonly RetiredClaim[];
   claims?: ClaimsRegistry | null;
+  /** The details, links and layout to print. Null when none are saved: the job is then held. */
+  document?: JobDocument | null;
   /**
    * The existing tailor pipeline. Called only when `chooseTailorPath` says
    * "pipeline". When it is absent, or it throws, Smart Match writes the CV
@@ -220,8 +227,14 @@ export function reviewJobCv(input: {
   role: string;
   retiredClaims?: readonly RetiredClaim[];
   claims?: ClaimsRegistry | null;
+  company?: string;
+  document?: JobDocument | null;
 }): { sections: JobSections; flaggedLines: string[] } {
   const flags: string[] = [];
+  const fold = (s: string) => s.toLowerCase().replace(/^\s*[•\-*]\s+/, "").replace(/[^\p{L}\d+#%£$]+/gu, " ").trim();
+  const masterLines = new Set(input.masterCv.split(/\r?\n/).map(fold).filter(Boolean));
+  // Word for word in the main CV: the user's own statement, whatever a tool list says.
+  const inMaster = (line: string) => masterLines.has(fold(line)) || (fold(line).length > 40 && fold(input.masterCv).includes(fold(line)));
   const retired = input.retiredClaims ?? [];
   const gate = honestyGate({
     sections: asSections(input.sections),
@@ -261,7 +274,15 @@ export function reviewJobCv(input: {
     [input.masterCv],
     graftRules(evidence),
   );
-  for (const violation of claims.skillViolations) pushFlag(flags, violation.claim || violation.skill);
+  const jobLines = parseMasterExperience(sections.experience).flatMap((role) => role.bullets.map((b) => b.text));
+  for (const violation of claims.skillViolations) {
+    if (violation.rule === "project_in_experience") {
+      const quoted = /"(.*?)(?:…|\.\.\.)?"$/.exec(violation.claim ?? "")?.[1] ?? "";
+      const line = quoted && jobLines.find((l) => fold(l).startsWith(fold(quoted)) || fold(l).includes(fold(quoted)));
+      if (line && inMaster(line)) continue;
+    }
+    pushFlag(flags, violation.claim || violation.skill);
+  }
 
   const terms = jdCopyTerms(analysis, evidence, [input.masterCv]);
   for (const sentence of sentencesOf(sections.summary)) {
@@ -280,8 +301,9 @@ export function reviewJobCv(input: {
   ];
   for (const line of lines) {
     const sentence = line.replace(/^[•\-*]\s+/, "").trim();
-    if (sentence.length < 8) continue;
-    const traced = traceSentence(sentence, profile, input.masterCv);
+    if (sentence.length < 8 || inMaster(sentence)) continue;
+    // "I am applying for the X role at Y": the job's own names are known, nothing else is.
+    const traced = traceSentence(sentence, profile, input.masterCv + "\n" + input.role + "\n" + (input.company ?? ""));
     if (!traced.traced && (traced.reason.startsWith("unknown proper noun") || traced.reason.startsWith("unknown number"))) {
       pushFlag(flags, sentence);
     }
@@ -297,6 +319,19 @@ export function reviewJobCv(input: {
     for (const phrase of left) pushFlag(flags, phrase);
   }
 
+  // The finished document against the main CV: titles, dates, employers, degrees and
+  // certificates, and every bullet under its own project or job.
+  if (input.document) {
+    const { profile: printed } = input.document;
+    const facts = compareDocumentFacts(input.masterCv, printed, {
+      experience: sections.experience, summary: sections.summary, skills: sections.skills, projects: sections.projects,
+      coverLetter: sections.coverLetter, education: printed.education, certifications: printed.certifications,
+    });
+    for (const issue of facts.issues) pushFlag(flags, issue.source ? `${issue.line} (your main CV says: ${issue.source.split("\n")[0]})` : `${issue.line} (not in your main CV)`);
+    for (const stray of misplacedBullets(input.masterCv, printed.projects.map((p) => p.name), printedBullets(printed.projects, sections.projects), sections.experience))
+      pushFlag(flags, `Under ${stray.printedUnder}, but it is about ${stray.belongsTo}: ${stray.bullet}`);
+  }
+
   return { sections, flaggedLines: flags };
 }
 
@@ -304,17 +339,37 @@ function asPdfBytes(value: Uint8Array | ArrayBuffer): Uint8Array {
   return value instanceof Uint8Array ? value : new Uint8Array(value);
 }
 
-function attachPdfs(sections: JobSections, name: string, company: string): JobCvFiles {
-  const names = jobCvFilenames(name, company);
-  const cvPdf = asPdfBytes(buildCvPdf({
+function cvPayload(sections: JobSections, name: string, doc: JobDocument | null | undefined) {
+  return {
     summary: sections.summary,
     skills: sections.skills,
     experience: sections.experience,
     projects: sections.projects,
-    profile: { name },
-  }));
+    projectsMeta: doc?.profile.projects ?? [],
+    profile: doc ? { ...doc.profile, name: doc.profile.name.trim() || name } : { name },
+    sectionOrder: doc?.sectionOrder,
+    targetPages: doc?.targetPages ?? 2,
+    formatStyle: doc?.formatStyle,
+  };
+}
+
+function attachPdfs(sections: JobSections, name: string, company: string, doc?: JobDocument | null): JobCvFiles {
+  const names = jobCvFilenames(name, company);
+  const cvPdf = asPdfBytes(buildCvPdfWithPages(cvPayload(sections, name, doc)).bytes);
   const letterPdf = asPdfBytes(buildCoverLetterPdf(sections.coverLetter));
   return { cvName: names.cv, letterName: names.letter, cvPdf, letterPdf };
+}
+
+/** Each bullet under its own project, projects in the advert's order, and no page too many. */
+function layOut(sections: JobSections, input: PerJobCvInput): { sections: JobSections; document: JobDocument | null | undefined } {
+  if (!input.document) return { sections, document: input.document };
+  const names = input.document.profile.projects.map((p) => p.name);
+  const ordered = orderJobProjects(input.document, placeBullets(input.masterCv, names, sections.projects), input.jdText);
+  const terms = parseJdKeywords(input.jdText);
+  const fitted = fitToRealPages({ ...sections, projects: ordered.projects }, ordered.document.profile,
+    { keywords: [...terms.required, ...terms.preferred, ...terms.general].slice(0, 15), required: terms.required },
+    ordered.document.targetPages, (s) => buildCvPdfWithPages(cvPayload(s as JobSections, input.candidateName, ordered.document)).pages);
+  return { sections: fitted.sections as JobSections, document: ordered.document };
 }
 
 export async function preparePerJobCv(input: PerJobCvInput): Promise<PerJobCvResult> {
@@ -349,15 +404,24 @@ export async function preparePerJobCv(input: PerJobCvInput): Promise<PerJobCvRes
     draft = smartSections(input);
   }
 
+  const placed = layOut(draft, input);
   const reviewed = reviewJobCv({
-    sections: draft,
+    sections: placed.sections,
     masterCv: input.masterCv,
     jdText: input.jdText,
     role: input.role,
+    company: input.company,
     retiredClaims: input.retiredClaims,
     claims: input.claims ?? null,
+    document: placed.document,
   });
-  const files = attachPdfs(reviewed.sections, input.candidateName, input.company);
+  // A CV that nobody can answer is never sent.
+  if (input.document === null) reviewed.flaggedLines.unshift("Your details are not saved yet. Check them on My CV, then try again.");
+  if (placed.document) {
+    const problems = checkContact(placed.document.profile);
+    if (problems.length) reviewed.flaggedLines.unshift(contactBlockMessage(problems));
+  }
+  const files = attachPdfs(reviewed.sections, input.candidateName, input.company, placed.document);
   if (reviewed.flaggedLines.length > 0) {
     return {
       outcome: "needs_check",

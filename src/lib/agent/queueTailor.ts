@@ -37,6 +37,7 @@ import {
   type PerJobCvResult,
   type TailorBudget,
 } from "./perJobCv.ts";
+import { jobDocument } from "./jobDocument.ts";
 
 type Supabase = Parameters<typeof resolveLlmRoute>[0];
 
@@ -83,6 +84,7 @@ type TailorContext = {
   budget: TailorBudget;
   resetAt: string | null;
   existingApps: Array<{ company: string; date_applied: string }>;
+  sectionOrder: unknown;
 };
 
 function budgetFromProfile(row: {
@@ -122,7 +124,7 @@ async function loadContext(supabase: Supabase, userId: string, freeOnly = false)
     supabase.from("cv_profiles").select("data").eq("user_id", userId).maybeSingle(),
     supabase.from("user_settings").select("eligibility, claims, preferences").eq("user_id", userId).maybeSingle(),
     recentApplications(supabase, userId, 90),
-    supabase.from("profiles").select("tailor_count, tailor_count_reset_at, claude_tailors_used, is_unlimited").eq("id", userId).maybeSingle(),
+    supabase.from("profiles").select("tailor_count, tailor_count_reset_at, claude_tailors_used, is_unlimited, section_order").eq("id", userId).maybeSingle(),
     admin
       ? loadOwnOpenRouterKey(supabase, userId)
       : Promise.resolve({ key: null as string | null, geminiOnly: false, error: null as "lookup" | "decrypt" | null }),
@@ -152,6 +154,7 @@ async function loadContext(supabase: Supabase, userId: string, freeOnly = false)
     budget: freeOnly ? { ...budget, feed: true, aiCredit: false, hasOwnKey: false, unlimited: false } : budget,
     resetAt,
     existingApps,
+    sectionOrder: (profRes.data as { section_order?: unknown } | null)?.section_order ?? null,
   };
 }
 
@@ -185,7 +188,7 @@ async function setJob(
   if (error) console.error("agent tailor status error:", error.message);
 }
 
-async function readPosting(userId: string, url: string): Promise<{ company: string; role: string; text: string } | null> {
+async function readPosting(userId: string, url: string): Promise<{ company: string; role: string; text: string; location?: string } | null> {
   const burst = await checkBurstLimit(userId, "jd-from-url", READ_LIMIT);
   if (!burst.ok) return null;
   const read = await readJobFromAnyUrl(url, { board: boardFetcher, page: pageFetcher });
@@ -196,6 +199,7 @@ async function readPosting(userId: string, url: string): Promise<{ company: stri
     company: read.job.company.trim(),
     role: read.job.title.trim(),
     text,
+    location: read.job.location,
   };
 }
 
@@ -297,7 +301,7 @@ async function produce(
   supabase: Supabase,
   userId: string,
   ctx: TailorContext,
-  posting: { company: string; role: string; text: string },
+  posting: { company: string; role: string; text: string; location?: string },
 ): Promise<{ result: PerJobCvResult; waitUntil: string | null }> {
   const path = chooseTailorPath(ctx.budget);
   if (path === "wait") return { result: waitResult(), waitUntil: ctx.resetAt };
@@ -311,6 +315,10 @@ async function produce(
     projects: ctx.projects,
     retiredClaims: ctx.retiredClaims,
     claims: ctx.claims,
+    document: jobDocument({
+      profile: ctx.profile, preferences: ctx.preferences, eligibility: ctx.eligibility, masterCv: ctx.masterCv,
+      role: posting.role, jdText: posting.text, workplace: posting.location, sectionOrder: ctx.sectionOrder,
+    }),
   };
 
   if (path === "smart") {
@@ -403,7 +411,7 @@ export async function tailorQueuedJob(
   }
 
   const posting = feedJob
-    ? { company: feedJob.company, role: feedJob.title, text: feedJob.description }
+    ? { company: feedJob.company, role: feedJob.title, text: feedJob.description, location: feedJob.location }
     : await readPosting(userId, job.job_url);
   if (!posting) {
     await logEvent(supabase, userId, job.id, "warn", "cv_skipped", "Couldn't read that posting, so no tailored CV was attached.", {});

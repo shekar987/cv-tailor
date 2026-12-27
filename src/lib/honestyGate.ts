@@ -112,6 +112,7 @@ function checkLine(line: string, allowed: string | null | undefined, removed: st
 // We extract the numeric part of each key and look for it as a substring.
 function unsupportedFiguresInBullet(bullet: string, masterCv: string): string[] {
   const figures = extractFigures(bullet);
+  const known = new Set(extractFigures(masterCv).map((fig) => fig.key)); // "1,000" is "1000"
   const result: string[] = [];
   for (const fig of figures) {
     // fig.key is e.g. "150", "40%", "£2.3m". We want the raw numeric digits+decimal.
@@ -119,7 +120,7 @@ function unsupportedFiguresInBullet(bullet: string, masterCv: string): string[] 
     // Check whether the numeric digits appear literally in the masterCv.
     // We use fig.text (the verbatim match, e.g. "150") and also try the key itself.
     const numericPart = fig.key.replace(/^[£$€₹]/, "").replace(/%$/, "").replace(/ .*/, "");
-    const inMaster = masterCv.includes(numericPart) || masterCv.includes(fig.text.trim());
+    const inMaster = masterCv.includes(numericPart) || masterCv.includes(fig.text.trim()) || known.has(fig.key);
     if (!inMaster) {
       result.push(numericPart);
     }

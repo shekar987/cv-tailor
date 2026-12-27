@@ -60,6 +60,7 @@ import { practiceQuestionsForResult, type FreeQuestion } from "@/lib/freePractic
 
 import { postingAgeDays } from "@/lib/postingAge";
 import { compareDocumentFacts } from "@/lib/documentFacts";
+import { placeOriginals, printedBullets } from "@/lib/placedBullets";
 import { loadWorkspace, saveWorkspace } from "@/lib/workspace";
 import { writeJustSaved } from "@/lib/justSaved";
 import { scoreChange, scoreCardCopy, splitMisses } from "@/lib/scoreChange";
@@ -2361,7 +2362,8 @@ export function useTailor() {
     // ... and the user's list holds on what the preview cannot edit (lib/retiredClaims).
     const withLabels = <T extends Profile | null>(p: T): T => (p ? { ...applyRetiredToProfile(p, preferences.retiredClaims), projects: documentProjects(withProjectLabels(applyRetiredToProfile(p.projects, preferences.retiredClaims), labels), preferences.retiredClaims) } : p);
     if (sel.length === 0) {
-      const linked = withProjectLinks(profileForDocument(profile, preferences, eligibility), preferences, linkSources);
+      const read = profileForDocument(profile, preferences, eligibility);
+      const linked = withProjectLinks(read && { ...read, projects: placeOriginals(masterCvText, read.projects) }, preferences, linkSources);
       const order = result?.profileOrder;
       return withLabels(withHeadline(linked && order && order.length === linked.projects.length
         ? { ...linked, projects: order.map(i => linked.projects[i]) } : linked));
@@ -2400,9 +2402,11 @@ export function useTailor() {
       ...value, headline: value.headline ?? displayProfile?.tagline,
       education: value.previewStudies?.education ?? displayProfile?.education,
       certifications: value.previewStudies?.certifications ?? displayProfile?.certifications,
+      ...(displayProfile ? { printed: { names: displayProfile.projects.map(p => p.name), bullets: printedBullets(displayProfile.projects, value.projects),
+        source: [masterCvText, projectsPool].join("\n") } } : {}),
     }, value.manualFacts, value.confirmedFacts);
   }
-  const facts = useMemo(() => draft ? factsFor(draft) : undefined, [draft, masterCvText, profile, displayProfile]);
+  const facts = useMemo(() => draft ? factsFor(draft) : undefined, [draft, masterCvText, projectsPool, profile, displayProfile]);
   const factsReason = facts?.held ? "Check the details above against your main CV before downloading." : undefined;
   function rememberPreview(edited: Result) {
     if (!result) return;

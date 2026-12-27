@@ -3,12 +3,15 @@ import { JOB_TITLE, roleNames } from "./letterFromEvidence.ts";
 import { normalizeCompanyName } from "./companyMatch.ts";
 import { classificationsInText } from "./knockouts.ts";
 import { normalizeCertification, type Profile } from "./profile.ts";
+import { misplacedBullets } from "./placedBullets.ts";
 import { splitSentences } from "./speechText.ts";
 
 type Studies = Partial<Pick<Profile, "education" | "certifications">>;
 export type FinishedFacts = Studies & {
   experience?: string; summary?: string; coverLetter?: string; skills?: string;
   projects?: Record<string,string[]>; headline?: string;
+  /** Each printed project's name and bullets, in print order, and where they were read from. */
+  printed?: { names: string[]; bullets: Record<string,string[]>; source: string };
 };
 // manual: the user typed it, so it warns and never holds the download.
 // confirm: the user may say "It is correct". A certificate or a degree class that
@@ -259,6 +262,8 @@ export function compareDocumentFacts(master: string, profile: Studies | null, do
       }
     }
   }
+  if (doc.printed) for (const stray of misplacedBullets(doc.printed.source, doc.printed.names, doc.printed.bullets, doc.experience))
+    flag("CV",`${stray.bullet} (under ${stray.printedUnder})`,`${stray.belongsTo}: ${stray.source}`);
   prose("CV",[doc.headline,doc.summary,doc.skills,...Object.values(doc.projects ?? {}).flat(),
     ...(doc.experience ?? "").split("\n").filter(line => /^[-•*]\s+/.test(line))].filter(Boolean).join("\n"));
   prose("Letter",doc.coverLetter ?? "");
