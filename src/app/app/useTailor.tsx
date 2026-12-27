@@ -41,6 +41,7 @@ import { normalizePreferences, profileForDocument, pageTargetFor, DEFAULT_PREFER
 import { normalizeFormatStyle, SKILLS_SHAPE, STYLE_RULES, FORMAT_STYLE_LABELS, type FormatStyleId } from "@/lib/formatStyles/ids";
 import { checkStyle, type StyleCheckItem } from "@/lib/styleCheck";
 import type { MasterCvNote } from "@/lib/stylePass";
+import { documentLocation } from "@/lib/documentLocation";
 import { projectOrder } from "@/lib/dutyRank";
 import { attachProjectLinks, linksForProject, projectKey } from "@/lib/projectLinks";
 import { projectLabels, withProjectLabels } from "@/lib/projectLabels";
@@ -110,6 +111,7 @@ type Result = {
   experience?: string;
   projects?: any;
   profileOrder?: number[];
+  workplace?: string;
   coverLetter?: string;
   // Step 1's JD analysis, echoed back by /api/tailor. Only the fields the
   // client reads are typed here.
@@ -1441,6 +1443,7 @@ export function useTailor() {
         ...(variantPick.variant ? { variantName: variantPick.variant.name, variantReason: variantPick.reason } : {}),
         ...(source === "jd" && gateExtras?.gapCheck ? { gapCheck: gateExtras.gapCheck } : {}),
       };
+      if (importedJob?.description.trim() === jdText.trim()) fresh.workplace = importedJob.location;
       orderProjects(fresh, jdText, profile);
       setResult(fresh);
       clearPolish();
@@ -1551,6 +1554,7 @@ export function useTailor() {
           ? crypto.randomUUID()
           : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
       const fresh: Result = { ...(data as Result) };
+      if (importedJob?.description.trim() === jdText.trim()) fresh.workplace = importedJob.location;
       orderProjects(fresh, jdText, profile);
       setResult(fresh);
       clearPolish();
@@ -2325,7 +2329,10 @@ export function useTailor() {
     // the page estimate and the Applied snapshot all see one document.
     // The run's header line (lib/headline) stands in for the extracted tagline.
     const headline = typeof result?.headline === "string" && result.headline.trim() ? result.headline.trim() : "";
-    const withHeadline = <T extends Profile | null>(p: T): T => (p && headline ? { ...p, tagline: headline } : p);
+    const withHeadline = <T extends Profile | null>(p: T): T => (p ? {
+      ...p, tagline: headline || p.tagline,
+      location: documentLocation(p.location, result?.workplace || resultJd || "", eligibility?.location.relocateOk),
+    } : p);
     // Each project's GitHub / live links (lib/projectLinks): what the user
     // saved on Customize, else the addresses the master CV or pool give.
     const linkSources = [masterCvText, projectsPool];
@@ -2362,7 +2369,7 @@ export function useTailor() {
         originalBullets: [],
       })),
     });
-  }, [profile, result, preferences, eligibility, masterCvText, projectsPool]);
+  }, [profile, result, resultJd, preferences, eligibility, masterCvText, projectsPool]);
 
   // Deterministic quality read (lib/quality) of what is on screen: the page
   // estimate the download layout implies, content repeated across sections,

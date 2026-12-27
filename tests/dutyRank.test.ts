@@ -105,3 +105,13 @@ test("style swaps and rewritten metrics keep the original measured noun", () => 
   assert.equal(out.experience,"- "+source);
   assert.equal(finishEvidence({skills:"",summary:"Served 50 customers."},"Served 50 clients.",null,"").summary,"Served 50 clients.");
 });
+
+import { documentLocation } from "../src/lib/documentLocation.ts";
+test("relocation needs a saved yes and one different UK workplace", () => {
+  const base = "London, UK";
+  assert.equal(documentLocation(base,"Location: Leeds, UK (hybrid)",true),"London, UK, happy to relocate to Leeds");
+  for (const answer of [false,null,undefined]) assert.equal(documentLocation(base,"Location: Leeds",answer),base);
+  for (const job of ["London", "Remote", "Cambridge, MA", "Location: Leeds or London", "We have customers in Leeds"]) {
+    assert.equal(documentLocation(base,job,true),base);
+  }
+});
