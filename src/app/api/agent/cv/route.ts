@@ -2,7 +2,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { declaresMoreThan, invalidBody, payloadTooLarge, signedIn, unauthorized } from "@/lib/routeAuth";
 import { validPdf } from "@/lib/agent/oneClick";
-import { extractPdfText } from "@/lib/pdfTextCheck";
+import { extractLetterText, extractPdfText } from "@/lib/pdfTextCheck";
 import { SENT_CV_BUCKET } from "@/lib/sentCv";
 import { needsCheck } from "@/lib/agent/controls";
 
@@ -28,7 +28,7 @@ export async function GET(req: NextRequest) {
   const { data: file } = await supabase.storage.from(SENT_CV_BUCKET).download(path);
   if (!file) return refuse("That file is not here.", 404);
   if (letter && req.nextUrl.searchParams.get("text")==="1") {
-    const text = await extractPdfText(await file.arrayBuffer()).catch(() => "");
+    const text = await extractLetterText(await file.arrayBuffer()).catch(() => "");
     return new NextResponse(text, { headers: { "Content-Type":"text/plain; charset=utf-8",
       "Cache-Control":"private, no-store", "X-Content-Type-Options":"nosniff" } });
   }
