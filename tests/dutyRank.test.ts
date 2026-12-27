@@ -61,3 +61,15 @@ test("security stays when the CV's own skills list has it", () => {
   assert.match(finishEvidence({ skills: "Tools: PostgreSQL, security" }, cv, null, "").skills, /security/);
   assert.doesNotMatch(finishEvidence({ skills: "Tools: PostgreSQL, security" }, "SKILLS\nTools: PostgreSQL", null, "").skills, /security/);
 });
+
+import { projectOrder } from "../src/lib/dutyRank.ts";
+test("project order travels with links, bullets and pinned cards", () => {
+  const rows = [
+    {name:"Front", links:["ui"], bullets:["React dashboards"]},
+    {name:"Help", links:["help"], bullets:["Diagnosed incidents"]},
+    {name:"Store", links:["db"], bullets:["SQL queries"], pinned:true},
+  ];
+  const order = projectOrder(rows, jd);
+  assert.deepEqual(order.map(i => rows[i]), [rows[2], rows[1], rows[0]]);
+  assert.deepEqual(projectOrder(rows.slice(0,2), ""), [0,1]);
+});

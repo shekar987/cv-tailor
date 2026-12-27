@@ -41,6 +41,7 @@ import { normalizePreferences, profileForDocument, pageTargetFor, DEFAULT_PREFER
 import { normalizeFormatStyle, SKILLS_SHAPE, STYLE_RULES, FORMAT_STYLE_LABELS, type FormatStyleId } from "@/lib/formatStyles/ids";
 import { checkStyle, type StyleCheckItem } from "@/lib/styleCheck";
 import type { MasterCvNote } from "@/lib/stylePass";
+import { projectOrder } from "@/lib/dutyRank";
 import { attachProjectLinks, linksForProject, projectKey } from "@/lib/projectLinks";
 import { projectLabels, withProjectLabels } from "@/lib/projectLabels";
 import PoolRunLine from "./PoolRunLine";
@@ -108,6 +109,7 @@ type Result = {
   skills?: string;
   experience?: string;
   projects?: any;
+  profileOrder?: number[];
   coverLetter?: string;
   // Step 1's JD analysis, echoed back by /api/tailor. Only the fields the
   // client reads are typed here.
@@ -1312,6 +1314,23 @@ export function useTailor() {
   // Returns the fresh result on success and null on every failure path, so a
   // caller that chains work (the outreach auto cold-email) can act on the new
   // run without reading this closure's stale `result` state.
+  function orderProjects(run: Result, jd: string, source: Profile | null) {
+    const selected = run.selectedProjects;
+    const rows = selected ?? source?.projects ?? [];
+    const order = projectOrder(rows.map((p, i) => ({
+      name: p.name, tech: p.tech,
+      bullets: run.projects?.[String(i)] ?? selected?.[i]?.bullets ?? source?.projects[i]?.originalBullets,
+      pinned: run.projectsUsed?.[i]?.pinned ?? preferences.projectCards.some(c => c.pinned && projectKey(c.name) === projectKey(p.name ?? "")),
+    })), jd);
+    if (order.every((v,i) => v === i)) return;
+    const bullets = run.projects ?? {};
+    run.projects = Object.fromEntries(order.flatMap((old,i) => bullets[old] ? [[String(i), bullets[old]]] : []));
+    if (selected) run.selectedProjects = order.map(i => selected[i]);
+    else run.profileOrder = order;
+    const used = run.projectsUsed;
+    if (used) run.projectsUsed = order.map(i => used[i]);
+  }
+
   async function executeTailor(jdText: string, source: "jd" | "outreach"): Promise<Result | null> {
     if (loading) return null;
     const latest = await latestInputs();
@@ -1422,6 +1441,7 @@ export function useTailor() {
         ...(variantPick.variant ? { variantName: variantPick.variant.name, variantReason: variantPick.reason } : {}),
         ...(source === "jd" && gateExtras?.gapCheck ? { gapCheck: gateExtras.gapCheck } : {}),
       };
+      orderProjects(fresh, jdText, profile);
       setResult(fresh);
       clearPolish();
       // "For this run": the next posting goes back to the saved defaults.
@@ -1531,6 +1551,7 @@ export function useTailor() {
           ? crypto.randomUUID()
           : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
       const fresh: Result = { ...(data as Result) };
+      orderProjects(fresh, jdText, profile);
       setResult(fresh);
       clearPolish();
       setResultJd(jdText);
@@ -2312,7 +2333,12 @@ export function useTailor() {
     const labels = projectLabels(masterCvText, projectsPool);
     // ... and the user's list holds on what the preview cannot edit (lib/retiredClaims).
     const withLabels = <T extends Profile | null>(p: T): T => (p ? { ...applyRetiredToProfile(p, preferences.retiredClaims), projects: withProjectLabels(applyRetiredToProfile(p.projects, preferences.retiredClaims), labels) } : p);
-    if (sel.length === 0) return withLabels(withHeadline(withProjectLinks(profileForDocument(profile, preferences, eligibility), preferences, linkSources)));
+    if (sel.length === 0) {
+      const linked = withProjectLinks(profileForDocument(profile, preferences, eligibility), preferences, linkSources);
+      const order = result?.profileOrder;
+      return withLabels(withHeadline(linked && order && order.length === linked.projects.length
+        ? { ...linked, projects: order.map(i => linked.projects[i]) } : linked));
+    }
     // A pool can exist without an extracted profile; render the selection on
     // an empty-but-well-formed base rather than dropping it.
     const base = withHeadline(profileForDocument(profile ?? normalizeProfile({}), preferences, eligibility));
