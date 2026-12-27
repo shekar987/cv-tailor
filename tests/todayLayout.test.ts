@@ -84,7 +84,7 @@ describe("todayLayout (JH-25)", () => {
     assert.match(board, /Check your first job/);
     assert.match(board, /href="\/agent"/);
     assert.match(board, /Before anything is sent/);
-    assert.match(board, /You see every form\. Nothing goes without your OK\./);
+    assert.match(board, /Nothing goes without your press\./);
     assert.match(board, /See why/);
     assert.match(board, /Hide why/);
     assert.match(board, /Tailor CV/);

@@ -175,6 +175,10 @@ await browser.route("**/*", async (route) => {
     return json({});
   }
   if (row && live && path.endsWith(".js")) return route.fulfill({ contentType: "application/javascript", body: read(join(live, path)) });
+  if (row?.board === "pinpoint" && req.method() === "POST") {
+    (clicks[row.id] ??= []).push(path);
+    return route.fulfill({ contentType: "text/html", body: "<h1>Thank you for applying!</h1>" });
+  }
   if (row?.board === "pinpoint") {
     const html = '<style>.file-field__input {opacity:0}</style>' + read("tests/fixtures/pinpoint/form-" + row.id.slice(2) + ".html")
       .replace("<form ", '<form action="' + new URL(row.job_url).pathname + '/applications" ')
@@ -467,6 +471,29 @@ try {
     assert.equal(byId("pp"+n).status,"needs_human");
   }
   assert.deepEqual(clicks,{});
+
+  console.log("11c. The user finishes a Pinpoint form in its tab: it still waits for Send, then goes once");
+  const mine = browser.pages().find((p) => p.url().includes("example2.pinpointhq.com"));
+  await mine.evaluate(() => {
+    // Stands for the user's own answers: every other required question is done, and consent is ticked.
+    for (const el of document.querySelectorAll("#application-fieldset-questions [required], #diversity-and-inclusion-form [required]")) el.required = false;
+    for (const el of document.querySelectorAll("#application-form [required]")) if (el.type !== "file" && !el.value && el.type !== "checkbox") el.required = false;
+    document.querySelector("#application_process_information").click();
+  });
+  policy = { oneClick: true, notices: true };
+  jobs = jobs.filter((j) => j.id === "pp2");
+  await page.goto(site+"/agent",{waitUntil:"domcontentloaded"});
+  await page.getByRole("button", { name: "Check it again" }).click();
+  await page.locator("[data-ready-job]").waitFor();
+  await settled();
+  assert.deepEqual(clicks, {}, "one click never sends a form whose questions we have not read");
+  await page.getByText("this one waits for your Send", { exact: false }).waitFor();
+  await send("Send application");
+  await page.locator(".ad-busy li").first().waitFor();
+  await settled();
+  assert.equal(byId("pp2").status, "submitted", JSON.stringify(byId("pp2").extension));
+  assert.deepEqual(clicks.pp2, ["/en/postings/00000000-0000-4000-8000-000000000002/applications"]);
+  policy = { oneClick: false, notices: false };
 
   console.log("12. One click: off at the start, on only after reading the answers");
   await closeForms();

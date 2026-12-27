@@ -4,7 +4,7 @@ Draft for publication with the extension.
 
 When you connect, Jobhuntz creates a device credential. Chrome stores it locally for up to one day. You can revoke the device in Auto-apply. Its access covers jobhuntz.app and the six supported hiring sites, including employer subdomains of Pinpoint, and it opens a form only when you ask Jobhuntz to apply.
 
-The extension uses your profile, CV, cover letter and answers to enter information into the chosen employer’s form. A website may save input or attachments as soon as they are entered, even before anything is sent. Its own privacy terms apply. The extension clicks Submit, and accepts the notices listed on your review, only after you press Send on Jobhuntz.
+The extension uses your profile, CV, cover letter and answers to enter information into the chosen employer’s form. A website may save input or attachments as soon as they are entered, even before anything is sent. Its own privacy terms apply. The extension clicks Submit, and accepts the notices listed on your review, only after you press Send on Jobhuntz. If you switch on “Apply in one click”, your press on Apply counts as that Send: a form with nothing new to ask is sent without showing it to you first. It is off until you switch it on, and you can switch it off at any time.
 
 On Pinpoint, you answer employer questions, make diversity choices and give consent yourself in the form tab.
 

@@ -30,6 +30,10 @@ export function oneClickStops(review: FormReview | null | undefined, rules: { no
   if (!review.sources) return ["Update the Jobhuntz extension to apply in one click. Until then, check this one and press Send."];
   const stops: string[] = [];
   for (const { label, value, found } of review.filled) {
+    if (found && label === "The other questions") {
+      stops.push("You answered questions in the form’s tab, so this one waits for your Send.");
+      continue;
+    }
     const kind = ownEyes(label);
     if (kind) stops.push(`This form has ${kind}: ${short(label)}`);
     else if (found) stops.push(`The form already had an answer that we did not write: ${short(`${label}: ${value}`)}`);

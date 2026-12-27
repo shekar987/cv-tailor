@@ -259,7 +259,7 @@ export default function TodayBoard({ jobs, returning: initialReturning = false, 
       </section>
       <section className="td-card">
         <h2>Before anything is sent</h2>
-        <p>You see every form. Nothing goes without your OK.</p>
+        <p>We fill the forms in your own Chrome. Nothing goes without your press.</p>
       </section>
       <p className="td-soon"><Link href="/agent">See your applications</Link></p>
     </details>

@@ -495,6 +495,9 @@ async function read(root: Element, job: JobApplyRequest, checks: Set<string>, dr
   }
   const review = reviewFields(rows);
   if (pinpoint()) {
+    // The employer's questions are answered in the tab and we do not copy them. The review says so,
+    // and "found" keeps one click from ever sending a form whose answers we have not read.
+    review.filled.push({ label: "The other questions", value: "You answered these in the form’s tab. They are not shown here.", found: true });
     const consent = root.querySelector<HTMLInputElement>("#application-fieldset-submit input#application_process_information[type=checkbox]");
     const cv = pinpointFields(root).find(f=>f.kind==="file")?.el as HTMLInputElement | undefined;
     if (!cv || !job.files?.cv || !cv.files?.[0] || cv.files[0].name !== job.cvName ||
