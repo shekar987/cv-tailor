@@ -554,7 +554,13 @@ test("JH-82: Send stays shut until the form answers are opened, and names sponso
   }));
   assert.match(html, /Send application/);
   assert.match(html, /disabled/);
-  assert.match(html, /I will require visa sponsorship to work in the UK/);
+  // What the form will send comes before what is saved: the two can differ.
+  assert.match(html, /Sponsorship: this form will get “Yes”\./);
+  // Each fact sits on its own job. The bar that sticks to the bottom holds the button alone.
+  assert.ok(html.indexOf("data-send-facts") < html.indexOf('class="ad-send"'));
+  assert.doesNotMatch(html, /I will require visa sponsorship to work in the UK/);
+  const { formSponsorshipAnswer } = await import("../src/app/agent/sendFacts.ts");
+  assert.equal(formSponsorshipAnswer([{ label: "Why us?", value: "Because" }], "I will require visa sponsorship to work in the UK."), "I will require visa sponsorship to work in the UK.");
   assert.match(html, /On the UK sponsor register \(checked 1 December 2026\)/);
   assert.match(html, /All 1 answers|answers/);
   assert.doesNotMatch(html, /%/);
@@ -568,4 +574,11 @@ test("JH-82: setup, connection and Practice only sit behind Setup, and practice 
   assert.match(page, /Practice only/);
   assert.match(page + setup, /Connect|Download the extension/);
   assert.doesNotMatch(page, /Add Jobhuntz to Chrome/);
+});
+
+test("JH-82: connecting Chrome is on the page itself, and a cancelled job is nobody's to finish", () => {
+  const page = readFileSync("src/app/agent/page.tsx", "utf8");
+  assert.ok(page.indexOf("data-connect-first") > 0 && page.indexOf("data-connect-first") < page.indexOf("<ApplyDesk"));
+  assert.match(page, /finishExtra = offDesk\.filter\(j => \["needs_human", "needs_review", "failed"\]/);
+  assert.match(page, /holdStretch &&/);
 });

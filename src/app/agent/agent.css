@@ -4,12 +4,15 @@
 .ad-h1 { margin: 8px 0 0; font-size: clamp(36px, 6vw, 56px); font-weight: 700; line-height: 1.05; letter-spacing: -.045em; color: var(--jh-ink); }
 .ad-practice { margin: 8px 0 0; color: var(--jh-stamp-text); font-weight: 700; }
 .ad-setup-btn { min-height: 44px; padding: 8px 16px; border: 1px solid var(--jh-ink); border-radius: 4px; background: var(--jh-paper-2); color: var(--jh-ink); font: inherit; font-weight: 700; cursor: pointer; }
+.ad-connect { margin: 20px 0 0; padding: 16px; border: 1px solid var(--jh-ink); border-radius: 4px; background: var(--jh-paper-2); }
+.ad-connect p { margin: 0; font-weight: 700; }
+.ad-connect .ad-main { margin-top: 12px; }
 .ad-phone { display: none; margin: 12px 0 0; color: var(--jh-ink-muted); font-size: 15px; line-height: 1.45; }
 .ad-desk { display: grid; gap: 40px; margin: 28px 0 44px; min-width: 0; }
 .ad-part { min-width: 0; }
 .ad-part h2 { margin: 0; font-size: clamp(26px, 4vw, 36px); font-weight: 700; line-height: 1.1; letter-spacing: -.03em; }
 .ad-note { margin: 8px 0 0; max-width: 40rem; color: var(--jh-ink-muted); font-size: 15px; line-height: 1.5; }
-.ad-facts { display: grid; gap: 4px; margin: 0 0 12px; color: var(--jh-ink); font-size: 15px; line-height: 1.45; }
+.ad-facts { display: grid; gap: 4px; margin: 14px 0 0; color: var(--jh-ink); font-size: 15px; line-height: 1.45; }
 .ad-busy { list-style: none; margin: 16px 0 0; padding: 0; }
 .ad-busy li { position: relative; overflow: hidden; padding: 12px 0; border-top: 1px solid var(--jh-line); overflow-wrap: anywhere; }
 .ad-busy li::after { content: ""; position: absolute; left: 0; top: -1px; width: 30%; height: 2px; background: var(--jh-stamp); animation: ad-run 1.4s linear infinite; }
@@ -66,6 +69,7 @@
 .ad-more { margin-top: 24px; }
 @media (max-width: 640px) {
   .ad-phone { display: block; }
+  .ad-connect { display: none; }
   .ad-main { width: 100%; }
   .ad-setup-panel { width: 100%; }
 }

@@ -19,7 +19,7 @@ export function formSponsorshipAnswer(
   const hit = (filled ?? []).find(item =>
     SENSITIVE_QUESTIONS.some(q => SPONSOR_KEYS.has(q.key) && q.pattern.test(item.label)),
   );
-  return hit?.value?.trim() || saved;
+  return hit?.value?.trim() ? `Sponsorship: this form will get “${hit.value.trim()}”.` : saved;
 }
 
 export function practiceOnFromJobs(jobs: { extension?: { error?: string | null } | null; last_error?: string | null }[]): boolean {

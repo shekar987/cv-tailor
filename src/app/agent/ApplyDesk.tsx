@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { answersByJob, questions, onDesk, sendable, stuck, waiting, type DeskJob, type Question } from "@/lib/agent/applyDesk";
 import { formSponsorshipAnswer } from "./sendFacts";
 import { AgentGroups } from "./AgentGroups";
@@ -128,6 +128,10 @@ export default function ApplyDesk({ jobs, onAnyway, working, disabled, left, onA
                       <q key={label}>{label}{value !== "Yes" && `: ${value}`}</q>
                     ))}</p>
                   )}
+                  <p className="ad-facts" data-send-facts={job.id}>
+                    <span>{formSponsorshipAnswer(review.filled, sponsorship ?? "Your sponsorship answer is not saved yet.")}</span>
+                    {job.company && register?.[job.company] ? <span>{register[job.company]}</span> : null}
+                  </p>
                   <div className="ad-links">
                     <details onToggle={event => {
                       if (!event.currentTarget.open) return;
@@ -148,16 +152,6 @@ export default function ApplyDesk({ jobs, onAnyway, working, disabled, left, onA
             })}
           </ul>
           <div className="ad-send">
-            {ready.map(job => {
-              const answer = sponsorship || formSponsorshipAnswer(job.extension?.review?.filled, "Your sponsorship answer is not saved yet.");
-              const line = job.company ? register?.[job.company] : null;
-              return (
-                <p key={job.id} className="ad-facts" data-send-facts={job.id}>
-                  <span>{answer}</span>
-                  {line ? <span>{line}</span> : null}
-                </p>
-              );
-            })}
             <button type="button" className="ad-main" disabled={disabled || !batch.length || batch.some(job => !opened.has(job.id))}
               onClick={() => onSend(batch.map(job => job.id))}>
               {batch.length > 1 ? `Send all ${batch.length}` : "Send application"}
@@ -234,11 +228,11 @@ export default function ApplyDesk({ jobs, onAnyway, working, disabled, left, onA
 
   const check = [
     ...checkExtra,
-    ...(held.length || busy.length || ready.length ? [checkDesk] : []),
+    ...(held.length || busy.length || ready.length ? [<Fragment key="desk">{checkDesk}</Fragment>] : []),
   ];
   const finish = [
     ...finishExtra,
-    ...(asked.length || mine.length ? [finishDesk] : []),
+    ...(asked.length || mine.length ? [<Fragment key="desk">{finishDesk}</Fragment>] : []),
   ];
   return <div data-apply-desk><AgentGroups check={check} finish={finish} sent={sentItems} /></div>;
 }

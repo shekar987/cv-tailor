@@ -632,7 +632,7 @@ export default function AgentPage() {
         onClick={() => void applyJobs([j])}>Fill the form</button>}
     </article>
   ));
-  const finishExtra = (jobs ?? []).filter(j => !working[j.id] && !onDesk(j) && ["needs_human", "needs_review", "failed", "cancelled"].includes(j.status)).map(j => (
+  const jobCard = (j: Job) => (
     <article key={j.id} className="ad-job" data-finish-job>
       <a href={j.job_url} target="_blank" rel="noopener noreferrer">{jobTitle(j)}</a>
       <p className="ad-note">{statusLabel(j)}{j.last_error ? " · " + j.last_error : ""}</p>
@@ -653,7 +653,10 @@ export default function AgentPage() {
         <button type="button" className="ad-quiet" onClick={() => retry(j)}>Retry</button>
       )}
     </article>
-  ));
+  );
+  const offDesk = (jobs ?? []).filter(j => !working[j.id] && !onDesk(j));
+  const finishExtra = offDesk.filter(j => ["needs_human", "needs_review", "failed"].includes(j.status)).map(jobCard);
+  const cancelled = offDesk.filter(j => j.status === "cancelled").map(jobCard);
 
   return (
     <main className="page applyBoard ad-shell">
@@ -665,6 +668,16 @@ export default function AgentPage() {
         </div>
         <button type="button" className="ad-setup-btn" onClick={() => setSetupOpen(true)}>Setup</button>
       </div>
+      {!extConnected && devices && !needsMigration && (
+        <section className="ad-connect" data-connect-first>
+          <p>{autoRun ? "Your jobs are ready. One step first: " : "One step first: "}{extOld ? "update the extension." : extId ? "connect Chrome." : "add Jobhuntz to Chrome on a computer."}</p>
+          <button type="button" className="ad-main" disabled={extConnecting}
+            onClick={() => extId && !extOld ? void connectExtension() : setSetupOpen(true)}>
+            {extConnecting ? "Connecting…" : extId && !extOld ? "Connect Chrome" : "Show me how"}
+          </button>
+        </section>
+      )}
+      {outcomes?.holdStretch && <p className="ad-note">No replies from your last 10 stretch applications, so new ones wait until you confirm them.</p>}
       <p className="ad-phone">Applying needs Chrome on a computer. Save jobs here and finish later.</p>
       {confirmDialog}
       {applicationReturn.prompt}
@@ -703,6 +716,7 @@ export default function AgentPage() {
       <details className="ad-more">
         <summary>More</summary>
         <JobFeed onOpen={openedJob} data={{apply: [], skipped: daily.skipped, message: daily.skipped.length ? "Why we skipped these jobs" : undefined}} />
+        {!!cancelled.length && <section><h2>Cancelled</h2>{cancelled}</section>}
         {outcomes && <p className="ad-note">Last 30 days · {outcomes.summary}</p>}
       </details>
 

@@ -432,8 +432,8 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
       case "needs_cv": return notice("Save your main CV first.", "The interviewer's questions are built from it.", "/customize", "Go to My CV →");
       case "needs_jd": return notice("Add the job description first.", "The interview is built from it. Paste it into this application in Applications, then come back.", "/applications", "Open your applications list →");
       case "needs_migration": return notice("Mock interviews aren't switched on yet.", error);
-      case "needs_keys": return notice("Your free AI CVs are used.", "Every CV from now on is free with Smart Match. Free practice on this page checks the shape of your answer.");
-      case "needs_openrouter_key": return notice("Free practice is available.", "A mock interview that uses an AI CV is not available on this account. Free practice checks the shape of your answer.");
+      case "needs_keys": return notice("Your free AI CVs are used.", "Every CV from now on is free with Smart Match. Free practice on this page reads your words only and gives plain notes.");
+      case "needs_openrouter_key": return notice("Free practice is available.", "A mock interview that uses an AI CV is not available on this account. Free practice reads your words only and gives plain notes.");
       case "key_decrypt_failed": return notice("That could not be started.", "Free practice on this page is still available.");
       case "user_key_limit": return notice("That's today's limit.", "Smart Match CVs are still free. Free practice on this page is still available.");
       default: return <div className="limitNotice" role="alert">{error}</div>;
