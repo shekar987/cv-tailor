@@ -15,6 +15,7 @@ export type Ats =
   | "workday"
   | "pinpoint"
   | "workable"
+  | "teamtailor"
   | "other"
   | "unknown";
 
@@ -25,6 +26,7 @@ export const ATS_LABELS: Record<Ats, string> = {
   workday: "Workday",
   pinpoint: "Pinpoint",
   workable: "Workable",
+  teamtailor: "Teamtailor",
   other: "Other site",
   unknown: "Unknown",
 };
@@ -93,7 +95,17 @@ export function detectAts(raw: string): Ats {
   // Workable: apply.workable.com, jobs.workable.com, <company>.workable.com.
   if (host === "workable.com" || host.endsWith(".workable.com")) return "workable";
 
+  // Teamtailor: <company>.teamtailor.com only. Own-domain career sites stay "other".
+  if (/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.teamtailor\.com$/.test(host) &&
+      !["www", "app", "api", "support", "docs", "status"].includes(host.slice(0, -".teamtailor.com".length)))
+    return "teamtailor";
+
   return "other";
+}
+
+/** apply_jobs.ats still checks the original eight names. Teamtailor is stored as other until that check is widened. */
+export function atsForQueue(ats: Ats): Ats {
+  return ats === "teamtailor" ? "other" : ats;
 }
 
 const TRACKING_PARAMS = new Set([

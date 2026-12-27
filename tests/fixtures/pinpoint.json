@@ -1,0 +1,14 @@
+{
+  "data": [{
+    "id": "123",
+    "title": "Software Engineer",
+    "url": "https://demo.pinpointhq.com/en/postings/00000000-0000-4000-8000-000000000001",
+    "path": "/en/postings/00000000-0000-4000-8000-000000000001",
+    "location": {"city": "Manchester", "name": "Manchester (Hybrid)", "province": "Greater Manchester"},
+    "description": "<p>Build systems.</p>",
+    "key_responsibilities": "<p>Maintain APIs.</p>",
+    "skills_knowledge_expertise": "<p>Python and SQL.</p>",
+    "benefits": "<p>Flexible hours.</p>",
+    "deadline_at": null
+  }]
+}

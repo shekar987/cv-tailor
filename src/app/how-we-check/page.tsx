@@ -36,7 +36,7 @@ function checks(registerCopy: string | null): Check[] {
     },
     {
       name: "Claims in your CV and letter",
-      reads: "the numbers in both, and the tools from the advert that your new CV names. We look for each one in your main CV and project list.",
+      reads: "numbers and tools against your main CV and project list. We compare job titles, employers, dates, degrees, grades and certificates with your main CV and saved details.",
       cannotTell: "whether your main CV is right. Only you know that.",
       never: "offers the download while it finds a number or tool you have not shown us.",
     },

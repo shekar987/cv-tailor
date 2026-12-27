@@ -48,10 +48,10 @@ export default function Document({ view }: { view: TailorView }) {
                 profile={displayProfile}
                 formatStyle={normalizeFormatStyle(result.formatStyle)}
                 targetPages={onePageTarget}
-                downloadsDisabledReason={claimsHeld ? CLAIMS_CHECK_FAILED : contactBlock || retiredCvReason || (staleRun ? STALE_REASON : undefined)}
+                downloadsDisabledReason={claimsHeld ? CLAIMS_CHECK_FAILED : view.factsReason || contactBlock || retiredCvReason || (staleRun ? STALE_REASON : undefined)}
                 sectionOrder={runSectionOrder}
                 fileBaseName={buildFileBaseName(displayProfile, result.analysis, "CV")}
-                downloadsDisabled={claimsHeld || staleRun || !!contactBlock || !!retiredCvReason}
+                downloadsDisabled={claimsHeld || !!view.factsReason || staleRun || !!contactBlock || !!retiredCvReason}
                 claimsLeftOut={claimsHeld ? undefined : result.claimsLeftOut}
               />
   </>);

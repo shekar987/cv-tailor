@@ -53,7 +53,7 @@ test("detectAts returns unknown for junk, other for an unrecognised valid URL", 
 });
 
 test("every Ats value has a label", () => {
-  for (const key of ["greenhouse", "lever", "ashby", "workday", "pinpoint", "workable", "other", "unknown"] as const) {
+  for (const key of ["greenhouse", "lever", "ashby", "workday", "pinpoint", "workable", "teamtailor", "other", "unknown"] as const) {
     assert.equal(typeof ATS_LABELS[key], "string");
   }
 });

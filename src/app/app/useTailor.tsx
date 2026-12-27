@@ -59,6 +59,7 @@ import type { BulletChanges, RoleChanges } from "@/lib/bulletIds";
 import { practiceQuestionsForResult, type FreeQuestion } from "@/lib/freePractice";
 
 import { postingAgeDays } from "@/lib/postingAge";
+import { compareDocumentFacts } from "@/lib/documentFacts";
 import { loadWorkspace, saveWorkspace } from "@/lib/workspace";
 import { writeJustSaved } from "@/lib/justSaved";
 import { scoreChange, scoreCardCopy, splitMisses } from "@/lib/scoreChange";
@@ -105,6 +106,9 @@ function hasOwnNotice(errorType: string | null): boolean {
 }
 
 type Result = {
+  previewStudies?: Pick<Profile,"education"|"certifications">;
+  manualFacts?: string[];
+  confirmedFacts?: string[];
   provider?: string; // echoed back for unlimited accounts only
   summary?: string;
   keywordUsage?: string;
@@ -1281,9 +1285,6 @@ export function useTailor() {
   const claimsHeld = claimsDownloadHeld(activeCheck, !!result?.claimsCheckFailed);
   const letterUnchecked = !!result?.coverLetter && !!result.supportCheck?.skipped;
   const letterAttested = attestedFor === (tailorSessionId ?? "run");
-  const letterBlocked = claimsHeld || staleRun || !!retiredLetterReason || (letterUnchecked && !letterAttested);
-  const letterReason: string | undefined =
-    (claimsHeld ? CLAIMS_CHECK_FAILED : undefined) ?? (staleRun ? STALE_REASON : undefined) ?? retiredLetterReason ?? (letterUnchecked && !letterAttested ? "The fact check did not run on this letter — read every sentence and tick the box to confirm it is true." : undefined);
 
   // What the fact guard changed or found (lib/factGuard), said above
   // "Download CV" until each item is OK'd. A flag, never a lock.
@@ -1880,11 +1881,22 @@ export function useTailor() {
   // An edit in either preview after the save (the form-question box sits in the same wrapper,
   // so only an editable document counts).
   function onPreviewInput(e: React.FormEvent<HTMLDivElement>) {
-    if (userId && result && tailorSessionId && (e.target as HTMLElement).isContentEditable) {
+    if (draft && (e.target as HTMLElement).isContentEditable) {
       const payload = previewRef.current?.collectPayload(true);
-      const edited = {...result,coverLetter:coverRef.current?.collectText(true) ?? result.coverLetter,
-        ...(payload ? {summary:payload.summary,skills:payload.skills,experience:payload.experience,projects:payload.projects} : {})};
-      saveWorkspace(userId+"/preview/"+tailorSessionId,{jobDescription,result:edited,ranProvider,tailorSessionId,resultJd,resultSource,research,researchUrl:companyUrl||null,appliedId});
+      const edited: Result = {...draft,coverLetter:coverRef.current?.collectText(true) ?? draft.coverLetter,
+        ...(payload ? {summary:payload.summary,skills:payload.skills,
+          headline:payload.profile?.tagline ?? draft.headline,
+          experience:payload.experience.replace(/^@@JOB@@(.*?)@@(.*)$/gm,"$1 | $2"),projects:payload.projects,
+          previewStudies:payload.profile ? {education:payload.profile.education,certifications:payload.profile.certifications} : undefined,
+        } : {})};
+      // Automatic polish and the restore buttons also dispatch input events.
+      // Only actual typing/pasting can turn a new discrepancy into a warning.
+      const previous = new Set(facts?.issues.map(i => i.key));
+      const typed = e.nativeEvent.isTrusted && e.nativeEvent instanceof InputEvent;
+      const current = factsFor({...edited,confirmedFacts:[]}).issues;
+      edited.manualFacts = current.filter(i => i.manual || (typed && !previous.has(i.key))).map(i => i.key);
+      edited.confirmedFacts = draft.confirmedFacts?.filter(k => current.some(i => i.key === k));
+      rememberPreview(edited);
     }
     if (appliedState !== "saved" && appliedState !== "already") return;
     if ((e.target as HTMLElement).isContentEditable) setEditedAfterSave(true);
@@ -2338,7 +2350,7 @@ export function useTailor() {
     // The run's header line (lib/headline) stands in for the extracted tagline.
     const headline = typeof result?.headline === "string" && result.headline.trim() ? result.headline.trim() : "";
     const withHeadline = <T extends Profile | null>(p: T): T => (p ? {
-      ...p, tagline: headline || p.tagline,
+      ...p, ...result?.previewStudies, tagline: headline || p.tagline,
       location: documentLocation(p.location, result?.workplace || resultJd || "", eligibility?.location.relocateOk),
     } : p);
     // Each project's GitHub / live links (lib/projectLinks): what the user
@@ -2378,6 +2390,34 @@ export function useTailor() {
       })),
     });
   }, [profile, result, resultJd, preferences, eligibility, masterCvText, projectsPool]);
+
+  // Compare the document about to be downloaded, including restored edits.
+  // Never write a preview correction back to the user's saved profile.
+  const [liveDraft, setLiveDraft] = useState<{base: Result; edited: Result} | null>(null);
+  const draft = result && liveDraft?.base === result ? liveDraft.edited : result;
+  function factsFor(value: Result) {
+    return compareDocumentFacts(masterCvText, profile, {
+      ...value, headline: value.headline ?? displayProfile?.tagline,
+      education: value.previewStudies?.education ?? displayProfile?.education,
+      certifications: value.previewStudies?.certifications ?? displayProfile?.certifications,
+    }, value.manualFacts, value.confirmedFacts);
+  }
+  const facts = useMemo(() => draft ? factsFor(draft) : undefined, [draft, masterCvText, profile, displayProfile]);
+  const factsReason = facts?.held ? "Check the details above against your main CV before downloading." : undefined;
+  function rememberPreview(edited: Result) {
+    if (!result) return;
+    setLiveDraft({base: result, edited});
+    if (userId && tailorSessionId) {
+      saveWorkspace(userId+"/preview/"+tailorSessionId,{jobDescription,result:edited,ranProvider,tailorSessionId,resultJd,resultSource,research,researchUrl:companyUrl||null,appliedId});
+    }
+  }
+  function confirmFact(key:string) {
+    if (!draft || !facts?.issues.some(i => i.confirm && i.key === key)) return;
+    rememberPreview({...draft, confirmedFacts:[...(draft.confirmedFacts ?? []),key]});
+  }
+  const letterBlocked = claimsHeld || !!factsReason || staleRun || !!retiredLetterReason || (letterUnchecked && !letterAttested);
+  const letterReason: string | undefined =
+    (claimsHeld ? CLAIMS_CHECK_FAILED : undefined) ?? factsReason ?? (staleRun ? STALE_REASON : undefined) ?? retiredLetterReason ?? (letterUnchecked && !letterAttested ? "The fact check did not run on this letter — read every sentence and tick the box to confirm it is true." : undefined);
 
   // Deterministic quality read (lib/quality) of what is on screen: the page
   // estimate the download layout implies, content repeated across sections,
@@ -2580,6 +2620,7 @@ export function useTailor() {
     editedAfterSave,
     appliedResult,
     claimsHeld,
+    facts, factsReason, confirmFact,
     resultSource,
     runColdOutreachTailor,
     appliedChecking,

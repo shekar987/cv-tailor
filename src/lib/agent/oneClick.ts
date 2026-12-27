@@ -10,21 +10,36 @@ export const boards = {
   "job-boards.greenhouse.io": "greenhouse",
 } as const;
 
+// Same hosts parse.ts already accepts: one DNS label under teamtailor.com,
+// never Teamtailor's own names, never a lookalike, never an employer's own domain.
+const TEAMTAILOR_HOST_RE = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.teamtailor\.com$/;
+const TEAMTAILOR_RESERVED = new Set(["www", "app", "api", "support", "docs", "status"]);
+export function teamtailorHost(hostname: string) {
+  const host = hostname.toLowerCase();
+  return TEAMTAILOR_HOST_RE.test(host) && !TEAMTAILOR_RESERVED.has(host.slice(0, -".teamtailor.com".length));
+}
+
 export function boardOf(raw: string) {
   try {
     const u = new URL(raw);
-    if (u.protocol !== "https:" || u.port || u.username || u.password || !Object.hasOwn(boards, u.hostname))
-      return null;
-    return boards[u.hostname as keyof typeof boards];
+    if (u.protocol !== "https:" || u.port || u.username || u.password) return null;
+    if (Object.hasOwn(boards, u.hostname)) return boards[u.hostname as keyof typeof boards];
+    return teamtailorHost(u.hostname) ? "teamtailor" : null;
   } catch {
     return null;
   }
 }
 
+const TEAMTAILOR_JOB = /^(?:\/[a-z]{2}(?:-[a-z]{2})?)?\/jobs\/(\d{1,12})(?:-[A-Za-z0-9-]*)?(?:\/applications\/new)?\/?$/i;
+
 function advert(raw: string) {
   const board = boardOf(raw);
   if (!board) return null;
   const url = new URL(raw);
+  if (board === "teamtailor") {
+    const id = TEAMTAILOR_JOB.exec(url.pathname)?.[1] ?? null;
+    return { board, employer: url.hostname.toLowerCase(), id };
+  }
   const [first, second, third] = url.pathname.split("/").filter(Boolean);
   if (first === "j") return { board, employer: undefined, id: second ?? null };
   if (first === "embed") return { board, employer: url.searchParams.get("for")?.toLowerCase(), id: url.searchParams.get("token") };
@@ -49,6 +64,8 @@ export function formUrl(raw: string) {
   if (provider === "lever" && /^\/[^/]+\/[^/]+$/.test(path)) url.pathname = path + "/apply";
   if (provider === "ashby" && /^\/[^/]+\/[^/]+$/.test(path)) url.pathname = path + "/application";
   if (provider === "workable" && /^\/[^/]+\/j\/[^/]+$/.test(path)) url.pathname = path + "/apply/";
+  if (provider === "teamtailor" && TEAMTAILOR_JOB.test(path) && !/\/applications\/new$/i.test(path))
+    url.pathname = path + "/applications/new";
   return url.href;
 }
 
@@ -57,7 +74,8 @@ export function readyJobs<T extends Candidate>(jobs: T[]) {
   return jobs.filter((j) => !j.appliedBefore && !j.applicationFlags?.referralPending && j.status === "queued" && j.tailored_cv?.stored && boardOf(j.job_url)).slice(0, 10);
 }
 export function confirmation(url: string, text: string) {
-  if (!boardOf(url)) return null;
+  const board = boardOf(url);
+  if (!board) return null;
   const said = /\b(?:thank(?:s| you) for (?:applying|your application)|(?:your )?application (?:has been |was )?(?:successfully )?(?:received|submitted|sent)|we(?:'ve| have) received your application)\b/i;
   const line = text
     .split(/\n/)
@@ -68,7 +86,8 @@ export function confirmation(url: string, text: string) {
   const path = new URL(url).pathname;
   const proofText =
     line?.slice(Math.max(0, line.search(said) - 100)).slice(0, 500) ||
-    (/\/(?:confirmation|application[-_]submitted|thanks|thank[-_]?you|success)\/?$/i.test(path) ? path : null);
+    // Teamtailor's thanks-page address was not observed, so a path alone is never proof.
+    (board !== "teamtailor" && /\/(?:confirmation|application[-_]submitted|thanks|thank[-_]?you|success)\/?$/i.test(path) ? path : null);
   return proofText ? { proofUrl: url, proofText } : null;
 }
 import type { ApplyStatus } from "../../../extension/src/lib/types.ts";

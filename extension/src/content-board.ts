@@ -36,6 +36,8 @@ async function until(test: () => boolean, ms: number) {
 }
 const text = (node?: Element | null) => (node?.textContent ?? "").replace(/\s+/g, " ").trim();
 const shown = (el?: Element | null) => !!el?.getClientRects().length;
+const teamtailor = () => boardOf(location.href) === "teamtailor" || !!document.getElementById("job-application-form");
+const folded = (el: Element) => teamtailor() && !!el.closest(".hidden, .max-h-0, [hidden], [aria-hidden=true]");
 
 // ── Reading the form ────────────────────────────────────────────────────────
 
@@ -48,7 +50,7 @@ const SUBMIT = /^(?:submit(?: (?:my |your )?application)?|send application|apply
 function caption(label?: Element | null) {
   if (!label) return "";
   const copy = label.cloneNode(true) as Element;
-  copy.querySelectorAll("input,textarea,select,button,svg,style,ul").forEach((node) => node.remove());
+  copy.querySelectorAll(teamtailor() ? "input,textarea,select,button,svg,style,ul,.sr-only,[data-asterisk]" : "input,textarea,select,button,svg,style,ul").forEach((node) => node.remove());
   return text(copy);
 }
 const byIds = (ids: string | null) => (ids ?? "").split(/\s+/).map(id => id && caption(document.getElementById(id))).filter(Boolean).join(" ");
@@ -65,7 +67,9 @@ function controls(root: Element) {
     (el) =>
       !el.matches(":disabled,[type=hidden],[type=button],[type=submit],[type=reset],[type=image],[name$=captcha-response]") &&
       !el.closest("[hidden],[aria-hidden=true],[class*=autofill i]") &&
-      (el.type === "file" || el.closest("[data-field-path]") || shown(el) || [...(el.labels ?? [])].some(shown)),
+      !folded(el) &&
+      (el.type === "file" || el.closest("[data-field-path]") || shown(el) || [...(el.labels ?? [])].some(shown) ||
+        (teamtailor() && (/^candidate_consent_given/.test(el.id) || (el.type === "file" && !!el.closest("#upload_resume_field"))))),
   );
 }
 const submitButton = (root: ParentNode) =>
@@ -79,6 +83,8 @@ const holdsForm = (root: Element) => {
 /** Most boards use a <form>. Ashby does not, so take the smallest block with the questions and its Submit button. */
 function application(): Element | null {
   const size = (form: Element) => controls(form).length + (form.querySelector("input[type=file]") ? 50 : 0);
+  const teamtailorForm = document.querySelector<HTMLFormElement>("#job-application-form");
+  if (teamtailorForm && holdsForm(teamtailorForm)) return teamtailorForm;
   const form = [...document.forms].filter(holdsForm).sort((a, b) => size(b) - size(a))[0];
   if (form) return form;
   for (let node: Element | null | undefined = submitButton(document)?.parentElement; node; node = node.parentElement)
@@ -212,7 +218,11 @@ function fieldsOf(root: Element): Field[] {
     const title = titleIn(box);
     const required = [el, ...group].some(x => (x.required || x.getAttribute("aria-required") === "true")) ||
       /[*✱]|\(required\)/i.test(raw) || !!box?.matches(".required,[aria-required=true]") ||
-      [title, el.labels?.[0]].some(l => /(?:^|[\s_-])required(?:$|[\s_-])/i.test(l?.getAttribute("class") ?? ""));
+      [title, el.labels?.[0]].some(l => /(?:^|[\s_-])required(?:$|[\s_-])/i.test(l?.getAttribute("class") ?? "")) ||
+      (teamtailor() && (!!el.closest("[data-question-mandatory=true]") ||
+        !!(el.labels?.[0] ?? title)?.querySelector("[data-asterisk]") ||
+        /\brequired\b/i.test((el.labels?.[0] ?? title)?.textContent ?? "") ||
+        !!el.closest("[data-careersite--form-target=qualifyingAnswers]")));
     const base = { label, required, el };
     if (buttons.length === 2) {
       const on = (b: Element) => b.getAttribute("aria-pressed") === "true" || b.getAttribute("aria-checked") === "true" ||
@@ -259,11 +269,59 @@ function fieldsOf(root: Element): Field[] {
           return picks.every(option => option!.selected);
         } });
     } else if (el.getAttribute("role") === "combobox") {
-      fields.push({ ...base, ...combobox(el as HTMLInputElement, label) });
+      // Teamtailor's address box only counts after a suggestion is picked. We cannot
+      // do that reliably, so it is left for the user.
+      if (teamtailor() && (el.id === "candidate_location" || el.name === "candidate[location][query]"))
+        fields.push({ ...base, kind: "text", read: () => (el as HTMLInputElement).value.trim() });
+      else fields.push({ ...base, ...combobox(el as HTMLInputElement, label) });
     } else if (el.type === "file") {
       fields.push({ ...base, kind: "file", read: () => (el as HTMLInputElement).files?.[0]?.name ?? "" });
     } else {
       fields.push({ ...base, kind: el instanceof HTMLTextAreaElement ? "long" : "text", read: () => el.value.trim() });
+    }
+  }
+  if (teamtailor()) {
+    for (const box of root.querySelectorAll<HTMLElement>("[data-controller='forms--inputs--upload'],[data-controller=\"forms--inputs--upload\"]")) {
+      if (box.querySelector("input[type=file]")) continue;
+      const label = caption(box.querySelector("label")) || "Upload CV";
+      const required = /upload cv|resume|cv/i.test(label) || box.id === "upload_resume_field";
+      const input = document.createElement("input");
+      input.type = "file";
+      fields.push({
+        label: label.replace(/\s*[*✱]\s*/g, " ").replace(/\s*Required\s*$/i, "").trim() || "Upload CV",
+        kind: "file",
+        required,
+        el: input,
+        read: () => "",
+      });
+    }
+    for (const wrap of root.querySelectorAll<HTMLElement>("[data-forms--inputs--choice-multiple-value='true']")) {
+      if (folded(wrap)) continue;
+      const box = wrap.closest(".question,fieldset") ?? wrap;
+      const label = caption(box.querySelector("legend,label")) || "Choose";
+      const items = [...wrap.querySelectorAll<HTMLElement>("[role=menuitemcheckbox]")];
+      const boxes = [...(box.querySelectorAll<HTMLInputElement>("input[type=checkbox]"))];
+      const names = items.map((item) => text(item.querySelector("[data-label-value]") ?? item));
+      fields.push({
+        label: label.replace(/\s*[*✱]\s*/g, " ").replace(/\s*Required\s*$/i, "").trim(),
+        kind: "many",
+        required: true,
+        el: boxes[0] ?? (wrap.querySelector("button") as unknown as HTMLInputElement),
+        read: () => names.filter((_, i) => items[i].getAttribute("aria-checked") === "true" || boxes[i]?.checked).join("\n"),
+        options: () => names,
+        pick: async (value) => {
+          const picks = value.split("\n").map((part) => choice(names, part, label));
+          if (picks.includes(-1)) return false;
+          wrap.querySelector<HTMLElement>("[data-common--dropdown-target=button]")?.click();
+          await wait(80);
+          for (const i of picks) {
+            items[i]?.click();
+            if (boxes[i] && !boxes[i].checked) boxes[i].click();
+          }
+          await wait(80);
+          return picks.every((i) => items[i]?.getAttribute("aria-checked") === "true" || boxes[i]?.checked);
+        },
+      });
     }
   }
   return fields;
@@ -279,8 +337,12 @@ function documentKind(field: Field) {
 }
 function valueFor(field: Field, job: JobApplyRequest): { value: string; check?: boolean } | null {
   const { label, kind, el } = field;
+  // Address only counts after a suggestion is picked. A typed answer, even the user's, is not that pick.
+  if (teamtailor() && (el.id === "candidate_location" || el.name === "candidate[location][query]")) return null;
   const own = job.decisions?.find(d => normal(d.question) === normal(label));
   if (own) return { value: own.value, ...(diversity(label) ? {} : { check: true }) };
+  // Qualifying questions can lock the rest of a Teamtailor form. Only the user answers them.
+  if (el.closest("[data-careersite--form-target=qualifyingAnswers]")) return null;
   const given = answer(label, job.answers, job.facts, job.uk, !!field.options);
   if (given) return given;
   const { profile } = job;
@@ -322,6 +384,25 @@ async function upload(field: Field, job: JobApplyRequest, letter: boolean) {
 }
 
 const attached = (name: string) => document.body.innerText.includes(name);
+/** Teamtailor's Dropzone input sits in the CV trigger and uses the label's for= id. */
+function teamtailorCvInput() {
+  const area = document.getElementById("upload_resume_field");
+  const ready = () => area?.querySelector<HTMLInputElement>("[data-forms--inputs--upload-target=trigger] input[type=file], input#candidate_resume_remote_url[type=file]") ?? null;
+  return until(() => !!ready(), 4000).then(() => {
+    const input = ready();
+    return input && input.id !== "candidate_file_remote_url" ? input : null;
+  });
+}
+function cvAttached(name: string) {
+  if (!teamtailor()) return attached(name);
+  const area = document.getElementById("upload_resume_field");
+  const input = area?.querySelector<HTMLInputElement>("input[type=file]");
+  const remote = document.querySelector<HTMLInputElement>("input[name='candidate[resume_remote_url]']");
+  const preview = area?.querySelector("[data-forms--inputs--upload-target=previewsContainer]")?.textContent ?? "";
+  return input?.id !== "candidate_file_remote_url" && (
+    input?.files?.[0]?.name === name || preview.includes(name) || (!!remote?.value && attached(name))
+  );
+}
 
 async function read(root: Element, job: JobApplyRequest, checks: Set<string>, drafts: boolean): Promise<FormReview> {
   const rows: FormField[] = [];
@@ -332,11 +413,11 @@ async function read(root: Element, job: JobApplyRequest, checks: Set<string>, dr
     if (kind === "file") {
       const type = documentKind(field);
       const name = type === "letter" ? job.letterName : type === "cv" ? job.cvName : undefined;
-      if (!value && name && attached(name)) value = name;
+      if (!value && name && (type === "cv" ? cvAttached(name) : attached(name))) value = name;
       // Never send without this job's CV, even where the form allows it.
       if (type === "cv") {
         required = true;
-        if (value !== name || uploadFailed(boxOf(el))) value = "";
+        if (value !== name || uploadFailed(boxOf(el)) || (teamtailor() && !cvAttached(name ?? ""))) value = "";
       }
     }
     // Equality answers go to the employer only. We never copy them back.
@@ -346,9 +427,23 @@ async function read(root: Element, job: JobApplyRequest, checks: Set<string>, dr
       options: ask ? await field.options!() : undefined });
   }
   // Some forms swap the upload for the file's name once it is attached.
-  if (attached(job.cvName) && !rows.some(row => row.value === job.cvName))
+  if ((teamtailor() ? cvAttached(job.cvName) : attached(job.cvName)) && !rows.some(row => row.value === job.cvName))
     rows.unshift({ label: "CV", kind: "file", required: true, value: job.cvName });
+  if (teamtailor() && !cvAttached(job.cvName)) {
+    const cv = rows.find((row) => row.kind === "file" && /upload cv|cv|resume/i.test(row.label));
+    if (cv) { cv.required = true; cv.value = ""; }
+    else rows.unshift({ label: "Upload CV", kind: "file", required: true, value: "" });
+  }
   const review = reviewFields(rows);
+  // A typed Jobhuntz answer cannot pick a Teamtailor address suggestion, so this
+  // is a block, not a question that would come back after the user answers it.
+  if (teamtailor()) {
+    const address = review.asks.findIndex((ask) => /^address$/i.test(ask.label));
+    if (address >= 0) {
+      review.asks.splice(address, 1);
+      review.blocks.push("Pick your address in the form’s own tab.");
+    }
+  }
   const block = wall();
   if (block) review.blocks.unshift(block);
   if (drafts && review.asks.some(a => a.long) && (await checkAvailability()) === "available") {
@@ -382,6 +477,10 @@ async function fill(job: JobApplyRequest): Promise<{ review?: FormReview; proble
   const block = wall();
   if (block) return { problem: block };
   const checks = new Set<string>();
+  if (teamtailor() && job.cvName && job.files?.cv && !cvAttached(job.cvName)) {
+    const live = await teamtailorCvInput();
+    if (live) await upload({ label: "Upload CV", kind: "file", required: true, el: live, read: () => live.files?.[0]?.name ?? "" }, job, false);
+  }
   // Two passes: an answer can make the form show another question.
   for (let pass = 0; pass < 2; pass++) {
     for (const field of fieldsOf(root)) {
@@ -391,7 +490,14 @@ async function fill(job: JobApplyRequest): Promise<{ review?: FormReview; proble
         const type = documentKind(field);
         const name = type === "letter" ? job.letterName : type === "cv" ? job.cvName : undefined;
         // A different CV left by the form's own autofill is replaced.
-        if (type && name && field.read() !== name && !attached(name) && (type === "cv" || !field.read())) await upload(field, job, type === "letter");
+        if (type && name && field.read() !== name && !cvAttached(name) && (type === "cv" || !field.read())) {
+          if (teamtailor() && type === "cv") {
+            const live = await teamtailorCvInput();
+            if (live) await upload({ ...field, el: live }, job, false);
+          } else if (!(teamtailor() && field.el.type === "file" && !field.el.isConnected)) {
+            await upload(field, job, type === "letter");
+          }
+        }
         continue;
       }
       const given = valueFor(field, job);
