@@ -8,9 +8,13 @@ import type { JobApplyRequest } from "./lib/types.ts";
 
 // Chrome runs this file again each time we return to the tab, so what must
 // survive lives on the page's extension world, not in this file.
-type Kept = { filling: number; reviewed: string | null };
+type Kept = { filling: number; reviewed: string | null; wrote: Map<string, Set<string>> };
 const context = globalThis as typeof globalThis & { jhInstalled?: boolean; jhKept?: Kept };
-const kept = (context.jhKept ??= { filling: 0, reviewed: null });
+const kept = (context.jhKept ??= { filling: 0, reviewed: null, wrote: new Map() });
+/** What this extension put in each field, as the form shows it. Anything else came from somewhere else. */
+function wrote(label: string, value: string) {
+  if (value) kept.wrote.set(label, (kept.wrote.get(label) ?? new Set()).add(value));
+}
 
 type Control = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 type Field = {
@@ -420,10 +424,11 @@ async function read(root: Element, job: JobApplyRequest, checks: Set<string>, dr
         if (value !== name || uploadFailed(boxOf(el)) || (teamtailor() && !cvAttached(name ?? ""))) value = "";
       }
     }
+    const found = !!value && kind !== "file" && !kept.wrote.get(label)?.has(value);
     // Equality answers go to the employer only. We never copy them back.
     if (value && diversity(label)) value = "Answered";
     const ask = !value && required && field.options;
-    rows.push({ label, kind, required, value, check: checks.has(label), invalid: !!value && !el.validity.valid,
+    rows.push({ label, kind, required, value, check: checks.has(label), found, invalid: !!value && !el.validity.valid,
       options: ask ? await field.options!() : undefined });
   }
   // Some forms swap the upload for the file's name once it is attached.
@@ -470,6 +475,7 @@ function fingerprint(root: Element, consents: { label: string }[]) {
   ]);
 }
 
+const squeezed = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "").replace(/^(?:0044|44|0)(?=7\d{9}$)/, "");
 async function fill(job: JobApplyRequest): Promise<{ review?: FormReview; problem?: string; changed?: boolean; reloaded?: boolean }> {
   await until(() => !!application() && !!submitButton(document), 10000);
   let root = application();
@@ -481,6 +487,9 @@ async function fill(job: JobApplyRequest): Promise<{ review?: FormReview; proble
     const live = await teamtailorCvInput();
     if (live) await upload({ label: "Upload CV", kind: "file", required: true, el: live, read: () => live.files?.[0]?.name ?? "" }, job, false);
   }
+  // The first time here, the user's own details replace what the form guessed from the CV or
+  // the browser. Later the tab may hold their corrections, so nothing is replaced again.
+  const first = !job.send && !job.resume && !kept.wrote.size;
   // Two passes: an answer can make the form show another question.
   for (let pass = 0; pass < 2; pass++) {
     for (const field of fieldsOf(root)) {
@@ -508,10 +517,13 @@ async function fill(job: JobApplyRequest): Promise<{ review?: FormReview; proble
         // The user's own answer for this job replaces what the form guessed. On
         // Send nothing is replaced: they may have corrected it in the tab.
         const own = !job.send && job.decisions?.some(d => normal(d.question) === normal(label));
-        if (!own || normal(now) === normal(given.value) || ["many", "tick"].includes(kind)) continue;
+        if (normal(now) === normal(given.value)) { wrote(label, now); continue; }
+        const guessed = first && !kept.wrote.get(label)?.has(now);
+        if (!(own || guessed) || ["many", "tick"].includes(kind)) continue;
       }
       if (field.pick) {
-        if (!(await field.pick(given.value))) checks.delete(label);
+        if (await field.pick(given.value)) wrote(label, field.read());
+        else checks.delete(label);
       } else {
         let value = given.value;
         if (el.type === "number") {
@@ -522,6 +534,10 @@ async function fill(job: JobApplyRequest): Promise<{ review?: FormReview; proble
         focus(el);
         setValue(el, value);
         leave(el);
+        await wait(0);
+        // A form may tidy what we typed ("+44 7700 900123"). Only the same answer counts as ours.
+        const shows = field.read();
+        if (squeezed(shows) === squeezed(value)) wrote(label, shows);
       }
     }
     await wait(350);

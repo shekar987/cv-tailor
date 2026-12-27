@@ -14,7 +14,11 @@ import { runFitGate } from "@/lib/fitGate";
 import { boardOf, UNSUPPORTED_SITE } from "@/lib/agent/oneClick";
 import { holdKind } from "@/lib/agent/perJobCv";
 import { slotsLeft, validateBoard } from "@/lib/agent/jobsBoard";
-import { confirmHeldJob, releaseExpiredCvWaits, tailorNewJobs, type QueueJob } from "@/lib/agent/queueTailor";
+import { confirmHeldJob, releaseExpiredCvWaits, remakeCv, tailorNewJobs, type QueueJob } from "@/lib/agent/queueTailor";
+import { applyRules, livePress, oneClickStops, tookText } from "@/lib/agent/oneClickSend";
+import { normalizeEligibility } from "@/lib/knockouts";
+import { normalizeProfile } from "@/lib/profile";
+import type { ApplyStatus } from "../../../../../extension/src/lib/types";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -30,6 +34,14 @@ import { claimRetry, needsCheck, readControls, updateControls } from "@/lib/agen
 async function dailyFeed({ supabase, userId }: SignedIn, countAll = false): Promise<Feed> {
   const remaining = await slotsLeft(supabase, userId);
   return remaining ? readFeed(supabase, userId, remaining, undefined, countAll) : {apply: [], skipped: []};
+}
+
+/** The job stopped, so its press is used up: "Apply" on another job must not send this one too. */
+async function clearPress(db: SignedIn["supabase"], userId: string, jobId: string) {
+  const { data } = await db.from("apply_events").select("step,ts").eq("user_id", userId).eq("job_id", jobId)
+    .in("step", ["one_click", "one_click_off"]).order("ts", { ascending: false }).limit(5).throwOnError();
+  if (livePress(data))
+    await db.from("apply_events").insert({ user_id: userId, job_id: jobId, step: "one_click_off", message: "Apply needs a new press" }).throwOnError();
 }
 
 type QueueMode = "dry_run" | "submit";
@@ -194,6 +206,10 @@ export async function POST(req: NextRequest) {
         }
         // A tick on Jobs already confirms a stretch. Honesty checks still run.
         if (Array.isArray(inserted) && inserted.length > 0) {
+          // One press, on a page that said so. Recorded now, so opening /agent by itself never sends anything.
+          if (body.oneClick === true && (await readControls(supabase, userId)).oneClick)
+            await supabase.from("apply_events").insert((inserted as QueueJob[]).map(job => ({
+              user_id: userId, job_id: job.id, step: "one_click", message: "You pressed Apply" }))).throwOnError();
           await tailorNewJobs(supabase, userId, inserted as QueueJob[], batch ?? undefined, board);
         }
       }
@@ -227,6 +243,19 @@ export async function GET(request: NextRequest) {
       const preview = ({ url, title, company, location, posted_at, verdict, reason }: Feed["apply"][number]) =>
         ({ url, title, company, location, posted_at, verdict, reason });
       return NextResponse.json({ feed: apply.map(preview), total, skipped: skipped.map(preview), closest, message },
+        { headers: { "Cache-Control": "private, no-store" } });
+    }
+    if (request.nextUrl.searchParams.has("rules")) {
+      const [profile, settings, saved] = await Promise.all([
+        supabase.from("cv_profiles").select("data").eq("user_id", userId).maybeSingle().throwOnError(),
+        supabase.from("user_settings").select("eligibility").eq("user_id", userId).maybeSingle().throwOnError(),
+        supabase.from("apply_events").select("data").eq("user_id", userId).eq("step", "approved_answer")
+          .order("ts", { ascending: false }).limit(500).throwOnError(),
+      ]);
+      const answers = new Map<string, string>();
+      for (const { data } of saved.data) if (typeof data?.key === "string" && !answers.has(data.key)) answers.set(data.key, String(data.value ?? ""));
+      return NextResponse.json({ ...applyRules(normalizeProfile(profile.data?.data), normalizeEligibility(settings.data?.eligibility)),
+        saved: [...answers].filter(([, value]) => value.trim()).map(([key, value]) => ({ key, value })) },
         { headers: { "Cache-Control": "private, no-store" } });
     }
     const timeline = request.nextUrl.searchParams.get("timeline");
@@ -271,6 +300,8 @@ export async function GET(request: NextRequest) {
       .order("ts", { ascending: false })
       .limit(1000);
     const results = new Map<string,unknown>();
+    const pressed = new Map<string, string>();
+    const reported = new Map<string, string>();
     const lastEvent = new Map<string, unknown>();
     const observer = new Map<string, unknown>();
     const fitGate = new Map<string, unknown>();
@@ -278,7 +309,9 @@ export async function GET(request: NextRequest) {
     const tailoredCv = new Map<string, unknown>();
     for (const e of events ?? []) {
       const jid = e.job_id as string;
-      if(e.step==="extension" && !results.has(jid)) results.set(jid,e.data);
+      if(e.step==="extension" && !results.has(jid)) { results.set(jid,e.data); reported.set(jid, e.ts); }
+      // Newest first. A cleared press stays cleared until the user presses again.
+      if ((e.step === "one_click" || e.step === "one_click_off") && !pressed.has(jid)) pressed.set(jid, e.step === "one_click" ? e.ts : "");
       if (!lastEvent.has(jid)) {
         // The "last event" column shouldn't carry the big observer payload.
         lastEvent.set(jid, { ts: e.ts, level: e.level, step: e.step, message: e.message });
@@ -295,12 +328,13 @@ export async function GET(request: NextRequest) {
         });
       }
       if (e.step === "tailored_cv" && !tailoredCv.has(jid) && e.data) {
-        const data = e.data as { cvFileName?: unknown; letterFileName?: unknown; source?: unknown; cvPath?: unknown; letterPath?: unknown };
+        const data = e.data as { cvFileName?: unknown; letterFileName?: unknown; source?: unknown; cvPath?: unknown; letterPath?: unknown; whole?: unknown };
         tailoredCv.set(jid, {
           cvFileName: typeof data.cvFileName === "string" ? data.cvFileName : null,
           letterFileName: typeof data.letterFileName === "string" ? data.letterFileName : null,
-          source: data.source === "pipeline" || data.source === "smart" ? data.source : null,
-          stored: typeof data.cvPath === "string" && data.cvPath.length > 0,
+          source: data.source === "pipeline" || data.source === "smart" || data.source === "own" ? data.source : null,
+          stored: typeof data.cvPath === "string" && data.cvPath.length > 0 && data.whole === true,
+          old: typeof data.cvPath === "string" && data.cvPath.length > 0 && data.whole !== true,
         });
       }
     }
@@ -341,12 +375,17 @@ export async function GET(request: NextRequest) {
           warnings.set(job.id, prior);
       }
     }
+    const policy = await readControls(supabase, userId);
     const withEvents = (jobs ?? []).map((j) => ({
       applicationFlags: flagsForJob(j, flagged),
       ...j,
       appliedBefore: warnings.get(j.id),
       extension: j.status === "queued" ? null : results.get(j.id) ?? null,
       last_event: lastEvent.get(j.id as string) ?? null,
+      one_click_at: pressed.get(j.id as string) || null,
+      one_click_stop: policy.oneClick && j.status === "dry_run_done"
+        ? oneClickStops((results.get(j.id as string) as ApplyStatus | undefined)?.review, policy)[0] ?? null : null,
+      took: j.status === "submitted" ? tookText(pressed.get(j.id as string), reported.get(j.id as string)) : null,
       observer: observer.get(j.id as string) ?? null,
       fit_gate: fitGate.get(j.id as string) ?? null,
       cv_hold: j.status === "needs_review" ? cvHold.get(j.id as string) ?? null : null,
@@ -368,7 +407,7 @@ export async function GET(request: NextRequest) {
       return !!data?.length;
     }
     const [hasCv, controls, outcomes, history] = await Promise.all([
-      savedCv().catch(() => null), readControls(supabase, userId), readOutcomes(supabase, userId).catch(() => null), hasHistory(),
+      savedCv().catch(() => null), policy, readOutcomes(supabase, userId).catch(() => null), hasHistory(),
     ]);
     return NextResponse.json({ jobs: withEvents, hasCv, returning: history || controls.hasCheckedJob, controls, outcomes, flaggedApplications }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (err) {
@@ -394,7 +433,30 @@ export async function PATCH(req: NextRequest) {
       await patchPreferences(supabase, userId, preferences);
       return NextResponse.json({ ok: true });
     }
+    if (action === "forget_answer") {
+      // The newest saved answer wins, so an empty one means "ask me again".
+      const key = typeof body.key === "string" ? body.key.slice(0, 500) : "";
+      const { data: any } = await supabase.from("apply_events").select("job_id").eq("user_id", userId).eq("step", "approved_answer")
+        .eq("data->>key", key).order("ts", { ascending: false }).limit(1).maybeSingle().throwOnError();
+      if (!any) return NextResponse.json({ error: "That answer is not saved." }, { status: 404 });
+      await supabase.from("apply_events").insert({ user_id: userId, job_id: any.job_id, step: "approved_answer",
+        message: "Answer removed. We will ask again.", data: { key, value: "" } }).throwOnError();
+      return NextResponse.json({ ok: true });
+    }
     if (!id) return NextResponse.json({ error: "Missing job id" }, { status: 400 });
+    if (action === "remake") {
+      const { data: job } = await supabase.from("apply_jobs").select("id, job_url, ats, status, company, role, confirmation_url")
+        .eq("user_id", userId).eq("id", id).in("status", ["needs_review", "queued", "needs_human", "dry_run_done"]).maybeSingle().throwOnError();
+      const { data: last } = await supabase.from("apply_events").select("step,data").eq("user_id", userId).eq("job_id", id)
+        .in("step", ["extension", "submit_unconfirmed", "captcha_after_submit"]).order("ts", { ascending: false }).limit(1).maybeSingle().throwOnError();
+      if (!job || job.confirmation_url || (job.status === "needs_human" && needsCheck(last?.step, last?.data?.status)))
+        return NextResponse.json({ error: "This job cannot get a new CV now." }, { status: 409 });
+      const burst = await checkBurstLimit(userId, "agent-remake", { limit: 10, windowSeconds: 600 });
+      if (!burst.ok) return NextResponse.json({ error: "Too many new CVs in a row. Try again in a few minutes." }, { status: 429 });
+      await clearPress(supabase, userId, id);
+      await remakeCv(supabase, userId, job as QueueJob);
+      return NextResponse.json({ ok: true });
+    }
     if (action === "apply_anyway") {
       const {data: job} = await supabase.from("apply_jobs").select("id,company,application_id")
         .eq("user_id", userId).eq("id", id).in("status", ["queued","needs_review","needs_human","dry_run_done"])
@@ -406,6 +468,7 @@ export async function PATCH(req: NextRequest) {
         message:"You chose to apply again", data:{applicationId:prior.applicationId}}).throwOnError();
       return NextResponse.json({ok:true});
     }
+    if (["cancel", "retry", "confirm"].includes(action)) await clearPress(supabase, userId, id);
     let retryStatus: string | undefined;
     let stale: { claimed_at: string | null; heartbeat_at: string | null } | undefined;
     let patch: Record<string, unknown>;
@@ -439,21 +502,24 @@ export async function PATCH(req: NextRequest) {
         await supabase.from("apply_events").insert({ user_id: userId, job_id: id,
           step: "retry_checked", message: "Email checked before retry" }).throwOnError();
       }
+      const { data: ev } = await supabase
+        .from("apply_events")
+        .select("step, data")
+        .eq("job_id", id)
+        .eq("user_id", userId)
+        .in("step", ["honesty_hold", "cv_wait", "cv_accepted", "tailored_cv", "fit_gate"])
+        .order("ts", { ascending: false })
+        .limit(40);
+      const kind = holdKind(ev ?? []);
       if (held.status === "needs_review") {
-        const { data: ev } = await supabase
-          .from("apply_events")
-          .select("step, data")
-          .eq("job_id", id)
-          .eq("user_id", userId)
-          .order("ts", { ascending: false })
-          .limit(40);
-        const kind = holdKind(ev ?? []);
         // AA-3 already holds every new stretch. A retry must not silently override this hold.
         if (kind === "stretch" && (await readOutcomes(supabase, userId)).holdStretch)
           return NextResponse.json({ error: "Review this stretch job and confirm it explicitly." }, { status: 409 });
         if (kind === "waiting" || kind === "stretch" || kind === "needs_check") {
           try {
-            await confirmHeldJob(supabase, userId, held as QueueJob);
+            // Trying again never accepts a CV that is waiting for a check. It writes a new one.
+            if (kind === "needs_check") await remakeCv(supabase, userId, held as QueueJob);
+            else await confirmHeldJob(supabase, userId, held as QueueJob);
           } catch (err) {
             console.error("agent jobs retry error:", err instanceof Error ? err.message : "unknown");
             return NextResponse.json({ error: "Failed to update job" }, { status: 500 });
@@ -463,7 +529,8 @@ export async function PATCH(req: NextRequest) {
         }
       }
       // Back to the queue; keep the attempt count, clear the last run's marks.
-      patch = { status: "queued", last_error: null, claimed_by: null, claimed_at: null, heartbeat_at: null };
+      // A job cancelled while its CV waited for a check goes back to that check, not past it.
+      patch = { status: kind === "needs_check" || kind === "stretch" || kind === "waiting" ? "needs_review" : "queued", last_error: null, claimed_by: null, claimed_at: null, heartbeat_at: null };
     } else if (action === "set_mode") {
       const mode: QueueMode = body.mode === "submit" ? "submit" : "dry_run";
       patch = { mode };
@@ -483,7 +550,9 @@ export async function PATCH(req: NextRequest) {
         return NextResponse.json({ error: "That job is not waiting for you." }, { status: 409 });
       }
       try {
-        await confirmHeldJob(supabase, userId, held as QueueJob);
+        const right = Array.isArray(body.right) ? body.right.filter((line): line is string => typeof line === "string") : [];
+        const missing = await confirmHeldJob(supabase, userId, held as QueueJob, right);
+        if (missing) return NextResponse.json({ error: missing }, { status: 409 });
       } catch (err) {
         console.error("agent jobs confirm error:", err instanceof Error ? err.message : "unknown");
         return NextResponse.json({ error: "Failed to update job" }, { status: 500 });

@@ -108,3 +108,18 @@ test("true lines are not held: the job's own name, a line that is word for word 
   assert.ok(review(head + "Cut query time by 45% with better indexes.").some((line) => /45/.test(line)));
   assert.ok(review(head + "Led the FastAPI platform team.").some((line) => /FastAPI/.test(line)), "a new claim is still held");
 });
+
+test("a bullet under the wrong project is never crowded out by lines to tick", async () => {
+  const { reviewJobCv, mustFix } = await import("../src/lib/agent/perJobCv.ts");
+  const strays = Array.from({ length: 60 }, (_, i) => `Shipped ${i + 101} features for Zentrova${i} Systems.`);
+  const wrong = "Stopped double bookings with Firestore transactions when two drivers accept a trip.";
+  const lines = (extra: string[]) => reviewJobCv({ masterCv: master, jdText: "Python", role: "Backend Engineer", company: "Elm", claims: null,
+    sections: { summary: "", skills: "", experience: "", projects: { "0": [...extra, wrong] }, coverLetter: "" },
+    document: { profile: { name: "Ava Stone", email: "ava@example.test", education: [], certifications: [], projects: names.map((name) => ({ name, tech: "", originalBullets: [] })) } } as never }).flaggedLines;
+  for (const extra of [[], strays]) {
+    const found = lines(extra);
+    assert.ok(found.some((line) => mustFix(line) && /Under Harbour, but it is about Ferry/.test(line)), JSON.stringify(found.slice(0, 3)));
+    assert.ok(mustFix(found[0]), "lines to fix come first");
+  }
+  assert.ok(lines(strays).some((line) => /Too many lines/.test(line)), "a list that was cut short can never be ticked through");
+});

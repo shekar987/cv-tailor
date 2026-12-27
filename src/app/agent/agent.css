@@ -60,13 +60,29 @@
 .ad-bar select { min-height: 44px; padding: 4px 8px; border: 1px solid var(--jh-line); border-radius: 4px; background: var(--jh-paper-2); color: var(--jh-ink); font: inherit; }
 .ad-steps { margin: 16px 0 0; padding-left: 22px; line-height: 1.6; }
 .ad-steps li + li { margin-top: 8px; }
-.ad-setup { position: fixed; inset: 0; z-index: 20; background: color-mix(in srgb, var(--jh-ink) 40%, transparent); }
+.ad-setup { position: fixed; inset: 0; z-index: 60; background: color-mix(in srgb, var(--jh-ink) 40%, transparent); }
 .ad-setup-panel { position: absolute; inset: 0 0 0 auto; width: min(420px, 100%); overflow: auto; padding: 24px 16px 48px; background: var(--jh-paper); color: var(--jh-ink); }
 .ad-setup-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .ad-setup h3 { margin: 24px 0 0; font-size: 18px; }
 .ad-job { padding: 14px 0; border-top: 1px solid var(--jh-line); overflow-wrap: anywhere; }
 .ad-job a { color: var(--jh-ink); font-weight: 700; }
 .ad-more { margin-top: 24px; }
+.ad-oneclick { margin: 16px 0 0; padding: 10px 14px; max-width: 44rem; border-left: 4px solid var(--jh-stamp); background: var(--jh-paper-2); font-size: 15px; line-height: 1.5; }
+.ad-oneclick .ad-quiet { display: inline; min-height: 0; padding: 6px 0; }
+.ad-quiet:disabled { color: var(--jh-skip); text-decoration: none; cursor: not-allowed; }
+.ad-job .ad-main { min-height: 48px; margin: 12px 20px 0 0; padding: 10px 22px; font-size: 16px; }
+.ad-job .ad-setup-btn { margin-top: 12px; }
+.ad-rule { display: flex; gap: 12px; align-items: flex-start; min-height: 44px; padding: 8px 0; line-height: 1.45; cursor: pointer; }
+.ad-rule input { flex: none; width: 22px; height: 22px; margin: 0; accent-color: var(--jh-ink); }
+.ad-rule span { min-width: 0; overflow-wrap: anywhere; }
+.ad-rules { max-height: none; }
+.ad-rules a, .ad-rules .ad-quiet { min-height: 24px; margin-left: 6px; color: var(--jh-ink-muted); font-size: 14px; font-weight: 600; }
+.ad-lines { margin: 8px 0 0; padding: 0; list-style: none; font-size: 15px; }
+.ad-lines li { padding: 4px 0; border-top: 1px solid var(--jh-line); overflow-wrap: anywhere; }
+.ad-job .ad-links a.ad-quiet { color: var(--jh-ink-muted); font-weight: 600; }
+.ad-file { position: relative; }
+.ad-file input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.ad-file:focus-within { outline: 2px solid var(--jh-ink); outline-offset: 2px; }
 @media (max-width: 640px) {
   .ad-phone { display: block; }
   .ad-connect { display: none; }

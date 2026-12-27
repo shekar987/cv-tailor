@@ -11,6 +11,8 @@ export type DeskJob = {
   role: string | null;
   job_url: string;
   extension?: ApplyStatus | null;
+  /** Why "Apply in one click" left this filled form for the user. */
+  one_click_stop?: string | null;
 };
 export type Question = Ask & { id: string; jobs: { id: string; label: string; company: string; options?: string[] }[] };
 

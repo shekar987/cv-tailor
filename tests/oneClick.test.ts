@@ -290,7 +290,7 @@ test("a review asks only for required gaps and lists what Send will accept", asy
     consents: [{ label: "I accept the privacy policy", value: "Yes" }],
     filled: [{ label: "Email", value: "alex@example.test" }, { label: "Visa status", value: "Graduate", check: true }],
     blank: ["Twitter", "Marketing emails"],
-    blocks: ["Add this file in the form’s tab: Transcript", "A required field has no name. Fill it in the form’s tab."],
+    blocks: ["Add this file in the form’s tab: Transcript", "A required field has no name. Fill it in the form’s tab."], sources: true,
   });
 });
 
@@ -409,7 +409,7 @@ test("answers and Send are checked on the server against the signed-in user's la
   const row = { id: "job", company:"Oak", application_id:"1000", job_url: url, status: "needs_human", attempts: 0, claimed_by: null as string | null };
   type Event = { step: string; data?: Record<string, unknown> };
   const events: Event[] = [
-    { step: "tailored_cv", data: { cvPath: "viewer/job/cv.pdf", cvFileName: "cv.pdf" } },
+    { step: "tailored_cv", data: { cvPath: "viewer/job/cv.pdf", cvFileName: "cv.pdf", whole: true } },
     { step: "extension", data: { status: "needs_you", review: { asks: [{ label: "Can you drive?", options: ["Yes", "No"] }, { label: "Why us?", long: true }], blocks: [] } } },
   ];
   const db = { storage: { from: () => ({ download: async () => ({ data: null }) }) }, from(table: string) {

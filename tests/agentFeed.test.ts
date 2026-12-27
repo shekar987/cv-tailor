@@ -643,7 +643,7 @@ test("board POST uses the signed-in user's cap, accepts the selected stretch and
   });
   mockLib("apiRateLimit",{checkBurstLimit:async()=>({ok:true})});
   mockLib("agent/queueTailor",{
-    confirmHeldJob(){},releaseExpiredCvWaits(){},
+    confirmHeldJob(){},releaseExpiredCvWaits(){},remakeCv(){},
     tailorNewJobs:async (_db:unknown,user:string,jobs:{user_id:string;mode:string}[],feed:{url:string}[],accepted:boolean)=>{
       called++;
       assert.equal(user,"me");

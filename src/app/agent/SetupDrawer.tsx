@@ -29,6 +29,7 @@ export function SetupDrawer({
           <h2 id="ad-setup-title">Setup</h2>
           <button ref={closeRef} type="button" className="ad-quiet" onClick={onClose}>Close</button>
         </div>
+        {children}
         <section>
           <h3>Practice only</h3>
           <p className="ad-note">
@@ -37,7 +38,6 @@ export function SetupDrawer({
               : "Practice only is switched in the Jobhuntz extension. When it is on, forms are filled and nothing is sent."}
           </p>
         </section>
-        {children}
       </div>
     </div>
   );

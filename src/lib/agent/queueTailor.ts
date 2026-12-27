@@ -19,7 +19,7 @@ import { readJobFromAnyUrl, type PageFetcher } from "@/lib/importJob/readJob";
 import type { JobFetcher } from "@/lib/importJob/fetchJob";
 import { recentApplications } from "./recentApplications.ts";
 import type { Posting } from "./feed";
-import { payFloor, runFitGate } from "@/lib/fitGate";
+import { postingVerdict } from "./postingVerdict.ts";
 import { normalizeEligibility } from "@/lib/knockouts";
 import { CLAUDE_LIFETIME_LIMIT, DAILY_TAILOR_LIMIT } from "@/lib/limits";
 import { loadOwnOpenRouterKey, resolveLlmRoute, sessionIsAdmin, WINDOW_MS } from "@/lib/llmRouting";
@@ -31,6 +31,8 @@ import type { Project } from "@/lib/smartMatch";
 import {
   chooseTailorPath,
   holdKind,
+  mustFix,
+  withoutChecked,
   NEEDS_YOUR_CHECK,
   preparePerJobCv,
   WAITING_FOR_FREE_CVS,
@@ -38,6 +40,8 @@ import {
   type TailorBudget,
 } from "./perJobCv.ts";
 import { jobDocument } from "./jobDocument.ts";
+import { patchPreferences } from "../preferenceWrites.ts";
+import { OLD_CV } from "./oneClickSend.ts";
 
 type Supabase = Parameters<typeof resolveLlmRoute>[0];
 
@@ -85,8 +89,15 @@ type TailorContext = {
   resetAt: string | null;
   existingApps: Array<{ company: string; date_applied: string }>;
   sectionOrder: unknown;
+  rightLines: ReadonlySet<string>;
 };
 
+/** Lines the user has already told us are right. A bare tool or number is asked again: it can mean something else next time. */
+const REMEMBER_FROM = 25, REMEMBER_MOST = 100;
+const savedLines = (preferences: unknown): string[] => {
+  const lines = (preferences as { agentRightLines?: unknown } | null)?.agentRightLines;
+  return Array.isArray(lines) ? lines.filter((line): line is string => typeof line === "string") : [];
+};
 function budgetFromProfile(row: {
   tailor_count?: unknown;
   tailor_count_reset_at?: unknown;
@@ -155,6 +166,7 @@ async function loadContext(supabase: Supabase, userId: string, freeOnly = false)
     resetAt,
     existingApps,
     sectionOrder: (profRes.data as { section_order?: unknown } | null)?.section_order ?? null,
+    rightLines: new Set(savedLines(settings.preferences)),
   };
 }
 
@@ -178,14 +190,18 @@ async function logEvent(
   if (error) console.error("agent tailor event error:", error.message);
 }
 
+/** Only while the job still stands where this run found it. Writing a CV takes a minute, and in
+ *  that minute the user may have accepted the old one or sent the form. False: leave it alone. */
 async function setJob(
   supabase: Supabase,
   userId: string,
   jobId: string,
+  from: string,
   patch: Record<string, unknown>,
-) {
-  const { error } = await supabase.from("apply_jobs").update(patch).eq("id", jobId).eq("user_id", userId);
+): Promise<boolean> {
+  const { data, error } = await supabase.from("apply_jobs").update(patch).eq("id", jobId).eq("user_id", userId).eq("status", from).select("id").maybeSingle();
   if (error) console.error("agent tailor status error:", error.message);
+  return !!data;
 }
 
 async function readPosting(userId: string, url: string): Promise<{ company: string; role: string; text: string; location?: string } | null> {
@@ -268,7 +284,7 @@ async function writeOutcome(
   if (role) names.role = role;
 
   if (result.outcome === "wait") {
-    await setJob(supabase, userId, job.id, { status: "needs_review", ...names });
+    if (!(await setJob(supabase, userId, job.id, job.status, { status: "needs_review", ...names }))) return;
     await logEvent(supabase, userId, job.id, "warn", "cv_wait", WAITING_FOR_FREE_CVS, {
       waitUntil,
       reason: "daily_limit",
@@ -276,6 +292,8 @@ async function writeOutcome(
     return;
   }
 
+  // Off the queue first, so nothing can pick the job up while its files change.
+  if (!(await setJob(supabase, userId, job.id, job.status, { status: "needs_review", ...names }))) return;
   const stored = await storePdfs(supabase, userId, job.id, result.files);
   const record = {
     source: result.source,
@@ -286,15 +304,15 @@ async function writeOutcome(
     letterPath: stored.letterPath,
     company,
     role,
+    whole: true, // Email, projects, education and certificates are on it (27 Dec 2026).
   };
   await logEvent(supabase, userId, job.id, "info", "tailored_cv", "Tailored CV attached", record);
 
   if (result.outcome === "needs_check") {
-    await setJob(supabase, userId, job.id, { status: "needs_review", ...names });
     await logEvent(supabase, userId, job.id, "warn", "honesty_hold", NEEDS_YOUR_CHECK, record);
     return;
   }
-  await setJob(supabase, userId, job.id, { status: "queued", ...names });
+  await setJob(supabase, userId, job.id, "needs_review", { status: "queued" });
 }
 
 async function produce(
@@ -420,8 +438,8 @@ export async function tailorQueuedJob(
 
   const company = posting.company || job.company || "";
   const role = posting.role || job.role || "";
-  const gate = runFitGate({ jobText: posting.text, ats: job.ats, existingApps: ctx.existingApps,
-    salaryFloor: payFloor(ctx.eligibility.salaryExpectation) });
+  const gate = postingVerdict({ title: role, text: posting.text, ats: job.ats, existingApps: ctx.existingApps,
+    eligibility: ctx.eligibility, masterCv: ctx.masterCv });
   await logEvent(
     supabase,
     userId,
@@ -433,16 +451,16 @@ export async function tailorQueuedJob(
   );
 
   if (gate.verdict === "skip") {
-    await setJob(supabase, userId, job.id, { status: "cancelled", ...(company ? { company } : {}), ...(role ? { role } : {}) });
+    await setJob(supabase, userId, job.id, job.status, { status: "cancelled", ...(company ? { company } : {}), ...(role ? { role } : {}) });
     return;
   }
   if (gate.verdict === "stretch" && !force) {
-    await setJob(supabase, userId, job.id, { status: "needs_review", ...(company ? { company } : {}), ...(role ? { role } : {}) });
+    await setJob(supabase, userId, job.id, job.status, { status: "needs_review", ...(company ? { company } : {}), ...(role ? { role } : {}) });
     return;
   }
 
   const { result, waitUntil } = await produce(supabase, userId, ctx, { ...posting, company: company || posting.company, role: role || posting.role });
-  await writeOutcome(supabase, userId, job, company || "Company", role || "Role", result, waitUntil);
+  await writeOutcome(supabase, userId, job, company || "Company", role || "Role", withoutChecked(result, ctx.rightLines), waitUntil);
 }
 
 export async function tailorNewJobs(supabase: Supabase, userId: string, jobs: QueueJob[], feed?: Posting[], acceptedStretch = false): Promise<void> {
@@ -461,8 +479,9 @@ export async function tailorNewJobs(supabase: Supabase, userId: string, jobs: Qu
   }
 }
 
-/** The user tapped a held job: accept a flagged CV, or tailor a stretch / a wait whose day has turned. */
-export async function confirmHeldJob(supabase: Supabase, userId: string, job: QueueJob): Promise<void> {
+/** The user tapped a held job: accept a CV they checked line by line, or tailor a stretch / a wait whose day has turned.
+ *  Returns what is still missing, in plain words, or null. */
+export async function confirmHeldJob(supabase: Supabase, userId: string, job: QueueJob, right: readonly string[] = []): Promise<string | null> {
   const { data: events } = await supabase
     .from("apply_events")
     .select("step, data")
@@ -472,12 +491,28 @@ export async function confirmHeldJob(supabase: Supabase, userId: string, job: Qu
     .limit(40);
   const kind = holdKind(events ?? []);
   if (kind === "needs_check") {
-    await setJob(supabase, userId, job.id, { status: "queued" });
-    await logEvent(supabase, userId, job.id, "info", "cv_accepted", "Queued after your check", {});
-    return;
+    const held = (events ?? []).find((event) => event.step === "honesty_hold")?.data as { flaggedLines?: unknown; whole?: unknown } | undefined;
+    const lines = Array.isArray(held?.flaggedLines) ? held.flaggedLines.filter((line): line is string => typeof line === "string") : [];
+    if (held?.whole !== true) return OLD_CV;
+    if (lines.some(mustFix)) return "One line has to be fixed first. Make a new CV, or use your own.";
+    if (!lines.every((line) => right.includes(line))) return "Tick every line that is right, or make a new CV.";
+    if (!(await setJob(supabase, userId, job.id, "needs_review", { status: "queued" }))) return "This job changed. Refresh the page.";
+    await logEvent(supabase, userId, job.id, "info", "cv_accepted", "You checked this CV", { right: lines });
+    const { data: settings } = await supabase.from("user_settings").select("preferences").eq("user_id", userId).maybeSingle();
+    const keep = lines.filter((line) => line.length >= REMEMBER_FROM && !line.endsWith("…"));
+    if (keep.length) await patchPreferences(supabase, userId, {
+      agentRightLines: [...new Set([...keep, ...savedLines(settings?.preferences)])].slice(0, REMEMBER_MOST),
+    }).catch(() => {}); // Remembering is an extra. The CV is accepted either way.
+    return null;
   }
   const ctx = await loadContext(supabase, userId);
   await tailorQueuedJob(supabase, userId, job, ctx, kind === "stretch");
+  return null;
+}
+
+/** Write this job's CV again from today's main CV. The user chose the job, so a stretch is fine. */
+export async function remakeCv(supabase: Supabase, userId: string, job: QueueJob): Promise<void> {
+  await tailorQueuedJob(supabase, userId, job, await loadContext(supabase, userId), true);
 }
 
 /** Jobs held for tomorrow's free CVs, released once that time has passed. */
@@ -493,7 +528,7 @@ export async function releaseExpiredCvWaits(supabase: Supabase, userId: string):
     .from("apply_events")
     .select("job_id, step, data, ts")
     .eq("user_id", userId)
-    .eq("step", "cv_wait")
+    .in("step", ["cv_wait", "tailored_cv"])
     .order("ts", { ascending: false })
     .limit(200);
   const now = Date.now();
@@ -503,6 +538,7 @@ export async function releaseExpiredCvWaits(supabase: Supabase, userId: string):
     const jobId = event.job_id as string;
     if (seen.has(jobId)) continue;
     seen.add(jobId);
+    if (event.step !== "cv_wait") continue; // A CV has been written since. The wait is over.
     const waitUntil = event.data && typeof event.data === "object" ? (event.data as { waitUntil?: unknown }).waitUntil : null;
     if (typeof waitUntil !== "string" || new Date(waitUntil).getTime() > now) continue;
     const job = jobs.find((row) => row.id === jobId);

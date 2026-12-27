@@ -18,7 +18,7 @@ export function TodayMatches({page}:{page:BoardPage}) {
 }
 
 const supported=(r:JobCard)=>["greenhouse","ashby","lever"].includes(r.board);
-export function JobResults({page,all,remaining,paused=false,search=""}:{page:BoardPage;all:boolean;remaining:number;paused?:boolean;search?:string}) {
+export function JobResults({page,all,remaining,paused=false,oneClick=false,search=""}:{page:BoardPage;all:boolean;remaining:number;paused?:boolean;oneClick?:boolean;search?:string}) {
   const [rows,setRows]=useState(page.rows);
   const limit=Math.min(remaining,10);
   const [selected,setSelected]=useState<string[]>(()=>{
@@ -50,7 +50,7 @@ export function JobResults({page,all,remaining,paused=false,search=""}:{page:Boa
     setError("");
     try {
       const res=await fetch("/api/agent/jobs",{method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({board:true,urls:selected})});
+        body:JSON.stringify({board:true,urls:selected,oneClick})});
       const data=await res.json();
       if (!res.ok || data.queuedCount!==selected.length) {
         const failures: {url:string;reason:string}[]=data.rejected??[];
@@ -103,10 +103,11 @@ export function JobResults({page,all,remaining,paused=false,search=""}:{page:Boa
       <div>
         <span aria-live="polite">{selected.length} selected</span>
         <button className="td-tailor" disabled={!selected.length||busy} onClick={apply}>
-          {busy?"Preparing CVs…":selected.length?"Prepare "+selected.length+(selected.length===1?" application":" applications"):"Select jobs"}
+          {busy?"Preparing CVs…":!selected.length?"Select jobs":oneClick?"Apply to "+selected.length+(selected.length===1?" job":" jobs"):
+            "Prepare "+selected.length+(selected.length===1?" application":" applications")}
         </button>
       </div>
-      <small>You check each one before it is sent.</small>
+      <small>{oneClick?"Apply in one click is on: we fill and send each form, and stop when one needs you.":"You check each one before it is sent."}</small>
       {paused ? <small>Auto-apply is paused.</small> : capped && <small role="status">You can apply to {remaining} more today.</small>}
     </div>
   </>;

@@ -14,6 +14,10 @@ import { ATS_LABELS, type Ats } from "@/lib/agent/ats";
 import { workerPresence } from "@/lib/agent/deviceStatus";
 import { formatDate } from "@/lib/formatDate";
 import ApplyDesk, { AppliedBefore } from "./ApplyDesk";
+import { HeldCv } from "./HeldCv";
+import { OneClickSetup } from "./OneClickSetup";
+import { clickCounts, onePerEmployer, runSummary } from "@/lib/agent/oneClickSend";
+import { companyNamesMatch } from "@/lib/companyMatch";
 import { AgentGroups } from "./AgentGroups";
 import { SetupDrawer } from "./SetupDrawer";
 import { lookupRegisterNotes } from "./registerNotes";
@@ -45,8 +49,10 @@ type CvHold = {
 type TailoredCv = {
   cvFileName: string | null;
   letterFileName: string | null;
-  source: "pipeline" | "smart" | null;
+  source: "pipeline" | "smart" | "own" | null;
   stored: boolean;
+  /** Made before 27 December 2026, without email, projects or education. */
+  old?: boolean;
 } | null;
 
 type Job = {
@@ -71,6 +77,11 @@ type Job = {
   fit_gate?: FitGateData;
   cv_hold?: CvHold;
   tailored_cv?: TailoredCv;
+  /** When the user last pressed Apply on this job, with one-click on. */
+  one_click_at?: string | null;
+  /** Why this filled form waits for their look. */
+  one_click_stop?: string | null;
+  took?: string | null;
   created_at: string;
   extension?: import("../../../extension/src/lib/types").ApplyStatus;
   last_event: JobEvent;
@@ -164,7 +175,7 @@ function Timeline({ job }: { job: Job }) {
 export default function AgentPage() {
   const [confirm, confirmDialog] = useConfirm();
   const [outcomes, setOutcomes] = useState<{ summary: string; holdStretch: boolean } | null>(null);
-  const [policy, setPolicy] = useState({ paused: false, cap: 10, sent: 0, blocked: false });
+  const [policy, setPolicy] = useState({ paused: false, cap: 10, sent: 0, blocked: false, oneClick: false, notices: false });
   const [jobs, setJobs] = useState<Job[] | null>(null);
   const [devices, setDevices] = useState<Device[] | null>(null);
   const [setupOpen, setSetupOpen] = useState(false);
@@ -251,7 +262,7 @@ export default function AgentPage() {
       .catch(() => setPracticeOn(undefined));
   }, [extId, extOld, now]);
 
-  const loadJobs = useCallback(async () => {
+  const loadJobs = useCallback(async (): Promise<Job[] | undefined> => {
     try {
       const res = await fetch("/api/agent/jobs");
       const data = await res.json().catch(() => ({}));
@@ -266,7 +277,9 @@ export default function AgentPage() {
       if (data.needsMigration) setNeedsMigration(true);
       setOutcomes(data.outcomes ?? null);
       if (data.controls) setPolicy(data.controls);
-      setJobs(Array.isArray(data.jobs) ? (data.jobs as Job[]) : []);
+      const rows = Array.isArray(data.jobs) ? (data.jobs as Job[]) : [];
+      setJobs(rows);
+      return rows;
     } catch {
       setError("Couldn't reach the server. Check your connection.");
     }
@@ -398,7 +411,7 @@ export default function AgentPage() {
       const res = await fetch("/api/agent/jobs", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ urls, mode }),
+        body: JSON.stringify({ urls, mode, oneClick: policy.oneClick }),
       });
       const data = await res.json().catch(() => ({}));
       if (res.status === 503 && data.error === "needs_migration") {
@@ -415,7 +428,12 @@ export default function AgentPage() {
         rejected: Array.isArray(data.rejected) ? data.rejected : [],
       });
       if ((data.queuedCount ?? 0) > 0) setUrls("");
-      await loadJobs();
+      const rows = await loadJobs();
+      if (policy.oneClick && extConnected && rows) {
+        const added = new Set((data.queued ?? []).map((row: { id: string }) => row.id));
+        const go = readyJobs(rows.filter(row => added.has(row.id)));
+        if (go.length) { setSetupOpen(false); void applyJobs(go, "pressed"); }
+      }
     } catch {
       setError("Couldn't reach the server. Try again.");
     } finally {
@@ -434,9 +452,33 @@ export default function AgentPage() {
       });
       if (res.ok) await loadJobs();
       else setError((await res.json()).error || "Could not update the queue.");
+      return res.ok;
     } catch {
       setError("Could not update the queue.");
+      return false;
     }
+  }
+
+  // One job's CV at a time: making one takes up to a minute.
+  const [cvBusy, setCvBusy] = useState<string | null>(null);
+  async function changeCv(id: string, work: () => Promise<unknown>) {
+    if (cvBusy) return;
+    setCvBusy(id);
+    setError("");
+    try { await work(); } finally { setCvBusy(null); }
+  }
+  async function attachOwnCv(id: string, file: File) {
+    const body = new FormData();
+    body.set("job", id);
+    body.set("file", file);
+    const response = await fetch("/api/agent/cv", { method: "POST", body }).catch(() => null);
+    if (!response?.ok) {
+      const data = await response?.json().catch(() => null);
+      setError(data?.error === "Document payload is too large." ? "That file is over 5 MB. Save a smaller PDF." : data?.error || "Could not save that file. Try again.");
+      return;
+    }
+    setNotice("Your own CV is attached to this job.");
+    await loadJobs();
   }
 
   async function retry(job: Job) {
@@ -534,7 +576,8 @@ export default function AgentPage() {
       if (!response.ok) throw Error("Could not save every answer. Check them and try again.");
     });
     if (errors.length) setError(errors.join(" "));
-    await applyJobs((jobs ?? []).filter(job => answers.has(job.id)));
+    // With one-click on, "Save and send" is the press for these jobs.
+    await applyJobs((jobs ?? []).filter(job => answers.has(job.id)), policy.oneClick ? "press" : "fill");
   }
   async function sentMyself(jobId: string) {
     const response = await fetch("/api/agent/extension", {
@@ -569,34 +612,52 @@ export default function AgentPage() {
   }, [loaded, policy.blocked, policy.cap, policy.sent, applying, needsMigration, queuing]);
 
   const ready = readyJobs(jobs ?? []);
-  const priority = (j: Job) => (readyJobs([j]).length ? 0 : j.status === "needs_human" ? 1 : 2);
   const left = policy.cap - policy.sent;
-  // Jobs on the desk above are not listed twice.
-  const boardRows = (jobs ?? []).filter(j => !working[j.id] && !onDesk(j)).sort((a, b) => priority(a) - priority(b));
-  const readyCount = boardRows.filter((j) => priority(j) === 0).length;
-
-  // Three forms at a time: quick, and gentle on a slow connection.
-  async function applyJobs(batch: Job[], send = false) {
+  // A CV from before 27 December has to be made again before anything else can happen to its job.
+  const oldCv = (j: Job) => !!j.tailored_cv?.old && ["needs_review", "queued", "needs_human", "dry_run_done"].includes(j.status) && j.extension?.status !== "check_needed";
+  const onDeskNow = (j: Job) => !oldCv(j) && onDesk(j);
+  
+  async function toExtension(body: Record<string, unknown>) {
+    const response = await fetch("/api/agent/extension", {
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error);
+    return data;
+  }
+  // "fill": fill and wait for Send. "send": the user pressed Send on the review.
+  // "press": the user pressed Apply here, with one-click on. "pressed": they did so on the Jobs page.
+  // Three forms at a time is quick and gentle on a slow connection. One click goes one at a time,
+  // so a second job at the same employer is seen before it is sent.
+  async function applyJobs(batch: Job[], how: "fill" | "send" | "press" | "pressed" = "fill") {
     if (!extId || !extConnected || policy.blocked || applying || !batch.length) return;
-    const list = batch.filter(job => !job.appliedBefore).slice(0, left);
-    setWorking(Object.fromEntries(list.map(row => [row.id, send ? "sending" : "filling"])));
+    const send = how === "send", oneClick = how === "press" || how === "pressed";
+    const open = batch.filter(job => !job.appliedBefore);
+    const { run, later } = oneClick ? onePerEmployer(open, companyNamesMatch) : { run: open, later: [] };
+    const list = run.slice(0, left);
+    setWorking(Object.fromEntries(list.map(row => [row.id, send || oneClick ? "sending" : "filling"])));
     setError("");
     setNotice("");
     let sent = 0;
+    async function deliver(jobId: string, resume: boolean, more: Record<string, unknown> = {}) {
+      const job = await toExtension({ action: "prepare", jobId, ...more });
+      job.resume = resume;
+      const result = await chrome.runtime.sendMessage(extId!, { type: "JH_APPLY", job });
+      if (!result?.ok) throw new Error(result?.error || "Reconnect the extension.");
+      return result.status as string;
+    }
     try {
-      const errors = await pool(list, 3, async row => {
+      const errors = await pool(list, oneClick ? 1 : 3, async row => {
         try {
-          const response = await fetch("/api/agent/extension", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ action: "prepare", jobId: row.id, ...(send ? { send, review: row.extension?.review } : {}) }),
-          });
-          const job = await response.json();
-          if (!response.ok) throw new Error(job.error);
-          job.resume = row.status === "needs_human";
-          const result = await chrome.runtime.sendMessage(extId, { type: "JH_APPLY", job });
-          if (!result?.ok) throw new Error(result?.error || "Reconnect the extension.");
-          if (result.status === "submitted") sent++;
+          if (how === "press") await toExtension({ action: "one_click", jobId: row.id });
+          let status = await deliver(row.id, row.status === "needs_human", send ? { send, review: row.extension?.review } : {});
+          if (oneClick && status === "filled_dry_run") {
+            const filled = (await loadJobs())?.find(job => job.id === row.id);
+            // Practice, a reopened tab or a question for the user's own eyes: the review waits on the desk.
+            if (filled?.extension && !filled.extension.error && !filled.one_click_stop && clickCounts(filled.one_click_at))
+              status = await deliver(row.id, false, { send: true, oneClick: true, review: filled.extension.review });
+          }
+          if (status === "submitted") sent++;
         } finally {
           await loadJobs();
           setWorking(({ [row.id]: _done, ...rest }) => rest);
@@ -604,10 +665,16 @@ export default function AgentPage() {
       });
       if (errors.length) setError(errors.join(" "));
       if (errors.some(message => /reconnect/i.test(message))) setPairedId(null); // Shows Connect again.
-      if (sent) setNotice(`${sent} ${sent === 1 ? "application" : "applications"} sent and saved in your tracker.`);
+      if (!oneClick && sent) setNotice(`${sent} ${sent === 1 ? "application" : "applications"} sent and saved in your tracker.`);
     } finally {
-      await loadJobs();
+      const rows = await loadJobs();
       setWorking({});
+      if (oneClick && rows) {
+        const ids = new Set(list.map(row => row.id));
+        setNotice([runSummary(rows.filter(row => ids.has(row.id))),
+          later.length ? `Left for later, one job at each employer: ${later.map(jobTitle).join(", ")}.` : "",
+          run.length > list.length ? `Your daily limit left ${run.length - list.length} for tomorrow.` : ""].filter(Boolean).join(" "));
+      }
     }
   }
 
@@ -621,7 +688,9 @@ export default function AgentPage() {
   useEffect(() => {
     if (!autoRun || !extConnected || extOld || !loaded || policy.blocked || applying) return;
     setAutoRun(false);
-    void applyJobs(ready);
+    // Opening this page never sends anything by itself: each job needs its own recorded press.
+    const go = policy.oneClick ? ready.filter(job => clickCounts(job.one_click_at)) : [];
+    void applyJobs(go.length ? go : ready, go.length ? "pressed" : "fill");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoRun, extConnected, extOld, loaded, policy.blocked, applying]);
 
@@ -633,40 +702,52 @@ export default function AgentPage() {
       <a href={j.job_url} target="_blank" rel="noopener noreferrer">{jobTitle(j)}</a>
       {j.confirmation_url && /^https:\/\//i.test(j.confirmation_url) &&
         <p className="ad-note"><a href={j.confirmation_url} target="_blank" rel="noopener noreferrer">View confirmation</a></p>}
+      {j.took && <p className="ad-note">Sent {j.took} after you pressed Apply.</p>}
     </article>
   ));
-  const checkExtra = (jobs ?? []).filter(j => !working[j.id] && !onDesk(j) && !["submitted", "cancelled", "needs_human", "needs_review", "failed"].includes(j.status)).map(j => (
+  const heldCv = (j: Job) => <HeldCv jobId={j.id} lines={j.cv_hold?.flaggedLines ?? []} old={!!j.tailored_cv?.old} letter={!!j.tailored_cv?.letterFileName}
+    busy={cvBusy === j.id} onAccept={right => void changeCv(j.id, () => patchJob(j.id, "confirm", { right }))}
+    onRemake={() => void changeCv(j.id, () => patchJob(j.id, "remake"))} onOwn={file => void changeCv(j.id, () => attachOwnCv(j.id, file))} />;
+  const checkExtra = (jobs ?? []).filter(j => !working[j.id] && !onDeskNow(j) && !["submitted", "cancelled", "needs_human", "needs_review", "failed"].includes(j.status)).map(j => (
     <article key={j.id} className="ad-job" data-check-job>
       <a href={j.job_url} onClick={() => openedJob({ jobUrl: j.job_url, company: j.company || "this employer", title: j.role || jobTitle(j) })}
         target="_blank" rel="noopener noreferrer">{jobTitle(j)}</a>
       <p className="ad-note">{working[j.id] ? "Filling" : statusLabel(j)}</p>
-      {!!readyJobs([j]).length && <button type="button" className="ad-quiet" disabled={!extConnected || policy.blocked || applying}
-        onClick={() => void applyJobs([j])}>Fill the form</button>}
+      {!!readyJobs([j]).length && <button type="button" className={!policy.oneClick ? "ad-quiet" : ready.length > 1 ? "ad-setup-btn" : "ad-main"} disabled={!extConnected || policy.blocked || applying}
+        onClick={() => void applyJobs([j], policy.oneClick ? "press" : "fill")}>{policy.oneClick ? "Apply now" : "Fill the form"}</button>}
+      {oldCv(j) && heldCv(j)}
     </article>
   ));
+  if (policy.oneClick && ready.length > 1) checkExtra.unshift(
+    <div key="all" className="ad-job"><button type="button" className="ad-main" disabled={!extConnected || policy.blocked || applying}
+      onClick={() => void applyJobs(ready, "press")}>Apply to all {ready.length}</button></div>);
   const jobCard = (j: Job) => (
     <article key={j.id} className="ad-job" data-finish-job>
       <a href={j.job_url} target="_blank" rel="noopener noreferrer">{jobTitle(j)}</a>
       <p className="ad-note">{statusLabel(j)}{j.last_error ? " · " + j.last_error : ""}</p>
+      {["cancelled", "needs_review"].includes(j.status) && !j.cv_hold && j.fit_gate?.reasons?.[0] &&
+        <p className="ad-reason">{j.fit_gate.verdict === "skip" ? "Skipped" : "A stretch"}: {j.fit_gate.reasons[0]}</p>}
       <AppliedBefore job={j} onAnyway={applyAnyway} />
+      {(j.cv_hold?.kind === "needs_check" || oldCv(j)) && heldCv(j)}
       {(j.observer || j.screenshot_url) && (
         <button type="button" className="ad-quiet" onClick={() => toggleFields(j.id)}>
           {openFields.has(j.id) ? "Hide fields" : "Fields"}
         </button>
       )}
       {openFields.has(j.id) && <FieldsDrawer observer={j.observer ?? null} screenshotUrl={j.screenshot_url} />}
-      {j.status === "needs_review" && (j.fit_gate?.verdict === "stretch" || j.cv_hold?.kind === "needs_check") && (
-        <button type="button" className="ad-quiet" onClick={() => patchJob(j.id, "confirm")}>Queue it</button>
+      {j.status === "needs_review" && !j.cv_hold && !j.tailored_cv && j.fit_gate?.verdict === "stretch" && (
+        <button type="button" className="ad-quiet" disabled={!!cvBusy} onClick={() => void changeCv(j.id, () => patchJob(j.id, "confirm"))}>
+          {cvBusy === j.id ? "Making the CV…" : "Go ahead anyway"}</button>
       )}
       {!["cancelled", "submitted", "processing", "claimed"].includes(j.status) && j.extension?.status !== "check_needed" && (
         <button type="button" className="ad-quiet" onClick={() => patchJob(j.id, "cancel")}>Cancel</button>
       )}
-      {(j.status === "failed" || j.status === "cancelled" || j.status === "needs_review" || j.status === "needs_human") && (
+      {(j.status === "failed" || j.status === "cancelled" || (j.status === "needs_review" && j.cv_hold?.kind !== "needs_check") || j.status === "needs_human") && (
         <button type="button" className="ad-quiet" onClick={() => retry(j)}>Retry</button>
       )}
     </article>
   );
-  const offDesk = (jobs ?? []).filter(j => !working[j.id] && !onDesk(j));
+  const offDesk = (jobs ?? []).filter(j => !working[j.id] && !onDeskNow(j));
   const finishExtra = offDesk.filter(j => ["needs_human", "needs_review", "failed"].includes(j.status)).map(jobCard);
   const cancelled = offDesk.filter(j => j.status === "cancelled").map(jobCard);
 
@@ -690,6 +771,8 @@ export default function AgentPage() {
         </section>
       )}
       {outcomes?.holdStretch && <p className="ad-note">No replies from your last 10 stretch applications, so new ones wait until you confirm them.</p>}
+      {policy.oneClick && <p className="ad-oneclick" data-one-click-on role="status"><strong>Apply in one click is on.</strong> When you press Apply, we fill the form and send it, unless something in it needs you.{" "}
+        <button type="button" className="ad-quiet" onClick={() => void patchJob("", "controls", { oneClick: false })}>Switch off</button></p>}
       <p className="ad-phone">Applying needs Chrome on a computer. Save jobs here and finish later.</p>
       {confirmDialog}
       {applicationReturn.prompt}
@@ -710,16 +793,17 @@ export default function AgentPage() {
           sponsorship={sponsorship}
           register={register}
           onAnyway={applyAnyway}
-          jobs={jobs ?? []}
+          jobs={(jobs ?? []).filter(job => !oldCv(job))}
           working={working}
           left={left}
           disabled={!extConnected || policy.blocked || applying}
           onAnswer={answers => void answerJobs(answers)}
-          onSend={ids => void applyJobs((jobs ?? []).filter(job => ids.includes(job.id)), true)}
+          onSend={ids => void applyJobs((jobs ?? []).filter(job => ids.includes(job.id)), "send")}
           onShow={id => void showForm(id)}
           onAgain={id => void applyJobs((jobs ?? []).filter(job => job.id === id))}
           onSent={id => void sentMyself(id)}
           onDrop={id => void patchJob(id, "cancel")}
+          oneClick={policy.oneClick}
         />
       )}
 
@@ -733,6 +817,9 @@ export default function AgentPage() {
       </details>
 
       <SetupDrawer open={setupOpen} onClose={() => setSetupOpen(false)} practiceOn={!!practiceOn}>
+        {jobs && !needsMigration && <OneClickSetup key={String(policy.oneClick)} on={policy.oneClick} notices={policy.notices}
+          onSave={async change => { await patchJob("", "controls", change); }}
+          onForget={async key => { await patchJob("", "forget_answer", { key }); }} />}
         {jobs && !needsMigration && (
           <div className="ad-bar">
             <span>{policy.sent} of {policy.cap} sent today</span>
@@ -786,7 +873,7 @@ export default function AgentPage() {
               spellCheck={false}
             />
             <button type="submit" className="ad-main" disabled={queuing || !urls.trim()}>
-              {queuing ? "Queuing…" : "Add to queue"}
+              {queuing ? "Making the CV…" : policy.oneClick ? "Apply" : "Add to queue"}
             </button>
           </form>
           {queueResult && (
