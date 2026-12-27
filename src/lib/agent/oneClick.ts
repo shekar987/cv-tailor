@@ -2,6 +2,8 @@
 export const PROTOCOL = 3;
 /** The extension that jobhuntz-extension.zip holds. An older one still fills forms, but cannot apply in one click. */
 export const EXTENSION_VERSION = "0.5.1";
+/** Set only when the public Chrome Web Store listing is live. */
+export const STORE_URL: string = "";
 /** Older than the newest, or too old to say. */
 export const behind = (version: string | undefined) =>
   !version || version.localeCompare(EXTENSION_VERSION, "en", { numeric: true }) < 0;

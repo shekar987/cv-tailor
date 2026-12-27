@@ -3,9 +3,10 @@
 import { useApplyReturn } from "@/components/ApplyReturn";
 import { postApplied, type ApplyJob } from "@/lib/applyReturn";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { ExtensionInstall } from "./ExtensionInstall";
 import { AskFirst } from "./AskFirst";
 import { panelAnswers, formDestination } from "@/lib/agent/sidePanel";
-import { behind, boardOf, EXTENSION_VERSION, PROTOCOL, readyJobs, sendsInOneClick, UNSUPPORTED_SITE } from "@/lib/agent/oneClick";
+import { STORE_URL, behind, boardOf, EXTENSION_VERSION, PROTOCOL, readyJobs, sendsInOneClick, UNSUPPORTED_SITE } from "@/lib/agent/oneClick";
 import { afterSaving, answersByJob, onDesk, pool, questionsFirst, typedValues } from "@/lib/agent/applyDesk";
 import AppHeader from "@/components/ui/AppHeader";
 import Skeleton from "@/components/ui/Skeleton";
@@ -883,19 +884,20 @@ export default function AgentPage() {
       {!extConnected && devices && !needsMigration && (
         <section className="ad-connect" data-connect-first>
           <p>{autoRun ? "Your jobs are ready. One step first: " : "One step first: "}{extOld ? "update the extension." : extId ? "connect Chrome." : "add Jobhuntz to Chrome on a computer."}</p>
+          {STORE_URL && (!extId || extOld) ? <ExtensionInstall>{null}</ExtensionInstall> :
           <button type="button" className="ad-main" disabled={extConnecting}
             onClick={() => extId && !extOld ? void connectExtension() : setSetupOpen(true)}>
             {extConnecting ? "Connecting…" : extId && !extOld ? "Connect Chrome" : "Show me how"}
-          </button>
+          </button>}
         </section>
       )}
       {extConnected && extVersion !== undefined && behind(extVersion) && <details className="ad-update" data-ext-update open={tooOld}>
         <summary>{tooOld ? "Get the new Chrome extension first. Yours is too old to apply in one click, so Apply is off until then." : `A newer Chrome extension is ready (${EXTENSION_VERSION}). It takes a minute.`}</summary>
-        <ol className="ad-steps">
+        <ExtensionInstall><ol className="ad-steps">
           <li><a className={tooOld ? "ad-main ad-get" : "inlineLink"} href="/jobhuntz-extension.zip" download>{tooOld ? `Download version ${EXTENSION_VERSION}` : "Download it"}</a> and unzip it over the old folder.</li>
           <li>Open <strong>chrome://extensions</strong> and press the reload arrow on Jobhuntz.</li>
           <li>Reload this page. You stay connected.</li>
-        </ol>
+        </ol></ExtensionInstall>
       </details>}
       {!needsMigration && jobs && <section className="ad-paste" data-queue-form>
         <form onSubmit={handleQueue}>
@@ -998,7 +1000,7 @@ export default function AgentPage() {
 
         {!extConnected && devices && !needsMigration && (
           <section className="ad-part" data-ext-card>
-            <h3>{extOld ? "Update the extension" : extId ? "Connect Chrome" : "Download the extension"}</h3>
+            <h3>{extOld ? "Update the extension" : extId ? "Connect Chrome" : STORE_URL ? "Get the extension" : "Download the extension"}</h3>
             <p className="ad-note">
               {autoRun ? "Your jobs are ready. One set-up step, then the forms fill themselves." :
                 "Set this up once, on a computer. It is free, it works in your own Chrome, and it only opens job application sites."}
@@ -1008,12 +1010,12 @@ export default function AgentPage() {
                 {extConnecting ? "Connecting…" : "Connect"}
               </button>
             ) : (
-              <ol className="ad-steps" data-ext-not-found>
+              <ExtensionInstall><ol className="ad-steps" data-ext-not-found>
                 <li><a className="inlineLink" href="/jobhuntz-extension.zip" download>Download the extension</a> and unzip it.</li>
                 <li>Open <strong>chrome://extensions</strong> and switch on <strong>Developer mode</strong>, top right.</li>
                 <li>{extOld ? <>Remove the old Jobhuntz extension. Choose</> : <>Choose</>} <strong>Load unpacked</strong> and
                   pick the unzipped folder. Then reload this page and press Connect.</li>
-              </ol>
+              </ol></ExtensionInstall>
             )}
           </section>
         )}
