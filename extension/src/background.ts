@@ -8,6 +8,7 @@ import {
   formFrame,
   sameJob,
 } from "../../src/lib/agent/oneClick.ts";
+import { formDestination, type PanelJob } from "../../src/lib/agent/sidePanel.ts";
 import { shouldRenew, paired, loadCredential, saveCredential, clearCredential, practiceOnly } from "./lib/storage.ts";
 import { request, report, flush } from "./lib/transport.ts";
 import { sameAnswers, type FormReview } from "./lib/formReview.ts";
@@ -230,15 +231,52 @@ async function apply(job: JobApplyRequest, origin: string) {
 }
 
 /** Bring the form's own tab to the front, for the few things only the user can do. */
-async function show(jobId: string) {
-  const key = "tab:" + jobId;
-  const tabId = (await chrome.storage.session.get(key))[key] as number | undefined;
-  const tab = tabId ? await chrome.tabs.update(tabId, { active: true }).catch(() => null) : null;
-  if (tab) await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
-  return { ok: !!tab };
+async function show(msg: Extract<SiteMessage,{type:"JH_SHOW"}>, origin:string, windowId:number) {
+  const session = chrome.storage.session;
+  const {jobId} = msg;
+  if ("answers" in msg) {
+    const key = "panel:"+msg.tabId;
+    const current = (await session.get(key))[key] as PanelJob|undefined;
+    if (!current || current.jobId!==jobId || current.origin!==origin || current.request!==msg.request ||
+        !Array.isArray(msg.answers) || current.answers) return {ok:false};
+    await session.set({[key]:{...current,answers:msg.answers}});
+    // Closing a tab can race the last storage write.
+    if (!await chrome.tabs.get(msg.tabId).catch(()=>null)) await session.remove(key);
+    return {ok:true};
+  }
+
+  // Chrome consumes the gesture on the first await. Open in the agent window now.
+  const panel = msg.panel;
+  const url = panel && formDestination(panel.url);
+  if (panel && !url) return {ok:false};
+  const opening = panel && chrome.sidePanel?.open({windowId}).then(()=>true,()=>false);
+  const key = "tab:"+jobId;
+  const prior = (await session.get(key))[key] as number|undefined;
+  let tab = prior ? await chrome.tabs.update(prior,{active:true}).catch(()=>null) : null;
+  if (!tab && url) tab = await chrome.tabs.create({url,windowId,active:true});
+  if (!tab?.id) return {ok:false};
+  await chrome.windows.update(tab.windowId,{focused:true}).catch(()=>{});
+  if (!panel || !await opening) return {ok:true};
+  const data:PanelJob = {jobId,origin,title:panel.title,cv:panel.cv,letter:panel.letter,request:crypto.randomUUID()};
+  await session.set({[key]:tab.id,["panel:"+tab.id]:data});
+  if (!await chrome.tabs.get(tab.id).catch(()=>null)) {
+    await session.remove(["panel:"+tab.id,key]);
+    return {ok:false};
+  }
+  return {ok:true,tabId:tab.id,request:data.request};
 }
 
-async function external(msg: SiteMessage, origin: string) {
+chrome.tabs.onRemoved.addListener(async tabId=>{
+  const key = "panel:"+tabId;
+  const session = chrome.storage.session;
+  const job = (await session.get(key))[key] as PanelJob|undefined;
+  if (!job) return;
+  const link = "tab:"+job.jobId;
+  const current = (await session.get(link))[link];
+  await session.remove(current===tabId ? [key,link] : key);
+});
+
+async function external(msg: SiteMessage, origin: string, windowId:number) {
   if (msg.type === "JH_CONNECT") {
     const res = await fetch(origin + "/api/agent/devices", {
       method: "POST",
@@ -270,14 +308,19 @@ async function external(msg: SiteMessage, origin: string) {
       await saveCredential({ ...cred, token: renewed.token, expiresAt: Date.now() + 86400000 });
     }
     await flush(running);
-    return { ok: true, deviceId: cred.deviceId };
+    // The site can refuse the saved key while the old results go out. Then this Chrome is not connected any more.
+    return { ok: !!(await loadCredential()), deviceId: cred.deviceId };
   }
   if (msg.type === "JH_PRACTICE") return { ok: true, practice: await practiceOnly(), version: chrome.runtime.getManifest().version };
   if (msg.type === "JH_DISCONNECT") {
-    if ((await loadCredential(true))?.deviceId === msg.deviceId) await clearCredential();
+    if ((await loadCredential(true))?.deviceId === msg.deviceId) {
+      await clearCredential();
+      const keys = Object.keys(await chrome.storage.session.get(null)).filter(k=>k.startsWith("panel:"));
+      await chrome.storage.session.remove(keys);
+    }
     return { ok: true };
   }
-  if (msg.type === "JH_SHOW") return show(msg.jobId);
+  if (msg.type === "JH_SHOW") return show(msg,origin,windowId);
   if (msg.type === "JH_APPLY") return apply(msg.job, origin);
   return { ok: false };
 }
@@ -285,7 +328,8 @@ chrome.runtime.onMessageExternal.addListener((msg: SiteMessage, sender, send) =>
   const origin = sender.origin ?? "";
   if (!allowedSite(origin) || sender.frameId !== 0 || !sender.url || new URL(sender.url).pathname !== "/agent")
     return false;
-  external(msg, origin).then(send, (e) => send({ ok: false, error: e.message }));
+  if (!sender.tab || new URL(sender.url).origin !== origin) return false;
+  external(msg, origin, sender.tab.windowId).then(send, (e) => send({ ok: false, error: e.message }));
   return true;
 });
 chrome.runtime.onMessage.addListener((msg, sender, send) => {

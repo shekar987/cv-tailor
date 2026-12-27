@@ -161,3 +161,10 @@ test("a Yes about one employer is never said to the next", async () => {
     assert.ok(remember(label, "Yes", false, true, true), label);
   assert.deepEqual(savedAnswers([{ data: { key: "can you drive?", value: "Yes" } }, { data: { key: "do you have the right to work in the uk?", value: "Yes" } }]), { "can you drive?": "Yes", "do you have the right to work in the uk?": "Yes" });
 });
+
+test("JH-110: holding the right to work is having it, and anything more is still asked", async () => {
+  const { answer } = await import("../extension/src/lib/questions.ts");
+  assert.equal(answer("Do you currently hold the right to work in the UK?", {}, facts)?.value, "Yes");
+  assert.equal(answer("Do you hold a permanent right to work in the UK?", {}, facts), null);
+  assert.equal(answer("Do you hold the right to work in Germany?", {}, facts, true), null);
+});

@@ -1,10 +1,13 @@
 /** Raised when the site and the extension must change together. Older extensions are asked to update. */
 export const PROTOCOL = 3;
 /** The extension that jobhuntz-extension.zip holds. An older one still fills forms, but cannot apply in one click. */
-export const EXTENSION_VERSION = "0.5.0";
+export const EXTENSION_VERSION = "0.5.1";
 /** Older than the newest, or too old to say. */
 export const behind = (version: string | undefined) =>
   !version || version.localeCompare(EXTENSION_VERSION, "en", { numeric: true }) < 0;
+
+/** The first extension that tells which answers are ours and names its version. Without that nothing may be sent on a click. */
+export const sendsInOneClick = (version: string | undefined) => !!version && version.localeCompare("0.5.0", "en", { numeric: true }) >= 0;
 
 import { pinpointHost, pinpointId } from "../pinpointHost.ts";
 

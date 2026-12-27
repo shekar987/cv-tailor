@@ -48,6 +48,42 @@ export async function extractPdfText(bytes: Uint8Array | ArrayBuffer): Promise<s
   return out.text;
 }
 
+type Line = { x: number; y: number; end: number; size: number; text: string };
+
+/**
+ * A letter's text for pasting: lines the page wrapped are joined again, and the
+ * gaps between paragraphs stay. Our letters set lines 1.2 text sizes apart and
+ * paragraphs more than 1.7 (buildCoverLetterPdf), so 1.45 tells them apart.
+ */
+export async function extractLetterText(bytes: Uint8Array | ArrayBuffer): Promise<string> {
+  const { getDocumentProxy } = await import("unpdf");
+  const doc = await getDocumentProxy(new Uint8Array(bytes).slice());
+  const lines: (Line & { top: boolean })[] = [];
+  for (let n = 1; n <= doc.numPages; n++) {
+    const { items } = await (await doc.getPage(n)).getTextContent();
+    let top = true;
+    for (const item of items) {
+      if (!("str" in item) || !item.str.trim()) continue;
+      const x = item.transform[4] as number, y = item.transform[5] as number;
+      const last = lines.at(-1);
+      if (!top && last && Math.abs(last.y - y) < 2) {
+        const space = x - last.end > 1 && !/\s$/.test(last.text) && !/^\s/.test(item.str) ? " " : "";
+        last.text += space + item.str;
+        last.end = x + item.width;
+      } else lines.push({ x, y, end: x + item.width, size: item.height, text: item.str, top });
+      top = false;
+    }
+  }
+  const right = Math.max(0, ...lines.map((l) => l.end));
+  return lines.map((line, i) => {
+    const before = lines[i - 1];
+    if (!before) return line.text.trim();
+    // Over a page break there is no gap to measure: a line that stops well short ended its paragraph.
+    const apart = line.top ? right - before.end > line.size * 6 : before.y - line.y > line.size * 1.45;
+    return (apart ? "\n\n" : " ") + line.text.trim();
+  }).join("");
+}
+
 export function checkPdfTextLayer(extracted: string, expect: PdfTextExpectation): PdfTextCheck {
   const problems: string[] = [];
   const words = countWords(extracted);

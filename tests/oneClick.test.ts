@@ -619,3 +619,17 @@ test("someone with an older extension is shown where the new one is, and nobody 
   for (const fine of [EXTENSION_VERSION, "0.5.10", "1.0.0"]) assert.equal(behind(fine), false, fine);
   assert.match(readFileSync("src/app/agent/page.tsx", "utf8"), /data-ext-update/);
 });
+
+test("JH-112: the link box is on the page, Setup keeps only what a user needs, and an old extension comes first", async () => {
+  const { sendsInOneClick } = await import("../src/lib/agent/oneClick.ts");
+  assert.deepEqual([undefined, "", "0.4.1", "0.5.0", "0.5.1", "0.10.0"].map(sendsInOneClick), [false, false, false, true, true, true]);
+  const page = readFileSync("src/app/agent/page.tsx", "utf8");
+  assert.ok(page.indexOf("data-queue-form") > 0 && page.indexOf("data-queue-form") < page.indexOf("<SetupDrawer"), "pasting a link needs no drawer");
+  assert.match(page, /For testers: PC worker and devices/);
+  const { createElement } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { CvLinks } = await import("../src/app/agent/HeldCv.tsx");
+  const links = (cv: string | null) => renderToStaticMarkup(createElement(CvLinks, { jobId: "a b", cv, letter: true, busy: false, onOwn() {}, onDrop() {} }));
+  assert.match(links("Alex_CV.pdf"), /Your own CV goes with this one: Alex_CV\.pdf.*Read the CV.*Read the letter.*Change the CV.*Don’t apply/);
+  assert.match(links(null), /job=a%20b&amp;doc=cv.*Use my own CV/);
+});

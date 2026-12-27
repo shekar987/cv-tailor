@@ -67,6 +67,12 @@
 .ad-job { padding: 14px 0; border-top: 1px solid var(--jh-line); overflow-wrap: anywhere; }
 .ad-job a { color: var(--jh-ink); font-weight: 700; }
 .ad-more { margin-top: 24px; }
+.ad-paste { margin: 20px 0 0; max-width: 44rem; }
+.ad-paste label { font-size: 18px; font-weight: 700; }
+.ad-paste form > div { display: flex; gap: 12px; align-items: stretch; margin-top: 8px; }
+.ad-paste .ad-input { flex: 1; min-width: 0; min-height: 48px; margin: 0; resize: vertical; }
+.ad-paste .ad-main, .ad-paste .ad-setup-btn { flex: none; width: auto; min-height: 48px; margin: 0; padding: 10px 22px; font-size: 16px; }
+.ad-get { display: inline-block; min-height: 0; margin: 0 8px 0 0; padding: 10px 18px; font-size: 16px; text-decoration: none; }
 .ad-update { margin: 12px 0 0; font-size: 15px; line-height: 1.5; }
 .ad-update summary { min-height: 44px; padding: 10px 0; font-weight: 700; cursor: pointer; }
 .ad-oneclick { margin: 16px 0 0; padding: 10px 14px; max-width: 44rem; border-left: 4px solid var(--jh-stamp); background: var(--jh-paper-2); font-size: 15px; line-height: 1.5; }
