@@ -88,6 +88,9 @@ test("the page asks once for every employer, with one main button and a way past
   assert.match(own, /<button type="submit" class="ad-main">Apply to all 2</, "a written question never shuts the button");
   assert.doesNotMatch(own, /Skip and/);
   assert.equal(show({ jobs: [job("Oak", [])] }), "");
+  const started = [job("Oak", [], [{ label: "Tell us about a project", long: true, draft: "I built a booking app." }])];
+  assert.match(show({ jobs: started }), /Start from my CV/);
+  assert.doesNotMatch(show({ jobs: started }), /I built a booking app|A draft from your CV/, "nothing is filled in before the user presses");
   const lots = show({ jobs: [job("Oak", Array.from({ length: 9 }, (_, i) => ({ label: `Question ${i}` })))] });
   assert.match(lots, /3 more questions/);
 });

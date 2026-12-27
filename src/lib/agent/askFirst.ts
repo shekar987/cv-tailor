@@ -5,6 +5,8 @@ import type { FormQuestion } from "../formCheck.ts";
 import type { Ask } from "../../../extension/src/lib/formReview.ts";
 import { acceptOption, choice, notice, stillShared } from "../../../extension/src/lib/questions.ts";
 import type { Profile } from "../profile.ts";
+import { parseWorkSection } from "../bulletIds.ts";
+import { writtenDraft } from "./writtenDraft.ts";
 import { normalizeCompanyName } from "../companyMatch.ts";
 import { known, type Known } from "../../../extension/src/lib/known.ts";
 
@@ -36,6 +38,20 @@ export function formAsks(questions: readonly FormQuestion[] | undefined): Ask[] 
   while (JSON.stringify(list).length > MAX_SIZE)
     list.splice(list.reduce((at, ask, i) => JSON.stringify(ask).length > JSON.stringify(list[at]).length ? i : at, 0), 1);
   return list;
+}
+
+/** A place to start for each written question, from the lines of this very CV that no check has marked. */
+export function withDrafts(asks: Ask[], cv: { sections: { experience: string; projects: Record<string, string[]> } | null; flaggedLines: readonly string[] }, jobText: string): Ask[] {
+  const { sections, flaggedLines } = cv;
+  if (!sections) return asks;
+  const clean = (lines: string[]) => lines.map(line => line.replace(/^\s*[•\-*]\s+/, "").replace(/\*\*/g, "").trim())
+    .filter(line => !flaggedLines.some(flag => flag.includes(line)));
+  const work = clean(parseWorkSection(sections.experience).flatMap(role => role.bullets.map(bullet => bullet.text)));
+  const projects = Object.values(sections.projects).map(clean);
+  return asks.map(ask => {
+    const draft = ask.long ? writtenDraft(ask.label, { work, projects, jobText }) : null;
+    return draft ? { ...ask, draft } : ask;
+  });
 }
 
 /** Read back from the job's own record: only what formAsks could have written. */
