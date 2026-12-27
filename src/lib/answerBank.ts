@@ -190,6 +190,10 @@ function similarity(a: Set<string>, b: Set<string>): number {
 // A fuzzy hit needs this much of the content words in common.
 export const FUZZY_MIN = 0.6;
 
+// "Can you work here without sponsorship?" is the sponsorship question turned round: Yes means none is needed.
+const TURNED_RE = /\bwithout\s+(?:[\w-]+\s+){0,4}sponsor/i;
+const isTurned = (question: string) => TURNED_RE.test((question || "").replace(/\([^()]*\)/g, " ").replace(/\s+/g, " "));
+
 /** Which stored answer a form's question asks for; consent and conviction questions are blocked, never answered. */
 export function matchQuestion(question: string): QuestionMatch {
   const q = (question || "").replace(/\s+/g, " ").trim();
@@ -213,7 +217,8 @@ export function matchQuestion(question: string): QuestionMatch {
     const score = similarity(words, contentTokens(bankQ));
     if (score >= FUZZY_MIN && (!best || score > best.score)) best = { key, score };
   }
-  if (best) return { key: best.key === "sponsorship" || best.key === "sponsorship_future" ? sponsorship : best.key, blocked: null, asksFuture };
+  // "The right to work without sponsorship" is a sponsorship question, however close it sits to the plain one.
+  if (best) return { key: best.key === "sponsorship" || best.key === "sponsorship_future" || (best.key === "right_to_work" && isTurned(q)) ? sponsorship : best.key, blocked: null, asksFuture };
 
   // 2. The wording the bank does not hold yet, by its parts.
   if (SPONSOR_RE.test(q)) {
@@ -242,7 +247,9 @@ export function answersByQuestion(f: AnswerFacts | null | undefined): Record<str
 /** A pasted question's answer: the stored one, a block, or none. */
 export function answerFor(question: string, f: AnswerFacts | null | undefined): { answer: string | null; key: AnswerKey | null; blocked: BlockedKind | null; note: string | null } {
   const match = matchQuestion(question);
-  const answer = match.key ? (buildAnswerBank(f).find((e) => e.key === match.key)?.answer ?? null) : null;
+  const stored = match.key ? (buildAnswerBank(f).find((e) => e.key === match.key)?.answer ?? null) : null;
+  const flip = stored !== null && (match.key === "sponsorship" || match.key === "sponsorship_future") && isTurned(question);
+  const answer = flip ? (stored === "Yes" ? "No" : "Yes") : stored;
   return { answer, key: match.key, blocked: match.blocked, note: answerNote(match, f) };
 }
 

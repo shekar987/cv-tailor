@@ -213,3 +213,15 @@ test("work ownership is blank by default and available to copy only for exact qu
   assert.match(render(saved), /What you owned at work[^]*I led testing\.[^]*data-copy-answer="owned_at_work"/);
   assert.doesNotMatch(render(null), /data-copy-answer="owned_at_work"/);
 });
+
+test("a sponsorship question turned round gets the true answer, not the stored word", () => {
+  const facts = (status: "full" | "time_limited" | "needs_sponsorship" | "unknown") => ({ ...CAN_WORK_NOW, rightToWork: { ...CAN_WORK_NOW.rightToWork, status } });
+  const said = (q: string) => (["full", "time_limited", "needs_sponsorship", "unknown"] as const).map((s) => answerFor(q, facts(s)).answer);
+  const always = ["Can you work in the UK without sponsorship now or in the future?", "Do you have the right to work in the UK without requiring visa sponsorship, now or in the future?"];
+  for (const q of always) assert.deepEqual(said(q), ["Yes", "No", "No", null], q);
+  for (const q of ["Can you work in the UK without sponsorship?", "Do you have the right to work in the UK without visa sponsorship?"]) assert.deepEqual(said(q), ["Yes", "Yes", "No", null], q);
+  // The plain way round is untouched.
+  assert.deepEqual(said("Will you now or in the future require sponsorship?"), ["No", "Yes", "Yes", null]);
+  assert.deepEqual(said("Do you require visa sponsorship?"), ["No", "No", "Yes", null]);
+  assert.deepEqual(said("Do you have the right to work in the UK?"), ["Yes", "Yes", "No", null]);
+});
