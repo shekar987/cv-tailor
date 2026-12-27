@@ -81,6 +81,7 @@ export default function ApplyDesk({ jobs, onAnyway, working, disabled, left, onA
   const ready = sendable(idle);
   const chosen = ready.filter(job => !off.has(job.id));
   const batch = chosen.slice(0, Math.max(0, left));
+  const unread = batch.filter(job => !opened.has(job.id)).length;
   const mine = stuck(idle).filter(job => !job.appliedBefore || job.extension?.status === "check_needed");
   const valueOf = (q: Question) => values[q.id] ?? q.draft ?? "";
   const answered = asked.filter(q => valueOf(q).trim()).length;
@@ -152,11 +153,11 @@ export default function ApplyDesk({ jobs, onAnyway, working, disabled, left, onA
             })}
           </ul>
           <div className="ad-send">
-            <button type="button" className="ad-main" disabled={disabled || !batch.length || batch.some(job => !opened.has(job.id))}
+            <button type="button" className="ad-main" disabled={disabled || !batch.length || !!unread}
               onClick={() => onSend(batch.map(job => job.id))}>
               {batch.length > 1 ? `Send all ${batch.length}` : "Send application"}
             </button>
-            {batch.some(job => !opened.has(job.id)) && <p className="ad-note">Open the form’s answers, then press Send.</p>}
+            {!!unread && <p className="ad-note">Send turns on when you have opened “All answers” on {unread === batch.length ? (unread === 1 ? "this job" : "each job") : many(unread, "more job")}.</p>}
             {batch.length < chosen.length && <p className="ad-note">Your daily limit allows {left} more today. The rest stay here for tomorrow.</p>}
           </div>
         </section>
