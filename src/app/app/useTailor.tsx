@@ -2003,6 +2003,8 @@ export function useTailor() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           cvText: masterCvText,
+          jobDescription: resultJd ?? jobDescription,
+          selected: result.selectedProjects?.map(project => project.name),
           evidenceIds: Array.isArray(result.evidenceIds) ? result.evidenceIds.slice(0, 3) : [],
           roleTitle: realValue(result.analysis?.role_title) || "",
           companyName: realValue(result.analysis?.company_name) || "",

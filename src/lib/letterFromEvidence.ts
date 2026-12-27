@@ -1,11 +1,12 @@
 import { generatedText } from "./generatedText.ts";
-// letterFromEvidence.ts — import-free
+import { projectFacts } from "./evidenceMap.ts";
+import { splitSentences } from "./speechText.ts";
 //
 // A free, deterministic cover letter builder that uses only the user's own
 // CV evidence. No AI call. No credit spent.
 //
 // Every sentence in the output is tagged with its source (template, evidence,
-// user_provided, rtw) so the caller can verify that nothing was invented.
+// advert, user_provided, rtw) so the caller can verify that nothing was invented.
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -18,7 +19,7 @@ export type EvidenceSource = {
 
 export type SentenceRecord = {
   text: string;
-  kind: "template" | "evidence" | "user_provided" | "rtw";
+  kind: "advert" | "template" | "evidence" | "user_provided" | "rtw";
   evidenceId?: string;
 };
 
@@ -28,6 +29,8 @@ export type LetterFromEvidenceInput = {
   companyName: string;    // company being applied to
   evidence: EvidenceSource[];  // 2-3 items, pre-sourced from the master CV
   cvText: string;         // full master CV text — used for invention check
+  jobDescription?: string;
+  selected?: string[];
   whyCompany?: string | null;
   rtwStatement?: string | null;
   template?: "corporate" | "founder";
@@ -118,6 +121,146 @@ export function bulletToFirstPerson(bulletText: string): string {
   return text;
 }
 
+const filler = /\b(?:I am drawn to|contribute to your team|Agile\s*\/\s*Scrum teams)\b/i;
+
+// Only use direct descriptions of the employer's work. Do not turn a list
+// of requirements or a technology stack into a claim about the applicant.
+function companyLine(jd: string, company: string) {
+  for (const sentence of jd.split(/\r?\n/).flatMap(splitSentences)) {
+    const named = company && sentence.toLowerCase().startsWith(company.toLowerCase() + " ");
+    const rest = named ? sentence.slice(company.length + 1) : sentence.replace(/^We /i, "");
+    if (
+      (!named && rest === sentence) ||
+      rest.length > 145 ||
+      !/^(?:build|make|deliver|run|help|connect|provide|serve|develop|operate|support|create|design)s? /i.test(
+        rest,
+      )
+    )
+      continue;
+    if (
+      !/^[a-z ,’'-]+\.?$/.test(rest) ||
+      /\b(?:using|with|our|we|you|must|skills?|experience|agile|scrum|kanban|software engineers?|hiring|looking|seeking)\b/i.test(
+        rest,
+      )
+    )
+      continue;
+    return (named ? sentence : "You " + rest).replace(/\.?$/, ".");
+  }
+  return "";
+}
+
+const resultVerbs: Record<string, string> = {
+  reducing: "reduced",
+  saving: "saved",
+  increasing: "increased",
+  cutting: "cut",
+  improving: "improved",
+  lowering: "lowered",
+  eliminating: "eliminated",
+  halving: "halved",
+  shortening: "shortened",
+};
+function story(bullet: string) {
+  const [first, second] = splitSentences(bullet);
+  if (!first) return [];
+  const action = (text: string) =>
+    /^(?:I|We|This|The|It|My|Our)\b/.test(text)
+      ? text.replace(/([^.?!])$/, "$1.")
+      : bulletToFirstPerson(text);
+  const resultFirst = first.match(
+    /^(?:I )?((?:cut|reduced|improved|lowered|increased|saved) .+?\d.*?) by (\w+ing) (.+)$/i,
+  );
+  const actions: Record<string, string> = {
+    indexing: "indexed",
+    automating: "automated",
+    building: "built",
+    adding: "added",
+    rewriting: "rewrote",
+    removing: "removed",
+    caching: "cached",
+    creating: "created",
+    replacing: "replaced",
+    introducing: "introduced",
+    optimising: "optimised",
+  };
+  if (resultFirst && Object.hasOwn(actions, resultFirst[2])) {
+    const [, result, verb, object] = resultFirst;
+    return [
+      action(actions[verb] + " " + object),
+      action("This " + result[0].toLowerCase() + result.slice(1)),
+    ];
+  }
+  const pair = first.match(/^(.+), (\w+ing) (.+)$/);
+  if (pair && Object.hasOwn(resultVerbs, pair[2])) {
+    return [action(pair[1]), action("This " + resultVerbs[pair[2]] + " " + pair[3])];
+  }
+  return second ? [action(first), action(second)] : [action(first)];
+}
+
+function groundedBody(input: LetterFromEvidenceInput, evidence: EvidenceSource[]) {
+  const jd = input.jobDescription ?? "";
+  const words = (s: string) =>
+    (s.toLowerCase().match(/[a-z][a-z0-9+#-]{2,}/g) ?? []).filter(
+      (w) =>
+        !STOPWORDS.has(w) &&
+        !/^(?:build|built|work|working|team|role|project|developed|using|used|will|you|your)$/.test(w),
+    );
+  const terms = new Set(words(jd));
+  const score = (s: string) => new Set(words(s).filter((w) => terms.has(w))).size;
+  const ranked = evidence
+    .filter((e) => e.bulletText.trim() && input.cvText.includes(e.bulletText) && !filler.test(e.bulletText))
+    .map((e) => ({
+      e,
+      lines: story(e.bulletText),
+      score: score(e.bulletText) + Number(/\d/.test(e.bulletText)) * 2,
+    }))
+    .sort((a, b) => b.score - a.score || b.lines.length - a.lines.length);
+  const body: SentenceRecord[] = [];
+  const best = ranked[0];
+  if (best) {
+    const { e, lines } = best;
+    const next = ranked
+      .slice(1)
+      .find(
+        (r) =>
+          r.e.employer === e.employer &&
+          r.e.id.split(".")[0] === e.id.split(".")[0] &&
+          r.lines[0] !== lines[0],
+      );
+    for (const text of lines) {
+      const prefix = !body.length && e.employer && /^I /.test(text) ? "At " + e.employer + ", " : "";
+      body.push({ text: prefix + text, kind: "evidence", evidenceId: e.id });
+    }
+    if (lines.length === 1 && next)
+      body.push({ text: next.lines[0], kind: "evidence", evidenceId: next.e.id });
+  }
+  // Retain blank lines between projects. Short title-case names can otherwise
+  // be mistaken for a new CV section by the general section reader.
+  const raw = input.cvText
+    .split(/^\s*(?:(?:personal|selected|technical|key) )?projects:?\s*$/im)[1]
+    ?.split(
+      /^\s*(?:education|skills|experience|certifications?|interests|awards|references|languages)[: ]*$/im,
+    )[0];
+  const projects = projectFacts(raw ? "" : input.cvText, raw)
+    .projects.filter(
+      (p) => !input.selected || input.selected.some((name) => name.toLowerCase() === p.name.toLowerCase()),
+    )
+    .flatMap((p) =>
+      p.text
+        .trim()
+        .split("\n")
+        .map((line) => ({ name: p.name, line, score: score(line) })),
+    )
+    .filter((p) => p.score && !filler.test(p.line) && !body.some((s) => s.text.includes(p.name)))
+    .sort((a, b) => b.score - a.score);
+  const project = projects[0];
+  if (project) {
+    const line = story(project.line)[0];
+    body.push({ kind: "evidence", text: "On " + project.name + ", " + line, evidenceId: project.name });
+  }
+  return body;
+}
+
 // ── buildLetterFromEvidence ───────────────────────────────────────────────────
 
 /**
@@ -125,9 +268,7 @@ export function bulletToFirstPerson(bulletText: string): string {
  * Every sentence is tagged with its source kind.
  * Evidence bullets that fail the CV check are added to rejectedIds and skipped.
  */
-export function buildLetterFromEvidence(
-  input: LetterFromEvidenceInput,
-): LetterFromEvidenceResult {
+export function buildLetterFromEvidence(input: LetterFromEvidenceInput): LetterFromEvidenceResult {
   const {
     profileName,
     roleTitle,
@@ -158,7 +299,7 @@ export function buildLetterFromEvidence(
     // ── Founder template: concise, 4-6 non-empty lines ─────────────────────
 
     // Salutation
-    const dearLine = `Dear ${companyName} team,`;
+    const dearLine = `Dear ${companyName || "recruitment"} team,`;
     sentences.push({ text: dearLine, kind: "template" });
     paragraphs.push(dearLine);
 
@@ -190,17 +331,26 @@ export function buildLetterFromEvidence(
     // ── Corporate template ─────────────────────────────────────────────────
 
     // Salutation
-    const dearLine = `Dear ${companyName} team,`;
+    const dearLine = `Dear ${companyName || "recruitment"} team,`;
     sentences.push({ text: dearLine, kind: "template" });
     paragraphs.push(dearLine);
 
     // Opening paragraph: role application
-    const applyLine = `I am applying for the ${roleTitle} role at ${companyName}.`;
+    const applyLine = `I am applying for the ${roleTitle} role${companyName ? " at " + companyName : ""}.`;
     sentences.push({ text: applyLine, kind: "template" });
     paragraphs.push(applyLine);
 
     // Evidence paragraph: each valid evidence bullet as a first-person sentence
-    if (validEvidence.length > 0) {
+    if (input.jobDescription !== undefined) {
+      const fact = companyLine(input.jobDescription, companyName);
+      if (fact) {
+        sentences.push({ text: fact, kind: "advert" });
+        paragraphs[paragraphs.length - 1] += " " + fact;
+      }
+      const body = groundedBody(input, validEvidence);
+      sentences.push(...body);
+      if (body.length) paragraphs.push(body.map((s) => s.text).join(" "));
+    } else if (validEvidence.length > 0) {
       const evidenceLines: string[] = [];
       let lastEmployer = "";
       for (const ev of validEvidence.slice(0, 3)) {
@@ -215,7 +365,7 @@ export function buildLetterFromEvidence(
     }
 
     // Optional whyCompany paragraph
-    if (whyCompany && whyCompany.trim()) {
+    if (input.jobDescription === undefined && whyCompany && whyCompany.trim()) {
       sentences.push({ text: whyCompany.trim(), kind: "user_provided" });
       paragraphs.push(whyCompany.trim());
     }
@@ -242,5 +392,17 @@ export function buildLetterFromEvidence(
   const clean = (text: string) => generatedText(text, cvText);
   const letter = paragraphs.map(clean).filter(Boolean).join("\n\n");
 
-  return { letter, sentences: sentences.map(s => ({ ...s, text: clean(s.text) })).filter(s => s.text), rejectedIds };
+  return {
+    letter,
+    sentences: sentences.map((s) => ({ ...s, text: clean(s.text) })).filter((s) => s.text),
+    rejectedIds,
+  };
+}
+
+// The support checker may shorten or correct a sentence, but cannot import
+// a new method or tool just because it appeared in the job description.
+export function safeLetterEdit(edit: string, cv: string, original: string) {
+  const tokens = (text: string) => text.toLowerCase().match(/[a-z0-9][a-z0-9+#.-]*/g)?.map(t => t.replace(/\.+$/, "")) ?? [];
+  const allowed = new Set([...tokens(cv), ...tokens(original), ...STOPWORDS]);
+  return !filler.test(edit) && tokens(edit).every(t => allowed.has(t));
 }

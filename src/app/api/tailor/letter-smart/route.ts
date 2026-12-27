@@ -93,6 +93,8 @@ export async function POST(req: NextRequest) {
     companyName,
     evidence,
     cvText,
+    jobDescription: typeof body.jobDescription === "string" ? body.jobDescription.slice(0,30000) : undefined,
+    selected: Array.isArray(body.selected) ? body.selected.filter((s: unknown) => typeof s === "string").slice(0,50) : undefined,
     whyCompany: whyCompany || null,
     rtwStatement: rtwStatement || null,
     template,

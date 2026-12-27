@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import {
   buildLetterFromEvidence,
   bulletInCv,
+  safeLetterEdit,
   bulletToFirstPerson,
   type EvidenceSource,
   type LetterFromEvidenceInput,
@@ -470,4 +471,49 @@ describe("buildLetterFromEvidence edge cases", () => {
     const result = buildLetterFromEvidence(makeInput());
     assert.ok(Array.isArray(result.rejectedIds), "rejectedIds should be an array");
   });
+});
+
+const sample = {
+  profileName: "Sam Vale", roleTitle: "Developer", companyName: "Fen Ferry",
+  cvText: `EXPERIENCE
+Developer | Pine Dock | 2022 - 2024
+- Indexed booking records, reducing lookup time by 40%.
+
+PROJECTS
+Map Light
+- Drew cycling maps.
+
+Fare Book
+- Built a booking calendar for ferries.`,
+  evidence: [{id:"R1.1", roleTitle:"Developer", employer:"Pine Dock", bulletText:"Indexed booking records, reducing lookup time by 40%."}],
+  jobDescription: "We run ferries between island communities. Build booking software in Agile/Scrum teams.",
+};
+
+it("tells the result in two sentences and uses one relevant project and one advert fact", () => {
+  const {letter} = buildLetterFromEvidence(sample);
+  assert.match(letter,/At Pine Dock, I indexed booking records\. This reduced lookup time by 40%\./);
+  assert.match(letter,/You run ferries between island communities\./);
+  assert.match(letter,/Fare Book.*built a booking calendar for ferries/);
+  assert.doesNotMatch(letter,/Map Light|Agile|Scrum|drawn to|contribute to your team/i);
+});
+
+it("omits missing or unsuitable company facts, excluded projects and unsupported methods", () => {
+  for (const jobDescription of ["Booking software. Agile required.", "We build booking software with Rust.", "We use Agile and Scrum."]) {
+    const {letter} = buildLetterFromEvidence({...sample, jobDescription, selected: ["Map Light"]});
+    assert.doesNotMatch(letter,/Agile|Rust|Scrum|You build|You run|Fare Book|Map Light/i);
+  }
+});
+
+it("keeps the measured outcome when a single bullet starts with the result", () => {
+  const bulletText = "Cut booking delays by 30% by indexing records.";
+  const {letter} = buildLetterFromEvidence({...sample, cvText:bulletText, evidence:[{...sample.evidence[0],bulletText}]});
+  assert.match(letter,/I indexed records\. This cut booking delays by 30%\./);
+});
+
+it("rejects later edits that introduce unclaimed methods or boilerplate", () => {
+  const draft = buildLetterFromEvidence(sample).letter;
+  assert.equal(safeLetterEdit("I indexed booking records.", sample.cvText, draft), true);
+  for (const edit of ["I indexed records in Agile/Scrum teams.", "I am drawn to this role at Fen Ferry.", "I can contribute to your team's work."]) {
+    assert.equal(safeLetterEdit(edit, sample.cvText, draft), false);
+  }
 });

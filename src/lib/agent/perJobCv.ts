@@ -167,6 +167,7 @@ function letterFromMaster(input: {
   role: string;
   company: string;
   candidateName: string;
+  jdText: string;
   evidenceIds: string[];
 }): string {
   const roles = parseMasterExperience(input.masterCv);
@@ -189,6 +190,7 @@ function letterFromMaster(input: {
     companyName: input.company.trim() || "the company",
     evidence,
     cvText: input.masterCv,
+    jobDescription: input.jdText,
     template: "corporate",
   }).letter;
 }
@@ -201,6 +203,7 @@ function smartSections(input: PerJobCvInput): JobSections {
     company: input.company,
     candidateName: input.candidateName,
     evidenceIds: matched.evidenceIds,
+    jdText: input.jdText,
   });
   return { ...matched.sections, coverLetter };
 }
