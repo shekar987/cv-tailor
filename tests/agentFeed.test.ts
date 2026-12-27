@@ -33,11 +33,13 @@ test("unlisted Ashby jobs and invalid payloads never enter the feed", () => {
 
 test("distinct employer boards use documented HTTPS hosts", async () => {
   const { employers } = await import("../src/lib/agent/employers.ts");
-  assert.equal(employers.length,211);
+  assert.equal(employers.length,245);
   assert.equal(new Set(employers.map(boardUrl)).size,employers.length);
   assert.equal(new Set(employers.map(b => b.company)).size,employers.length);
   // Five at a time, ten seconds each at worst and a second between: one part must end within Vercel's 300.
   assert.ok(Math.ceil(Math.ceil(employers.length/2)/5)*11 < 300);
+  // The 25 extra boards share the same two runs once they are switched on.
+  assert.ok(Math.ceil(Math.ceil((employers.length+25)/2)/5)*11 < 300);
   assert.equal(new Set(employers.map(b => b.source)).size,3);
 });
 
