@@ -127,7 +127,7 @@ await browser.route("**/*", async (route) => {
       if (u.searchParams.has("rules")) return json({ ...applyRules({ name: "Alex Green", email: "alex@example.test", phone: "+447700900123", location: "London, UK" }, facts),
         saved: Object.entries(answers).map(([key, value]) => ({ key, value })) });
       // The same rule as the real route: why a filled form waits for the user.
-      return json({ jobs: jobs.map((j) => ({ ...j, one_click_stop: policy.oneClick && j.status === "dry_run_done" ? oneClickStops(j.extension.review, policy)[0] ?? null : null })),
+      return json({ jobs: jobs.map((j) => ({ ...j, ask_first: j.asks && j.status === "queued" && !decisions[j.id] ? { asks: j.asks, written: 0 } : null, one_click_stop: policy.oneClick && j.status === "dry_run_done" ? oneClickStops(j.extension.review, policy)[0] ?? null : null })),
         controls: { paused: false, blocked: false, cap: 10, sent: 0, ...policy } });
     }
     if (path === "/api/agent/extension") {
@@ -147,10 +147,15 @@ await browser.route("**/*", async (route) => {
             cvName: row.tailored_cv.cvFileName, letterName: "Alex_Green_Letter.pdf", coverLetterText: "Dear team", cvLines: ["Built APIs in Python."],
             ...(body.send ? { send: true, consents: row.extension.review.consents, approved: row.extension.review.filled } : {}) });
         case "answers": {
-          const own = decisionsFor(row.extension.review.asks, body.answers);
+          // Before its form is opened, a job has the questions read with the advert.
+          const asks = row.status === "queued" ? row.asks : row.extension.review.asks;
+          const own = decisionsFor(asks, body.answers);
           assert.ok(own, "only offered answers are saved");
           decisions[row.id] = own;
-          for (const item of own.flatMap((a) => remember(a.question, a.value, row.extension.review.asks.find((ask) => ask.label === a.question)?.long) ?? [])) answers[item.key] = item.value;
+          for (const item of own.flatMap((a) => {
+            const ask = asks.find((item) => item.label === a.question);
+            return remember(a.question, a.value, ask?.long, true, !!ask?.options) ?? [];
+          })) answers[item.key] = item.value;
           return json({ ok: true });
         }
         case "claim":
@@ -523,7 +528,7 @@ try {
   for (const row of jobs) Object.assign(row, { status: "queued", extension: null });
   await page.goto(site + "/agent", { waitUntil: "domcontentloaded" });
   await shot("7-one-click-ready");
-  await page.getByRole("button", { name: "Apply to all 3" }).click();
+  await page.getByRole("button", { name: "Apply to all 2" }).click();
   await page.locator(".ad-busy li").first().waitFor();
   await settled();
   assert.equal(byId("one").status, "submitted", JSON.stringify(byId("one").extension));
@@ -535,6 +540,7 @@ try {
   assert.equal(byId("gh1").status, "needs_human", JSON.stringify(byId("gh1").extension));
   assert.equal(clicks.gh1, undefined);
   await shot("8-one-click-result");
+  const office = byId("gh1").extension.review.asks.find((ask) => /offices/.test(ask.label));
   await box("Which of our offices").getByLabel("London", { exact: true }).check();
   await box("gender").getByLabel("I don't wish to answer", { exact: true }).check();
   await page.getByRole("button", { name: "Save and send" }).click();
@@ -542,6 +548,24 @@ try {
   await settled();
   assert.equal(byId("gh1").status, "submitted", JSON.stringify(byId("gh1").extension));
   assert.equal(clicks.gh1.length, 1);
+
+  console.log("13b. A question we know already is asked above Apply. One press then goes all the way");
+  await closeForms();
+  clicks = {}; sent = [];
+  jobs = [{ ...job("gh2", "greenhouse", "job-boards.greenhouse.io", "/elmfield/jobs/2", "Elmfield", "Backend Engineer"), asks: [office], one_click_at: new Date().toISOString() }];
+  await page.goto(site + "/agent?run=1", { waitUntil: "domcontentloaded" });
+  await page.getByRole("heading", { name: "1 question before you apply" }).waitFor();
+  await page.waitForTimeout(1500);
+  assert.equal(byId("gh2").status, "queued", "its form is not opened while the question waits");
+  assert.ok(await page.getByRole("button", { name: "Save and apply" }).isDisabled());
+  await box("Which of our offices").getByLabel("London", { exact: true }).check();
+  await shot("8b-asked-first");
+  await page.getByRole("button", { name: "Save and apply" }).click();
+  await page.locator(".ad-busy li").first().waitFor();
+  await settled();
+  assert.equal(byId("gh2").status, "submitted", JSON.stringify(byId("gh2").extension));
+  assert.equal(clicks.gh2.length, 1);
+  assert.ok(!Object.keys(answers).some((key) => /offices/.test(key)), "an office is one employer's question");
 
   console.log("14. A legal question or a declaration waits for the user, and practice still sends nothing");
   await closeForms();
