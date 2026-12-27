@@ -1,6 +1,7 @@
 import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
 import StatusText from "@/components/ui/StatusText";
+import { FIT_LABELS } from "@/lib/visibilityVerdict";
 import { type TailorView } from "./useTailor";
 
 export default function Pitch({ view }: { view: TailorView }) {
@@ -12,10 +13,10 @@ export default function Pitch({ view }: { view: TailorView }) {
             {research?.fitScore?.tier === "high" && research?.profile && (
               <Card>
                 <div className="label">
-                  🔥 High-fit extras for {research.profile.company_name || "this company"}
+                  High-fit extras for {research.profile.company_name || "this company"}
                 </div>
                 <p className="cvHelp">
-                  This company scored {research.fitScore.total}/100 against your real CV, so it is worth doing more than the CV. Both are built only from your main CV and the research. Nothing is invented.
+                  Company research found a {FIT_LABELS.high.toLowerCase()} with your real CV, so it is worth doing more than the CV. Both are built only from your main CV and the research. Nothing is invented.
                 </p>
                 <div className="actions" style={{ marginTop: 0 }}>
                   <Button

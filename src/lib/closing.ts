@@ -4,7 +4,7 @@
 // Pure, so node:test can run it (tests/closing).
 import { MIN_DECIDED } from "./insights.ts";
 import { MAX_NOTES_CHARS } from "./limits.ts";
-import { STATUS_LABELS, appendNoteLine, normalizeStatus, removeFollowupClearedNote, type Status } from "./tracker.ts";
+import { STATUS_LABELS, rowStatusLabel, appendNoteLine, normalizeStatus, removeFollowupClearedNote, type Status } from "./tracker.ts";
 import { formatDate } from "./formatDate.ts";
 
 // ── The rule ────────────────────────────────────────────────────────────────
@@ -268,7 +268,7 @@ function shortDate(date: string): string {
 /** "Rejected on 2 Nov (from Gmail)."; "New activity from Shell — Reopen?"; "New activity from Shell — Move back to Screening?" */
 export function pendingLine(p: PendingOutcome, company = ""): string {
   if (p.outcome === "reopen") return `New activity from ${company} — Reopen?`;
-  if (p.outcome === "move_back") return `New activity from ${company} — Move back to ${STATUS_LABELS[p.status as Status]}?`;
+  if (p.outcome === "move_back") return `New activity from ${company} — Move back to ${rowStatusLabel(p.status)}?`;
   const source = p.source ? ` (from ${SOURCE_NAMES[p.source.toLowerCase()] ?? p.source})` : "";
   return `${STATUS_LABELS[p.outcome]} on ${shortDate(p.date)}${source}.`;
 }

@@ -1,7 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { answersByJob, questions, onDesk, sendable, stuck, waiting, type DeskJob, type Question } from "@/lib/agent/applyDesk";
+import { formSponsorshipAnswer } from "./sendFacts";
+import { AgentGroups } from "./AgentGroups";
+import type { ReactNode } from "react";
 
 const name = (job: DeskJob) => [job.role, job.company].filter(Boolean).join(" · ") || job.job_url;
 const many = (n: number, one: string, more = one + "s") => `${n} ${n === 1 ? one : more}`;
@@ -59,11 +62,18 @@ type Props = {
   onAgain: (id: string) => void;
   onDrop: (id: string) => void;
   onSent: (id: string) => void;
+  sponsorship?: string;
+  register?: Record<string, string | null>;
+  grouped?: boolean;
+  sentItems?: ReactNode[];
+  checkExtra?: ReactNode[];
+  finishExtra?: ReactNode[];
 };
 
-export default function ApplyDesk({ jobs, onAnyway, working, disabled, left, onAnswer, onSend, onShow, onAgain, onDrop, onSent }: Props) {
+export default function ApplyDesk({ jobs, onAnyway, working, disabled, left, onAnswer, onSend, onShow, onAgain, onDrop, onSent, sponsorship, register, grouped, sentItems = [], checkExtra = [], finishExtra = [] }: Props) {
   const [values, setValues] = useState<Record<string, string>>({});
   const [off, setOff] = useState<ReadonlySet<string>>(new Set());
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
   const busy = jobs.filter(job => working[job.id]);
   const held = jobs.filter(job => !working[job.id] && job.appliedBefore && onDesk(job));
   const idle = jobs.filter(job => !working[job.id] && !job.appliedBefore);
@@ -74,10 +84,10 @@ export default function ApplyDesk({ jobs, onAnyway, working, disabled, left, onA
   const mine = stuck(idle).filter(job => !job.appliedBefore || job.extension?.status === "check_needed");
   const valueOf = (q: Question) => values[q.id] ?? q.draft ?? "";
   const answered = asked.filter(q => valueOf(q).trim()).length;
-  if (!held.length && !busy.length && !asked.length && !ready.length && !mine.length) return null;
+  if (!grouped && !held.length && !busy.length && !asked.length && !ready.length && !mine.length) return null;
 
-  return (
-    <div className="ad-desk" data-apply-desk>
+  const checkDesk = (
+    <>
       {held.map(job => <section key={job.id} className="ad-part">
         <strong>{name(job)}</strong>
         <AppliedBefore job={job} onAnyway={onAnyway} />
@@ -90,7 +100,72 @@ export default function ApplyDesk({ jobs, onAnyway, working, disabled, left, onA
           <ul className="ad-busy">{busy.map(job => <li key={job.id}>{name(job)}</li>)}</ul>
         </section>
       )}
+      {!!ready.length && (
+        <section className="ad-part" data-ready-to-send>
+          {!grouped && <h2>Check and send</h2>}
+          <p className="ad-note">Check the answers in bold, then send. Nothing has gone to an employer yet.</p>
+          <ul className="ad-ready">
+            {ready.map((job, index) => {
+              const review = job.extension!.review!;
+              const check = review.filled.filter(item => item.check);
+              return (
+                <li key={job.id} style={{ "--i": index } as React.CSSProperties} data-ready-job>
+                  <label className="ad-pick">
+                    <input type="checkbox" checked={!off.has(job.id)} onChange={() => setOff(all => {
+                      const next = new Set(all);
+                      if (!next.delete(job.id)) next.add(job.id);
+                      return next;
+                    })} />
+                    <span>{name(job)}</span>
+                  </label>
+                  <span className="ad-stamp">Ready</span>
+                  {job.extension!.error && <p className="ad-reason" role="alert"><strong>{job.extension!.error}</strong></p>}
+                  {!!check.length && <dl className="ad-check">{check.map(item => (
+                    <div key={item.label}><dt>{item.label}</dt><dd>{item.value}</dd></div>
+                  ))}</dl>}
+                  {!!review.consents.length && (
+                    <p className="ad-consent">Sending also accepts: {review.consents.map(({ label, value }) => (
+                      <q key={label}>{label}{value !== "Yes" && `: ${value}`}</q>
+                    ))}</p>
+                  )}
+                  <p className="ad-facts" data-send-facts={job.id}>
+                    <span>{formSponsorshipAnswer(review.filled, sponsorship ?? "Your sponsorship answer is not saved yet.")}</span>
+                    {job.company && register?.[job.company] ? <span>{register[job.company]}</span> : null}
+                  </p>
+                  <div className="ad-links">
+                    <details onToggle={event => {
+                      if (!event.currentTarget.open) return;
+                      setOpened(all => new Set(all).add(job.id));
+                    }}>
+                      <summary>All {review.filled.length} answers</summary>
+                      <dl className="ad-all">{review.filled.map((item, i) => (
+                        <div key={i}><dt>{item.label}</dt><dd>{item.value}</dd></div>
+                      ))}</dl>
+                      {!!review.blank.length && <p className="ad-note">Left blank, optional: {review.blank.join(", ")}</p>}
+                    </details>
+                    <button type="button" className="ad-quiet" onClick={() => onShow(job.id)}>Open the form</button>
+                    <button type="button" className="ad-quiet" onClick={() => onSent(job.id)}>I sent it myself</button>
+                    <button type="button" className="ad-quiet" onClick={() => onDrop(job.id)}>Don’t apply</button>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+          <div className="ad-send">
+            <button type="button" className="ad-main" disabled={disabled || !batch.length || batch.some(job => !opened.has(job.id))}
+              onClick={() => onSend(batch.map(job => job.id))}>
+              {batch.length > 1 ? `Send all ${batch.length}` : "Send application"}
+            </button>
+            {batch.some(job => !opened.has(job.id)) && <p className="ad-note">Open the form’s answers, then press Send.</p>}
+            {batch.length < chosen.length && <p className="ad-note">Your daily limit allows {left} more today. The rest stay here for tomorrow.</p>}
+          </div>
+        </section>
+      )}
+    </>
+  );
 
+  const finishDesk = (
+    <>
       {!!asked.length && (
         <section className="ad-part" data-answer-once>
           <h2>{many(asked.length, "question")} for you</h2>
@@ -117,62 +192,9 @@ export default function ApplyDesk({ jobs, onAnyway, working, disabled, left, onA
         </section>
       )}
 
-      {!!ready.length && (
-        <section className="ad-part" data-ready-to-send>
-          <h2>{many(ready.length, "application")} ready to send</h2>
-          <p className="ad-note">Check the answers in bold, then send. Nothing has gone to an employer yet.</p>
-          <ul className="ad-ready">
-            {ready.map((job, index) => {
-              const review = job.extension!.review!;
-              const check = review.filled.filter(item => item.check);
-              return (
-                <li key={job.id} style={{ "--i": index } as React.CSSProperties} data-ready-job>
-                  <label className="ad-pick">
-                    <input type="checkbox" checked={!off.has(job.id)} onChange={() => setOff(all => {
-                      const next = new Set(all);
-                      if (!next.delete(job.id)) next.add(job.id);
-                      return next;
-                    })} />
-                    <span>{name(job)}</span>
-                  </label>
-                  <span className="ad-stamp">Ready</span>
-                  {job.extension!.error && <p className="ad-reason" role="alert"><strong>{job.extension!.error}</strong></p>}
-                  {!!check.length && <dl className="ad-check">{check.map(item => (
-                    <div key={item.label}><dt>{item.label}</dt><dd>{item.value}</dd></div>
-                  ))}</dl>}
-                  {!!review.consents.length && (
-                    <p className="ad-consent">Sending also accepts: {review.consents.map(({ label, value }) => (
-                      <q key={label}>{label}{value !== "Yes" && `: ${value}`}</q>
-                    ))}</p>
-                  )}
-                  <div className="ad-links">
-                    <details>
-                      <summary>All {review.filled.length} answers</summary>
-                      <dl className="ad-all">{review.filled.map((item, i) => (
-                        <div key={i}><dt>{item.label}</dt><dd>{item.value}</dd></div>
-                      ))}</dl>
-                      {!!review.blank.length && <p className="ad-note">Left blank, optional: {review.blank.join(", ")}</p>}
-                    </details>
-                    <button type="button" className="ad-quiet" onClick={() => onShow(job.id)}>Open the form</button>
-                    <button type="button" className="ad-quiet" onClick={() => onSent(job.id)}>I sent it myself</button>
-                    <button type="button" className="ad-quiet" onClick={() => onDrop(job.id)}>Don’t apply</button>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-          <div className="ad-send">
-            <button type="button" className="ad-main" disabled={disabled || !batch.length} onClick={() => onSend(batch.map(job => job.id))}>
-              {batch.length > 1 ? `Send all ${batch.length}` : "Send application"}
-            </button>
-            {batch.length < chosen.length && <p className="ad-note">Your daily limit allows {left} more today. The rest stay here for tomorrow.</p>}
-          </div>
-        </section>
-      )}
-
       {!!mine.length && (
         <section className="ad-part">
-          <h2>{many(mine.length, "form")} to finish yourself</h2>
+          {!grouped && <h2>Finish yourself</h2>}
           <ul className="ad-ready">
             {mine.map(job => {
               const pressed = job.extension!.status === "check_needed";
@@ -194,6 +216,23 @@ export default function ApplyDesk({ jobs, onAnyway, working, disabled, left, onA
           </ul>
         </section>
       )}
+    </>
+  );
+
+  if (!grouped) return (
+    <div className="ad-desk" data-apply-desk>
+      {checkDesk}
+      {finishDesk}
     </div>
   );
+
+  const check = [
+    ...checkExtra,
+    ...(held.length || busy.length || ready.length ? [<Fragment key="desk">{checkDesk}</Fragment>] : []),
+  ];
+  const finish = [
+    ...finishExtra,
+    ...(asked.length || mine.length ? [<Fragment key="desk">{finishDesk}</Fragment>] : []),
+  ];
+  return <div data-apply-desk><AgentGroups check={check} finish={finish} sent={sentItems} /></div>;
 }

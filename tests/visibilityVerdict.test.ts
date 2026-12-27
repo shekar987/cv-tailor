@@ -13,6 +13,7 @@ import {
   renderBandBlock,
   reconcileAtsScore,
   BAND_LABELS,
+  FIT_LABELS,
   EDIT_LIMITS,
 } from "../src/lib/visibilityVerdict.ts";
 import type { AtsMatchResult } from "../src/lib/atsMatch.ts";
@@ -29,23 +30,33 @@ test("combineWithFit: the research Fit Score is authoritative and can only lower
   // The real contradiction: research "Low match 49/100", tailor panel "strong fit".
   const low = combineWithFit("ready", { total: 49, tier: "low" });
   assert.equal(low.band, "weak");
-  assert.match(low.label, /^Weak fit\. Company research scored 49\/100 \(low match\)/);
+  assert.match(low.label, /^Weak fit\. Company research found a low match/);
   assert.match(low.label, /Do not send it yet/);
-  assert.match(low.fitNote ?? "", /49\/100, low match/);
+  assert.match(low.fitNote ?? "", /low match/);
   assert.equal(combineWithFit("weak", { total: 49, tier: "low" }).band, "weak");
   // Medium fit caps a ready band at borderline and leaves lower bands alone.
   const med = combineWithFit("ready", { total: 62, tier: "medium" });
   assert.equal(med.band, "borderline");
-  assert.match(med.label, /62\/100 \(potential match\)/);
+  assert.match(med.label, /potential match/);
   assert.equal(combineWithFit("borderline", { total: 62, tier: "medium" }).band, "borderline");
   assert.equal(combineWithFit("weak", { total: 62, tier: "medium" }).label, BAND_LABELS.weak);
   // High fit never raises the band; it is referenced, not contradicted.
   const high = combineWithFit("weak", { total: 88, tier: "high" });
   assert.equal(high.band, "weak");
   assert.equal(high.label, BAND_LABELS.weak);
-  assert.match(high.fitNote ?? "", /88\/100, highly positive fit/);
+  assert.match(high.fitNote ?? "", /highly positive fit/);
   // No research for this company: the band stands, nothing referenced.
   assert.deepEqual(combineWithFit("ready", null), { band: "ready", label: BAND_LABELS.ready, fitNote: null });
+});
+
+test("combineWithFit gives the research verdict in words: no figure out of 100 (JH-98)", () => {
+  for (const band of ["weak", "borderline", "ready"] as const) {
+    for (const [tier, total] of [["low", 49], ["medium", 62], ["high", 88]] as const) {
+      const { label, fitNote } = combineWithFit(band, { total, tier });
+      assert.doesNotMatch(`${label} ${fitNote}`, /\d|%/);
+      assert.ok(fitNote?.includes(FIT_LABELS[tier].toLowerCase()), `${tier}: ${fitNote}`);
+    }
+  }
 });
 
 test("bandFor: below 50% weak, 50-74% borderline, 75%+ ready — integer edges included", () => {

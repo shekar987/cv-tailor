@@ -72,7 +72,7 @@ import {
   STATUS_LABELS,
   stagesAfterMove,
   normalizeStatus,
-  statusLabel,
+  rowStatusLabel,
   hasProgressed,
   endedWithoutProgress,
   READY_TO_SUBMIT,
@@ -1399,7 +1399,7 @@ export default function ApplicationsBoard() {
       { confirmed_reopen: true }
     );
     setActionError(message ?? "");
-    if (!message) showFlash(`${row.company_name} is back at ${STATUS_LABELS[stage]}.`);
+    if (!message) showFlash(`${row.company_name} is back at ${rowStatusLabel(stage, rowText[row.id]?.hasSavedCv)}.`);
     setStageRefresh((n) => n + 1);
   }
 
@@ -1407,7 +1407,7 @@ export default function ApplicationsBoard() {
   async function moveBackRow(row: Application, stage: Status) {
     const message = await patchRow(row.id, { status: stage, stages_reached: stagesAfterMove(row.stages_reached, stage), pending_outcome: null }, { confirmed_move_back: true });
     setActionError(message ?? "");
-    if (!message) showFlash(`${row.company_name} is back at ${STATUS_LABELS[stage]}.`);
+    if (!message) showFlash(`${row.company_name} is back at ${rowStatusLabel(stage, rowText[row.id]?.hasSavedCv)}.`);
     setStageRefresh((n) => n + 1);
   }
 
@@ -1416,7 +1416,7 @@ export default function ApplicationsBoard() {
   async function removeStage(row: { id: string; company_name: string }, stage: Status) {
     const note = removedStageNote(stage, new Date());
     const yes = await confirm({
-      title: `Remove ${STATUS_LABELS[stage]} from ${row.company_name}?`,
+      title: `Remove ${rowStatusLabel(stage, rowText[row.id]?.hasSavedCv)} from ${row.company_name}?`,
       message: `Only if it never got that far and you picked it by mistake. It comes off this application's record and any count that used it. The application's notes will say: "${note}".`,
       confirmLabel: "Remove stage",
       danger: true,
@@ -1437,7 +1437,7 @@ export default function ApplicationsBoard() {
     rememberText(row.id, { notes });
     setNotesDraft((d) => (d?.id === row.id ? { ...d, text: `${notes?.split("\n")[0] ?? note}\n${d.text}` } : d));
     setActionError("");
-    showFlash(`${STATUS_LABELS[stage]} removed from ${row.company_name}. Its notes say so.`);
+    showFlash(`${rowStatusLabel(stage, rowText[row.id]?.hasSavedCv)} removed from ${row.company_name}. Its notes say so.`);
     setStageRefresh((n) => n + 1);
   }
 
@@ -1471,7 +1471,7 @@ export default function ApplicationsBoard() {
     if (movingBack) {
       const furthest = highestStage(row);
       const yes = await confirm({
-        title: `Move ${row.company_name} back to ${STATUS_LABELS[status]}?`,
+        title: `Move ${row.company_name} back to ${rowStatusLabel(status, hasCvDoc(row))}?`,
         message: `It reached ${furthest ? HIGHEST_STAGE_LABELS[furthest].toLowerCase() : "screening"}, and that stays on its record and in your count. This only changes where it stands now. To end the application, use Move to Closed.`,
         confirmLabel: "Move it back",
       });
@@ -2200,7 +2200,7 @@ export default function ApplicationsBoard() {
       const pending = banner?.kind === "close" ? banner.pending : undefined;
       items.push({ key: "move-closed", label: "Move to Closed", onSelect: () => openClose(row, pending ? reasonForStatus(pending.outcome) : "rejected", pending?.date) });
     }
-    if (toMatch) items.push({ key: "match-status", label: `Update status to ${STATUS_LABELS[toMatch]}`, onSelect: () => void changeStatus(row, toMatch) });
+    if (toMatch) items.push({ key: "match-status", label: `Update status to ${rowStatusLabel(toMatch, hasCvDoc(row))}`, onSelect: () => void changeStatus(row, toMatch) });
     else items.push({
       key: "update-status",
       label: "Update status",
@@ -2230,7 +2230,7 @@ export default function ApplicationsBoard() {
   // The CV and the letter a row holds (a tailored snapshot, or a file sent with it), one click
   // away instead of behind ⋯ (Chunk 24). Both open the CV panel, which holds the two.
   function hasCvDoc(row: Application) {
-    return row.source === "tailored" || !!row.sent_cv_name;
+    return !!row.sent_cv_name || (rowText[row.id]?.hasSavedCv ?? row.source === "tailored");
   }
   function hasLetterDoc(row: Application) {
     return !!row.has_cover_letter || !!row.sent_letter_name;
@@ -2274,6 +2274,7 @@ export default function ApplicationsBoard() {
     const open = panelOpen(row);
     const rowEvents = byApp.get(row.id) ?? [];
     const stage = deriveStage(row.status);
+    const stageLabel = stage === "saved" ? rowStatusLabel(stage, hasCvDoc(row)) : STAGE_LABELS[stage];
     const step = nextStepFor(rowEvents, clock, tz);
     const banner = pendingBanner(row);
     const action = primaryAction(stage);
@@ -2317,17 +2318,17 @@ export default function ApplicationsBoard() {
           <td className="stageListStage" data-label="Stage">
             <span className="stagePill" data-stage={stage} data-stage-pill={stage}>
               <span className="stagePillDot" aria-hidden="true" />
-              {STAGE_LABELS[stage]}
+              {stageLabel}
               <span className="stagePillChevron" aria-hidden="true">▾</span>
               <select
                 id={`status-${row.id}`}
                 className="stagePillSelect"
                 value={row.status}
                 onChange={(e) => void changeStatus(row, e.target.value as Status)}
-                aria-label={`Status for ${row.company_name}, shown as ${STAGE_LABELS[stage]}`}
+                aria-label={`Status for ${row.company_name}, shown as ${stageLabel}`}
                 data-stage-status
               >
-                {STATUSES.map((s) => <option key={s} value={s}>{STATUS_LABELS[s]}</option>)}
+                {STATUSES.map((s) => <option key={s} value={s}>{rowStatusLabel(s, hasCvDoc(row))}</option>)}
               </select>
             </span>
           </td>
@@ -3259,7 +3260,7 @@ export default function ApplicationsBoard() {
                           disabled={savingNew}
                         >
                           {STATUSES.map((s) => (
-                            <option key={s} value={s}>{STATUS_LABELS[s]}</option>
+                            <option key={s} value={s}>{rowStatusLabel(s)}</option>
                           ))}
                         </select>
                       </td>
@@ -3320,7 +3321,7 @@ export default function ApplicationsBoard() {
                         <td colSpan={COL_COUNT}>
                           {newRowDuplicate && (
                             <span className="appsCellHint" role="status" data-dup-warning>
-                              You already have <strong>{newRowDuplicate.company_name}</strong> — {newRowDuplicate.role} ({formatDate(newRowDuplicate.date_applied)}, {statusLabel(newRowDuplicate.status)}). Save anyway only if this is a different job.
+                              You already have <strong>{newRowDuplicate.company_name}</strong> — {newRowDuplicate.role} ({formatDate(newRowDuplicate.date_applied)}, {rowStatusLabel(newRowDuplicate.status)}). Save anyway only if this is a different job.
                             </span>
                           )}
                           {newRowRoleLong && (
@@ -3454,7 +3455,7 @@ export default function ApplicationsBoard() {
                               aria-label={`Status for ${row.company_name}`}
                             >
                               {STATUSES.map((s) => (
-                                <option key={s} value={s}>{STATUS_LABELS[s]}</option>
+                                <option key={s} value={s}>{rowStatusLabel(s, hasCvDoc(row))}</option>
                               ))}
                             </select>
                           </span>

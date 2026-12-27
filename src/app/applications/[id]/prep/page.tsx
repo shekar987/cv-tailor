@@ -258,7 +258,7 @@ export default function PrepPage({ params }: { params: Promise<{ id: string }> }
         return (
           <div className="limitNotice" role="alert">
             <div className="limitNotice__title">An interview pack that uses an AI CV is not available on this account.</div>
-            <div className="limitNotice__body">Free practice checks the shape of your answer.</div>
+            <div className="limitNotice__body">Free practice reads your words only and gives plain notes.</div>
           </div>
         );
       case "key_decrypt_failed":

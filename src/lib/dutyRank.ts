@@ -44,9 +44,9 @@ const about = (topic: number, text: string) =>
     : topic === AI ? text.search(/(?<!\b[A-Z][A-Za-z]+ )\bAI\b/) : -1;
 
 /** How well a bullet answers the duties: what the advert says first counts most. */
-export function dutyScore(text: string, duties: readonly string[]): number {
+export function dutyScore(text: string, duties: readonly string[], engineeringOnly = false): number {
   const advert = duties.join("\n");
-  const order = TOPICS.map((_, i) => ({ i, at: about(i, advert) })).filter((t) => t.at !== -1)
+  const order = TOPICS.map((_, i) => ({ i, at: about(i, advert) })).filter((t) => t.at !== -1 && !(engineeringOnly && t.i >= PEOPLE))
     // Engineering duties come before working with people, which most adverts open with.
     .sort((a, b) => Number(a.i >= PEOPLE) - Number(b.i >= PEOPLE) || a.at - b.at);
   const best = order.findIndex((t) => about(t.i, text) !== -1);
@@ -72,4 +72,14 @@ export function rankByDuties(experience: string, jd: string): string {
   }
   flush();
   return out.join("\n");
+}
+
+export function projectOrder(rows: readonly {
+  name?: string; tech?: string; bullets?: string[]; pinned?: boolean;
+}[], jd: string): number[] {
+  const duties = mainDuties(jd);
+  return rows.map((row, i) => ({
+    i, pinned: Number(!!row.pinned),
+    score: dutyScore([row.name, row.tech, ...(row.bullets ?? [])].join(" "), duties, true), // A "customer portal" is not work with customers.
+  })).sort((a,b) => b.pinned - a.pinned || b.score - a.score || a.i - b.i).map(row => row.i);
 }

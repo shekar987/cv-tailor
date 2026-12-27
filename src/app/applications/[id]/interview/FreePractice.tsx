@@ -1,8 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Button from "@/components/ui/Button";
-import { checkStar, type FreeQuestion, type StarScore } from "@/lib/freePractice";
+import { answerNotes, practiceSummary, WORDS_ONLY_LINE, type FreeQuestion } from "@/lib/freePractice";
+import { getUserSettings, readMasterCV } from "@/lib/cvStore";
+import { normalizePreferences } from "@/lib/preferences";
+import { cardsToPoolText } from "@/lib/projectPool";
 
 type Props = {
   questions: FreeQuestion[];
@@ -12,29 +15,31 @@ type Props = {
   startImmediately?: boolean;
 };
 
-type PartKey = "situation" | "task" | "action" | "result";
-const PART_LABELS: Record<PartKey, string> = {
-  situation: "Situation",
-  task: "Task",
-  action: "Action",
-  result: "Result",
-};
-
 function formatTime(totalSeconds: number): string {
   const m = Math.floor(totalSeconds / 60);
   const s = totalSeconds % 60;
   return `${m}:${String(s).padStart(2, "0")}`;
 }
 
+function notesOn(q: FreeQuestion, answer: string, cvText: string | null) {
+  return answerNotes({ answer, question: q.text, cvText, story: q.suggestedStory });
+}
+
+function roughTime(seconds: number): string {
+  return seconds < 120 ? `${seconds} seconds` : `${Math.round(seconds / 30) / 2} minutes`;
+}
+
 export default function FreePractice({ questions, company, onDone, startImmediately = false }: Props) {
   const [started, setStarted] = useState(startImmediately);
   const [index, setIndex] = useState(0);
   const [answers, setAnswers] = useState<string[]>(() => Array(questions.length).fill(""));
-  const [scores, setScores] = useState<(StarScore | null)[]>(() => Array(questions.length).fill(null));
   const [checked, setChecked] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [done, setDone] = useState(false);
   const [listening, setListening] = useState(false);
+  // The CV and project list, so a number that is in neither can be pointed
+  // out. Null (nothing is said about numbers) until both are read.
+  const [cvText, setCvText] = useState<string | null>(null);
 
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -42,6 +47,16 @@ export default function FreePractice({ questions, company, onDone, startImmediat
   const recognitionRef = useRef<any>(null);
 
   const question = questions[index];
+
+  useEffect(() => {
+    let active = true;
+    void Promise.all([readMasterCV(), getUserSettings()]).then(([cv, settings]) => {
+      if (!active || !cv.data || settings.readFailed) return;
+      const cards = normalizePreferences(settings.preferences).projectCards;
+      setCvText(`${cv.data.text}\n${cards.length ? cardsToPoolText(cards) : cv.data.projectsPool ?? ""}`);
+    });
+    return () => { active = false; };
+  }, []);
 
   // Count-up timer, reset on each new question
   useEffect(() => {
@@ -71,7 +86,7 @@ export default function FreePractice({ questions, company, onDone, startImmediat
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     rec.onresult = (e: any) => {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const transcript = Array.from(e.results as any[])
+      const transcript = Array.from(e.results as any[]).slice(e.resultIndex) // the rest was already added
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         .map((r: any) => r[0].transcript)
         .join(" ");
@@ -98,88 +113,42 @@ export default function FreePractice({ questions, company, onDone, startImmediat
     else startListening();
   }
 
+  // Kept until the answer changes: the timer redraws this screen every second.
+  const answer = answers[index];
+  const checkedNotes = useMemo(
+    () => (checked ? notesOn(question, answer, cvText) : null),
+    [checked, question, answer, cvText]
+  );
+
   function handleCheck() {
-    const score = checkStar(answers[index]);
-    setScores((prev) => {
-      const next = [...prev];
-      next[index] = score;
-      return next;
-    });
+    stopListening();
     setChecked(true);
   }
 
-  const handleNext = useCallback(() => {
-    if (!checked) handleCheck();
+  function handleNext() {
+    stopListening();
     if (index < questions.length - 1) {
       setIndex((i) => i + 1);
       setChecked(false);
-      stopListening();
       setTimeout(() => textareaRef.current?.focus(), 50);
     } else {
       setDone(true);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [checked, index, questions.length]);
+  }
 
   // ── Summary screen ──────────────────────────────────────────────────────────
 
   if (done) {
-    const totalParts = scores.reduce((sum, s) => sum + (s?.parts ?? 0), 0);
-    const maxParts = questions.length * 4;
+    const summary = practiceSummary(questions.flatMap((q, i) => notesOn(q, answers[i], cvText).notes.map((n) => n.kind)));
     return (
       <div className="freePractice">
         <div className="freePractice__header">
           <span className="label">Practice complete</span>
         </div>
-        <p className="freePractice__copy">
-          Free practice. We check the shape of your answer (STAR), not whether it is right.
+        <p className="freePractice__question">
+          {summary.count ? `What came up most: ${summary.note}` : summary.note}
         </p>
-        <table className="freePractice__table" aria-label="Practice results">
-          <thead>
-            <tr>
-              <th scope="col">Question</th>
-              <th scope="col">S</th>
-              <th scope="col">T</th>
-              <th scope="col">A</th>
-              <th scope="col">R</th>
-              <th scope="col">Number</th>
-            </tr>
-          </thead>
-          <tbody>
-            {questions.map((q, i) => {
-              const s = scores[i];
-              return (
-                <tr key={q.id}>
-                  <td className="freePractice__intentCell">{q.intent}</td>
-                  {(["situation", "task", "action", "result"] as PartKey[]).map((part) => (
-                    <td
-                      key={part}
-                      className={s?.check[part] ? "freePractice__tick" : "freePractice__miss"}
-                      aria-label={`${PART_LABELS[part]}: ${s?.check[part] ? "present" : "missing"}`}
-                    >
-                      {s?.check[part] ? "✓" : "·"}
-                    </td>
-                  ))}
-                  <td
-                    className={
-                      s?.check.resultHasNumber
-                        ? "freePractice__tick"
-                        : s?.check.result
-                          ? "freePractice__warn"
-                          : "freePractice__miss"
-                    }
-                    aria-label={`Number in result: ${s?.check.resultHasNumber ? "yes" : s?.check.result ? "missing" : "n/a"}`}
-                  >
-                    {s?.check.resultHasNumber ? "✓" : s?.check.result ? "Missing" : "·"}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-        <p className="freePractice__copy" style={{ marginTop: "0.75rem" }}>
-          {totalParts} of {maxParts} STAR parts present across all answers.
-        </p>
+        <p className="freePractice__next">Try next time: {summary.next}</p>
         <div className="freePractice__actions">
           <Button onClick={onDone}>Close</Button>
         </div>
@@ -197,7 +166,7 @@ export default function FreePractice({ questions, company, onDone, startImmediat
           <span className="label">Free practice · {questions.length} questions</span>
         </div>
         <p className="freePractice__copy">
-          Free practice. We check the shape of your answer (STAR), not whether it is right.
+          {WORDS_ONLY_LINE}
           {companyPart ? ` Practice for your interview${companyPart}.` : ""}
         </p>
         <ol className="freePractice__preview" aria-label="Questions">
@@ -220,8 +189,6 @@ export default function FreePractice({ questions, company, onDone, startImmediat
   }
 
   // ── Per-question screen ─────────────────────────────────────────────────────
-
-  const score = scores[index];
 
   return (
     <div className="freePractice">
@@ -278,62 +245,39 @@ export default function FreePractice({ questions, company, onDone, startImmediat
             {listening ? "Stop listening" : "Speak my answer"}
           </Button>
         )}
-        {!checked && (
-          <Button
-            variant="secondary"
-            onClick={handleCheck}
-            disabled={!answers[index].trim()}
-          >
-            Check structure
-          </Button>
-        )}
       </div>
 
-      {checked && score && (
+      {checkedNotes && (
         <div className="freePractice__checklist" role="status" aria-live="polite">
-          <p className="label" style={{ marginBottom: "0.5rem" }}>
-            Structure check · {score.label}
+          <p className="freePractice__copy">
+            {checkedNotes.words} words, about {roughTime(checkedNotes.seconds)} out loud.
           </p>
-          <ul className="freePractice__starList" aria-label="STAR structure">
-            {(["situation", "task", "action", "result"] as PartKey[]).map((part) => {
-              const present = score.check[part];
-              return (
-                <li
-                  key={part}
-                  className={present ? "freePractice__starItem--present" : "freePractice__starItem--missing"}
-                  data-present={present ? "true" : "false"}
-                >
-                  <span className="freePractice__partLabel">{PART_LABELS[part]}</span>
-                  <span>{present ? "Present" : "Missing"}</span>
-                  {part === "result" && present && !score.check.resultHasNumber && (
-                    <span className="freePractice__partNote">
-                      Add a number to strengthen this.
-                    </span>
-                  )}
-                </li>
-              );
-            })}
+          <ul className="freePractice__notes" aria-label="Notes on your answer">
+            {checkedNotes.notes.map((n) => (
+              <li key={n.kind}>
+                {n.text}
+                <q className="freePractice__quote">{n.sentence}</q>
+              </li>
+            ))}
           </ul>
-          {score.parts === 4 && (
-            <p className="freePractice__copy" style={{ marginTop: "0.5rem" }}>
-              All four parts present.{" "}
-              {!score.check.resultHasNumber && "Add a number to your result if you can."}
-            </p>
-          )}
         </div>
       )}
 
       <div className="freePractice__actions">
-        <Button onClick={handleNext} disabled={!answers[index].trim() && !checked}>
-          {index < questions.length - 1 ? "Next question →" : "Finish practice"}
-        </Button>
+        {checked ? (
+          <Button onClick={handleNext}>
+            {index < questions.length - 1 ? "Next question →" : "Finish practice"}
+          </Button>
+        ) : (
+          <Button onClick={handleCheck} disabled={!answers[index].trim()}>Check my answer</Button>
+        )}
         {index > 0 && (
           <Button
             variant="ghost"
             onClick={() => {
               stopListening();
               setIndex((i) => i - 1);
-              setChecked(!!scores[index - 1]);
+              setChecked(true); // an answer is only left once it is checked
             }}
           >
             ← Back
@@ -342,7 +286,7 @@ export default function FreePractice({ questions, company, onDone, startImmediat
       </div>
 
       <p className="freePractice__copy" style={{ marginTop: "0.75rem" }}>
-        Free practice. We check the shape of your answer (STAR), not whether it is right.
+        {WORDS_ONLY_LINE}
       </p>
     </div>
   );

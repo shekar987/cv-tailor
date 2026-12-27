@@ -70,7 +70,7 @@ export default function HowWeCheckPage() {
           </ul>
         </section>
       ))}
-      <p>Company research is separate. If you ask for it, it scores your CV against the company out of 100. That score is only our own estimate.</p>
+      <p>Company research is separate. If you ask for it, it gives a verdict in words on how your CV fits the company, with the reasons. That verdict is only our own reading.</p>
     </LegalShell>
   );
 }

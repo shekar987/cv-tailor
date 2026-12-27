@@ -2,6 +2,7 @@ import CvPreview from "../CvPreview";
 import { CLAIMS_CHECK_FAILED } from "@/lib/claimsHold";
 import { normalizeFormatStyle } from "@/lib/formatStyles/ids";
 import { type TailorView, STALE_REASON, buildFileBaseName } from "./useTailor";
+import WhatChanged from "./WhatChanged";
 
 export default function Document({ view }: { view: TailorView }) {
   const { claimsHeld, resultSource, runColdOutreachTailor, runFullTailor, appliedChecking, appliedState, appliedId, previewKey, previewRef, cvData, displayProfile, result, onePageTarget, contactBlock, retiredCvReason, staleRun, runSectionOrder } = view;
@@ -20,6 +21,7 @@ export default function Document({ view }: { view: TailorView }) {
                   </button>
                 </p>
               )}
+              <WhatChanged key={previewKey} view={view} />
               <CvPreview
                 compact
                 appliedLabel={

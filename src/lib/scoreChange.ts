@@ -64,7 +64,7 @@ export function scoreChangeLine(c: ScoreChange): string {
 // When tailoring raised the count, the card now says so first. The band is
 // still arithmetic on the count (lib/visibilityVerdict); only the sentence
 // changes, and only when the sentence is the plain band label: a verdict that
-// company research lowered (combineWithFit) names the research figure and is
+// company research lowered (combineWithFit) names the research verdict and is
 // never replaced. A weak match stays "do not send it yet" whatever it rose from.
 
 export type ScoreCardCopy = {

@@ -41,13 +41,16 @@ import { normalizePreferences, profileForDocument, pageTargetFor, DEFAULT_PREFER
 import { normalizeFormatStyle, SKILLS_SHAPE, STYLE_RULES, FORMAT_STYLE_LABELS, type FormatStyleId } from "@/lib/formatStyles/ids";
 import { checkStyle, type StyleCheckItem } from "@/lib/styleCheck";
 import type { MasterCvNote } from "@/lib/stylePass";
+import { advertTools, notYetTools, rememberNotYet, toolQuestions } from "@/lib/advertTools";
+import { documentLocation } from "@/lib/documentLocation";
+import { projectOrder } from "@/lib/dutyRank";
 import { attachProjectLinks, linksForProject, projectKey } from "@/lib/projectLinks";
 import { projectLabels, withProjectLabels } from "@/lib/projectLabels";
 import PoolRunLine from "./PoolRunLine";
 import { cardsToPoolText, poolCardLinks, resolveCount, type PoolSettings } from "@/lib/projectPool";
 import { parseMasterExperience } from "@/lib/bulletIds";
 import { type ProjectUsed } from "./ProjectsUsed";
-import { editWording, mergeReports, applyRetiredToProfile, findRetired, retiredBlockMessage, type RetiredReport, type RetiredLocation } from "@/lib/retiredClaims";
+import { documentProjects, finishWording, editWording, mergeReports, applyRetiredToProfile, findRetired, retiredBlockMessage, type RetiredReport, type RetiredLocation } from "@/lib/retiredClaims";
 import type { SkillLinesFix } from "@/lib/formatRules";
 import type { SeniorityFit } from "@/lib/seniority";
 import { isGraduateScheme, graduateSectionOrder } from "@/lib/graduateMode";
@@ -108,6 +111,8 @@ type Result = {
   skills?: string;
   experience?: string;
   projects?: any;
+  profileOrder?: number[];
+  workplace?: string;
   coverLetter?: string;
   // Step 1's JD analysis, echoed back by /api/tailor. Only the fields the
   // client reads are typed here.
@@ -399,17 +404,11 @@ type ResearchData = {
   domain?: string;
 };
 
-const FIT_TIER_META = {
-  low: { emoji: "⚠️", label: "Low match" },
-  medium: { emoji: "⚡", label: "Potential match" },
-  high: { emoji: "🔥", label: "Highly positive fit" },
-} as const;
-
-const FIT_COMPONENT_META: { key: string; label: string; weight: number }[] = [
-  { key: "hard_skills", label: "Hard skills", weight: 40 },
-  { key: "domain", label: "Domain experience", weight: 30 },
-  { key: "scale", label: "Complexity & scale", weight: 20 },
-  { key: "product", label: "Product empathy", weight: 10 },
+const FIT_COMPONENT_META: { key: string; label: string }[] = [
+  { key: "hard_skills", label: "Hard skills" },
+  { key: "domain", label: "Domain experience" },
+  { key: "scale", label: "Complexity & scale" },
+  { key: "product", label: "Product empathy" },
 ];
 
 // Step 1 sometimes answers a missing company or role with a placeholder
@@ -848,6 +847,12 @@ export function useTailor() {
         setVariants(normalizeVariants(settings.variants));
         const savedPreferences = normalizePreferences(settings.preferences);
         setPreferences(savedPreferences);
+        // A saved preview may predate changes to the never-say list.
+        setResult(old => {
+          if (!old || !savedPreferences.retiredClaims.length) return old;
+          const clean = finishWording(old, savedPreferences.retiredClaims);
+          return { ...old, ...clean };
+        });
         // Confirmed cards are the pool, whatever text is stored beside them.
         if (savedPreferences.projectCards.length > 0) setProjectsPool(cardsToPoolText(savedPreferences.projectCards));
       }
@@ -884,7 +889,7 @@ export function useTailor() {
   async function handleResearch(force = false) {
     if (researchLoading || loading) return;
     if (!masterCvText.trim()) {
-      setResearchError("Add your main CV on My CV first. The Fit Score compares the company with it.");
+      setResearchError("Add your main CV on My CV first. Company research compares the company with it.");
       return;
     }
     const url = companyUrl.trim();
@@ -1028,11 +1033,17 @@ export function useTailor() {
   const [dismissedSkills, setDismissedSkills] = useState<string[]>([]);
   const [savingGap, setSavingGap] = useState(false);
   const gaps = useMemo(() => {
-    const terms = jobTerms(gateAnalysis);
+    if (!gateAnalysis) return [];
+    const title = (gateAnalysis as Result["analysis"])?.role_title || importedJob?.title || "";
+    const employer = (gateAnalysis as Result["analysis"])?.company_name || importedJob?.company || "";
+    const terms = advertTools(jobDescription, title, jobTerms(gateAnalysis), employer);
+    const notYet = notYetTools();
     const covered = supported(masterCvText,claims,terms);
-    return terms.filter(t => !covered.includes(t) && !exampleLine(masterCvText, t) && !dismissedSkills.includes(skillKey(t)) &&
-      !claims?.skills.some(s => s.confirmed && skillKey(s.name) === skillKey(t)));
-  },[gateAnalysis,claims,masterCvText,dismissedSkills]);
+    const open = terms.filter(t => !covered.includes(t) && !exampleLine(masterCvText, t) && !dismissedSkills.includes(skillKey(t)) &&
+      !notYet.includes(skillKey(t)) && !claims?.skills.some(s => s.confirmed && skillKey(s.name) === skillKey(t)));
+    return toolQuestions(open, dismissedSkills.length);
+  },[gateAnalysis,claims,masterCvText,dismissedSkills,jobDescription,importedJob]);
+  useEffect(() => setDismissedSkills([]), [jobDescription]);
 
   async function answerGap(name: string, level: "production" | "project" | "familiar" | null) {
     if (level) {
@@ -1046,6 +1057,7 @@ export function useTailor() {
           (gateAnalysis as Result["analysis"])?.top_15_ats_keywords));
       } finally { setSavingGap(false); }
     }
+    else rememberNotYet(name);
     setDismissedSkills(old => [...old,skillKey(name)]);
   }
 
@@ -1312,6 +1324,23 @@ export function useTailor() {
   // Returns the fresh result on success and null on every failure path, so a
   // caller that chains work (the outreach auto cold-email) can act on the new
   // run without reading this closure's stale `result` state.
+  function orderProjects(run: Result, jd: string, source: Profile | null) {
+    const selected = run.selectedProjects;
+    const rows = selected ?? source?.projects ?? [];
+    const order = projectOrder(rows.map((p, i) => ({
+      name: p.name, tech: p.tech,
+      bullets: run.projects?.[String(i)] ?? selected?.[i]?.bullets ?? source?.projects[i]?.originalBullets,
+      pinned: run.projectsUsed?.[i]?.pinned ?? preferences.projectCards.some(c => c.pinned && projectKey(c.name) === projectKey(p.name ?? "")),
+    })), jd);
+    if (order.every((v,i) => v === i)) return;
+    const bullets = run.projects ?? {};
+    run.projects = Object.fromEntries(order.flatMap((old,i) => bullets[old] ? [[String(i), bullets[old]]] : []));
+    if (selected) run.selectedProjects = order.map(i => selected[i]);
+    else run.profileOrder = order;
+    const used = run.projectsUsed;
+    if (used) run.projectsUsed = order.map(i => used[i]);
+  }
+
   async function executeTailor(jdText: string, source: "jd" | "outreach"): Promise<Result | null> {
     if (loading) return null;
     const latest = await latestInputs();
@@ -1422,6 +1451,8 @@ export function useTailor() {
         ...(variantPick.variant ? { variantName: variantPick.variant.name, variantReason: variantPick.reason } : {}),
         ...(source === "jd" && gateExtras?.gapCheck ? { gapCheck: gateExtras.gapCheck } : {}),
       };
+      if (importedJob?.description.trim() === jdText.trim()) fresh.workplace = importedJob.location;
+      orderProjects(fresh, jdText, profile);
       setResult(fresh);
       clearPolish();
       // "For this run": the next posting goes back to the saved defaults.
@@ -1531,6 +1562,8 @@ export function useTailor() {
           ? crypto.randomUUID()
           : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
       const fresh: Result = { ...(data as Result) };
+      if (importedJob?.description.trim() === jdText.trim()) fresh.workplace = importedJob.location;
+      orderProjects(fresh, jdText, profile);
       setResult(fresh);
       clearPolish();
       setResultJd(jdText);
@@ -2304,15 +2337,23 @@ export function useTailor() {
     // the page estimate and the Applied snapshot all see one document.
     // The run's header line (lib/headline) stands in for the extracted tagline.
     const headline = typeof result?.headline === "string" && result.headline.trim() ? result.headline.trim() : "";
-    const withHeadline = <T extends Profile | null>(p: T): T => (p && headline ? { ...p, tagline: headline } : p);
+    const withHeadline = <T extends Profile | null>(p: T): T => (p ? {
+      ...p, tagline: headline || p.tagline,
+      location: documentLocation(p.location, result?.workplace || resultJd || "", eligibility?.location.relocateOk),
+    } : p);
     // Each project's GitHub / live links (lib/projectLinks): what the user
     // saved on Customize, else the addresses the master CV or pool give.
     const linkSources = [masterCvText, projectsPool];
     // A project keeps the label its own CV gives it (lib/projectLabels), on every run.
     const labels = projectLabels(masterCvText, projectsPool);
     // ... and the user's list holds on what the preview cannot edit (lib/retiredClaims).
-    const withLabels = <T extends Profile | null>(p: T): T => (p ? { ...applyRetiredToProfile(p, preferences.retiredClaims), projects: withProjectLabels(applyRetiredToProfile(p.projects, preferences.retiredClaims), labels) } : p);
-    if (sel.length === 0) return withLabels(withHeadline(withProjectLinks(profileForDocument(profile, preferences, eligibility), preferences, linkSources)));
+    const withLabels = <T extends Profile | null>(p: T): T => (p ? { ...applyRetiredToProfile(p, preferences.retiredClaims), projects: documentProjects(withProjectLabels(applyRetiredToProfile(p.projects, preferences.retiredClaims), labels), preferences.retiredClaims) } : p);
+    if (sel.length === 0) {
+      const linked = withProjectLinks(profileForDocument(profile, preferences, eligibility), preferences, linkSources);
+      const order = result?.profileOrder;
+      return withLabels(withHeadline(linked && order && order.length === linked.projects.length
+        ? { ...linked, projects: order.map(i => linked.projects[i]) } : linked));
+    }
     // A pool can exist without an extracted profile; render the selection on
     // an empty-but-well-formed base rather than dropping it.
     const base = withHeadline(profileForDocument(profile ?? normalizeProfile({}), preferences, eligibility));
@@ -2336,7 +2377,7 @@ export function useTailor() {
         originalBullets: [],
       })),
     });
-  }, [profile, result, preferences, eligibility, masterCvText, projectsPool]);
+  }, [profile, result, resultJd, preferences, eligibility, masterCvText, projectsPool]);
 
   // Deterministic quality read (lib/quality) of what is on screen: the page
   // estimate the download layout implies, content repeated across sections,
@@ -2431,7 +2472,7 @@ export function useTailor() {
   })();
   // One verdict on one screen: when the research panel scored this same
   // company, its Fit Score is authoritative and can only lower the band
-  // (lib/visibilityVerdict combineWithFit). The line names the research figure.
+  // (lib/visibilityVerdict combineWithFit). The line names the research verdict.
   const verdict: CombinedVerdict | undefined = (() => {
     if (!visibilityBand) return undefined;
     const fit = research?.fitScore;
@@ -2621,4 +2662,4 @@ export function useTailor() {
 }
 
 export type TailorView = ReturnType<typeof useTailor>;
-export { type TailorProvider, hasOwnNotice, formatDay, READ_LABEL, EVIDENCE_LABEL, PROVIDER_LABELS, supportSkippedText, clip, STALE_REASON, buildFileBaseName, realValue, skillLinesNotice, fastCheckText, MainCvText, FIT_TIER_META, FIT_COMPONENT_META, JobQueryPrefill };
+export { type TailorProvider, hasOwnNotice, formatDay, READ_LABEL, EVIDENCE_LABEL, PROVIDER_LABELS, supportSkippedText, clip, STALE_REASON, buildFileBaseName, realValue, skillLinesNotice, fastCheckText, MainCvText, FIT_COMPONENT_META, JobQueryPrefill };
