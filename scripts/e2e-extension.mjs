@@ -48,7 +48,7 @@ const browser = await chromium.launchPersistentContext("", {
   args: ["--disable-extensions-except=" + ext, "--load-extension=" + ext, "--host-resolver-rules=MAP * ~NOTFOUND"],
 });
 const site = "https://jobhuntz.app";
-const shots = process.argv[2] && resolve(process.argv[2]);
+const shots = process.argv[2] && process.argv[2]!=="--store" && resolve(process.argv[2]);
 const live = process.env.LIVE_FORMS; // a folder with other builds of the same forms
 const forms = Object.fromEntries(["greenhouse", "ashby", "lever"].map((b) => [b, read(join(live || "tests/fixtures", b + "-live.html"))]));
 const teamtailorForms = Object.fromEntries([1, 2, 3, 4].map((n) => [n, read("tests/fixtures/teamtailor/form-" + n + ".html")]));
@@ -115,7 +115,7 @@ await browser.route("**/*", async (route) => {
       return json({ devices });
     }
     if (path === "/api/agent/cv" && u.searchParams.get("text")==="1")
-      return route.fulfill({contentType:"text/plain",body:"Dear hiring team,\n\nI build accessible tools for developers. I would love to bring that experience to Elm Studio.\n\nAlex Green"});
+      return route.fulfill({contentType:"text/plain",body:`Dear hiring team,\n\nI build accessible tools for developers. I would love to bring that experience to ${storeShots?'Oakline':'Elm Studio'}.\n\nAlex Green`});
     if (path === "/api/agent/jobs") {
       if (u.searchParams.has("feed")) return json({ feed: [] });
       if (req.method() === "PATCH") {
@@ -211,7 +211,59 @@ const three = () => [
   job("ash", "ashby", "jobs.ashbyhq.com", "/fernhill/10063310", "Fernhill", "Full-Stack Developer"),
   job("lev", "lever", "jobs.lever.co", "/tidewell/0881a6eb", "Tidewell", "Junior Engineer"),
 ];
+// Capture only the offline fictional run. Keep the original walkthrough screenshots available.
+const storeShots = process.argv.includes("--store");
+const assets = resolve("extension/store/images");
+async function storeImage(name, target=page) {
+  const spec = {
+    "3-ready": ["01-review","Check before you send","Review your answers, CV and the notices for each application.","[data-ready-job]"],
+    "panel-answers": ["02-answers","Keep answers beside the form","Copy saved details and open your documents without leaving the application.","main"],
+    "5-stuck": ["03-finish","Finish the parts only you can do","Open the form to handle a sign-in or security check yourself.","[data-agent-group=finish]"],
+    "6-one-click-setup": ["04-settings","Choose how to send","Review each form by default. Switch on one-click applications only when you’re ready.","[data-one-click-setup]"],
+    "4-sent": ["05-sent","See what went through","Find confirmed applications together in your tracker.","[data-agent-group=sent]"],
+  }[name];
+  if (!spec) return;
+  if (live) throw Error("Store images require offline practice forms");
+  mkdirSync(assets,{recursive:true});
+  const [file,heading,copy,selector]=spec;
+  const area=target.locator(selector).first();
+  await area.waitFor();
+  await target.waitForTimeout(450);
+  const screen=await area.screenshot({animations:"disabled"});
+  const canvas=await browser.newPage();
+  try {
+    await canvas.setViewportSize({width:1280,height:800});
+    const icon=readFileSync("extension/icons/icon-128.png").toString("base64");
+    await canvas.setContent(`<!doctype html><style>
+      *{box-sizing:border-box}body{margin:0;background:#15130f;color:#f2efe8;font:24px/1.4 system-ui;overflow:hidden}
+      header,footer{position:absolute;left:62px;display:flex;align-items:center;gap:16px}
+      header{top:62px;font-size:32px;font-weight:750;letter-spacing:-1.5px}
+      header img{width:58px}footer{bottom:66px;font:18px monospace;letter-spacing:2px}
+      footer i{width:36px;height:5px;background:#534e46}footer i.on{background:#f56336}
+      article{position:absolute;top:50%;transform:translateY(-50%);left:62px;width:436px}
+      h1{font-size:62px;line-height:1.04;letter-spacing:-3px;margin:0 0 30px;font-weight:800;text-wrap:balance}
+      p{margin:0;color:#dfd9d0;max-width:390px;text-wrap:pretty}
+      aside{position:absolute;left:535px;top:0;width:745px;height:800px;display:grid;place-items:center;background:#e8552b}
+      figure{margin:0;position:relative;background:#f2efe8;padding:26px;border-radius:12px;max-height:710px;overflow:hidden;box-shadow:0 12px 0 #15130f}
+      figure img{display:block;width:${target===page?610:400}px}
+      figure img.panel{max-height:658px;object-fit:cover;object-position:top}
+      </style><header><img src="data:image/png;base64,${icon}">Jobhuntz</header>
+      <article><h1>${heading}</h1><p>${copy}</p></article>
+      <footer>${file.slice(0,2)} ${[1,2,3,4,5].map(n=>'<i class="'+(n===Number(file.slice(0,2))?'on':'')+'"></i>').join("")}</footer>
+      <aside><figure><img class="${target===page?"":"panel"}" src="data:image/png;base64,${screen.toString("base64")}"></figure></aside>`);
+    await canvas.screenshot({path:join(assets,file+".png")});
+    if (name==="3-ready") {
+      await canvas.setViewportSize({width:440,height:280});
+      await canvas.setContent(`<style>body{margin:0;background:#15130f;display:grid;place-items:center;height:100vh}
+        div{width:143px;height:176px;background:#f2efe8;box-shadow:9px 10px 0 #e8552b;transform:rotate(-9deg);border-radius:12px;display:grid;place-items:center}
+        img{width:112px;transform:rotate(9deg)}body:before,body:after{content:"";position:absolute;width:72px;height:5px;background:#e8552b;box-shadow:0 15px #e8552b,0 -15px #e8552b;left:28px;transform:rotate(-9deg)}
+        body:after{left:auto;right:24px}</style><div><img src="data:image/png;base64,${icon}"></div>`);
+      await canvas.screenshot({path:join(assets,"tile.png")});
+    }
+  } finally {await canvas.close();}
+}
 async function shot(name) {
+  if (storeShots) return storeImage(name);
   if (!shots) return;
   mkdirSync(shots, { recursive: true });
   for (const width of [375, 1280]) {
@@ -670,7 +722,7 @@ try {
   console.log("17. Answers appear only beside the form and disappear when it closes");
   await closeForms();
   answers = { "notice period":"Four weeks", "empty answer":"  " };
-  jobs = [{...job("manual","workday","example.myworkdayjobs.com","/careers/job/engineer","Elm Studio","Software Engineer"),
+  jobs = [{...job("manual","workday","example.myworkdayjobs.com","/careers/job/engineer",storeShots?"Oakline":"Elm Studio","Software Engineer"),
     tailored_cv:{stored:true,cvFileName:"CV.pdf",letterFileName:"Letter.pdf"}}];
   await page.goto(site+"/agent",{waitUntil:"domcontentloaded"});
   const panel = await browser.newPage();
@@ -696,6 +748,7 @@ try {
   assert.equal(await panel.getByRole("link",{name:"Read CV"}).getAttribute("href"),site+"/api/agent/cv?job=manual");
   assert.equal(await panel.getByRole("link",{name:"Read letter"}).getAttribute("href"),site+"/api/agent/cv?job=manual&doc=letter");
   await capture("panel-answers");
+  if (storeShots) await storeImage("panel-answers",panel);
   await panel.evaluate(()=>Object.defineProperty(navigator,"clipboard",{value:{writeText:async value=>{window.copied=value;}}}));
   await panel.getByRole("button",{name:"Copy Letter",exact:true}).press("Enter");
   assert.match(await panel.evaluate(()=>window.copied),/^Dear hiring team/);

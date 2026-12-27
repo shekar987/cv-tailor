@@ -21,6 +21,7 @@
 /build
 /extension/dist/
 /public/jobhuntz-extension.zip
+/dist-store/
 
 # misc
 .DS_Store
