@@ -118,7 +118,8 @@ test("answers kept by older versions are used again only when they are facts", a
     row("what drew you to apply?", "Payments"), row("your story", "I have always wanted to work on the payments team at Oakline"), row("describe your python", "Good", true), row("bad", null as never)]),
     { "notice period?": "One month", "do you drive?": "Yes", "@heard": "LinkedIn", "describe your python": "Good" });
   assert.ok(namesEmployer("I can join Oakline’s team in May", ["Oakline Technologies Ltd"]) && namesEmployer("With Fernhill", [null, "Oak", "Fernhill"]));
-  assert.ok(!namesEmployer("One month", ["Oakline", null, ""]));
+  assert.ok(!namesEmployer("One month", ["Oakline", null, ""]) && !namesEmployer("University of East London", ["University of Cambridge"]) && !namesEmployer("A First, in London", ["First Derivatives", "London Stock Exchange Group"]));
+  assert.ok(namesEmployer("I was at JP Morgan", ["JP Morgan Chase"]));
 });
 
 test("what is typed follows its question and leaves the page once saved", async () => {
@@ -136,4 +137,21 @@ test("what is typed follows its question and leaves the page once saved", async 
   typed = afterSaving(typed, two, new Set(["Oak"]));
   assert.ok(typedValues(two, typed).heard, "Elm still waits on it");
   assert.deepEqual(afterSaving(typed, two, new Set(["Oak", "Elm"])), {}, "saved for all, so the next employer's box is empty");
+});
+
+test("a Yes about one employer is never said to the next", async () => {
+  const { remember, stillShared } = await import("../extension/src/lib/questions.ts");
+  const { savedAnswers } = await import("../src/lib/agent/askFirst.ts");
+  for (const label of ["Were you referred by an employee?", "Do you know any current employees?", "Are you a current employee?", "Are you an existing customer?", "Have you previously worked for the group?",
+    "Have you interviewed with the organisation in the last 6 months?", "Have you completed the online assessment?", "Do you have any relatives who work in the business?", "Availability for interviews"]) {
+    assert.equal(remember(label, "Yes", false, true, true), null, label);
+    assert.ok(!stillShared({ key: label.toLowerCase(), value: "Yes" }), "saved by an older version: " + label);
+  }
+  for (const value of ["Oakline careers page", "From my friend Sam at Oakline", "Referred by an employee", "Recruiter", "Company website", "Careers event"]) {
+    assert.equal(remember("How did you hear about us?", value, false, true, true), null, value);
+    assert.deepEqual(savedAnswers([{ data: { key: "@heard", value } }]), {});
+  }
+  for (const value of ["LinkedIn", "LinkedIn Jobs", "Google Advert", "Job Board (other)", "Glassdoor", "Other", "University careers service"])
+    assert.deepEqual(remember("How did you hear about us?", value), { key: "@heard", value });
+  assert.deepEqual(savedAnswers([{ data: { key: "can you drive?", value: "Yes" } }, { data: { key: "do you have the right to work in the uk?", value: "Yes" } }]), { "can you drive?": "Yes", "do you have the right to work in the uk?": "Yes" });
 });

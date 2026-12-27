@@ -164,13 +164,13 @@ export async function POST(req: NextRequest) {
     const changed = new Set(answers.map(a => normal(a.question)));
     const decisions = [...(await savedDecisions()).filter(d => !changed.has(normal(d.question))), ...answers];
     const uk = await isUkJob();
-    // Typed words that name an employer, this one or another on the list, are not true of the next one.
+    // An answer that names an employer, this one or another on the list, is not true of the next one.
     const { data: rows } = await db.from("apply_jobs").select("company").eq("user_id", userId).limit(500);
     const companies = Array.isArray(rows) ? [job.company, ...rows.map(row => row.company)] : null;
     const kept = answers.flatMap(a => {
       const ask = asks.find(item => item.label === a.question);
       const answer = remember(a.question, a.value, ask?.long, uk, !!ask?.options);
-      return answer && (answer.list || answer.key.startsWith("@") || (companies && !namesEmployer(a.value, companies))) ? [answer] : [];
+      return answer && (answer.key.startsWith("@") || (companies && !namesEmployer(a.value, companies))) ? [answer] : [];
     });
     await db.from("apply_events").insert([
       { job_id: jobId, user_id: userId, step: "form_review", message: "Answers saved for this job", data: { decisions } },

@@ -54,12 +54,15 @@ export function formPerson(p: Profile): Known["profile"] {
 export const savedAnswers = (rows: { data: { key: string; value: string; list?: boolean } }[]): Record<string, string> =>
   Object.fromEntries([...rows].reverse().filter(({ data }) => typeof data?.key === "string" && typeof data.value === "string" && stillShared(data))
     .map(({ data }) => [data.key, data.value]));
-/** An employer's name, in any of the ways people write it. */
+/** First words that many names share. */
+const COMMON = new Set(["university", "first", "london", "british", "royal", "national", "global", "united", "city", "bank", "data", "digital", "new", "open", "one", "smart"]);
+/** An employer's name, the way people write it: "Oakline" for Oakline Technologies Ltd. */
 export function namesEmployer(value: string, companies: readonly (string | null)[]) {
   const said = ` ${normalizeCompanyName(value)} `;
   return companies.some(company => {
-    const [first] = normalizeCompanyName(company).split(" ");
-    return first.length > 2 && said.includes(` ${first} `);
+    const words = normalizeCompanyName(company).split(" ");
+    const name = words.slice(0, COMMON.has(words[0]) ? 3 : words[0].length < 3 ? 2 : 1).join(" ");
+    return name.length > 2 && said.includes(` ${name} `);
   });
 }
 

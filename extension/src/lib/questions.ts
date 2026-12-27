@@ -78,6 +78,7 @@ export function heard(label: string) {
 export function oneEmployer(label: string) {
   return !heard(label) && (roleChoice(label) || manual(label) ||
     /\b(us|our|we|here|this (?:company|team|job|opportunity|business)|the (?:company|firm|office|team)|before|previously applied|office|onsite|on-site|hybrid|commut\w*|relocat\w*|related to)\b/i.test(label) ||
+    /\b(refer(?:s|red|ral|rals|ring)?|employees?|staff|colleagues?|know any\w*|relatives?|related|customers?|clients?|suppliers?|interview\w*|assessments?|previously|(?:the|your|this|its) (?:group|organi[sz]ation|business|bank|school|trust|charity|practice|agency|start-?up))\b/i.test(label) ||
     /\b(convict\w*|criminal|offen[cs]e\w*|dbs)\b/i.test(label));
 }
 function answerKey(label: string) {
@@ -85,9 +86,13 @@ function answerKey(label: string) {
 }
 const ABOUT_VISA = /\b(sponsor\w*|visa|right to work|eligib\w* to work)\b/i;
 /** A short fact that is the same whoever asks. */
-const FACT = /\b(?:notice|start date|earliest|start|availab\w*|salary|compensation|pay|(?:day|daily|hourly) rate|linked ?in|git ?hub|git ?lab|portfolio|web ?site|link|url|username|school|university|college|degree|classification|grade|gpa|major|field of study|graduat\w*|qualifications?|job title|employer|(?:first|last|full|legal|middle|preferred|known) name|surname|post ?code|zip|address|city|country|where (?:do you live|are you (?:based|located|living))|phone|languages?|years|how many|driving licen[cs]e)\b/i;
+const FACT = /\b(?:notice|start date|earliest|start|availab\w*|salary|compensation|pay|(?:day|daily|hourly) rate|linked ?in|git ?hub|git ?lab|portfolio|web ?site|link|url|username|school|university|college|degree|classification|grade|gpa|major|education|a-?levels?|field of study|graduat\w*|qualifications?|job title|employer|current company|(?:first|last|full|legal|middle|preferred|known) name|surname|post ?code|zip|address|city|country|where (?:do you live|are you (?:based|located|living))|phone|languages?|years|how many|driving licen[cs]e)\b/i;
 /** The user's own words. They often name the employer. */
 const OWN_WORDS = /\b(?:why|motivat\w*|describe|explain|elaborate|tell (?:us|me)|example of|proud(?:est)?|in your own words|reasons?|statement|bring|good fit|appl(?:y|ying) (?:for|to)|made you|makes you|drew you|draws you|anything)\b/i;
+/** Where someone found a job, when it can be true of many jobs. "A friend there" and "your careers page" cannot. */
+const SOURCE = /\b(?:linked ?in|indeed|glassdoor|google|job ?(?:board|site|alert)s?|search engine|total ?jobs|reed|cv-?library|otta|jungle|wellfound|hackajob|git ?hub|twitter|instagram|facebook|tik ?tok|you ?tube|social media|internet|online|university|careers service|newsletter|advert\w*|other)\b/i;
+const ONE_SOURCE = /\b(?:refer\w*|friend|family|colleague|employee|recruit\w*|headhunt\w*|agency|careers? (?:page|site|website)|(?:company|your|our|their) \w*|web ?site|event|fair|conference|talk|meet ?up)\b/i;
+export const sharedSource = (value: string) => SOURCE.test(value) && !ONE_SOURCE.test(value);
 /** Longer than a fact. */
 const LONG_ANSWER = 120;
 /** One answer is true at every employer: a choice from a list, or a plain fact. Anything written stays with its job. */
@@ -100,13 +105,16 @@ export function remember(label: string, value: string, long = false, ukJob = tru
   if (VISA.test(label) && !UK.test(label) && !ukJob) return null;
   if (long || !shareable(label, list)) return null;
   if (!list && value.length > LONG_ANSWER && !ABOUT_VISA.test(label)) return null;
+  if (heard(label) && !sharedSource(value)) return null;
   if (diversity(label)) return PREFER_NOT.test(value) ? { key: "@diversity", value: "Prefer not to say" } : null;
   return { key: answerKey(label), value, ...(list ? { list } : {}) };
 }
-/** Older versions kept typed answers to any question, and did not say which were choices. Only short ones to
- *  a question that does not ask for the user's own words are used again. */
+/** Whether an answer already saved may be used for another employer. Older versions kept more than they should,
+ *  and did not say which were choices, so of those only short ones to a plain question are used again. */
 export function stillShared({ key, value, list }: { key: string; value: string; list?: boolean }) {
-  return key.startsWith("@") || !!list || ABOUT_VISA.test(key) || (!OWN_WORDS.test(key) && value.trim().split(/\s+/).length < 9);
+  if (key === "@heard") return sharedSource(value);
+  if (key.startsWith("@") || ABOUT_VISA.test(key)) return true;
+  return !oneEmployer(key) && (!!list || (!OWN_WORDS.test(key) && value.trim().split(/\s+/).length < 9));
 }
 
 const UK = /\b(uk|u\.k\.?|united kingdom|britain|england|london)\b/i;
