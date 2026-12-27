@@ -9,7 +9,7 @@ import type { ReactNode } from "react";
 const name = (job: DeskJob) => [job.role, job.company].filter(Boolean).join(" · ") || job.job_url;
 const many = (n: number, one: string, more = one + "s") => `${n} ${n === 1 ? one : more}`;
 
-function AnswerBox({ question, value, onChange }: { question: Question; value: string; onChange: (value: string) => void }) {
+export function AnswerBox({ question, value, onChange }: { question: Question; value: string; onChange: (value: string) => void }) {
   const { options, long } = question;
   const picked = value ? value.split("\n") : [];
   if (options && options.length <= 8) return (

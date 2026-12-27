@@ -257,7 +257,7 @@ test("Lever with the form: its questions are read from the form page and checked
     return job.questions!;
   };
   const questions = await read(real);
-  assert.deepEqual(questions.map((q) => [q.label.slice(0, 7), q.required, q.fields[0].type, q.fields[0].values.length]), [["Why us?", true, "input_text", 0], ["Could y", true, "multi_value_single_select", 5]]);
+  assert.deepEqual(questions.map((q) => [q.label.slice(0, 7), q.required, q.fields[0].type, q.fields[0].values.length]), [["Why us?", true, "textarea", 0], ["Could y", true, "multi_value_single_select", 5]]);
   const { normalizeEligibility } = await import("../src/lib/knockouts.ts");
   const visaUntil = normalizeEligibility({ rightToWork: { status: "time_limited", countries: ["UK"], permissionEnds: "2029-01" } });
   const item = checkForm(questions, visaUntil).find((i) => i.topic === "your right to work")!;

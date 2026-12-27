@@ -16,6 +16,7 @@ import { holdKind } from "@/lib/agent/perJobCv";
 import { onGreenhouse } from "@/lib/agent/ownSite";
 import { slotsLeft, validateBoard } from "@/lib/agent/jobsBoard";
 import { confirmHeldJob, releaseExpiredCvWaits, remakeCv, tailorNewJobs, type QueueJob } from "@/lib/agent/queueTailor";
+import { askBeforeApply, formPerson, savedAnswers } from "@/lib/agent/askFirst";
 import { applyRules, livePress, oneClickStops, tookText } from "@/lib/agent/oneClickSend";
 import { normalizeEligibility } from "@/lib/knockouts";
 import { normalizeProfile } from "@/lib/profile";
@@ -254,10 +255,8 @@ export async function GET(request: NextRequest) {
         supabase.from("apply_events").select("data").eq("user_id", userId).eq("step", "approved_answer")
           .order("ts", { ascending: false }).limit(500).throwOnError(),
       ]);
-      const answers = new Map<string, string>();
-      for (const { data } of saved.data) if (typeof data?.key === "string" && !answers.has(data.key)) answers.set(data.key, String(data.value ?? ""));
       return NextResponse.json({ ...applyRules(normalizeProfile(profile.data?.data), normalizeEligibility(settings.data?.eligibility)),
-        saved: [...answers].filter(([, value]) => value.trim()).map(([key, value]) => ({ key, value })) },
+        saved: Object.entries(savedAnswers(saved.data)).filter(([, value]) => value.trim()).map(([key, value]) => ({ key, value })) },
         { headers: { "Cache-Control": "private, no-store" } });
     }
     const timeline = request.nextUrl.searchParams.get("timeline");
@@ -377,6 +376,26 @@ export async function GET(request: NextRequest) {
           warnings.set(job.id, prior);
       }
     }
+    // Never in the way: without it, the open form asks the same questions.
+    const first = await questionsFirst().catch(() => new Map<string, never>());
+    async function questionsFirst() {
+      const open = (jobs ?? []).filter(j => j.status === "queued" && tailoredCv.has(j.id)).slice(0, 20);
+      const rows = (step: string) => supabase.from("apply_events").select("job_id,data").eq("user_id", userId).eq("step", step)
+        .in("job_id", open.map(j => j.id)).order("ts", { ascending: false }).limit(100).throwOnError();
+      if (!open.length) return new Map<string, never>();
+      const asked = (await rows("ask_first")).data;
+      if (!asked.length) return new Map<string, never>();
+      const [decided, saved, profile, settings, uk] = await Promise.all([
+        rows("form_review"),
+        supabase.from("apply_events").select("data").eq("user_id", userId).eq("step", "approved_answer")
+          .order("ts", { ascending: false }).limit(500).throwOnError(),
+        supabase.from("cv_profiles").select("data").eq("user_id", userId).maybeSingle().throwOnError(),
+        supabase.from("user_settings").select("eligibility").eq("user_id", userId).maybeSingle().throwOnError(),
+        supabase.from("public_job_feed").select("url").in("url", open.map(j => j.job_url)).throwOnError(),
+      ]);
+      return askBeforeApply(open, asked, decided.data, { profile: formPerson(normalizeProfile(profile.data?.data)),
+        answers: savedAnswers(saved.data), facts: normalizeEligibility(settings.data?.eligibility) }, new Set(uk.data.map(row => row.url)));
+    }
     const policy = await readControls(supabase, userId);
     const withEvents = (jobs ?? []).map((j) => ({
       applicationFlags: flagsForJob(j, flagged),
@@ -384,6 +403,7 @@ export async function GET(request: NextRequest) {
       appliedBefore: warnings.get(j.id),
       extension: j.status === "queued" ? null : results.get(j.id) ?? null,
       last_event: lastEvent.get(j.id as string) ?? null,
+      ask_first: first.get(j.id as string) ?? null,
       one_click_at: pressed.get(j.id as string) || null,
       one_click_stop: policy.oneClick && j.status === "dry_run_done"
         ? oneClickStops((results.get(j.id as string) as ApplyStatus | undefined)?.review, policy)[0] ?? null : null,

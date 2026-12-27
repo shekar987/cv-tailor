@@ -28,8 +28,8 @@ test("the server sends on a click only when the switch, a fresh click and a clea
       select: () => chain, order: () => chain, gte: () => chain, range: () => chain, maybeSingle: () => chain, throwOnError: () => chain,
       eq: (key: string, value: unknown) => { eq[key] = value; return chain; }, neq: () => { not = true; return chain; },
       in: (key: string, value: unknown[]) => { if (key === "job_id") list = value; if (key === "step") steps = value as string[]; return chain; },
-      limit: (n: number) => { many = n === 5; return n === 500 && table === "apply_events" ? { data: [] } : chain; },
-      insert: (value: Event) => { events.push({ ts: new Date().toISOString(), ...value }); return { throwOnError: () => ({}) }; },
+      limit: (n: number) => { many = n === 5; if (n === 500 && table === "apply_jobs") return { data: [row, { company: "Fernhill" }] }; return n === 500 && table === "apply_events" ? { data: [] } : chain; },
+      insert: (value: Event | Event[]) => { for (const event of [value].flat()) events.push({ ts: new Date().toISOString(), ...event }); return { throwOnError: () => ({}) }; },
       then: (done: (value: unknown) => void) => done(result()),
     };
     return chain;
@@ -102,5 +102,23 @@ test("the server sends on a click only when the switch, a fresh click and a clea
     assert.match((await post({ action: "prepare" })).body.error, /still need your check/);
     events.push({ step: "cv_accepted" });
     assert.equal((await post({ action: "prepare" })).status, 200);
+
+    // Questions read with the advert are answered before the form is opened, and go with it.
+    start();
+    row.status = "queued";
+    const office = "Can you come in 3 days a week?", answer = (label: string, value: string) => post({ action: "answers", answers: [{ label, value }] });
+    assert.equal((await answer(office, "Yes").catch(() => ({ status: 400 }))).status, 400, "nothing was asked yet");
+    events.push({ step: "ask_first", data: { asks: [{ label: office, options: ["Yes", "No"] }, { label: "Notice period?" }] } });
+    assert.equal((await answer(office, "Maybe").catch(() => ({ status: 400 }))).status, 400, "only what the form offers");
+    assert.equal((await answer("Another question", "Yes").catch(() => ({ status: 400 }))).status, 400);
+    assert.equal((await answer(office, "No")).status, 200);
+    assert.deepEqual((await post({ action: "prepare" })).body.decisions, [{ question: office, value: "No" }]);
+    assert.ok(!events.some(e => ["one_click", "send_approved"].includes(e.step)), "an answer is not a press");
+    assert.equal((await answer("Notice period?", "One month, then I can join Oakline")).status, 200);
+    assert.ok(!events.some(e => e.step === "approved_answer" && /Oakline/.test(String(e.data?.value))), "an answer that names this employer stays here");
+    assert.equal((await answer("Notice period?", "One month, Fernhill can wait")).status, 200);
+    assert.ok(!events.some(e => e.step === "approved_answer" && /Fernhill/.test(String(e.data?.value))), "nor one that names another employer on the list");
+    assert.equal((await answer("Notice period?", "One month")).status, 200);
+    assert.deepEqual(events.at(-1)?.data, { key: "notice period?", value: "One month" });
   } finally { mocks.forEach(m => m.restore()); }
 });

@@ -455,7 +455,7 @@ test("answers and Send are checked on the server against the signed-in user's la
     assert.equal((await post({ action: "answers", answers: [{ label: "Can you drive?", value: "Yes" }, { label: "Why us?", value: "Near home" }] })).status, 200);
     assert.deepEqual(events.filter(e => e.step === "form_review").map(e => e.data), [{ decisions: [
       { question: "Can you drive?", value: "Yes" }, { question: "Why us?", value: "Near home" }] }]);
-    assert.deepEqual(events.filter(e => e.step === "approved_answer").map(e => e.data), [{ key: "can you drive?", value: "Yes" }]);
+    assert.deepEqual(events.filter(e => e.step === "approved_answer").map(e => e.data), [{ key: "can you drive?", value: "Yes", list: true }]);
 
     // A filled form is not sent until Send is recorded, and an old extension cannot claim at all.
     row.status = "dry_run_done";

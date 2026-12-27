@@ -1,7 +1,7 @@
 // The apply desk: many filled forms, one set of questions, one press of Send.
 import type { ApplyStatus } from "../../../extension/src/lib/types.ts";
 import type { Ask } from "../../../extension/src/lib/formReview.ts";
-import { heard, normal, oneEmployer } from "../../../extension/src/lib/questions.ts";
+import { heard, normal, oneEmployer, shareable } from "../../../extension/src/lib/questions.ts";
 
 export type DeskJob = {
   appliedBefore?: {applicationId:string; date:string};
@@ -13,15 +13,22 @@ export type DeskJob = {
   extension?: ApplyStatus | null;
   /** Why "Apply in one click" left this filled form for the user. */
   one_click_stop?: string | null;
+  /** What the form will ask, known before it is opened. */
+  ask_first?: { asks: Ask[]; written: number } | null;
 };
 export type Question = Ask & { id: string; jobs: { id: string; label: string; company: string; options?: string[] }[] };
 
 const company = (job: DeskJob) => job.company || "This employer";
 
 /** The same question on five forms is asked once. Questions about one employer stay separate. */
-export function questions(jobs: DeskJob[]): Question[] {
+export const questions = (jobs: DeskJob[]) =>
+  once(waiting(jobs).flatMap(job => job.extension!.review!.asks.map(ask => ({ job, ask }))));
+/** The same, for forms nobody has opened yet. */
+export const questionsFirst = (jobs: DeskJob[]) =>
+  once(jobs.flatMap(job => (job.ask_first?.asks ?? []).map(ask => ({ job, ask }))));
+
+function once(all: { job: DeskJob; ask: Ask }[]): Question[] {
   const groups = new Map<string, Question>();
-  const all = waiting(jobs).flatMap(job => job.extension!.review!.asks.map(ask => ({ job, ask })));
   // "How did you hear about us?" is on most forms. Ask once with the options they share,
   // unless those leave no true answer.
   const sources = all.filter(({ ask }) => heard(ask.label) && !ask.many);
@@ -38,7 +45,7 @@ export function questions(jobs: DeskJob[]): Question[] {
     if (together && sources.some(source => source.ask === ask))
       add({ id: "heard", label: "How did you hear about these jobs?", ...(common.length ? { options: common } : {}), jobs: from });
     else
-      add({ ...ask, id: JSON.stringify([normal(ask.label), ask.options ?? [], oneEmployer(ask.label) || ask.long ? job.id : ""]), jobs: from });
+      add({ ...ask, id: JSON.stringify([normal(ask.label), ask.options ?? [], ask.long || oneEmployer(ask.label) || !shareable(ask.label, !!ask.options) ? job.id : ""]), jobs: from });
   }
   return [...groups.values()].sort((a, b) => b.jobs.length - a.jobs.length || Number(!!a.long) - Number(!!b.long));
 }
@@ -62,6 +69,31 @@ export function stuck(jobs: DeskJob[]) {
 export const onDesk = (job: DeskJob) =>
   (!!job.appliedBefore && job.status === "dry_run_done" && !!job.extension?.review) ||
   waiting([job]).length + sendable([job]).length + stuck([job]).length > 0 && job.extension?.status !== "check_needed";
+
+/** What the page holds for each question, by question. A question can join others or change its choices between
+ *  two loads of the list: an answer follows it, and one it does not offer any more counts as blank. */
+export function typedValues(asked: Question[], typed: Record<string, string>) {
+  return Object.fromEntries(asked.flatMap(question => {
+    const value = typed[question.id] ?? (heard(question.label) ? typed["@heard"] : undefined);
+    if (!value) return [];
+    const offered = (part: string) => question.options!.find(option => normal(option) === normal(part));
+    const parts = question.options ? value.split("\n").map(offered) : [value];
+    return parts.every(Boolean) ? [[question.id, parts.join("\n")]] : [];
+  })) as Record<string, string>;
+}
+/** The same page, after one box changed. */
+export const typeInto = (typed: Record<string, string>, question: Question, value: string) =>
+  ({ ...typed, [question.id]: value, ...(heard(question.label) ? { "@heard": value } : {}) });
+/** Saved answers leave the page, so the next employer's box starts empty. A box other jobs still wait on keeps its text. */
+export function afterSaving(typed: Record<string, string>, asked: Question[], saved: ReadonlySet<string>) {
+  const open = asked.filter(question => question.jobs.some(job => !saved.has(job.id)));
+  const waits = new Set(open.flatMap(question => [question.id, ...(heard(question.label) ? ["@heard"] : [])]));
+  const done = asked.filter(question => !open.includes(question));
+  // "How did you hear about us?" is kept under each shape it had.
+  const source = (id: string) => id === "heard" || id === "@heard" || (id.startsWith("[") && heard(String(JSON.parse(id)[0])));
+  const gone = (id: string) => done.some(question => question.id === id || (heard(question.label) && source(id)));
+  return Object.fromEntries(Object.entries(typed).filter(([id]) => waits.has(id) || !gone(id)));
+}
 
 /** One answer per question, sent back to every form that asked it. Unanswered questions are left out. */
 export function answersByJob(asked: Question[], values: Record<string, string>) {

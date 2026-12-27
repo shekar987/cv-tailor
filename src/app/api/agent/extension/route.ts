@@ -9,6 +9,7 @@ import { extractPdfText } from "@/lib/pdfTextCheck";
 import { decisionsFor, type ReviewDecision } from "../../../../../extension/src/lib/formReview";
 import { normal, remember } from "../../../../../extension/src/lib/questions";
 import { safeDraft } from "@/lib/agent/draftCheck";
+import { formPerson, namesEmployer, savedAnswers, savedAsks } from "@/lib/agent/askFirst";
 import { createHash } from "node:crypto";
 import type { ApplyStatus } from "../../../../../extension/src/lib/types";
 import { boardOf, PROTOCOL, queueState } from "@/lib/agent/oneClick";
@@ -152,14 +153,25 @@ export async function POST(req: NextRequest) {
     return reply({ ok: true });
   }
   if (action === "answers") {
-    const last = await lastReport();
-    if (job.status !== "needs_human" || last?.status !== "needs_you" || !last.review?.asks) return invalidBody();
-    const answers = decisionsFor(last.review.asks, body.answers);
+    // Before a form is opened, its questions are the ones read with the advert. After, the ones it showed us.
+    const early = job.status === "queued";
+    const last = early ? undefined : await lastReport();
+    if (!early && (job.status !== "needs_human" || last?.status !== "needs_you" || !last.review?.asks)) return invalidBody();
+    const asks = last?.review?.asks ??
+      savedAsks((await events().eq("step", "ask_first").limit(1).maybeSingle().throwOnError()).data?.data?.asks);
+    const answers = decisionsFor(asks, body.answers);
     if (!answers) return invalidBody();
     const changed = new Set(answers.map(a => normal(a.question)));
     const decisions = [...(await savedDecisions()).filter(d => !changed.has(normal(d.question))), ...answers];
     const uk = await isUkJob();
-    const kept = answers.flatMap(a => remember(a.question, a.value, last.review!.asks.find(ask => ask.label === a.question)?.long, uk) ?? []);
+    // An answer that names an employer, this one or another on the list, is not true of the next one.
+    const { data: rows } = await db.from("apply_jobs").select("company").eq("user_id", userId).limit(500);
+    const companies = Array.isArray(rows) ? [job.company, ...rows.map(row => row.company)] : null;
+    const kept = answers.flatMap(a => {
+      const ask = asks.find(item => item.label === a.question);
+      const answer = remember(a.question, a.value, ask?.long, uk, !!ask?.options);
+      return answer && (answer.key.startsWith("@") || (companies && !namesEmployer(a.value, companies))) ? [answer] : [];
+    });
     await db.from("apply_events").insert([
       { job_id: jobId, user_id: userId, step: "form_review", message: "Answers saved for this job", data: { decisions } },
       ...kept.map(data => ({ job_id: jobId, user_id: userId, step: "approved_answer", message: "Answer saved for next time", data })),
@@ -324,23 +336,13 @@ export async function POST(req: NextRequest) {
         (consents.length ? (oneClick ? ". Accepted for you: " : " and accepted: ") + consents.map(item => `${item.label}: ${item.value}`).join(" · ").slice(0, 400) : ""),
       data: { approved: true, consents } }).throwOnError();
   }
-  const [firstName, ...rest] = p.name.trim().split(/\s+/);
-  const answers = Object.fromEntries((saved.data ?? []).reverse().map((e) => [e.data.key, e.data.value]));
+  const answers = savedAnswers(saved.data ?? []);
   return reply(
     {
       jobId,
       jobUrl: job.job_url,
       userId,
-      profile: {
-        firstName,
-        lastName: rest.join(" "),
-        email: p.email,
-        phone: p.phone,
-        location: p.location,
-        linkedin: p.linkedin,
-        github: p.github,
-        website: p.website,
-      },
+      profile: formPerson(p),
       answers,
       decisions,
       uk,
