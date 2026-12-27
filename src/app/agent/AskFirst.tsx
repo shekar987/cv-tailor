@@ -52,10 +52,10 @@ export function AskFirst({ jobs, typed, onType, run, oneClick, canApply, busy, o
         <p className="ad-note">{written.length === 1 ? "The last one is" : `The last ${written.length} are`} in your own words. Write now, or leave {written.length === 1 ? "it" : "them"} for when the form is open.</p>
         {written.map(row)}
       </>}
-      <button type="submit" className="ad-main" disabled={busy || !answered}>
-        {!canApply ? "Save answers" : oneClick ? (run > 1 ? `Save and apply to all ${run}` : "Save and apply") : `Save and fill ${many(run, "form")}`}
+      <button type="submit" className="ad-main" disabled={busy || (!answered && (!!short.length || !canApply))}>
+        {!canApply ? "Save answers" : !answered && !short.length ? (oneClick ? (run > 1 ? `Apply to all ${run}` : "Apply now") : `Fill ${many(run, "form")}`) : oneClick ? (run > 1 ? `Save and apply to all ${run}` : "Save and apply") : `Save and fill ${many(run, "form")}`}
       </button>
-      {canApply && !answered && <button type="button" className="ad-quiet" disabled={busy} onClick={onSkip}>Skip and {oneClick ? "apply" : "fill"} now</button>}
+      {canApply && !answered && !!short.length && <button type="button" className="ad-quiet" disabled={busy} onClick={onSkip}>Skip and {oneClick ? "apply" : "fill"} now</button>}
     </form>
   );
 }

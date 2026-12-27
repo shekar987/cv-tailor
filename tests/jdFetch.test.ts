@@ -301,6 +301,9 @@ test("Teamtailor: the employer's questions are read from the form page, below th
   assert.equal(unanswered([work!], me).length, 1, "a question that can shut the form is the user's, even when we could guess it");
   assert.equal(unanswered([work!], { ...me, decisions: [{ question: work!.label, value: "Yes" }] }).length, 0);
   assert.deepEqual(teamtailorQuestions("<h1>Closed</h1>"), []);
+  const followUp = '<div class="question" data-question-show-if-uuid="1" data-question-mandatory="true"><label for="a">Please specify</label><input type="text" name="b"></div>';
+  assert.deepEqual(teamtailorQuestions(followUp), [], "a question that depends on another one is asked on the open form");
+  assert.equal(teamtailorQuestions(followUp.replace(' data-question-show-if-uuid="1"', "")).length, 1);
   const ref = parseJobUrl("https://acme.teamtailor.com/jobs/1234567-engineer")!;
   assert.equal(formPageUrl(ref, "https://acme.teamtailor.com/jobs/1234567-engineer"), "https://acme.teamtailor.com/jobs/1234567-engineer/applications/new");
   for (const other of ["", "https://acme.teamtailor.com/jobs/9999999-other", "https://evil.example/jobs/1234567-engineer", "https://other.teamtailor.com/jobs/1234567-engineer"]) assert.equal(formPageUrl(ref, other), null, other);

@@ -125,6 +125,8 @@ export function teamtailorQuestions(html: string): FormQuestion[] {
   const end = html.search(/\bid="(?:candidate_first_name|upload_resume_field)"/);
   const shown = (part: string | undefined) => (part ?? "").replace(/<sup\b[^>]*\bdata-asterisk\b[^>]*>[^<]*<\/sup>/gi, "").replace(/<span\b[^>]*\bsr-only\b[^>]*>[^<]*<\/span>/gi, "");
   return formQuestions(starts.flatMap((start, i) => {
+    // Shown only after a certain answer. Out of its place, "Please specify" means nothing: the open form asks it.
+    if (/\bdata-question-show-if/i.test(start[0])) return [];
     const stop = starts[i + 1]?.index ?? (end > start.index ? end : start.index + 20_000);
     const block = html.slice(start.index, stop);
     const label = shown(/<legend\b[^>]*>([\s\S]*?)<\/legend>/i.exec(block)?.[1] ?? /<label\b[^>]*>([\s\S]*?)<\/label>/i.exec(block)?.[1]);

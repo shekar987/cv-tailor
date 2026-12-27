@@ -78,7 +78,9 @@ export async function fetchJobFromUrl(rawUrl: unknown, fetcher: JobFetcher, { fo
   if (formPage) {
     const seen = await fetcher(formPage, { maxBytes: MAX_REDIRECT_PAGE_BYTES }).catch(() => null);
     const read = ref.source === "teamtailor" ? teamtailorQuestions : leverQuestions;
-    const questions = seen?.status === 200 ? read(seen.body) : [];
+    // The form of this very job, not of one the site sent us on to.
+    const same = parseJobUrl((seen?.url ?? "").replace(/\/(?:apply|applications\/new)\/?(?:\?.*)?$/, ""));
+    const questions = seen?.status === 200 && same?.source === ref.source && same.board === ref.board && same.id === ref.id ? read(seen.body) : [];
     if (questions.length) return { ok: true, job: { ...job, questions } };
   }
   return { ok: true, job };
