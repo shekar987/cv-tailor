@@ -1,3 +1,4 @@
+import { alternatives } from "./finishEvidence.ts";
 import { splitSentences } from "./speechText.ts";
 import { letterIsComplete } from "./letterReady.ts";
 export { letterIsComplete } from "./letterReady.ts";
@@ -30,7 +31,7 @@ export function supported(cv: string, registry: ClaimsRegistry | null, terms: st
   const confirmed = skills.filter(s => s.confirmed && s.level !== "learning" && !namesRequirement(studying,s.name));
   const source = [safe,...confirmed.map(s=>s.name)].join("\n");
   const inferred = [...impliedSkills(source,blocked),...broaderTerms(source)];
-  return terms.filter(t => !namesRequirement(studying,t) && !blocked.some(s => namesRequirement(t,s)) &&
+  return [...new Set(terms.flatMap(alternatives))].filter(t => !namesRequirement(studying,t) && !blocked.some(s => namesRequirement(t,s)) &&
     (namesRequirement(source,t) || inferred.some(i => skillKey(i) === skillKey(t))));
 }
 

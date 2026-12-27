@@ -12,6 +12,7 @@ import { buildCvPdf } from "../buildCvPdf.ts";
 import { parseMasterExperience } from "../bulletIds.ts";
 import { checkClaims, sentencesOf, type ClaimsRegistry } from "../claims.ts";
 import { buildEvidenceMap, graftRules } from "../evidenceMap.ts";
+import { finishEvidence } from "../finishEvidence.ts";
 import { guardFacts } from "../factGuard.ts";
 import { honestyGate, type HonestyDoc } from "../honestyGate.ts";
 import { traceSentence } from "../honestyTrace.ts";
@@ -233,11 +234,11 @@ export function reviewJobCv(input: {
     input.masterCv,
     input.jdText,
   );
-  const sections: JobSections = {
+  const sections: JobSections = finishEvidence({
     ...gate.sections,
     summary: typeof guarded.summary === "string" ? guarded.summary : gate.sections.summary,
     skills: typeof guarded.skills === "string" ? guarded.skills : gate.sections.skills,
-  };
+  }, input.masterCv, input.claims ?? null, input.jdText);
   for (const tool of guarded.report.droppedTools) pushFlag(flags, tool);
   for (const phrase of guarded.report.liftedPhrases) pushFlag(flags, phrase);
 

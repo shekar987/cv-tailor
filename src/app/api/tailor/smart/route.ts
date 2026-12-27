@@ -2,6 +2,7 @@ import { firstCv } from "@/lib/firstCv";
 // /api/tailor/smart — Smart Match: deterministic CV reordering.
 // No AI call. No credit spent. Signed-in users only, burst-rate-limited.
 // Returns the same CV document shape the preview and downloads already use.
+import { finishEvidence } from "@/lib/finishEvidence";
 import { supported, usage, placeSkills } from "@/lib/tailorSupport";
 import { normalizeClaims } from "@/lib/claims";
 import { finishWording } from "@/lib/retiredClaims";
@@ -63,10 +64,11 @@ export async function POST(req: NextRequest) {
   // gate's top_15 list). No model call — the same deterministic matcher.
   const rawKeywords = Array.isArray(body.keywords) ? body.keywords : [];
   const keywords = rawKeywords.filter((k: unknown): k is string => typeof k === "string");
-  const terms = supported(cvText, normalizeClaims(body.claims),keywords.slice(0,80));
+  const registry = normalizeClaims(body.claims);
+  const terms = supported(cvText, registry,keywords.slice(0,80));
   result.sections.skills = placeSkills(result.sections.skills,terms,false);
   const { rules } = await documentRules(caller);
-  const finished = finishWording(result.sections, rules);
+  const finished = finishEvidence(finishWording(result.sections, rules),cvText,registry,jdText);
   const atsScore =
     keywords.length > 0
       ? (() => {
