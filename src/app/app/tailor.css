@@ -58,6 +58,31 @@
 .ready h1 { font-size:clamp(36px,5vw,54px); margin-bottom:10px; }
 .ready-status { color:var(--muted); margin:0; }
 .ready .cvDocWrap { margin-top:18px; }
+.whatChanged { margin: 16px 0 0; max-width: 100%; }
+.whatChanged__dates { margin: 0 0 8px; color: var(--text-subtle); font-size: 0.95rem; }
+.whatChanged__box { border: 0; }
+.whatChanged__line { cursor: pointer; font-weight: 600; color: var(--text); }
+.whatChanged__line:focus-visible { outline: 2px solid var(--jh-stamp-text); outline-offset: 3px; }
+.whatChanged__groups { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; margin-top: 12px; }
+.whatChanged__group { min-width: 0; }
+.whatChanged__title { margin: 0 0 8px; font-size: 1rem; }
+.whatChanged__title--stamp { color: var(--jh-stamp); }
+.whatChanged__list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.whatChanged__list li { overflow-wrap: anywhere; }
+.whatChanged__role { margin: 0 0 4px; color: var(--muted); font-size: 0.85rem; }
+.whatChanged__list p { margin: 0; }
+.whatChanged__old { color: var(--muted); text-decoration: line-through; }
+.whatChanged__new { margin-top: 4px; }
+.whatChanged__btn { margin-top: 6px; border: 1px solid var(--border-strong); background: var(--surface); color: var(--text); border-radius: 4px; padding: 6px 10px; font: 600 0.9rem var(--jh-font-body); cursor: pointer; }
+.whatChanged__btn:focus-visible { outline: 2px solid var(--jh-stamp-text); outline-offset: 3px; }
+.whatChanged__empty { margin: 0; color: var(--muted); }
+.whatChanged__limit { margin: 8px 0 0; color: var(--jh-stamp-text); }
+@media (max-width: 640px) {
+  .whatChanged__groups { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .whatChanged, .whatChanged * { animation: none !important; transition: none !important; }
+}
 .ready .cvDoc { border:1px solid var(--border); box-shadow:0 4px 18px #3128130d; }
 .tailor .ready .cvActions .dlBtn--primary { color:var(--bg); background:var(--text); border-color:var(--text); }
 .tailor .ready .cvActions [data-download="word"], .tailor .ready .cvActions [data-applied] {
