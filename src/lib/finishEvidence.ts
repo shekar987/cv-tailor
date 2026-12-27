@@ -73,6 +73,41 @@ function separateResults(sentence: string, cv: string) {
   return prefix + verb+" "+a+" "+by+" "+x+" and "+verb.toLowerCase()+" "+b+" "+by+" "+y+end;
 }
 
+// Only restore a noun when the figure and action identify one source phrase.
+function measuredWords(cv: string) {
+  const metric = /\b(cut|reduced|improved|increased|lowered|raised|saved|grew|decreased|shortened)\s+([\w-]+(?: [\w-]+){0,4}) (by|to|from) ([\d,.]+%?)(?!\w)/gi;
+  const count = /\b(served|supported|processed|saved|handled|delivered|built|resolved) ([\d,]+) ([a-z-]+)/gi;
+  const originals = new Map<string, string | null>();
+  // For passive phrasing and verb changes, require the same figure and noun
+  // head. Two distinct time measurements with the same figure are ambiguous.
+  const phrases = new Map<string, string | null>();
+  const keyOf = (value: string, number: string) =>
+    number.replace(/[.,]$/, "") + " " + value.toLowerCase().split(" ").at(-1);
+  for (const line of cv.split(/\r?\n/)) {
+    if (/\brespectively\b/i.test(line)) continue;
+    for (const [, , phrase, , number] of line.matchAll(metric)) {
+      const key = keyOf(phrase, number);
+      phrases.set(key, phrases.has(key) && phrases.get(key) !== phrase ? null : phrase);
+    }
+  }
+  function visit(text: string, collect: boolean) {
+    function noun(key: string, value: string) {
+      key = key.toLowerCase();
+      if (collect) originals.set(key, originals.has(key) && originals.get(key) !== value ? null : value);
+      return originals.get(key) ?? value;
+    }
+    return text.replace(metric, (_, verb, what, prep, number) => {
+      const exact = noun([verb, prep, number.replace(/[.,]$/, "")].join(" "), what);
+      const measured = phrases.get(keyOf(what, number)) ?? exact;
+      return [verb, measured, prep, number].join(" ");
+    }).replace(/(\d+(?:\.\d+)?%) (reduction|improvement|increase|decrease) in ((?:[\w-]+ ){0,3}(?:time|latency|errors|costs|throughput|speed))\b/gi,
+      (_, number, change, what) => number+" "+change+" in "+(phrases.get(keyOf(what, number)) ?? what))
+      .replace(count, (_, verb, number, what) => [verb, number, noun(verb+" "+number, what)].join(" "));
+  }
+  visit(splitSentences(cv).filter(s => !/\brespectively\b/i.test(s)).join("\n"), true);
+  return (line: string) => /\d/.test(line) ? visit(line, false) : line;
+}
+
 function limitSummary(text: string) {
   const kept: string[] = [];
   let words = 0, results = 0;
@@ -151,6 +186,7 @@ export function finishEvidence<T extends Text>(
     .filter(Boolean)
     .join("\n");
 
+  const preserve = measuredWords(cv);
   function prose(text: string) {
     return text
       .split("\n")
@@ -158,6 +194,7 @@ export function finishEvidence<T extends Text>(
         if (/\brespectively\b/i.test(line)) {
           line = splitSentences(line).map(s => separateResults(s, cv)).filter(Boolean).join(" ");
         }
+        line = preserve(line);
         if (
           cv.includes(line.trim()) ||
           (!/\/|\bor\b/i.test(line) && !unclaimed?.test(line)) ||

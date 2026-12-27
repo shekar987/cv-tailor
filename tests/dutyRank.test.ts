@@ -92,3 +92,16 @@ test("paired results follow the source even when a draft reverses them", () => {
   assert.equal(finishEvidence({skills:"",experience:"- "+joined},joined,null,"").experience,
     "- Cut load time by 10% and cut errors by 20%.");
 });
+
+import { swapBanned } from "../src/lib/stylePass.ts";
+test("style swaps and rewritten metrics keep the original measured noun", () => {
+  const source = "Reduced application load time by 20%. Cut response time by 12%.";
+  assert.equal(swapBanned(source, "load", "startup"), null);
+  const draft = "Reduced application startup time by 20%. Cut response time by 12%.";
+  const out = finishEvidence({skills:"",summary:draft,experience:"- "+draft},source,null,"");
+  assert.equal(out.summary,source);
+  assert.equal(finishEvidence({skills:"",summary:"Cut startup time by 20%."},source,null,"").summary,"Cut application load time by 20%.");
+  assert.equal(finishEvidence({skills:"",summary:"A 20% reduction in startup time."},source,null,"").summary,"A 20% reduction in application load time.");
+  assert.equal(out.experience,"- "+source);
+  assert.equal(finishEvidence({skills:"",summary:"Served 50 customers."},"Served 50 clients.",null,"").summary,"Served 50 clients.");
+});

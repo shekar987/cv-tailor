@@ -67,6 +67,9 @@ export function swapBanned(text: string, word: string, to: string): string | nul
   const re = bannedRe(word);
   const m = re.exec(text);
   if (!m) return null;
+  // Leave the measured noun intact on either side of its figure.
+  if (/^\s+(?:[\w-]+\s+){0,3}(?:by|to|from|of)\s+[\d£$]/i.test(text.slice(m.index + m[0].length)) ||
+      /\d[%x]?\s+$/i.test(text.slice(0, m.index))) return null;
   // "frequently used queries", "I have used Git": only an opening "Used"
   // reads right as another verb, so elsewhere the word stays.
   if (word.toLowerCase() === "used" && !/^[\s*•-]*$/.test(text.slice(0, m.index))) return null;
