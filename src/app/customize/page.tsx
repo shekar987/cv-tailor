@@ -1796,7 +1796,7 @@ export default function CustomizePage() {
               {extractionIssues.map((f) => (
                 <StatusText key={f.section} className="msgBelow" role="alert" data-extraction-flag={f.section}>
                   Your CV&apos;s {f.label} section seems to list {f.expected} entries, but {f.got}{" "}
-                  {f.got === 1 ? "was" : "were"} were read. Check the list below. If something is missing, press Read my CV again.
+                  {f.got === 1 ? "was" : "were"} read. Check the list below. If something is missing, press Read my CV again.
                 </StatusText>
               ))}
 

@@ -14,16 +14,19 @@ export function needsSetup(state: StartState): boolean {
 // A successful lookup with no row is false. An unavailable lookup is null.
 // /api/plan can also omit the facts altogether when a read failed.
 type SetupFacts = { hasCv: boolean | null; detailsConfirmed?: boolean | null };
-type SetupSettings = Pick<UserSettings, "eligibility" | "readFailed" | "missingTable">;
+type SetupSettings = Pick<UserSettings, "eligibility" | "readFailed" | "missingTable"> & Partial<Pick<UserSettings, "preferences">>;
 
 export function setupRoute(facts: SetupFacts | null | undefined, settings: SetupSettings) {
   if (settings.readFailed || settings.missingTable ||
       typeof facts?.hasCv !== "boolean" || typeof facts.detailsConfirmed !== "boolean") {
     return "unknown";
   }
+  // Reading a changed CV again clears the confirmation. Someone who has already
+  // made a tailored CV confirms on My CV and is never sent back through setup.
+  const returning = !!(settings.preferences as { first_tailored_at?: unknown } | null | undefined)?.first_tailored_at;
   return needsSetup({
     hasCv: facts.hasCv,
-    detailsConfirmed: facts.detailsConfirmed,
+    detailsConfirmed: facts.detailsConfirmed || returning,
     rightToWork: settings.eligibility?.rightToWork.status ?? "unknown",
     yearsExperience: settings.eligibility?.yearsExperience ?? null,
   }) ? "start" : "ready";
