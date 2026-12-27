@@ -11,7 +11,7 @@ export const metadata: Metadata = {
 type Check = { name: string; reads: string; cannotTell: string; never: string };
 
 // Each line describes what the code does today: lib/knockouts, lib/sponsorRegister,
-// lib/claims with lib/claimsHold, lib/retiredClaims and lib/atsMatch, in that order.
+// lib/formCheck, lib/claims with lib/claimsHold, lib/retiredClaims and lib/atsMatch, in that order.
 // When a check changes, change its line in the same commit (tests/homeHonesty).
 function checks(registerCopy: string | null): Check[] {
   return [
@@ -27,6 +27,12 @@ function checks(registerCopy: string | null): Check[] {
       reads: `the company name, if you need a visa sponsor now or may need one later. We look for it in our copy of the UK sponsor register${registerCopy ? `, dated ${registerCopy}` : ""}.`,
       cannotTell: "whether this job comes with sponsorship. The company may also be listed under another legal name.",
       never: "changes the verdict.",
+    },
+    {
+      name: "The application form",
+      reads: "the questions on the employer's form, for jobs added with a Greenhouse link. We compare them with your saved answers.",
+      cannotTell: "how the employer uses your reply. Most other job boards do not share their forms with us.",
+      never: "answers for you, and never reads diversity or criminal-record questions.",
     },
     {
       name: "Claims in your CV and letter",
@@ -53,7 +59,7 @@ export default function HowWeCheckPage() {
   return (
     <LegalShell title="How we check" updated="27 December 2026">
       <p>We do not give a match percentage. Employers&apos; systems do not share one, so any number would be ours, not theirs.</p>
-      <p>You get a verdict and the reason for it. AI helps to read the advert. Fixed rules do these five checks.</p>
+      <p>You get a verdict and the reason for it. AI helps to read the advert. Fixed rules do these six checks.</p>
       {checks(registerDate()).map((check) => (
         <section key={check.name}>
           <h2>{check.name}</h2>

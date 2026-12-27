@@ -240,7 +240,13 @@ export function checkForm(raw: unknown, e: Eligibility | null | undefined, place
     const options = choices(q);
     const item = (topic: FormItem["topic"], r: Read): FormItem => ({ question: label, required, yourAnswer: r.yourAnswer ?? null, state: r.state, reason: r.reason ?? null, topic });
     const yours: Read = { state: "you_answer" };
-    if (/\bnationalit|\bcitizen/i.test(label)) return item("your nationality", yours);
+    if (/\bnationalit|\bcitizen/i.test(label)) {
+      // Theirs to answer, but a plain "we do not sponsor" beside it is worth saying.
+      const now = saved("sponsorship") === "Yes";
+      if (forUk && !abroad && employerSaysNo(label) && saved("sponsorship_future") === "Yes")
+        return item("your right to work", { state: "risk", reason: `The form says they do not sponsor visas, and you ${now ? "need sponsorship to start" : "will need sponsorship later"}.` });
+      return item("your nationality", yours);
+    }
     if (/\bexperience[ds]?\b/i.test(label)) return item(null, yours);
 
     // "We cannot sponsor visas. Do you have the right to work?": the part that asks.

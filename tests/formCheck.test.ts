@@ -254,3 +254,14 @@ test("a risk adds one line and leaves the verdict alone; nothing found adds noth
   assert.equal(formGates(fine).length, 0);
   assert.equal(screen({ ...view, formCheck: fine } as TailorView).html, screen(view).html);
 });
+
+test("sponsorship to continue or extend is about later, not today", () => {
+  const q = list("Will you require our sponsorship to continue or extend your work authorization status?", ["Yes", "No"]);
+  assert.deepEqual(states(q), ALL.map((s) => (s === "full" ? "fine" : s === "unknown" ? "you_answer" : "risk")));
+  assert.deepEqual(answers(q), ALL.map((s) => (s === "full" ? "No" : s === "unknown" ? null : "Yes")));
+});
+
+test("a form that will not sponsor is a risk even when the question names citizenship", () => {
+  const q = list("Do you currently have the right to work in the UK? (ie: British Citizenship, Settled Status, Graduate Visa, etc). Please note that we do not provide sponsorship for this role.", ["Yes", "No"]);
+  assert.deepEqual(states(q), ALL.map((s) => (s === "full" || s === "unknown" ? "you_answer" : "risk")));
+});

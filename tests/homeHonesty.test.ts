@@ -86,10 +86,10 @@ describe('how we check (JH-89)', () => {
     assert.doesNotMatch(text, /%|per cent|\b\d+x\b/i);
   });
 
-  it('covers the five checks, each with what it reads, cannot tell and never does', async () => {
+  it('covers the six checks, each with what it reads, cannot tell and never does', async () => {
     const { html, text } = await methodPage();
     const checks = [...html.matchAll(/<h2>([^<]+)<\/h2>/g)].map((m) => m[1]);
-    assert.deepEqual(checks, ['Eligibility conditions', 'Sponsor register', 'Claims in your CV and letter', 'Wording you ruled out', 'Search terms']);
+    assert.deepEqual(checks, ['Eligibility conditions', 'Sponsor register', 'The application form', 'Claims in your CV and letter', 'Wording you ruled out', 'Search terms']);
     for (const label of ['Reads:', 'Cannot tell:', 'Never:']) {
       assert.equal(text.split(label).length - 1, checks.length, label);
     }
@@ -106,7 +106,7 @@ describe('how we check (JH-89)', () => {
 
   it('is short, names no other product and quotes no outside research', async () => {
     const { text } = await methodPage();
-    assert.ok(text.split(' ').length < 350, `${text.split(' ').length} words`);
+    assert.ok(text.split(' ').length < 400, `${text.split(' ').length} words`);
     assert.doesNotMatch(text, /teal|jobscan|simplify|careerset|jobright|huntr|rezi|kickresume|enhancv|lazyapply|sonara|loopcv/i);
     assert.doesNotMatch(text, /research shows|studies|survey|on average|\bATS\b/i);
     for (const name of REAL_COMPANY_DENYLIST) assert.doesNotMatch(text, new RegExp(`\\b${name}\\b`, 'i'));

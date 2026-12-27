@@ -108,7 +108,7 @@ const START_RE = /\b(?:when\s+(?:can|could|would)\s+you\s+start|start\s+date|ear
 const FULL_TIME_RE = /\bfull[\s-]?time\b|\b(?:37\.5|40|35)\s+hours\b/i;
 const YES_NO_START_RE = /^(?:will|do|does|are|is|would|have|has|can|could|did|should)\s+you\b/i;
 const TEXT_REQUEST_RE = /\bplease\s+(?:explain|provide|give|state|describe|outline|tell)\b|\bdescribe\b|\bexplain\b|\bdetails?\b|\bwhat\s+(?:is\s+your\s+)?(?:visa|type\s+of)\b/i;
-const FUTURE_RE = /\b(?:in\s+the\s+future|future|now\s+or\s+(?:at\s+any\s+(?:point|time)|later)|at\s+any\s+(?:point|time)|going\s+forward|later)\b/i;
+const FUTURE_RE = /\b(?:in\s+the\s+future|future|now\s+or\s+(?:at\s+any\s+(?:point|time)|later)|at\s+any\s+(?:point|time)|going\s+forward|later|to\s+(?:continue|extend|renew)(?:\s+or\s+(?:continue|extend|renew))?\s+(?:your|working))\b/i;
 
 // ── The bank: questions as the forms ask them ──────────────────────────────
 // Workday, SmartRecruiters, Greenhouse and the Civil Service's People First
