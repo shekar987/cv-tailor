@@ -90,7 +90,12 @@ export function JobResults({page,all,remaining,paused=false,oneClick=false,searc
   const older=all ? [] : permanent.filter(row=>row.older);
   const capped=selected.length>=remaining && rows.some(row=>supported(row) && !selected.includes(row.url));
   const stretch=current.filter(r=>r.stamp==="Stretch");
-  if (!rows.length) return <p role="status">{page.message||"No jobs found. Try a different search or change the filters."}</p>;
+  // The only message on this list is a missing CV.
+  if (!rows.length && page.message) return <div className="jobs-none"><p role="status">{page.message}</p>
+    <a className="td-tailor" href="/start?setup=1">Add my CV</a></div>;
+  // With no filter set, the page above has already said it and shown the next step.
+  if (!all && !search && !rows.length) return null;
+  if (!rows.length) return <p role="status">No jobs found. Try a different search or change the filters.</p>;
   return <>
     <p className="jobs-phone">Applying needs Chrome on a computer. Save jobs here and finish later.</p>
     {list(current.filter(r=>r.stamp!=="Stretch"))}

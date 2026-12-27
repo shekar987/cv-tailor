@@ -41,8 +41,8 @@ function skip(reason: string, stage: keyof typeof progress = "excluded") {
 // The same checks as Tailor, in the same order: a job that says Apply here must not
 // turn into Stretch or Skip when the user opens it there.
 export function feedVerdict(cvText: string, targets: readonly string[], settings: unknown, existingApps: Past[], now: number,
-  rules: readonly CompanyRule[] = []) {
-  const overlap = feedEvidence(cvText || "", targets);
+  rules: readonly CompanyRule[] = [], onlyTargets = false) {
+  const overlap = feedEvidence(cvText || "", targets, onlyTargets);
   const eligibility = normalizeEligibility(settings);
   const salaryFloor = payFloor(eligibility.salaryExpectation);
   const triageProfile = buildTriageProfile(settings, cvText);

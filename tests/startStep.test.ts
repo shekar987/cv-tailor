@@ -10,7 +10,7 @@ import { seniorityFit, type SeniorityRead } from "../src/lib/seniority.ts";
 import { checkContact } from "../src/lib/contactCheck.ts";
 import {
   startStep,
-  startContinueBlock,
+  startReadyBlock,
   withStartAnswers,
   yearChipFor,
   yearsForChip,
@@ -51,31 +51,26 @@ test("CV, confirmed details, right to work and years — including 0 — is step
   assert.equal(startStep(state({ hasCv: true, detailsConfirmed: true, rightToWork: "needs_sponsorship", yearsExperience: 6 })), 3);
 });
 
-test("year chips cover mid-level once chosen, and keep an exact number in the same band", () => {
-  assert.deepEqual(YEAR_CHIPS.map((c) => c.label), ["0 (graduate)", "1-2", "3-5", "6+"]);
-  assert.equal(yearsForChip("0"), 0);
-  assert.equal(yearsForChip("1-2"), 2);
-  assert.equal(yearsForChip("3-5"), 4);
-  assert.equal(yearsForChip("6+"), 6);
+test("a year chip saves exactly the number on it, and a larger one saved before stays", () => {
+  assert.deepEqual(YEAR_CHIPS.map((c) => c.label), ["None yet", "1", "2", "3", "4", "5", "6 or more"]);
+  for (const { id, years } of YEAR_CHIPS) {
+    assert.equal(yearsForChip(id), years);
+    assert.equal(yearChipFor(years), id);
+    assert.equal(yearsToSave(id, null), years);
+  }
   assert.equal(yearChipFor(null), null);
-  assert.equal(yearChipFor(0), "0");
-  assert.equal(yearChipFor(1), "1-2");
-  assert.equal(yearChipFor(2), "1-2");
-  assert.equal(yearChipFor(3), "3-5");
-  assert.equal(yearChipFor(5), "3-5");
-  assert.equal(yearChipFor(6), "6+");
-  // Null years is the hold. A chosen 3-5 band covers mid and not senior.
-  assert.equal(seniorityFit(mid, null).fits, null);
-  assert.equal(seniorityFit(mid, yearsForChip("0")).fits, false);
-  assert.equal(seniorityFit(mid, yearsForChip("1-2")).fits, false);
-  assert.equal(seniorityFit(mid, yearsForChip("3-5")).fits, true);
-  assert.equal(seniorityFit(senior, yearsForChip("3-5")).fits, false);
-  assert.equal(seniorityFit(senior, yearsForChip("6+")).fits, true);
-  // My CV's exact 3 stays 3 while the 3-5 chip is still the one selected.
-  assert.equal(yearsToSave("3-5", 3), 3);
-  assert.equal(yearsToSave("3-5", null), 4);
+  assert.equal(yearChipFor(Number.NaN), null);
+  assert.equal(yearChipFor(2.9), "2");
+  assert.equal(yearChipFor(12), "6+");
+  assert.equal(yearsToSave("6+", 12), 12);
   assert.equal(yearsToSave("6+", 4), 6);
-  assert.equal(yearsToSave("0", 0), 0);
+  assert.equal(yearsToSave("1", 2), 1);
+  // Null years is the hold. Three cover mid and not senior.
+  assert.equal(seniorityFit(mid, null).fits, null);
+  assert.equal(seniorityFit(mid, yearsForChip("2")).fits, false);
+  assert.equal(seniorityFit(mid, yearsForChip("3")).fits, true);
+  assert.equal(seniorityFit(senior, yearsForChip("4")).fits, false);
+  assert.equal(seniorityFit(senior, yearsForChip("6+")).fits, true);
 });
 
 test("setup writes right to work and years, and leaves every other answer alone", () => {
@@ -96,14 +91,13 @@ test("setup writes right to work and years, and leaves every other answer alone"
   assert.equal(saved.yearsExperience, null);
 });
 
-test("the continue button stays off while a contact check fails, or right to work or years is missing", () => {
-  const badEmail = checkContact({ email: "Gmail", phone: "" });
-  assert.match(startContinueBlock(badEmail, "full", 4), /email looks wrong: 'Gmail'/);
-  assert.equal(startContinueBlock([], "unknown", 4), "Choose your right to work.");
-  assert.equal(startContinueBlock([], "full", null), "Choose your years of experience.");
-  assert.equal(startContinueBlock([], "needs_sponsorship", 0), "");
-  // A contact problem is named before the questions still to answer.
-  assert.match(startContinueBlock(checkContact({ email: "" }), "unknown", null), /no email address/);
+test("what is missing is said one thing at a time", () => {
+  assert.equal(startReadyBlock([], ["software"], "0", "full"), "");
+  assert.match(startReadyBlock(checkContact({ email: "Gmail", phone: "" }), [], null, "unknown"), /email looks wrong: 'Gmail'/);
+  assert.match(startReadyBlock(checkContact({ email: "" }), ["software"], "0", "full"), /no email address/);
+  assert.equal(startReadyBlock([], [], null, "unknown"), "Choose the job you want.");
+  assert.equal(startReadyBlock([], ["software"], null, "unknown"), "Choose your years.");
+  assert.equal(startReadyBlock([], ["software"], "0", "unknown"), "Choose your right to work.");
 });
 
 const fields = (f: Partial<StartFields>): StartFields => ({ ...EMPTY_START_FIELDS, ...f });
@@ -115,6 +109,7 @@ function view(props: Partial<Parameters<typeof StartView>[0]> = {}) {
       fields: fields({}),
       rightToWork: "unknown",
       yearChip: null,
+      roles: ["software"],
       upload: createElement("div", { "data-upload": "true" }, "Upload a file"),
       ...props,
     })
@@ -123,7 +118,7 @@ function view(props: Partial<Parameters<typeof StartView>[0]> = {}) {
 
 test("step 1 offers an upload that has no second save, and paste with Save and continue", () => {
   const idle = view({ step: 1 });
-  assert.match(idle, /Step 1 of 3/);
+  assert.match(idle, /Add your CV/);
   assert.match(idle, /data-upload="true"/);
   assert.match(idle, /Paste CV text instead/);
   assert.doesNotMatch(idle, /Save my CV/);
@@ -140,88 +135,51 @@ test("step 1 offers an upload that has no second save, and paste with Save and c
   assert.match(pasting, />Save and continue</);
 });
 
-test("step 2 is one screen: details, three right-to-work cards, four year chips, and the continue button", () => {
-  const html = view({
-    step: 2,
-    fields: fields({ name: "Alex Tester", email: "alex@example.com", phone: "07700900123", location: "London" }),
-    rightToWork: "full",
-    yearChip: "1-2",
-  });
-  assert.match(html, /Step 2 of 3/);
-  assert.match(html, /Nothing needs checking\./);
-  assert.match(html, /Alex Tester.*alex@example.com/);
-  assert.match(html, />Edit</);
-  assert.doesNotMatch(html, /id="start-(name|email|phone|location|linkedin|github|website)"/);
-  assert.equal((html.match(/name="start-rtw"/g) ?? []).length, 3);
-  assert.match(html, /Permanent right to work/);
-  assert.match(html, /Time-limited visa/);
-  assert.match(html, /I need sponsorship/);
-  assert.equal((html.match(/name="start-years"/g) ?? []).length, 4);
-  for (const label of ["0 (graduate)", "1-2", "3-5", "6+"]) {
-    assert.match(html, new RegExp(label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
-  }
-  assert.match(html, /Tailor my first CV/);
-  assert.doesNotMatch(html, /disabled/);
+const ready = { step: 2 as const, fields: fields({ name: "Alex Tester", email: "alex@example.com", phone: "07700900123", location: "London" }) };
+
+test("step 2 is two questions, and one line for what we read", () => {
+  const html = view(ready);
+  assert.match(html, /Two taps, then your jobs/);
+  assert.match(html, /<strong>Software engineer<\/strong>/);
+  assert.match(html, /Alex Tester · alex@example.com/);
+  assert.match(html, />Change</);
+  assert.equal((html.match(/<button[^>]*data-years=/g) ?? []).length, 7);
+  assert.equal((html.match(/<button[^>]*data-rtw=/g) ?? []).length, 3);
+  for (const label of ["Permanent right to work", "Time-limited visa", "I need sponsorship"]) assert.ok(html.includes(label));
+  // Nothing is answered for them, nothing is held back, and the last answer is the way on.
+  assert.doesNotMatch(html, /id="start-(name|email|phone|location|linkedin|github|website)"|data-role=|type="submit"|disabled|aria-pressed="true"|data-start-continue|start-reason/);
 });
 
-test("a failed contact check disables continue and shows the reason", () => {
-  const html = view({
-    step: 2,
-    fields: fields({ name: "Alex Tester", email: "Gmail", location: "London" }),
-    rightToWork: "full",
-    yearChip: "3-5",
-  });
-  assert.match(html, /disabled/);
-  for (const field of ["name", "email", "phone", "location", "linkedin", "github", "website"]) {
-    assert.ok(html.includes('id="start-' + field + '"'));
-  }
+test("only a job the CV did not name is asked as well", () => {
+  const html = view({ ...ready, roles: [], yearChip: "0", rightToWork: "full" });
+  assert.match(html, /Which job do you want\?/);
+  assert.match(html, /Choose the job you want\./);
+  assert.doesNotMatch(html, /id="start-email"|data-start-continue/);
+});
+
+test("with every answer in, one button leads on: after a failed save, or for someone who comes back", () => {
+  const html = view({ ...ready, yearChip: "2", rightToWork: "full" });
+  assert.match(html, />Show my jobs</);
+  assert.equal((html.match(/aria-pressed="true"/g) ?? []).length, 2);
+  assert.match(view({ ...ready, yearChip: "2", rightToWork: "full", saving: true }), /Finding your jobs…/);
+});
+
+test("a failed contact check opens the details, names the problem and holds the way on", () => {
+  const html = view({ ...ready, fields: fields({ name: "Alex Tester", email: "Gmail", location: "London" }), yearChip: "2", rightToWork: "full" });
+  for (const field of ["name", "email", "phone", "location", "linkedin", "github", "website"]) assert.ok(html.includes('id="start-' + field + '"'));
   assert.match(html, /email looks wrong/);
-  assert.match(html, /Gmail/);
   assert.match(html, /data-contact-error="email"/);
   assert.match(html, /id="start-reason"/);
+  assert.doesNotMatch(html, /data-start-continue|data-role=/);
 });
 
-test("continue stays off until right to work and years are chosen", () => {
-  const html = view({
-    step: 2,
-    fields: fields({ email: "alex@example.com" }),
-    rightToWork: "unknown",
-    yearChip: null,
-  });
-  assert.match(html, /disabled/);
-  assert.match(html, /Choose your right to work\./);
-  const years = view({
-    step: 2,
-    fields: fields({ email: "alex@example.com" }),
-    rightToWork: "needs_sponsorship",
-    yearChip: null,
-  });
-  assert.match(years, /Choose your years of experience\./);
+test("step 3 points at the jobs we found", () => {
+  assert.match(view({ step: 3 }), /href="\/jobs\?welcome=1"/);
 });
 
-test("step 3 points at the Tailor page", () => {
-  const html = view({ step: 3 });
-  assert.match(html, /Step 3 of 3/);
-  assert.match(html, /href="\/app\?welcome=1"/);
-});
-
-test("the paste path is five clicks and the file path does not add a save click", () => {
-  // Paste: 1 Paste CV text instead, 2 Save and continue, 3 one right-to-work
-  // card, 4 one years chip, 5 Tailor my first CV.
-  // File: choosing the file saves at once, then the same three clicks on step 2.
-  const idle = view({ step: 1 });
-  assert.match(idle, /data-paste-cv/);
-  const paste = view({ step: 1, pasting: true, cvDraft: "Alex Tester, alex@example.com" });
-  assert.match(paste, /data-save-cv/);
-  const step2 = view({
-    step: 2,
-    fields: fields({ email: "alex@example.com" }),
-    rightToWork: "unknown",
-    yearChip: null,
-  });
-  assert.equal((step2.match(/data-rtw=/g) ?? []).length, 3);
-  assert.equal((step2.match(/data-years=/g) ?? []).length, 4);
-  assert.match(step2, /data-start-continue/);
+test("pasting is there for anyone without a file", () => {
+  assert.match(view({ step: 1 }), /data-paste-cv/);
+  assert.match(view({ step: 1, pasting: true, cvDraft: "Alex Tester, alex@example.com" }), /data-save-cv/);
 });
 
 test("/start is signed-in, not indexed, and does not repeat the upload banner", () => {
@@ -244,5 +202,6 @@ test("/start is signed-in, not indexed, and does not repeat the upload banner", 
   assert.match(page, /checkContact/);
   assert.match(page, /detailsConfirmedAt/);
   assert.match(page, /busyTitle="Reading your CV and contact details\.\.\."/);
-  assert.match(page, /\/app\?welcome=1/);
+  assert.match(page, /savePreferences\(\{ targetRoles: rolesToSave\(wantedRoles\) \}\)/);
+  assert.match(page, /router\.replace\(afterSetup\(\)\)/);
 });

@@ -3,7 +3,7 @@ import type { RouteSupabase } from "../routeAuth";
 import { normaliseJobUrl } from "./ats.ts";
 import { employers } from "./employers.ts";
 import { readBoard, type Board, type Posting } from "./feed.ts";
-import { feedEvidence, savedRoles } from "./feedEvidence.ts";
+import { feedEvidence, searchRoles } from "./feedEvidence.ts";
 import { feedVerdict, ukOnly } from "./feedMatch.ts";
 import { MAX_ACTIVE_RULES, normalizeRule } from "../companyRules.ts";
 import { normalizeEligibility } from "../knockouts.ts";
@@ -94,9 +94,9 @@ async function collectFeed(db:RouteSupabase, userId:string, limit:number,
         .order("created_at",{ascending:false}).range(0,MAX_ACTIVE_RULES-1).throwOnError(),
     ]);
     if (!master.data?.text?.trim()) return {apply, skipped, message: "We need your CV to match jobs to your skills."};
-    const targets = savedRoles(settings.data?.variants, profile.data?.data?.tagline, settings.data?.preferences?.targetRoles);
-    const decide = feedVerdict(master.data.text, targets, settings.data?.eligibility, past, now,
-      (rules.data ?? []).map(normalizeRule).filter(rule => rule !== null));
+    const wanted = searchRoles(settings.data?.variants, profile.data?.data?.tagline, settings.data?.preferences);
+    const decide = feedVerdict(master.data.text, wanted.roles, settings.data?.eligibility, past, now,
+      (rules.data ?? []).map(normalizeRule).filter(rule => rule !== null), wanted.only);
     const seen = new Set<string>();
     const screened: {job: Posting; check: ReturnType<typeof decide.screen>}[] = [];
     let guaranteedSkips = 0;
@@ -227,8 +227,8 @@ export async function readExample(db: RouteSupabase, userId: string) {
       db.from("cv_profiles").select("data").eq("user_id",userId).maybeSingle().throwOnError(),
     ]);
     if (!master.data?.text?.trim()) return null;
-    const roles = savedRoles(settings.data?.variants,profile.data?.data?.tagline,settings.data?.preferences?.targetRoles);
-    const evidence = feedEvidence(master.data.text,roles);
+    const wanted = searchRoles(settings.data?.variants,profile.data?.data?.tagline,settings.data?.preferences);
+    const evidence = feedEvidence(master.data.text,wanted.roles,wanted.only);
     // A first try at a job above the user's level would only earn them a Skip.
     const eligibility = normalizeEligibility(settings.data?.eligibility);
     const years = eligibility.yearsExperience ?? 0;

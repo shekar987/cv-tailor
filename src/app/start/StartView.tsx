@@ -7,16 +7,17 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Decisions, UncertainItem } from "../../lib/quickStart.ts";
 import QuickReview from "./QuickReview.tsx";
+import RolePicker from "./RolePicker.tsx";
 import Button from "../../components/ui/Button.tsx";
 import Card from "../../components/ui/Card.tsx";
 import Input from "../../components/ui/Input.tsx";
 import { RTW_CHOICES } from "../../lib/firstRun.ts";
 import { checkContact, type ContactField } from "../../lib/contactCheck.ts";
+import { roleLabel, withTyped } from "../../lib/targetRole.ts";
 import { MAX_CV_CHARS } from "../../lib/limits.ts";
 import {
   YEAR_CHIPS,
-  startContinueBlock,
-  yearsForChip,
+  startReadyBlock,
   type StartRightToWork,
   type YearChipId,
 } from "../../lib/startStep.ts";
@@ -59,6 +60,8 @@ const LINK_FIELDS: { field: "linkedin" | "github" | "website"; label: string }[]
   { field: "website", label: "Website" },
 ];
 
+export type StartAnswers = { status: Exclude<StartRightToWork, "unknown">; years: YearChipId; roles: string[] };
+
 export type StartViewProps = {
   step: 1 | 2 | 3;
   reading?: boolean;
@@ -78,11 +81,14 @@ export type StartViewProps = {
   onCvDraft?: (value: string) => void;
   onSaveText?: () => void;
   onField?: (field: keyof StartFields, value: string) => void;
-  onRightToWork?: (status: Exclude<StartRightToWork, "unknown">) => void;
   onYearChip?: (id: YearChipId) => void;
   items?: UncertainItem[];
-  readCount?: number;
-  onContinue?: (decisions: Decisions) => void;
+  /** The job they want: a guess from the CV until they change it. */
+  roles?: readonly string[];
+  onRoles?: (roles: string[]) => void;
+  onRightToWork?: (status: Exclude<StartRightToWork, "unknown">) => void;
+  /** Saves everything on this screen and opens the jobs. */
+  onContinue?: (decisions: Decisions, answers: StartAnswers) => void;
 };
 
 function fieldMessage(problems: { field: ContactField; message: string }[], field: ContactField): string | null {
@@ -106,19 +112,29 @@ export default function StartView({
   onCvDraft,
   onSaveText,
   onField,
-  onRightToWork,
   onYearChip,
+  onRightToWork,
   items = [],
-  readCount = 0,
+  roles = [],
+  onRoles,
   onContinue,
 }: StartViewProps) {
   const [decisions, setDecisions] = useState<Decisions>({});
-  const [editContact, setEditContact] = useState(false);
+  const [open, setOpen] = useState(false);
+  // Choosing a job keeps the choices up, without bringing the contact form with them.
+  const [picking, setPicking] = useState(false);
+  const [typed, setTyped] = useState("");
   const problems = checkContact(fields);
   const remaining = items.filter((item) => decisions[item.id] === undefined).length;
-  const summary = remaining === 0 ? "Nothing needs checking." : remaining === 1 ? "1 needs a quick look." : remaining + " need a quick look.";
-  const years = yearChip === null ? null : yearsForChip(yearChip);
-  const reason = step === 2 ? startContinueBlock(problems, rightToWork, years) : "";
+  const wanted = withTyped(roles, typed);
+  const block = startReadyBlock(problems, wanted, yearChip, rightToWork);
+  const contactOpen = open || problems.length > 0;
+  const rolesOpen = open || picking || !roles.length;
+  /** Saves and opens the jobs. */
+  function go(years: YearChipId | null, status: StartRightToWork) {
+    if (years !== null && status !== "unknown" && !startReadyBlock(problems, wanted, years, status))
+      onContinue?.(decisions, { years, status, roles: wanted });
+  }
   const over = cvDraft.length > MAX_CV_CHARS;
   const pasteRef = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
@@ -128,17 +144,12 @@ export default function StartView({
   return (
     <div className="start">
       <h1 className="pageTitle" data-start-step={step}>
-        Step {step} of 3
+        {step === 1 ? "Add your CV" : step === 2 ? "Two taps, then your jobs" : "You are ready"}
       </h1>
       {step === 1 && (
-        <p className="tagline">Add your CV once. We save it as soon as you choose a file, then read your contact details.</p>
+        <p className="tagline">We read it, find jobs you can win and write a CV for each one. You add it once.</p>
       )}
-      {step === 2 && (
-        <p className="startSummary" aria-live="polite">
-          We read {readCount} {readCount === 1 ? "thing" : "things"} from your CV. {summary}
-        </p>
-      )}
-      {step === 3 && <p className="tagline">Your CV, your details, your right to work and your years are saved.</p>}
+      {step === 3 && <p className="tagline">Everything is saved.</p>}
 
       {error && (
         <p role="alert" className="error">
@@ -154,7 +165,7 @@ export default function StartView({
       {step === 3 && (
         <Card>
           <div className="startActions">
-            <Button href="/app?welcome=1">Go to your first job</Button>
+            <Button href="/jobs?welcome=1">See my jobs</Button>
           </div>
         </Card>
       )}
@@ -214,134 +225,86 @@ export default function StartView({
       )}
 
       {step === 2 && (
-        <form className="startQuick"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!saving && !reason) onContinue?.(decisions);
-          }}
-        >
-          <QuickReview items={items} decisions={decisions} onChange={setDecisions} saving={saving} />
-
-          <Card className="startContact">
-            {editContact || problems.length > 0 ? (
-              <>
-                <div className="startContactLine">
-                  <strong>Your details</strong>
-                  {problems.length === 0 && (
-                    <Button variant="ghost" type="button" onClick={() => setEditContact(false)}>Done</Button>
-                  )}
-                </div>
-                <div className="startFields" onChange={() => setEditContact(true)}>
-                  <Field label="Name" id="start-name" value={fields.name} autoComplete="name" onChange={(v) => onField?.("name", v)} />
-                  <Field
-                    label="Email"
-                    id="start-email"
-                    value={fields.email}
-                    type="email"
-                    autoComplete="email"
-                    inputMode="email"
-                    message={fieldMessage(problems, "email")}
-                    field="email"
-                    onChange={(v) => onField?.("email", v)}
-                  />
-                  <Field
-                    label="Phone"
-                    id="start-phone"
-                    value={fields.phone}
-                    type="tel"
-                    autoComplete="tel"
-                    inputMode="tel"
-                    message={fieldMessage(problems, "phone")}
-                    field="phone"
-                    onChange={(v) => onField?.("phone", v)}
-                  />
-                  <Field
-                    label="Location"
-                    id="start-location"
-                    value={fields.location}
-                    autoComplete="address-level2"
-                    onChange={(v) => onField?.("location", v)}
-                  />
-                  {LINK_FIELDS.map(({ field, label }) => {
-                    const message = fieldMessage(problems, field);
-                    return (
-                      <Field
-                        key={field}
-                        label={label}
-                        id={`start-${field}`}
-                        value={fields[field]}
-                        message={message}
-                        field={field}
-                        onChange={(v) => onField?.(field, v)}
-                      />
-                    );
-                  })}
-                </div>
-              </>
-            ) : (
+        <div className="startQuick">
+          <Card className="startFound">
+            {!rolesOpen && !contactOpen ? (
               <div className="startContactLine">
-                <span>{[fields.name, fields.email].filter(Boolean).join(" · ")}</span>
-                <Button variant="ghost" type="button" onClick={() => setEditContact(true)}>Edit</Button>
+                <p>
+                  <strong>{roles.map(roleLabel).filter(Boolean).join(", ")}</strong>
+                  <span>{[fields.name, fields.email].filter(Boolean).join(" · ")}</span>
+                </p>
+                <Button variant="ghost" type="button" disabled={saving} onClick={() => setOpen(true)} data-start-change>Change</Button>
               </div>
+            ) : (
+              <>
+                {rolesOpen && <fieldset className="startGroup">
+                  <legend className="label">Which job do you want?</legend>
+                  <RolePicker roles={roles} typed={typed} onTyped={setTyped} disabled={saving} onChange={(next) => { setPicking(true); onRoles?.(next); }} />
+                </fieldset>}
+                {contactOpen && <div className="startFields" onChange={() => setOpen(true)}>
+                  <Field label="Name" id="start-name" value={fields.name} autoComplete="name" onChange={(v) => onField?.("name", v)} />
+                  <Field label="Email" id="start-email" value={fields.email} type="email" autoComplete="email" inputMode="email"
+                    message={fieldMessage(problems, "email")} field="email" onChange={(v) => onField?.("email", v)} />
+                  <Field label="Phone" id="start-phone" value={fields.phone} type="tel" autoComplete="tel" inputMode="tel"
+                    message={fieldMessage(problems, "phone")} field="phone" onChange={(v) => onField?.("phone", v)} />
+                  <Field label="Location" id="start-location" value={fields.location} autoComplete="address-level2"
+                    onChange={(v) => onField?.("location", v)} />
+                  {LINK_FIELDS.map(({ field, label }) => (
+                    <Field key={field} label={label} id={`start-${field}`} value={fields[field]} message={fieldMessage(problems, field)}
+                      field={field} onChange={(v) => onField?.(field, v)} />
+                  ))}
+                </div>}
+              </>
             )}
           </Card>
 
+          {/* The tap that answers the last open question goes on by itself. Changing an answer already
+              given never does: the button below is there for that. */}
           <Card>
             <fieldset className="startGroup">
-              <legend className="label">Right to work</legend>
-              <p className="cvHelp">This is your answer. We do not read it from your CV.</p>
-              <div className="startChoices">
-                {RTW_CHOICES.map((c) => (
-                  <label key={c.status} className="startChoice" data-rtw={c.status} data-selected={rightToWork === c.status ? "true" : undefined}>
-                    <input
-                      type="radio"
-                      className="srOnly"
-                      name="start-rtw"
-                      value={c.status}
-                      checked={rightToWork === c.status}
-                      onChange={() => onRightToWork?.(c.status)}
-                    />
-                    <span className="startChoice__label">{c.label}</span>
-                    <span className="startChoice__detail">{c.detail}</span>
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-          </Card>
-
-          <Card>
-            <fieldset className="startGroup">
-              <legend className="label">Years of experience</legend>
-              <p className="cvHelp">A mid-level job stays on &quot;Tailor anyway&quot; until this is set. You can type an exact number later on My CV.</p>
+              <legend className="label">How many full years have you worked in this job?</legend>
               <div className="startChips">
                 {YEAR_CHIPS.map((c) => (
-                  <label key={c.id} className="startChip" data-years={c.id} data-selected={yearChip === c.id ? "true" : undefined}>
-                    <input
-                      type="radio"
-                      className="srOnly"
-                      name="start-years"
-                      value={c.id}
-                      checked={yearChip === c.id}
-                      onChange={() => onYearChip?.(c.id)}
-                    />
-                    {c.label}
-                  </label>
+                  <button key={c.id} type="button" className="startChip" data-years={c.id} disabled={saving} aria-pressed={yearChip === c.id}
+                    data-selected={yearChip === c.id ? "true" : undefined}
+                    onClick={() => { onYearChip?.(c.id); if (yearChip === null) go(c.id, rightToWork); }}>{c.label}</button>
                 ))}
               </div>
             </fieldset>
           </Card>
 
-          <div className="startActions">
-            <Button type="submit" disabled={saving || !!reason} aria-describedby={reason ? "start-reason" : undefined} data-start-continue>
-              {saving ? "Saving…" : "Tailor my first CV"}
-            </Button>
-            {reason && (
-              <p id="start-reason" className="fitEvidence" data-warn role="alert">
-                {reason}
-              </p>
-            )}
+          <Card>
+            <fieldset className="startGroup">
+              <legend className="label">What is your right to work in the UK?</legend>
+              <div className="startChoices">
+                {RTW_CHOICES.map((c) => (
+                  <button key={c.status} type="button" className="startChoice" data-rtw={c.status} disabled={saving} aria-pressed={rightToWork === c.status}
+                    data-selected={rightToWork === c.status ? "true" : undefined}
+                    onClick={() => { onRightToWork?.(c.status); if (rightToWork === "unknown") go(yearChip, c.status); }}>
+                    <span className="startChoice__label">{c.label}</span>
+                    <span className="startChoice__detail">{c.detail}</span>
+                  </button>
+                ))}
+              </div>
+            </fieldset>
+          </Card>
+
+          {/* Says what is missing, or, when a choice above came last or a save failed, offers the way on. */}
+          <div className="startActions" aria-live="polite">
+            {block ? (rightToWork !== "unknown" || yearChip !== null || problems.length > 0) &&
+              <p id="start-reason" className="fitEvidence" data-warn>{block}</p>
+              : <Button type="button" disabled={saving} data-start-continue onClick={() => go(yearChip, rightToWork)}>{saving ? "Finding your jobs…" : "Show my jobs"}</Button>}
           </div>
-        </form>
+
+          {items.length > 0 && (
+            <details className="startLater">
+              <summary>{remaining === 0 ? "Checked. Thank you." : remaining === 1 ? "1 thing on your CV was hard to read. Check it if you like." : `${remaining} things on your CV were hard to read. Check them if you like.`}</summary>
+              <div className="startLater__list">
+                <QuickReview items={items} decisions={decisions} onChange={setDecisions} saving={saving} />
+              </div>
+            </details>
+          )}
+        </div>
       )}
     </div>
   );
