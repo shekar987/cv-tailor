@@ -261,15 +261,26 @@ export function reviewJobCv(input: {
     const one = roleNames(header), two = roleNames(role.header);
     return fold(one.title) === fold(two.title) && fold(one.employer) === fold(two.employer);
   });
-  function workLine(line: string, work: string): string | null {
-    const role = parseWorkSection(work).find((r) => r.bullets.some((b) => b.text === line));
-    const from = role ? sameRole(role.header) : [];
-    return from.length === 1 ? ownLine(line, from[0].bullets.map((b) => b.text)) : null;
-  }
-  const ownWork = (work: string, doubt: (line: string) => boolean) => parseWorkSection(work).flatMap((role) => role.bullets).reduce((text, { text: line }) => {
-    const own = !inMaster(line) && doubt(line) ? workLine(line, text) : null;
-    return own ? swapLine(text.split("\n"), line, own).join("\n") : text;
-  }, work);
+  /** The user's own bullets for the job a printed role stands for. None when it is not plain which job that is. */
+  const ownBullets = (header: string) => { const from = sameRole(header); return from.length === 1 ? from[0].bullets.map((b) => b.text) : []; };
+  /** Two jobs can print the same words. Each one is put right from its own job, never from the other. */
+  const ownWork = (work: string, doubt: (line: string) => boolean) => {
+    const lines = work.split("\n"), put = new Map<number, string | null>();
+    let at = 0;
+    for (const role of parseWorkSection(work)) {
+      const printed = new Set(role.bullets.map((b) => fold(b.text)));
+      for (const { text: line } of role.bullets) {
+        const index = lines.findIndex((raw, i) => i >= at && fold(raw) === fold(line));
+        if (index < 0) continue;
+        at = index + 1;
+        const own = !inMaster(line) && doubt(line) ? ownLine(line, ownBullets(role.header)) : null;
+        if (!own) continue;
+        put.set(index, printed.has(fold(own)) ? null : own); // Never printed twice.
+        printed.add(fold(own));
+      }
+    }
+    return lines.flatMap((raw, i) => !put.has(i) ? [raw] : put.get(i) === null ? [] : [(/^\s*[•\-*▪–]\s*/.exec(raw)?.[0] ?? "") + put.get(i)]).join("\n");
+  };
   const doubt = (line: string) => untraced(line).length > 0;
   const given: JobSections = { ...input.sections, experience: ownWork(input.sections.experience, doubt),
     projects: Object.fromEntries(Object.entries(input.sections.projects).map(([id, bullets]) => [id, bullets.reduce((lines, line) => {
@@ -313,18 +324,24 @@ export function reviewJobCv(input: {
       [input.masterCv],
       graftRules(evidence),
     );
-    const jobLines = parseWorkSection(sections.experience).flatMap((role) => role.bullets.map((b) => b.text));
+    const jobLines = parseWorkSection(sections.experience).flatMap((role) => role.bullets.map((b) => ({ line: b.text, own: ownLine(b.text, ownBullets(role.header)) })));
+    const mainCv = fold(input.masterCv);
     return claims.skillViolations.flatMap((violation): { line: string | null; text: string }[] => {
       const names = (line: string) => skillMentioned(line, violation.skill) || namesRequirement(line, violation.skill);
       if (violation.rule === "project_in_experience") {
         // The claims check quotes only the first line that names the skill. Look at every
         // one: a true line passes, and must not hide a line the main CV does not say.
-        const naming = jobLines.filter(names);
+        const naming = jobLines.filter(({ line }) => names(line));
         // Reworded, and the user's own line says the same skill: still true.
-        if (naming.length) return naming.filter((l) => !inMaster(l) && !names(workLine(l, sections.experience) ?? "")).map((line) => ({ line, text: `${violation.skill} is not in your main CV as work: "${line}"` }));
+        if (naming.length) return naming.filter(({ line, own }) => !inMaster(line) && !names(own ?? "")).map(({ line }) => ({ line, text: `${violation.skill} is not in your main CV as work: "${line}"` }));
       }
-      // Where a skill stands in the list is our choice. A level the user never confirmed is only our guess, and holds nothing.
-      if (!violation.confirmed && (violation.rule === "project_lead_tool" || violation.rule === "project_as_competency")) return [];
+      // Where a skill stands in the list is our choice. A level the user never confirmed is only our guess,
+      // so it does not outweigh what their own CV says: the same sentence, or that skill used at work.
+      if (!violation.confirmed) {
+        if (violation.rule === "project_lead_tool") return [];
+        const said = fold(/"(.*?)(?:…|\.\.\.)?"$/.exec(violation.claim ?? "")?.[1] ?? "");
+        if (violation.rule === "project_as_competency" && ((said.length > 20 && mainCv.includes(said)) || masterRoles.some((role) => role.bullets.some((b) => names(b.text))))) return [];
+      }
       return [{ line: null, text: violation.claim || violation.skill }];
     });
   };

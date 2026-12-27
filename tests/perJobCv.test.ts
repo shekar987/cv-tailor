@@ -208,3 +208,29 @@ test("a skill level the user never confirmed holds nothing by its place in the l
     claims: { version: 1, confirmedAt: confirmed ? "2026-12-27" : null, seededFrom: null, skills: [{ name: "Docker", level: "project", confirmed }] } as never }).flaggedLines;
   assert.deepEqual(review(false), []);
 });
+
+test("two jobs with the same words are each put right from their own job", () => {
+  const master = MASTER.replace("- Wrote SQL reports for the finance team.", "- Built booking services in Python for 35 clinics across the north.") .replace("EDUCATION", `Junior Engineer | Oak Health | 2020 - 2022
+- Built booking services in Python for 20 clinics across the south.
+
+EDUCATION`);
+  const printed = "Built OpenAPI booking services in Python for clinics across the country with Kubernetes.";
+  const claims = { version: 1, confirmedAt: null, seededFrom: null, skills: [{ name: "Kubernetes", level: "project", confirmed: false }] };
+  const { sections } = reviewJobCv({
+    sections: { summary: "", skills: "", projects: {}, coverLetter: "",
+      experience: `Software Engineer | Northwind Labs | 2022 - 2024\n• ${printed}\n\nJunior Engineer | Oak Health | 2020 - 2022\n• ${printed}` },
+    masterCv: master, jdText: JD, role: "Software Engineer", claims: claims as never });
+  const [north, oak] = sections.experience.split("Junior Engineer");
+  assert.match(north, /35 clinics/);
+  assert.match(oak, /20 clinics/);
+  assert.doesNotMatch(sections.experience, /Kubernetes/);
+});
+
+test("a project skill is never sold as experience, whoever set its level", () => {
+  const review = (summary: string, master = MASTER) => reviewJobCv({
+    sections: { summary, skills: "Languages: Python, SQL", experience: "", projects: {}, coverLetter: "" },
+    masterCv: master + "\nPROJECTS\nRideX\n- Deployed a class project on Kubernetes.\n", jdText: JD, role: "Software Engineer",
+    claims: { version: 1, confirmedAt: null, seededFrom: null, skills: ["Kubernetes", "Python"].map((name) => ({ name, level: "project", confirmed: false })) } as never }).flaggedLines;
+  assert.ok(review("Backend engineer with 2 years' experience in Python and Kubernetes.").some((line) => /Kubernetes/.test(line)));
+  assert.deepEqual(review("Backend engineer with production experience in Python."), [], "Python is used at work in the main CV");
+});

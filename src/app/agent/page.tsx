@@ -692,15 +692,24 @@ export default function AgentPage() {
     setWorking(Object.fromEntries(list.map(row => [row.id, send || oneClick ? "sending" : "filling"])));
     setError("");
     setNotice("");
-    let sent = 0, lost = false;
+    let sent = 0, lost = false, gone = false;
     async function deliver(jobId: string, resume: boolean, more: Record<string, unknown> = {}) {
       const job = await toExtension({ action: "prepare", jobId, ...more });
       job.resume = resume;
       const hand = () => chrome.runtime.sendMessage(extId!, { type: "JH_APPLY", job }).catch(() => null);
+      const refused = "Reconnect on Jobhuntz.";
       let result = await hand();
       // Said before the job is taken, so nothing was filled or sent yet and it is safe to hand over again.
-      if (result?.error === "Reconnect on Jobhuntz." && (await reconnect())) result = await hand();
-      if (!result?.ok) throw new Error(result?.error || "Reconnect the extension.");
+      if (result?.error === refused && (await reconnect())) {
+        result = await hand();
+        // Connected, and still refused: an older extension does not know this job site.
+        if (result?.error === refused && behind(extVersion)) throw new Error(`It needs the new Chrome extension (${EXTENSION_VERSION}). Get it above.`);
+      }
+      if (!result) {
+        gone = true;
+        throw new Error("Chrome stopped answering. Look at the form’s tab, and check your email before you try again.");
+      }
+      if (!result.ok) throw new Error(result.error || "Something went wrong. Try again.");
       return result.status as string;
     }
     const failed = new Set<string>();
@@ -727,9 +736,10 @@ export default function AgentPage() {
         }
       });
       if (errors.length) setError(errors.join(" "));
+      if (gone) setPairedId(null);
       if (lost) { // Shows Connect again. Once connected, the same press carries on.
         setPairedId(null);
-        if (!send) setAgain({ ids: list.filter(row => failed.has(row.id)).map(row => row.id), how });
+        if (!send) setAgain({ ids: list.filter(row => failed.has(row.id)).map(row => row.id), how: how === "press" ? "pressed" : how });
       }
       if (!oneClick && sent) setNotice(`${sent} ${sent === 1 ? "application" : "applications"} sent and saved in your tracker.`);
     } finally {
@@ -745,14 +755,18 @@ export default function AgentPage() {
   }
 
   /** This Chrome was connected before and the user has just pressed Apply, so it is connected again without a second press. */
-  async function reconnect() {
-    const res = await chrome.runtime.sendMessage(extId!, { type: "JH_CONNECT" }).catch(() => null);
-    if (!res?.ok || !res.deviceId) return false;
-    setPairedId(res.deviceId);
-    await loadDevices();
-    return true;
+  function reconnect() {
+    // Three forms at once ask once: a second connection would shut out the first.
+    return joining.current ??= (async () => {
+      const res = await chrome.runtime.sendMessage(extId!, { type: "JH_CONNECT" }).catch(() => null);
+      if (!res?.ok || !res.deviceId) return false;
+      setPairedId(res.deviceId);
+      await loadDevices();
+      return true;
+    })().finally(() => { joining.current = null; });
   }
-  const [again, setAgain] = useState<{ ids: string[]; how: "fill" | "press" | "pressed" } | null>(null);
+  const joining = useRef<Promise<boolean> | null>(null);
+  const [again, setAgain] = useState<{ ids: string[]; how: "fill" | "pressed" } | null>(null);
   useEffect(() => {
     if (!again || !canRun || applying) return;
     setAgain(null);
@@ -895,7 +909,7 @@ export default function AgentPage() {
           </div>
           <p id="agent-urls-help" className="ad-note">From Greenhouse, Lever, Ashby, Workable, Teamtailor or Pinpoint. One link on each line.</p>
         </form>
-        {queuing && <p role="status" data-making-cv><strong>Making your CV for this job.</strong> It takes about a minute. {policy.oneClick ? "Then we fill the form." : ""}</p>}
+        {queuing && <p role="status" data-making-cv><strong>Making your CV for this job.</strong> It takes about a minute. {policy.oneClick && canRun ? "Then we fill the form." : ""}</p>}
         {queueResult && (
           <div className="agentQueueResult" role="status">
             {queueResult.queuedCount > 0 && (
