@@ -55,8 +55,8 @@ test("only jobs with something to ask are held, and written answers are counted 
   const office = { label: "Can you attend our Cannon Street office 3x a week?", options: ["Yes", "No"] };
   const rows = [{ job_id: "a", data: { asks: [office, { label: "Why us?", long: true }] } }, { job_id: "a", data: { asks: [{ label: "An older reading" }] } }, { job_id: "b", data: { asks: [office] } }];
   const map = askBeforeApply(jobs, rows, [{ job_id: "b", data: { decisions: [{ question: office.label, value: "Yes" }] } }], me, new Set(["https://x.test/a"]));
-  assert.deepEqual(map.get("a"), { asks: [office], written: 1 });
-  assert.deepEqual(map.get("b"), { asks: [], written: 0 }, "answered, so nothing holds it");
+  assert.deepEqual(map.get("a"), { asks: [office], written: [{ label: "Why us?", long: true }] });
+  assert.deepEqual(map.get("b"), { asks: [], written: [] }, "answered, so nothing holds it");
   assert.equal(map.get("c"), undefined);
   assert.deepEqual(savedAnswers([{ data: { key: "notice period?", value: "new" } }, { data: { key: "notice period?", value: "old" } }]), { "notice period?": "new" });
 });
@@ -66,15 +66,15 @@ test("the page asks once for every employer, with one main button and a way past
   const { renderToStaticMarkup } = await import("react-dom/server");
   const { AskFirst } = await import("../src/app/agent/AskFirst.tsx");
   const office = { label: "Can you come in 3 days a week?", options: ["Yes", "No"] };
-  const job = (id: string, asks: object[], written = 0) => ({ id, status: "queued", company: id, role: "Dev", job_url: "https://x.test/" + id, ask_first: { asks, written } }) as never;
-  const jobs = [job("Oak", [office, { label: "How did you hear about us?" }], 1), job("Elm", [{ label: "Where did you hear about Elm?" }])];
+  const job = (id: string, asks: object[], written: object[] = []) => ({ id, status: "queued", company: id, role: "Dev", job_url: "https://x.test/" + id, ask_first: { asks, written } }) as never;
+  const jobs = [job("Oak", [office, { label: "How did you hear about us?" }], [{ label: "Why us?", long: true }]), job("Elm", [{ label: "Where did you hear about Elm?" }])];
   const show = (more: object = {}) => renderToStaticMarkup(createElement(AskFirst, { jobs, typed: {}, onType() {}, run: 3, oneClick: true, canApply: true, busy: false, onSave() {}, onSkip() {}, ...more }));
   const html = show();
-  assert.match(html, /2 questions before you apply/);
+  assert.match(html, /3 questions before you apply/);
   assert.match(html, /Asked by 2 employers/);
   assert.match(html, /Save and apply to all 3/);
   assert.match(html, /Skip and apply now/);
-  assert.match(html, /1 form also wants a written answer/);
+  assert.match(html, /The last one is in your own words\. Write now, or leave it for when the form is open\..*<textarea/);
   assert.equal(html.match(/ad-main/g)?.length, 1);
   assert.match(show({ oneClick: false, run: 2 }), /Save and fill 2 forms/);
   const typed = show({ jobs: [job("Oak", [office])], typed: { [JSON.stringify(["can you come in 3 days a week?", ["Yes", "No"], "Oak"])]: "Yes" } });
@@ -83,7 +83,8 @@ test("the page asks once for every employer, with one main button and a way past
   const offline = show({ canApply: false });
   assert.match(offline, /Save answers/);
   assert.doesNotMatch(offline, /Skip and/);
-  assert.equal(show({ jobs: [job("Oak", [], 2)] }), "", "a written answer alone does not hold a job");
+  assert.match(show({ jobs: [job("Oak", [], [{ label: "Why us?", long: true }])] }), /1 question before you apply.*<textarea/);
+  assert.equal(show({ jobs: [job("Oak", [])] }), "");
   const lots = show({ jobs: [job("Oak", Array.from({ length: 9 }, (_, i) => ({ label: `Question ${i}` })))] });
   assert.match(lots, /3 more questions/);
 });
@@ -107,7 +108,7 @@ test("words written for one employer never reach another", async () => {
     "Most Recent Employer", "Preferred First Name", "Please explain your eligibility to work in the UK", "Do you require visa sponsorship to work in the UK?"]) assert.ok(remember(label, "A fact"), label);
   assert.deepEqual(remember("How would you describe your level of Python?", "Good", false, true, true), { key: "how would you describe your level of python?", value: "Good", list: true });
   assert.ok(remember("Which of these programming languages have you used?", "x\n".repeat(90), false, true, true), "a long list of ticks is still a choice");
-  const first = (id: string) => ({ id, status: "queued", company: id, role: "Dev", job_url: "https://x.test/" + id, ask_first: { asks: [{ label: "Motivation" }, { label: "Notice period?" }], written: 0 } }) as never;
+  const first = (id: string) => ({ id, status: "queued", company: id, role: "Dev", job_url: "https://x.test/" + id, ask_first: { asks: [{ label: "Motivation" }, { label: "Notice period?" }], written: [] } }) as never;
   assert.deepEqual(questionsFirst([first("Oak"), first("Elm")]).map(q => [q.label, q.jobs.length]), [["Notice period?", 2], ["Motivation", 1], ["Motivation", 1]]);
 });
 
@@ -124,7 +125,7 @@ test("answers kept by older versions are used again only when they are facts", a
 
 test("what is typed follows its question and leaves the page once saved", async () => {
   const { questionsFirst, typedValues, typeInto, afterSaving, answersByJob } = await import("../src/lib/agent/applyDesk.ts");
-  const job = (id: string, ...asks: object[]) => ({ id, status: "queued", company: id, role: "Dev", job_url: "https://x.test/" + id, ask_first: { asks, written: 0 } }) as never;
+  const job = (id: string, ...asks: object[]) => ({ id, status: "queued", company: id, role: "Dev", job_url: "https://x.test/" + id, ask_first: { asks, written: [] } }) as never;
   const heard = (...options: string[]) => ({ label: "How did you hear about us?", options }), notice = { label: "Notice period?" };
   const oak = job("Oak", heard("Glassdoor", "LinkedIn", "Other"), notice);
   const alone = questionsFirst([oak]);

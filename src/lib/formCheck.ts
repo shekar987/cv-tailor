@@ -22,7 +22,7 @@ import { decodeEntities } from "./importJob/text.ts";
 import { normalizeCountry, type Eligibility } from "./knockouts.ts";
 
 /** Greenhouse's question, cut to what is read here. */
-export type FormQuestion = { label: string; required: boolean; fields: { type: string; values: { label: string }[] }[] };
+export type FormQuestion = { label: string; required: boolean; /** Never answered from what is saved. */ own?: boolean; fields: { type: string; values: { label: string }[] }[] };
 export type FormState = "fine" | "risk" | "stop" | "you_answer";
 export type FormItem = {
   question: string;
@@ -71,7 +71,7 @@ export function formQuestions(raw: unknown): FormQuestion[] {
       const whole = labels.length <= MAX_OPTIONS && labels.every(Boolean);
       return [{ type: typeof field.type === "string" ? field.type.slice(0, 40) : "", values: whole ? labels.map((l) => ({ label: l })) : [] }];
     });
-    const question = { label, required: q.required === true, fields };
+    const question = { label, required: q.required === true, ...(q.own === true ? { own: true } : {}), fields };
     const options = choices(question);
     if (options?.length === 1 && ACKNOWLEDGE_RE.test(options[0]) && !VISA_TOPIC_RE.test(label + options[0])) return [];
     return [question];

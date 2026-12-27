@@ -802,7 +802,7 @@ export default function AgentPage() {
       {j.took && <p className="ad-note">Sent {j.took} after you pressed Apply.</p>}
     </article>
   ));
-  const first = ready.filter(job => asksFirst(job) && !working[job.id]);
+  const first = ready.filter(job => (asksFirst(job) || job.ask_first?.written.length) && !working[job.id]);
   const answered = answersByJob(questionsFirst(first), typedValues(questionsFirst(first), typed));
   /** Goes on with these jobs. Anything typed for them is saved first. */
   function go(batch: Job[]) {

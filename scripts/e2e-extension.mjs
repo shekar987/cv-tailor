@@ -93,6 +93,8 @@ const facts = { rightToWork: { status: "time_limited", countries: ["UK"], permis
 const { remember } = await bundled("extension/src/lib/questions.ts");
 const { decisionsFor } = await bundled("extension/src/lib/formReview.ts");
 const { oneClickStops, clickCounts, applyRules } = await bundled("src/lib/agent/oneClickSend.ts");
+const { teamtailorQuestions } = await bundled("src/lib/importJob/sources.ts");
+const { formAsks } = await bundled("src/lib/agent/askFirst.ts");
 async function bundled(path) {
   const out = await build({ entryPoints: [path], bundle: true, write: false, format: "esm", platform: "node" });
   return import("data:text/javascript;base64," + Buffer.from(out.outputFiles[0].contents).toString("base64"));
@@ -129,7 +131,7 @@ await browser.route("**/*", async (route) => {
       if (u.searchParams.has("rules")) return json({ ...applyRules({ name: "Alex Green", email: "alex@example.test", phone: "+447700900123", location: "London, UK" }, facts),
         saved: Object.entries(answers).map(([key, value]) => ({ key, value })) });
       // The same rule as the real route: why a filled form waits for the user.
-      return json({ jobs: jobs.map((j) => ({ ...j, ask_first: j.asks && j.status === "queued" && !decisions[j.id] ? { asks: j.asks, written: 0 } : null, one_click_stop: policy.oneClick && j.status === "dry_run_done" ? oneClickStops(j.extension.review, policy)[0] ?? null : null })),
+      return json({ jobs: jobs.map((j) => ({ ...j, ask_first: j.asks && j.status === "queued" && !decisions[j.id] ? { asks: j.asks, written: [] } : null, one_click_stop: policy.oneClick && j.status === "dry_run_done" ? oneClickStops(j.extension.review, policy)[0] ?? null : null })),
         controls: { paused: false, blocked: false, cap: 10, sent: 0, ...policy } });
     }
     if (path === "/api/agent/extension") {
@@ -407,6 +409,13 @@ try {
       assert.ok((row.extension.review?.blocks ?? []).some((b) => /address/i.test(b)), JSON.stringify(row.extension));
       assert.ok(!(row.extension.review?.asks ?? []).some((a) => /^address$/i.test(a.label)), JSON.stringify(row.extension));
     }
+  }
+  // What we read from the form page is, word for word, what the extension finds on the open form.
+  for (const n of [1, 2, 3, 4]) {
+    const { asks, filled, blank } = byId("tt" + n).extension.review;
+    const seen = new Set([...asks, ...filled].map((item) => item.label).concat(blank));
+    const missed = formAsks(teamtailorQuestions(teamtailorForms[n])).filter((ask) => !seen.has(ask.label));
+    assert.deepEqual(missed, [], "form " + n);
   }
   assert.ok(byId("tt1").extension.review.asks.some((a) => /currently employed/i.test(a.label)));
   assert.ok(byId("tt2").extension.review.asks.some((a) => /right to work in the UK/i.test(a.label)));

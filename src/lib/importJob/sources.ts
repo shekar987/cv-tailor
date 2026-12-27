@@ -117,6 +117,27 @@ export function leverQuestions(html: string): FormQuestion[] {
   return formQuestions(questions);
 }
 
+/** Teamtailor: each question of the employer's sits in a block of its own on the form page. Labels are read the
+ *  way the extension reads them: the whole legend for choices, the box's own label for the rest. */
+export function teamtailorQuestions(html: string): FormQuestion[] {
+  // Qualifying questions can shut the rest of the form, so only the user's own answer for this job will do.
+  const starts = [...html.matchAll(/<div\b[^>]*(?:\bdata-question-mandatory="(true|false)"|\bdata-careersite--form-target="(qualifyingAnswers)")[^>]*>/gi)];
+  const end = html.search(/\bid="(?:candidate_first_name|upload_resume_field)"/);
+  const shown = (part: string | undefined) => (part ?? "").replace(/<sup\b[^>]*\bdata-asterisk\b[^>]*>[^<]*<\/sup>/gi, "").replace(/<span\b[^>]*\bsr-only\b[^>]*>[^<]*<\/span>/gi, "");
+  return formQuestions(starts.flatMap((start, i) => {
+    const stop = starts[i + 1]?.index ?? (end > start.index ? end : start.index + 20_000);
+    const block = html.slice(start.index, stop);
+    const label = shown(/<legend\b[^>]*>([\s\S]*?)<\/legend>/i.exec(block)?.[1] ?? /<label\b[^>]*>([\s\S]*?)<\/label>/i.exec(block)?.[1]);
+    const many = /data-forms--inputs--choice-multiple-value="true"/i.test(block);
+    const list = many || /\btype="radio"/i.test(block);
+    const names = [...block.matchAll(/\bdata-label-value="([^"]*)"/gi)].map((m) => m[1]);
+    const options = names.length ? names : [...block.matchAll(/<label\b[^>]*\bfor="boolean-[^"]*"[^>]*>([^<]*)<\/label>/gi)].map((m) => m[1]);
+    const type = list ? (many ? "multi_value_multi_select" : "multi_value_single_select")
+      : /<textarea\b/i.test(block) ? "textarea" : /<input\b[^>]*\btype="(?:text|number)"/i.test(block) ? "input_text" : null;
+    return type ? [{ label, required: start[1] !== "false", ...(start[2] ? { own: true } : {}), fields: [{ type, values: list ? [...new Set(options)].map((name) => ({ label: name })) : [] }] }] : [];
+  }));
+}
+
 /** Ashby: the board's job list, the posting found by its id. */
 export function fromAshby(ref: JobRef, data: unknown): ImportedJob | null {
   const board = obj(data);
