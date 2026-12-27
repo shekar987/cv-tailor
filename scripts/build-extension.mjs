@@ -26,6 +26,7 @@ mkdirSync(join(dist, "icons"), { recursive: true });
 // Copy static assets
 cpSync(join(root, "extension", "manifest.json"), join(dist, "manifest.json"));
 cpSync(join(src, "popup.html"), join(dist, "popup.html"));
+cpSync(join(src, "panel.html"), join(dist, "panel.html"));
 for (const size of ["16", "48", "128"]) {
   cpSync(join(root, "extension", "icons", `icon-${size}.png`), join(dist, "icons", `icon-${size}.png`));
 }
@@ -47,6 +48,7 @@ const sharedOptions = {
 };
 
 const entryPoints = [
+  { in: join(src, "panel.ts"), out: join(dist, "panel") },
   { in: join(src, "background.ts"), out: join(dist, "background") },
   { in: join(src, "content-site.ts"), out: join(dist, "content-site") },
   { in: join(src, "content-board.ts"), out: join(dist, "content-board") },
@@ -78,6 +80,8 @@ if (isWatch) {
       "manifest.json",
       "popup.html",
       "popup.js",
+      "panel.html",
+      "panel.js",
       "background.js",
       "content-board.js",
       "content-site.js",

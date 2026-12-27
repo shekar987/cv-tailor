@@ -27,6 +27,11 @@ export async function GET(req: NextRequest) {
   if (!path?.startsWith(`${userId}/${jobId}/`) || path.includes("..")) return refuse("That file is not here.", 404);
   const { data: file } = await supabase.storage.from(SENT_CV_BUCKET).download(path);
   if (!file) return refuse("That file is not here.", 404);
+  if (letter && req.nextUrl.searchParams.get("text")==="1") {
+    const text = await extractPdfText(await file.arrayBuffer()).catch(() => "");
+    return new NextResponse(text, { headers: { "Content-Type":"text/plain; charset=utf-8",
+      "Cache-Control":"private, no-store", "X-Content-Type-Options":"nosniff" } });
+  }
   const name = ((letter ? cv?.letterFileName : cv?.cvFileName) || "CV.pdf").replace(/[^A-Za-z0-9._ -]/g, "_");
   return new NextResponse(file, { headers: { "Content-Type": "application/pdf", "Content-Disposition": `inline; filename="${name}"`,
     "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff" } });

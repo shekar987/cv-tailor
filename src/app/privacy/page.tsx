@@ -80,7 +80,7 @@ export default function PrivacyPage() {
         <li id="extension">
           <strong>The Jobhuntz Chrome extension.</strong> It works only on jobhuntz.app and six job sites (Greenhouse, Lever, Ashby,
           Workable, Teamtailor and Pinpoint), and opens a form only when you ask us to apply. It fills the form with your profile, your saved answers and that
-          job&apos;s CV and letter. The employer&apos;s site may save what is typed or uploaded before you send, under its own privacy terms. We store
+          job&apos;s CV and letter. The side panel keeps answers and letter text in Chrome session storage until you close the form tab and cannot read the page alongside it. The employer&apos;s site may save what is typed or uploaded before you send, under its own privacy terms. We store
           the form&apos;s questions and the answers filled in, so you can check them, the answers you ask us to remember, when you pressed
           Send with any notices you accepted, and the confirmation the employer showed. If you switch on &ldquo;Apply in one
           click&rdquo;, your press on Apply counts as Send: a form with nothing new to ask goes to the employer without being shown to you

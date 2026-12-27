@@ -94,5 +94,6 @@ export type SiteMessage =
   | { type: "JH_PAIRED" }
   | { type: "JH_PRACTICE" }
   | { type: "JH_APPLY"; job: JobApplyRequest }
-  | { type: "JH_SHOW"; jobId: string }
+  | { type: "JH_SHOW"; jobId: string; panel?: { title:string; url:string; cv:boolean; letter:boolean } }
+  | { type: "JH_SHOW"; jobId: string; tabId:number; request:string; answers:import("../../../src/lib/agent/sidePanel.ts").PanelAnswer[] }
   | { type: "JH_DISCONNECT"; deviceId: string };

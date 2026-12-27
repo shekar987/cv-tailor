@@ -112,6 +112,8 @@ await browser.route("**/*", async (route) => {
       }
       return json({ devices });
     }
+    if (path === "/api/agent/cv" && u.searchParams.get("text")==="1")
+      return route.fulfill({contentType:"text/plain",body:"Dear hiring team,\n\nI build accessible tools for developers. I would love to bring that experience to Elm Studio.\n\nAlex Green"});
     if (path === "/api/agent/jobs") {
       if (u.searchParams.has("feed")) return json({ feed: [] });
       if (req.method() === "PATCH") {
@@ -184,6 +186,7 @@ await browser.route("**/*", async (route) => {
     (clicks[row.id] ??= []).push(path);
     return route.fulfill({ contentType: "text/html", body: "<h1>Thank you for applying!</h1>" });
   }
+  if (row?.board === "workday") return route.fulfill({contentType:"text/html",body:"<input>"});
   if (row?.board === "pinpoint") {
     const html = '<style>.file-field__input {opacity:0}</style>' + read("tests/fixtures/pinpoint/form-" + row.id.slice(2) + ".html")
       .replace("<form ", '<form action="' + new URL(row.job_url).pathname + '/applications" ')
@@ -641,6 +644,48 @@ try {
   assert.equal(larch.url(), "https://job-boards.greenhouse.io/embed/job_app?for=larch&token=77");
   assert.equal(await larch.locator("#first_name").inputValue(), "Alex");
   assert.deepEqual(clicks, {});
+  console.log("17. Answers appear only beside the form and disappear when it closes");
+  await closeForms();
+  answers = { "notice period":"Four weeks", "empty answer":"  " };
+  jobs = [{...job("manual","workday","example.myworkdayjobs.com","/careers/job/engineer","Elm Studio","Software Engineer"),
+    tailored_cv:{stored:true,cvFileName:"CV.pdf",letterFileName:"Letter.pdf"}}];
+  await page.goto(site+"/agent",{waitUntil:"domcontentloaded"});
+  const panel = await browser.newPage();
+  await panel.setViewportSize({width:320,height:860});
+  await panel.goto(new URL("panel.html",worker.url()).href);
+  await panel.getByRole("heading",{name:"Your answers"}).waitFor();
+  const capture = async name => {
+    assert.ok(await panel.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+    if (shots) await panel.screenshot({path:join(shots,name+".png"),fullPage:true});
+  };
+  await capture("panel-empty");
+  await page.bringToFront();
+  await page.getByRole("button",{name:"Open the form",exact:true}).first().click();
+  await panel.getByText("Four weeks").waitFor({timeout:15000});
+  const form = browser.pages().find(p=>p!==panel && p!==page);
+  assert.ok(form);
+  await form.waitForURL("https://example.myworkdayjobs.com/careers/job/engineer");
+  assert.equal(await form.locator("input").inputValue(),"");
+  assert.equal(await panel.getByText("empty answer").count(),0);
+  assert.equal(await panel.getByText("£35,000").count(),1);
+  assert.match(await panel.innerText("body"),/2028/);
+  assert.match(await panel.innerText("body"),/immediately/);
+  assert.equal(await panel.getByRole("link",{name:"Read CV"}).getAttribute("href"),site+"/api/agent/cv?job=manual");
+  assert.equal(await panel.getByRole("link",{name:"Read letter"}).getAttribute("href"),site+"/api/agent/cv?job=manual&doc=letter");
+  await capture("panel-answers");
+  await panel.evaluate(()=>Object.defineProperty(navigator,"clipboard",{value:{writeText:async value=>{window.copied=value;}}}));
+  await panel.getByRole("button",{name:"Copy Letter",exact:true}).press("Enter");
+  assert.match(await panel.evaluate(()=>window.copied),/^Dear hiring team/);
+  await page.bringToFront();
+  await panel.getByRole("heading",{name:"Your answers"}).waitFor();
+  await page.getByRole("button",{name:"Open the form",exact:true}).first().click();
+  await panel.getByText("Four weeks").waitFor();
+  assert.equal(browser.pages().filter(p=>p.url().includes("myworkdayjobs.com")).length,1);
+  await form.close();
+  await panel.waitForFunction(async()=>!Object.keys(await chrome.storage.session.get(null)).some(k=>k.startsWith("panel:")));
+  await panel.getByRole("heading",{name:"Your answers"}).waitFor();
+  assert.equal(await panel.evaluate(async()=>Object.keys(await chrome.storage.session.get("tab:manual")).length),0);
+  assert.equal(await panel.evaluate(async()=>JSON.stringify(await chrome.storage.local.get(null)).includes("Four weeks")),false);
   console.log("PASS");
 } catch (error) {
   console.error(JSON.stringify(jobs.map((j) => ({ id: j.id, status: j.status, extension: j.extension })), null, 1).slice(0, 6000));

@@ -4,6 +4,7 @@ import { useApplyReturn } from "@/components/ApplyReturn";
 import { postApplied, type ApplyJob } from "@/lib/applyReturn";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AskFirst } from "./AskFirst";
+import { panelAnswers, formDestination } from "@/lib/agent/sidePanel";
 import { behind, boardOf, EXTENSION_VERSION, PROTOCOL, readyJobs, UNSUPPORTED_SITE } from "@/lib/agent/oneClick";
 import { afterSaving, answersByJob, onDesk, pool, questionsFirst, typedValues } from "@/lib/agent/applyDesk";
 import AppHeader from "@/components/ui/AppHeader";
@@ -613,10 +614,25 @@ export default function AgentPage() {
     await loadJobs();
   }
   async function showForm(jobId: string) {
-    const shown = extId && await chrome.runtime.sendMessage(extId, { type: "JH_SHOW", jobId }).catch(() => null);
     const job = jobs?.find(row => row.id === jobId);
-    // The form's own tab may be gone. A new tab opens the advert, not our filled form.
-    if (!shown?.ok && job) window.open(job.job_url, "_blank", "noopener");
+    if (!job || !formDestination(job.job_url)) return;
+    const panel = {title:jobTitle(job), url:job.job_url, cv:!!job.tailored_cv?.cvFileName,
+      letter:!!job.tailored_cv?.letterFileName};
+    // Keep the first message on the click. Fetch the answers only for this tab.
+    const shown = extId && await chrome.runtime.sendMessage(extId, {type:"JH_SHOW",jobId,panel}).catch(()=>null);
+    if (!shown?.ok) {
+      window.open(job.job_url,"_blank","noopener");
+      return;
+    }
+    if (!extId || !shown.request) return;
+    const [rules,letter] = await Promise.all([
+      fetch("/api/agent/jobs?rules=1",{cache:"no-store"}).then(r=>r.ok ? r.json() : null).catch(()=>null),
+      panel.letter ? fetch("/api/agent/cv?job="+encodeURIComponent(jobId)+"&doc=letter&text=1",{cache:"no-store"})
+        .then(r=>r.ok ? r.text() : "").catch(()=>"") : "",
+    ]);
+    if (!rules) setError("Could not load your saved answers. Open the form again.");
+    await chrome.runtime.sendMessage(extId,{type:"JH_SHOW",jobId,tabId:shown.tabId,request:shown.request,
+      answers:panelAnswers(rules ?? {lines:[],saved:[]},letter)}).catch(()=>null);
   }
 
   const [daily, setDaily] = useState<DailyJobs>({apply: [], skipped: []});
@@ -748,12 +764,15 @@ export default function AgentPage() {
   const heldCv = (j: Job) => <HeldCv jobId={j.id} lines={j.cv_hold?.flaggedLines ?? []} old={!!j.tailored_cv?.old} none={noCv(j)} letter={!!j.tailored_cv?.letterFileName}
     busy={cvBusy === j.id} onAccept={right => void changeCv(j.id, () => patchJob(j.id, "confirm", { right }))}
     onRemake={() => void changeCv(j.id, () => patchJob(j.id, "remake"))} onOwn={file => void changeCv(j.id, () => attachOwnCv(j.id, file))} />;
+  const manualForm = (job: Job) => extConnected && !boardOf(job.job_url) && formDestination(job.job_url) &&
+    !["cancelled","submitted"].includes(job.status) &&
+    <button type="button" className="ad-quiet" onClick={()=>void showForm(job.id)}>Open the form</button>;
   const checkExtra = (jobs ?? []).filter(j => !working[j.id] && !onDeskNow(j) && !["submitted", "cancelled", "needs_human", "needs_review", "failed"].includes(j.status)).map(j => (
     <article key={j.id} className="ad-job" data-check-job>
       <a href={j.job_url} onClick={() => openedJob({ jobUrl: j.job_url, company: j.company || "this employer", title: j.role || jobTitle(j) })}
         target="_blank" rel="noopener noreferrer">{jobTitle(j)}</a>
       <p className="ad-note">{working[j.id] ? "Filling" : boardOf(j.job_url) ? statusLabel(j) : UNSUPPORTED_SITE}</p>
-      {!boardOf(j.job_url) && <div className="ad-links"><a className="ad-quiet" href={`/app?job=${encodeURIComponent(j.job_url)}`}>Open it in Tailor</a>
+      {!boardOf(j.job_url) && <div className="ad-links">{manualForm(j)}<a className="ad-quiet" href={`/app?job=${encodeURIComponent(j.job_url)}`}>Open it in Tailor</a>
         <button type="button" className="ad-quiet" onClick={() => void patchJob(j.id, "cancel")}>Take it off this list</button></div>}
       {!!readyJobs([j]).length && <button type="button" className={!policy.oneClick ? "ad-quiet" : ready.length > 1 || first.length ? "ad-setup-btn" : "ad-main"} disabled={!extConnected || policy.blocked || applying || saving}
         onClick={() => go([j])}>{policy.oneClick ? "Apply now" : "Fill the form"}</button>}
@@ -776,6 +795,7 @@ export default function AgentPage() {
       <p className="ad-note">{statusLabel(j)}{j.last_error ? " · " + j.last_error : ""}</p>
       {["cancelled", "needs_review"].includes(j.status) && !j.cv_hold && j.fit_gate?.reasons?.[0] &&
         <p className="ad-reason">{j.fit_gate.verdict === "skip" ? "Skipped" : "A stretch"}: {j.fit_gate.reasons[0]}</p>}
+      {manualForm(j)}
       <AppliedBefore job={j} onAnyway={applyAnyway} />
       {(j.cv_hold?.kind === "needs_check" || oldCv(j) || noCv(j)) && heldCv(j)}
       {(j.observer || j.screenshot_url) && (
