@@ -26,6 +26,9 @@ const pageBuild = await build({
     createRoot(document.getElementById('app')).render(<AgentPage/>);` },
   plugins: [{ name: "offline", setup(b) {
     b.onResolve({ filter: /^(next\/(link|navigation)|@\/lib\/supabase\/client)$/ }, (a) => ({ path: a.path, namespace: "mock" }));
+    // A server action in the app: the page only ever sees its answer.
+    b.onResolve({ filter: /registerNotes$/ }, () => ({ path: "registerNotes", namespace: "action" }));
+    b.onLoad({ filter: /.*/, namespace: "action" }, () => ({ contents: "export const lookupRegisterNotes = async (names) => Object.fromEntries(names.map(name => [name, 'On the UK sponsor register (checked 23 December 2026)']));" }));
     b.onLoad({ filter: /.*/, namespace: "mock" }, () => ({ contents: `
       export const useRouter=()=>({}),usePathname=()=>'/agent';
       export default "a";
@@ -181,6 +184,13 @@ async function shot(name) {
   }
 }
 const settled = () => page.waitForFunction(() => !document.querySelector(".ad-busy"), null, { timeout: 150000 });
+// Send stays off until every chosen job's answers have been opened.
+const send = async (name) => {
+  await page.locator("[data-ready-job]").first().waitFor();
+  const shut = page.locator("[data-ready-job] .ad-links details:not([open]) > summary");
+  while (await shut.count()) await shut.first().click();
+  await page.getByRole("button", { name }).click();
+};
 const byId = (id) => jobs.find((j) => j.id === id);
 const closeForms = async () => { for (const tab of browser.pages()) if (tab !== page) await tab.close(); };
 
@@ -190,9 +200,9 @@ try {
   console.log("1. Two presses send three applications");
   jobs = three();
   await page.goto(site + "/agent?run=1", { waitUntil: "domcontentloaded" });
-  await page.getByRole("button", { name: "Connect", exact: true }).waitFor();
+  await page.getByRole("button", { name: "Connect Chrome", exact: true }).waitFor();
   await shot("1-connect");
-  await page.getByRole("button", { name: "Connect", exact: true }).click();
+  await page.getByRole("button", { name: "Connect Chrome", exact: true }).click();
   await page.locator(".ad-busy li").first().waitFor();
   await settled();
   // Everything we already know is filled. Only what we cannot know is asked, once.
@@ -223,7 +233,8 @@ try {
   assert.deepEqual([visa.value, visa.check], ["Yes", true]);
   assert.ok(!JSON.stringify(byId("gh").extension).includes("wish to answer"), "equality answers are not copied back");
   await shot("3-ready");
-  await page.getByRole("button", { name: "Send all 3" }).click();
+  assert.ok(await page.getByRole("button", { name: "Send all 3" }).isDisabled(), "Send waits until the answers are opened");
+  await send("Send all 3");
   await page.locator(".ad-busy li").first().waitFor();
   await settled();
   assert.deepEqual(jobs.map((j) => j.status), ["submitted", "submitted", "submitted"]);
@@ -259,7 +270,7 @@ try {
 
   console.log("3. A closed tab is filled again and asked about, never sent blind");
   await closeForms();
-  await page.getByRole("button", { name: "Send application" }).click();
+  await send("Send application");
   await page.getByText("This form’s tab was closed or reloaded", { exact: false }).waitFor();
   await settled();
   assert.deepEqual(clicks, {});
@@ -272,7 +283,7 @@ try {
     history.replaceState(null, "", location.pathname + "?moved=1");
     document.body.prepend("Thank you for applying to Tidewell. Please complete every field below.");
   });
-  await page.getByRole("button", { name: "Send application" }).click();
+  await send("Send application");
   await page.locator(".ad-busy li").first().waitFor();
   await settled();
   assert.equal(byId("lev2").extension.status, "check_needed");
@@ -285,7 +296,7 @@ try {
   await worker.evaluate(() => chrome.storage.local.set({ jh_practice: true }));
   jobs = [job("lev3", "lever", "jobs.lever.co", "/tidewell/third", "Tidewell", "Platform Engineer")];
   await page.goto(site + "/agent?run=1", { waitUntil: "domcontentloaded" });
-  await page.getByRole("button", { name: "Send application" }).click();
+  await send("Send application");
   await page.locator(".ad-busy li").first().waitFor();
   await settled();
   assert.equal(byId("lev3").status, "dry_run_done");
@@ -300,7 +311,7 @@ try {
     () => { document.querySelector("[name=postingId]").value = "2"; },
   ]) {
     await open.evaluate(change);
-    await page.getByRole("button", { name: "Send application" }).click();
+    await send("Send application");
     await page.getByText("This form changed since you checked it", { exact: false }).waitFor();
     await settled();
     assert.equal(byId("lev3").status, "dry_run_done");
@@ -308,7 +319,7 @@ try {
   }
 
   await open.reload();
-  await page.getByRole("button", { name: "Send application" }).click();
+  await send("Send application");
   await page.getByText("closed or reloaded", { exact: false }).waitFor();
   await settled();
   assert.deepEqual(clicks, {});
@@ -317,7 +328,7 @@ try {
   await worker.evaluate(() => chrome.storage.local.set({ "pending:alex:ghost": { jobId: "ghost", status: "filled_dry_run" } }));
   await open.locator("button[type=submit]").click();
   await open.getByText("Application submitted!").waitFor();
-  await page.getByRole("button", { name: "Send application" }).click();
+  await send("Send application");
   await page.getByText("1 application sent and saved in your tracker.").waitFor();
   assert.equal(byId("lev3").status, "submitted");
   assert.equal(clicks.lev3.length, 1);
