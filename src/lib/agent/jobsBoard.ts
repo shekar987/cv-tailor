@@ -34,7 +34,7 @@ export async function boardCapacity(db:RouteSupabase, userId:string) {
       .in("status",["queued","needs_review"]).gte("created_at",since).throwOnError(),
   ]);
   const remaining = policy.blocked ? 0 : Math.max(0,Math.min(policy.cap-policy.sent-policy.pending,10-(starts.count ?? 10)) - (waiting.count ?? 10));
-  return {remaining, paused:policy.paused};
+  return {remaining, paused:policy.paused, oneClick:policy.oneClick};
 }
 
 export async function readJobs(db:RouteSupabase, userId:string, params:URLSearchParams, lookup:Lookup):Promise<BoardPage> {

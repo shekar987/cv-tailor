@@ -86,11 +86,13 @@ page.on("pageerror", (e) => console.error("page", e.message));
 
 const job = (id, board, host, path, company, role) => ({ id, ats: board, board, company, role, job_url: `https://${host}${path}`,
   status: "queued", mode: "dry_run", attempts: 0, created_at: new Date().toISOString(), tailored_cv: { cvFileName: "Alex_Green_" + company + "_CV.pdf", stored: true } });
-let jobs = [], devices = [], decisions = {}, answers = {}, clicks = {}, extra = "", sent = [];
+let policy = { oneClick: false, notices: false };
+let jobs = [], devices = [], decisions = {}, answers = {}, clicks = {}, extra = "", sent = [], confirmed = null;
 const facts = { rightToWork: { status: "time_limited", countries: ["UK"], permissionEnds: "2028-01" },
   availability: { status: "now", from: null }, canWorkFullTime: "yes", salaryExpectation: "£35,000" };
 const { remember } = await bundled("extension/src/lib/questions.ts");
 const { decisionsFor } = await bundled("extension/src/lib/formReview.ts");
+const { oneClickStops, clickCounts, applyRules } = await bundled("src/lib/agent/oneClickSend.ts");
 async function bundled(path) {
   const out = await build({ entryPoints: [path], bundle: true, write: false, format: "esm", platform: "node" });
   return import("data:text/javascript;base64," + Buffer.from(out.outputFiles[0].contents).toString("base64"));
@@ -115,16 +117,30 @@ await browser.route("**/*", async (route) => {
       if (req.method() === "PATCH") {
         const patch = req.postDataJSON();
         if (patch.action === "cancel") jobs.find((j) => j.id === patch.id).status = "cancelled";
+        if (patch.action === "controls" && typeof patch.oneClick === "boolean") {
+          if (patch.oneClick) assert.equal(patch.read, true);
+          policy = { oneClick: patch.oneClick, notices: patch.notices === true };
+        }
+        if (patch.action === "confirm") { confirmed = patch.right; Object.assign(jobs.find((j) => j.id === patch.id), { status: "queued", cv_hold: null }); }
         return json({});
       }
-      return json({ jobs, controls: { paused: false, blocked: false, cap: 10, sent: 0 } });
+      if (u.searchParams.has("rules")) return json({ ...applyRules({ name: "Alex Green", email: "alex@example.test", phone: "+447700900123", location: "London, UK" }, facts),
+        saved: Object.entries(answers).map(([key, value]) => ({ key, value })) });
+      // The same rule as the real route: why a filled form waits for the user.
+      return json({ jobs: jobs.map((j) => ({ ...j, one_click_stop: policy.oneClick && j.status === "dry_run_done" ? oneClickStops(j.extension.review, policy)[0] ?? null : null })),
+        controls: { paused: false, blocked: false, cap: 10, sent: 0, ...policy } });
     }
     if (path === "/api/agent/extension") {
       const body = req.postDataJSON(), row = jobs.find((j) => j.id === body.jobId);
       if (!row) return json({ error: "Job closed." }, 409);
       switch (body.action) {
         case "sent": row.status = "submitted"; return json({ ok: true });
+        case "one_click": assert.ok(policy.oneClick); row.one_click_at = new Date().toISOString(); return json({ ok: true });
         case "prepare":
+          if (body.oneClick) {
+            assert.ok(policy.oneClick && clickCounts(row.one_click_at), "a send needs the switch and a click");
+            assert.deepEqual(oneClickStops(row.extension.review, policy), [], "the page asked to send a form the server would stop");
+          }
           if (body.send) { assert.equal(row.status, "dry_run_done"); assert.deepEqual(body.review, row.extension.review); sent.push(row.id); }
           return json({ jobId: row.id, userId: "alex", jobUrl: row.job_url, uk: true, facts, answers, decisions: decisions[row.id] ?? [],
             profile: { firstName: "Alex", lastName: "Green", email: "alex@example.test", phone: "+447700900123", location: "London, UK", linkedin: "https://example.test/in/alex" },
@@ -164,7 +180,9 @@ await browser.route("**/*", async (route) => {
     const liveDrop = row.id === "tt-cv" ? dropzone : "";
     return route.fulfill({ contentType: "text/html", body: teamtailorForms[n] + liveDrop + extra });
   }
+  if (row?.id === "moved" && path === "/larch/jobs/77") return route.fulfill({ status: 302, headers: { location: "https://careers.larch.example/jobs?gh_jid=77" } });
   if (row) return route.fulfill({ contentType: "text/html", body: forms[row.board] + extra });
+  if (u.hostname === "careers.larch.example") return route.fulfill({ contentType: "text/html", body: "<h1>Larch careers</h1>" });
   return route.abort();
 });
 
@@ -413,6 +431,129 @@ try {
   assert.equal(await cvTab.locator("#candidate_resume_remote_url").evaluate((el) => el.files[0] && el.files[0].name), "Alex_Green_Example Employer 1_CV.pdf");
   assert.equal(await cvTab.locator("#candidate_file_remote_url").evaluate((el) => el.files.length), 0);
   assert.ok(!(byId("tt-cv").extension.review?.blocks ?? []).some((b) => /Upload CV/.test(b)), JSON.stringify(byId("tt-cv").extension));
+
+  console.log("12. One click: off at the start, on only after reading the answers");
+  await closeForms();
+  extra = ""; clicks = {}; decisions = {}; sent = []; answers = {};
+  jobs = [];
+  await page.goto(site + "/agent", { waitUntil: "domcontentloaded" });
+  await page.getByRole("button", { name: "Setup", exact: true }).click();
+  await page.getByText("What we tell employers").waitFor();
+  assert.ok(await page.getByRole("button", { name: "Switch on one-click apply" }).isDisabled(), "not before the answers are read");
+  await shot("6-one-click-setup");
+  await page.getByLabel("I have read these answers and they are true.").check();
+  await page.getByLabel("Accept an employer’s privacy notice", { exact: false }).check();
+  await page.getByRole("button", { name: "Switch on one-click apply" }).click();
+  await page.locator("[data-one-click-on]").waitFor();
+  await page.getByRole("button", { name: "Close", exact: true }).click();
+
+  console.log("13. Opening the page never sends. One press sends a clean form, once");
+  answers = { "@heard": "LinkedIn", "which languages do you use?": "Python" };
+  jobs = [job("one", "lever", "jobs.lever.co", "/tidewell/one", "Tidewell", "Junior Engineer"),
+    job("two", "lever", "jobs.lever.co", "/tidewell/two", "Tidewell", "Data Engineer"),
+    job("gh1", "greenhouse", "job-boards.greenhouse.io", "/oakline/jobs/1", "Oakline", "Software Engineer")];
+  await page.goto(site + "/agent?run=1", { waitUntil: "domcontentloaded" });
+  await page.locator(".ad-busy li").first().waitFor();
+  await settled();
+  assert.deepEqual([clicks, sent], [{}, []], "no recorded press, nothing sent");
+  await closeForms();
+  for (const row of jobs) Object.assign(row, { status: "queued", extension: null });
+  await page.goto(site + "/agent", { waitUntil: "domcontentloaded" });
+  await shot("7-one-click-ready");
+  await page.getByRole("button", { name: "Apply to all 3" }).click();
+  await page.locator(".ad-busy li").first().waitFor();
+  await settled();
+  assert.equal(byId("one").status, "submitted", JSON.stringify(byId("one").extension));
+  assert.equal(clicks.one.length, 1);
+  assert.equal(byId("two").status, "queued", "one job at each employer in a run");
+  assert.equal(clicks.two, undefined);
+  await page.getByText("Left for later, one job at each employer", { exact: false }).waitFor();
+  // Oakline asks which office and an equality question: ask once, then carry on and send.
+  assert.equal(byId("gh1").status, "needs_human", JSON.stringify(byId("gh1").extension));
+  assert.equal(clicks.gh1, undefined);
+  await shot("8-one-click-result");
+  await box("Which of our offices").getByLabel("London", { exact: true }).check();
+  await box("gender").getByLabel("I don't wish to answer", { exact: true }).check();
+  await page.getByRole("button", { name: "Save and send" }).click();
+  await page.locator(".ad-busy li").first().waitFor();
+  await settled();
+  assert.equal(byId("gh1").status, "submitted", JSON.stringify(byId("gh1").extension));
+  assert.equal(clicks.gh1.length, 1);
+
+  console.log("14. A legal question or a declaration waits for the user, and practice still sends nothing");
+  await closeForms();
+  clicks = {}; sent = [];
+  extra = `<script>document.forms[0].querySelector("button[type=submit]").insertAdjacentHTML("beforebegin",
+    '<div class="application-question"><label><div class="application-label">Do you have any unspent criminal convictions?</div><input name="crime" value="No"></label></div>')</script>`;
+  jobs = [job("law", "lever", "jobs.lever.co", "/tidewell/law", "Tidewell", "Junior Engineer")];
+  await page.goto(site + "/agent", { waitUntil: "domcontentloaded" });
+  await page.getByRole("button", { name: "Apply now" }).click();
+  await page.locator("[data-one-click-stop]").waitFor();
+  await settled();
+  assert.match(await page.locator("[data-one-click-stop]").innerText(), /Not sent yet\. This form has a legal question/);
+  assert.deepEqual([clicks, sent], [{}, []]);
+  await shot("9-one-click-stop");
+  await closeForms();
+  extra = "";
+  await worker.evaluate(() => chrome.storage.local.set({ jh_practice: true }));
+  jobs = [job("prac", "lever", "jobs.lever.co", "/tidewell/prac", "Tidewell", "Junior Engineer")];
+  await page.goto(site + "/agent", { waitUntil: "domcontentloaded" });
+  await page.getByRole("button", { name: "Apply now" }).click();
+  await page.locator(".ad-busy li").first().waitFor();
+  await settled();
+  assert.deepEqual(clicks, {});
+  assert.equal(byId("prac").status, "dry_run_done");
+  await worker.evaluate(() => chrome.storage.local.set({ jh_practice: false }));
+
+  console.log("14b. A form that fills itself in: the user's own details win, and anything else we did not write waits");
+  await closeForms();
+  clicks = {}; sent = [];
+  extra = `<script>document.querySelector("[name=name]").value = "Curriculum Vitae"; document.querySelector("[name=email]").value = "referee@example.test";
+    document.forms[0].querySelector("button[type=submit]").insertAdjacentHTML("beforebegin",
+    '<div class="application-question"><label><div class="application-label">Preferred team</div><select name="team"><option>Sales</option><option>Platform</option></select></label></div>')</script>`;
+  jobs = [job("guess", "lever", "jobs.lever.co", "/tidewell/guess", "Tidewell", "Junior Engineer")];
+  await page.goto(site + "/agent", { waitUntil: "domcontentloaded" });
+  await page.getByRole("button", { name: "Apply now" }).click();
+  await page.locator("[data-one-click-stop]").waitFor();
+  await settled();
+  assert.match(await page.locator("[data-one-click-stop]").innerText(), /did not write: “Preferred team: Sales”/);
+  // A searched list keeps the right answer it already holds.
+  const own = Object.fromEntries(byId("guess").extension.review.filled.map((f) => [f.label, f]));
+  assert.deepEqual([own["Full name"].value, own["Full name"].found, own.Email.value, own.Email.found], ["Alex Green", undefined, "alex@example.test", undefined], JSON.stringify(own));
+  assert.deepEqual([clicks, sent], [{}, []]);
+  extra = "";
+
+  console.log("15. A held CV says why, can be read, and is used only after every line is ticked");
+  await closeForms();
+  jobs = [{ ...job("held", "lever", "jobs.lever.co", "/tidewell/held", "Tidewell", "Junior Engineer"), status: "needs_review",
+    cv_hold: { kind: "needs_check", message: "Needs your check", flaggedLines: ["Reduced query time by 30% for the claims service", "Improved response time by 1000 ms"], waitUntil: null } },
+    { ...job("none", "lever", "jobs.lever.co", "/larch/none", "Larch", "Data Engineer"), tailored_cv: null, created_at: new Date(Date.now() - 600000).toISOString() },
+    { ...job("old", "lever", "jobs.lever.co", "/fernhill/old", "Fernhill", "Backend Developer"), tailored_cv: { cvFileName: "a.pdf", letterFileName: "b.pdf", stored: false, old: true } }];
+  await page.goto(site + "/agent", { waitUntil: "domcontentloaded" });
+  const held = page.locator('[data-held-cv="held"]');
+  await held.waitFor();
+  assert.ok(await held.getByRole("button", { name: "Use this CV (2 to tick)" }).isDisabled());
+  await page.locator('[data-held-cv="old"]').getByText("not complete", { exact: false }).waitFor();
+  await page.locator('[data-held-cv="none"]').getByRole("button", { name: "Make a new CV" }).waitFor();
+  assert.equal(await page.getByRole("button", { name: "Apply now" }).count(), 0, "an old CV cannot be sent");
+  await shot("10-held-cv");
+  for (const tick of await held.getByRole("checkbox").all()) await tick.check();
+  await held.getByRole("button", { name: "Use this CV", exact: true }).click();
+  await page.getByRole("button", { name: "Apply now" }).waitFor();
+  assert.equal(confirmed.length, 2);
+
+  console.log("16. An employer that sends its Greenhouse link to its own site: the embedded form is used");
+  await closeForms();
+  clicks = {}; sent = [];
+  policy = { oneClick: false, notices: false };
+  jobs = [job("moved", "greenhouse", "job-boards.greenhouse.io", "/larch/jobs/77", "Larch", "Software Engineer")];
+  await page.goto(site + "/agent?run=1", { waitUntil: "domcontentloaded" });
+  await page.locator(".ad-busy li").first().waitFor();
+  await settled();
+  const larch = browser.pages().find((tab) => tab !== page);
+  assert.equal(larch.url(), "https://job-boards.greenhouse.io/embed/job_app?for=larch&token=77");
+  assert.equal(await larch.locator("#first_name").inputValue(), "Alex");
+  assert.deepEqual(clicks, {});
   console.log("PASS");
 } catch (error) {
   console.error(JSON.stringify(jobs.map((j) => ({ id: j.id, status: j.status, extension: j.extension })), null, 1).slice(0, 6000));

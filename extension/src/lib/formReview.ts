@@ -4,7 +4,8 @@ import { acceptOption, notice } from "./questions.ts";
 export type ReviewDecision = { question: string; value: string };
 /** A question the form needs and we cannot answer. */
 export type Ask = { label: string; options?: string[]; many?: boolean; long?: boolean; draft?: string };
-export type Filled = { label: string; value: string; check?: boolean };
+/** `found`: the form held this before we came, or it changed after we wrote it. */
+export type Filled = { label: string; value: string; check?: boolean; found?: boolean };
 /** A notice and the exact option that accepts it. */
 export type Consent = { label: string; value: string };
 export type FormReview = {
@@ -13,6 +14,8 @@ export type FormReview = {
   filled: Filled[];
   blank: string[];   // optional, left empty
   blocks: string[];  // only the user can do these, in the form's own tab
+  /** This extension marks every answer it did not write (0.4.1). */
+  sources?: boolean;
 };
 export type FormField = {
   label: string;
@@ -21,16 +24,17 @@ export type FormField = {
   value: string;      // what the form shows now, "" when empty
   options?: string[];
   check?: boolean;
+  found?: boolean;
   invalid?: boolean;
 };
 
 const TICK = ["Yes"];
 export function reviewFields(fields: FormField[]): FormReview {
-  const review: FormReview = { asks: [], consents: [], filled: [], blank: [], blocks: [] };
+  const review: FormReview = { asks: [], consents: [], filled: [], blank: [], blocks: [], sources: true };
   const seen = new Set<string>();
-  for (const { label, kind, required, value, options, check, invalid } of fields) {
+  for (const { label, kind, required, value, options, check, found, invalid } of fields) {
     if (value && !invalid) {
-      review.filled.push({ label: label || "Answer", value: value.slice(0, 4000), ...(check ? { check } : {}) });
+      review.filled.push({ label: label || "Answer", value: value.slice(0, 4000), ...(check ? { check } : {}), ...(found ? { found } : {}) });
       continue;
     }
     if (!required && !invalid) {

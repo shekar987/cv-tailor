@@ -31,8 +31,15 @@ import { parseJdKeywords, smartMatch, type Project } from "../smartMatch.ts";
 export const NEEDS_YOUR_CHECK = "Needs your check";
 export const WAITING_FOR_FREE_CVS = "Waiting for tomorrow's free CVs";
 
-const MAX_FLAGS = 12;
+/** A line that must be put right, not ticked: a bullet under the wrong project, a certificate
+ *  the main CV does not have, no way to contact the user. */
+export const FIX_FIRST = "Fix first: ";
+export const mustFix = (line: string) => line.startsWith(FIX_FIRST);
+
+// Enough for any real CV. A list that is cut short may never be ticked through.
+const MAX_FLAGS = 40;
 const MAX_FLAG_CHARS = 240;
+const TOO_MANY = FIX_FIRST + "Too many lines do not match your main CV. Check your main CV on My CV.";
 
 export type JobSections = HonestyDoc;
 
@@ -151,8 +158,11 @@ export type PerJobCvInput = {
 
 function pushFlag(flags: string[], line: string) {
   const text = line.replace(/\s+/g, " ").trim();
-  if (!text || flags.includes(text) || flags.length >= MAX_FLAGS) return;
-  flags.push(text.slice(0, MAX_FLAG_CHARS));
+  const shown = text.length > MAX_FLAG_CHARS ? text.slice(0, MAX_FLAG_CHARS - 1) + "…" : text;
+  if (!text || flags.includes(shown)) return;
+  if (mustFix(shown)) flags.unshift(shown);
+  else if (flags.filter((line) => !mustFix(line)).length < MAX_FLAGS) flags.push(shown);
+  else if (!flags.includes(TOO_MANY)) flags.unshift(TOO_MANY);
 }
 
 function asSections(raw: JobSections): JobSections {
@@ -327,9 +337,9 @@ export function reviewJobCv(input: {
       experience: sections.experience, summary: sections.summary, skills: sections.skills, projects: sections.projects,
       coverLetter: sections.coverLetter, education: printed.education, certifications: printed.certifications,
     });
-    for (const issue of facts.issues) pushFlag(flags, issue.source ? `${issue.line} (your main CV says: ${issue.source.split("\n")[0]})` : `${issue.line} (not in your main CV)`);
+    for (const issue of facts.issues) pushFlag(flags, (issue.confirm ? "" : FIX_FIRST) + (issue.source ? `${issue.line} (your main CV says: ${issue.source.split("\n")[0]})` : `${issue.line} (not in your main CV)`));
     for (const stray of misplacedBullets(input.masterCv, printed.projects.map((p) => p.name), printedBullets(printed.projects, sections.projects), sections.experience))
-      pushFlag(flags, `Under ${stray.printedUnder}, but it is about ${stray.belongsTo}: ${stray.bullet}`);
+      pushFlag(flags, `${FIX_FIRST}Under ${stray.printedUnder}, but it is about ${stray.belongsTo}: ${stray.bullet}`);
   }
 
   return { sections, flaggedLines: flags };
@@ -370,6 +380,13 @@ function layOut(sections: JobSections, input: PerJobCvInput): { sections: JobSec
     { keywords: [...terms.required, ...terms.preferred, ...terms.general].slice(0, 15), required: terms.required },
     ordered.document.targetPages, (s) => buildCvPdfWithPages(cvPayload(s as JobSections, input.candidateName, ordered.document)).pages);
   return { sections: fitted.sections as JobSections, document: ordered.document };
+}
+
+/** Drop the lines the user already checked. A line to fix is never dropped. */
+export function withoutChecked(result: PerJobCvResult, right: ReadonlySet<string>): PerJobCvResult {
+  if (result.outcome !== "needs_check") return result;
+  const flaggedLines = result.flaggedLines.filter((line) => mustFix(line) || !right.has(line));
+  return flaggedLines.length ? { ...result, flaggedLines } : { ...result, outcome: "ready", message: "Tailored CV attached", flaggedLines: [] };
 }
 
 export async function preparePerJobCv(input: PerJobCvInput): Promise<PerJobCvResult> {
@@ -416,10 +433,10 @@ export async function preparePerJobCv(input: PerJobCvInput): Promise<PerJobCvRes
     document: placed.document,
   });
   // A CV that nobody can answer is never sent.
-  if (input.document === null) reviewed.flaggedLines.unshift("Your details are not saved yet. Check them on My CV, then try again.");
+  if (input.document === null) reviewed.flaggedLines.unshift(FIX_FIRST + "Your details are not saved yet. Check them on My CV.");
   if (placed.document) {
     const problems = checkContact(placed.document.profile);
-    if (problems.length) reviewed.flaggedLines.unshift(contactBlockMessage(problems));
+    if (problems.length) reviewed.flaggedLines.unshift(FIX_FIRST + contactBlockMessage(problems));
   }
   const files = attachPdfs(reviewed.sections, input.candidateName, input.company, placed.document);
   if (reviewed.flaggedLines.length > 0) {

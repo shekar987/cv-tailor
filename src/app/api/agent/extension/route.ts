@@ -4,7 +4,7 @@ import { readApplicationFlags } from "@/lib/readApplicationFlags";
 import { signedIn, unauthorized, readJsonBody, invalidBody } from "@/lib/routeAuth";
 import { normalizeProfile } from "@/lib/profile";
 import { normalizeEligibility } from "@/lib/knockouts";
-import { SENT_CV_BUCKET } from "@/lib/sentCv";
+import { displayFileName, MAX_SENT_CV_TEXT, SENT_CV_BUCKET, SENT_DOC_COLUMN, sentCvPath, type SentDoc } from "@/lib/sentCv";
 import { extractPdfText } from "@/lib/pdfTextCheck";
 import { decisionsFor, type ReviewDecision } from "../../../../../extension/src/lib/formReview";
 import { normal, remember } from "../../../../../extension/src/lib/questions";
@@ -12,6 +12,8 @@ import { safeDraft } from "@/lib/agent/draftCheck";
 import { createHash } from "node:crypto";
 import type { ApplyStatus } from "../../../../../extension/src/lib/types";
 import { boardOf, PROTOCOL, queueState } from "@/lib/agent/oneClick";
+import { clickCounts, livePress, oneClickStops, OLD_CV, UNCHECKED_CV } from "@/lib/agent/oneClickSend";
+import { companyNamesMatch } from "@/lib/companyMatch";
 
 import { claimRetry, readControls } from "@/lib/agent/controls";
 
@@ -58,6 +60,14 @@ export async function POST(req: NextRequest) {
   const { data: files } = await events().eq("step", "tailored_cv").limit(1).maybeSingle();
   const cv = files?.data;
   if (!cv?.cvPath || !cv.cvFileName) return conflict("Wait for a tailored CV.");
+  // Made before 27 December 2026: the name, and no email, projects or education.
+  if (cv.whole !== true && ["prepare", "claim"].includes(String(action))) return conflict(`${job.company || "This job"}: ${OLD_CV}`);
+  // Whatever put the job back on the queue, a CV with open lines waits for the user's ticks.
+  if (cv.flaggedLines?.length && ["prepare", "claim"].includes(String(action))) {
+    const { data: last } = await db.from("apply_events").select("step").eq("user_id", userId).eq("job_id", jobId)
+      .in("step", ["tailored_cv", "honesty_hold", "cv_accepted"]).order("ts", { ascending: false }).limit(1).maybeSingle().throwOnError();
+    if (last?.step !== "cv_accepted") return conflict(`${job.company || "This job"}: ${UNCHECKED_CV}`);
+  }
   const download = async (path: string) => {
     if (!path?.startsWith(userId + "/" + jobId + "/") || path.includes("..")) return null;
     return (await db.storage.from(SENT_CV_BUCKET).download(path)).data;
@@ -70,6 +80,18 @@ export async function POST(req: NextRequest) {
     (await events().eq("step", "extension").limit(1).maybeSingle().throwOnError()).data?.data as ApplyStatus | undefined;
   // Our feed holds UK jobs only.
   const isUkJob = async () => !!(await db.from("public_job_feed").select("url").eq("url", job.job_url).limit(1).maybeSingle()).data;
+  /** The CV and letter that went out, on the tracker row, where interview prep reads them. The row stands without them. */
+  const keepFiles = async (applicationId: string) => {
+    for (const [doc, path, name] of [["cv", cv.cvPath, cv.cvFileName], ["cover_letter", cv.letterPath, cv.letterFileName]] as [SentDoc, string, string][]) {
+      const file = await download(path);
+      if (!file) continue;
+      const to = sentCvPath(userId, applicationId, name, "pdf", Date.now(), doc);
+      if ((await db.storage.from(SENT_CV_BUCKET).upload(to, file, { contentType: "application/pdf" })).error) continue;
+      const text = (await extractPdfText(await file.arrayBuffer()).catch(() => "")).slice(0, MAX_SENT_CV_TEXT);
+      await db.from("applications").update({ [SENT_DOC_COLUMN[doc]]: { version: 1, path: to, fileName: displayFileName(name, "pdf", doc), size: file.size,
+        kind: "pdf", uploadedAt: new Date().toISOString(), text } }).eq("user_id", userId).eq("id", applicationId);
+    }
+  };
   /** One tracker row for each job, including retried deliveries. */
   const track = async (proof: (string | undefined)[]) => {
     if (job.application_id) return true;
@@ -99,10 +121,29 @@ export async function POST(req: NextRequest) {
         .single();
       id = inserted.data?.id || (await lookup()).data?.id;
       if (!id) return false;
+      if (inserted.data?.id) await keepFiles(id).catch(() => {});
     }
     await db.from("apply_jobs").update({ application_id: id }).eq("user_id", userId).eq("id", jobId).throwOnError();
     return true;
   };
+  /** Submit was pressed for another job here, even when no confirmation came back. */
+  const sentToEmployer = async () => {
+    if (!job.company) return false;
+    // Whatever its status now: a cancelled or retried job may still have gone out.
+    const { data: others } = await db.from("apply_jobs").select("id,company").eq("user_id", userId).neq("id", jobId)
+      .order("created_at", { ascending: false }).limit(1000).throwOnError();
+    const same = others.filter(row => row.company && companyNamesMatch(row.company, job.company)).map(row => row.id);
+    if (!same.length) return false;
+    const { data: approved } = await db.from("apply_events").select("id").eq("user_id", userId).eq("step", "send_approved")
+      .in("job_id", same.slice(0, 100)).limit(1).throwOnError();
+    return !!approved.length;
+  };
+  if (action === "one_click") {
+    if (!(await readControls(db, userId)).oneClick) return conflict("Apply in one click is off.");
+    if (!["queued", "needs_human", "dry_run_done"].includes(job.status)) return conflict("This job is not ready.");
+    await db.from("apply_events").insert({ job_id: jobId, user_id: userId, step: "one_click", message: "You pressed Apply" }).throwOnError();
+    return reply({ ok: true });
+  }
   if (action === "sent") {
     if (!["needs_human", "dry_run_done"].includes(job.status)) return conflict("This job is not waiting for you.");
     if (!(await track(["You sent this yourself."]))) return reply({ error: "Tracker unavailable." }, { status: 503 });
@@ -244,6 +285,20 @@ export async function POST(req: NextRequest) {
   // The press counts for the review the user was looking at, not a newer one.
   if (send && JSON.stringify(body.review) !== JSON.stringify(reviewed?.review))
     return conflict("This application changed. Check it again, then send.");
+  const oneClick = body.oneClick === true;
+  if (oneClick) {
+    // The page asks; only the server decides. Any stop here leaves the job at "Check and send".
+    const policy = await readControls(db, userId);
+    if (!policy.oneClick) return conflict("Apply in one click is off. Check this application, then press Send.");
+    if (send) {
+      const { data: presses } = await db.from("apply_events").select("step,ts").eq("user_id", userId).eq("job_id", jobId)
+        .in("step", ["one_click", "one_click_off"]).order("ts", { ascending: false }).limit(5).throwOnError();
+      if (!clickCounts(livePress(presses))) return conflict("Check this application, then press Send.");
+      const [stop] = oneClickStops(reviewed?.review, policy);
+      if (stop) return conflict(stop);
+      if (await sentToEmployer()) return conflict(`You already sent an application to ${job.company}. Check this one, then press Send.`);
+    }
+  }
   const [profile, settings, master, saved, letter, decisions, uk] = await Promise.all([
     db.from("cv_profiles").select("data").eq("user_id", userId).maybeSingle(),
     db.from("user_settings").select("eligibility,claims").eq("user_id", userId).maybeSingle(),
@@ -265,7 +320,8 @@ export async function POST(req: NextRequest) {
   const consents = reviewed?.review?.consents ?? [];
   if (send) {
     await db.from("apply_events").insert({ job_id: jobId, user_id: userId, step: "send_approved",
-      message: consents.length ? "You pressed Send and accepted: " + consents.map(item => `${item.label}: ${item.value}`).join(" · ").slice(0, 400) : "You pressed Send",
+      message: (oneClick ? "Sent by your one click on Apply" : "You pressed Send") +
+        (consents.length ? (oneClick ? ". Accepted for you: " : " and accepted: ") + consents.map(item => `${item.label}: ${item.value}`).join(" · ").slice(0, 400) : ""),
       data: { approved: true, consents } }).throwOnError();
   }
   const [firstName, ...rest] = p.name.trim().split(/\s+/);

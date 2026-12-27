@@ -16,10 +16,11 @@ import { FORMAT_STYLES } from "@/lib/formatStyles";
 import { normalizeFormatStyle } from "@/lib/formatStyles/ids";
 import { isImportFetchHost } from "@/lib/importJob/parse";
 import { readJobFromAnyUrl, type PageFetcher } from "@/lib/importJob/readJob";
-import type { JobFetcher } from "@/lib/importJob/fetchJob";
+import { fetchJobFromUrl, type JobFetcher } from "@/lib/importJob/fetchJob";
+import type { FormQuestion } from "@/lib/formCheck";
 import { recentApplications } from "./recentApplications.ts";
 import type { Posting } from "./feed";
-import { payFloor, runFitGate } from "@/lib/fitGate";
+import { formStop, postingVerdict } from "./postingVerdict.ts";
 import { normalizeEligibility } from "@/lib/knockouts";
 import { CLAUDE_LIFETIME_LIMIT, DAILY_TAILOR_LIMIT } from "@/lib/limits";
 import { loadOwnOpenRouterKey, resolveLlmRoute, sessionIsAdmin, WINDOW_MS } from "@/lib/llmRouting";
@@ -31,6 +32,8 @@ import type { Project } from "@/lib/smartMatch";
 import {
   chooseTailorPath,
   holdKind,
+  mustFix,
+  withoutChecked,
   NEEDS_YOUR_CHECK,
   preparePerJobCv,
   WAITING_FOR_FREE_CVS,
@@ -38,6 +41,8 @@ import {
   type TailorBudget,
 } from "./perJobCv.ts";
 import { jobDocument } from "./jobDocument.ts";
+import { patchPreferences } from "../preferenceWrites.ts";
+import { OLD_CV } from "./oneClickSend.ts";
 
 type Supabase = Parameters<typeof resolveLlmRoute>[0];
 
@@ -85,8 +90,15 @@ type TailorContext = {
   resetAt: string | null;
   existingApps: Array<{ company: string; date_applied: string }>;
   sectionOrder: unknown;
+  rightLines: ReadonlySet<string>;
 };
 
+/** Lines the user has already told us are right. A bare tool or number is asked again: it can mean something else next time. */
+const REMEMBER_FROM = 25, REMEMBER_MOST = 100;
+const savedLines = (preferences: unknown): string[] => {
+  const lines = (preferences as { agentRightLines?: unknown } | null)?.agentRightLines;
+  return Array.isArray(lines) ? lines.filter((line): line is string => typeof line === "string") : [];
+};
 function budgetFromProfile(row: {
   tailor_count?: unknown;
   tailor_count_reset_at?: unknown;
@@ -155,6 +167,7 @@ async function loadContext(supabase: Supabase, userId: string, freeOnly = false)
     resetAt,
     existingApps,
     sectionOrder: (profRes.data as { section_order?: unknown } | null)?.section_order ?? null,
+    rightLines: new Set(savedLines(settings.preferences)),
   };
 }
 
@@ -178,20 +191,24 @@ async function logEvent(
   if (error) console.error("agent tailor event error:", error.message);
 }
 
+/** Only while the job still stands where this run found it. Writing a CV takes a minute, and in
+ *  that minute the user may have accepted the old one or sent the form. False: leave it alone. */
 async function setJob(
   supabase: Supabase,
   userId: string,
   jobId: string,
+  from: string,
   patch: Record<string, unknown>,
-) {
-  const { error } = await supabase.from("apply_jobs").update(patch).eq("id", jobId).eq("user_id", userId);
+): Promise<boolean> {
+  const { data, error } = await supabase.from("apply_jobs").update(patch).eq("id", jobId).eq("user_id", userId).eq("status", from).select("id").maybeSingle();
   if (error) console.error("agent tailor status error:", error.message);
+  return !!data;
 }
 
-async function readPosting(userId: string, url: string): Promise<{ company: string; role: string; text: string; location?: string } | null> {
+async function readPosting(userId: string, url: string): Promise<{ company: string; role: string; text: string; location?: string; questions?: FormQuestion[] } | null> {
   const burst = await checkBurstLimit(userId, "jd-from-url", READ_LIMIT);
   if (!burst.ok) return null;
-  const read = await readJobFromAnyUrl(url, { board: boardFetcher, page: pageFetcher });
+  const read = await readJobFromAnyUrl(url, { board: boardFetcher, page: pageFetcher }, { form: true });
   if (!read.ok) return null;
   const text = read.job.description.trim();
   if (!text) return null;
@@ -200,7 +217,15 @@ async function readPosting(userId: string, url: string): Promise<{ company: stri
     role: read.job.title.trim(),
     text,
     location: read.job.location,
+    questions: read.job.questions,
   };
+}
+
+/** The form of a job from our own list: its advert is known, its questions are not. Never a reason to fail. */
+async function readForm(url: string, board: string): Promise<FormQuestion[] | undefined> {
+  if (board !== "greenhouse" && board !== "lever") return undefined;
+  const read = await fetchJobFromUrl(url, boardFetcher, { form: true }).catch(() => null);
+  return read?.ok ? read.job.questions : undefined;
 }
 
 function waitResult(): PerJobCvResult {
@@ -233,13 +258,11 @@ async function storePdfs(
   files: NonNullable<PerJobCvResult["files"]>,
 ): Promise<{ cvPath: string | null; letterPath: string | null }> {
   const storage = supabase.storage.from(SENT_CV_BUCKET);
-  const folder = `${userId}/${jobId}`;
-  const { data: existing } = await storage.list(folder, { limit: 100 });
-  const stale = (existing ?? []).filter((file) => file.name && file.id).map((file) => `${folder}/${file.name}`);
-  if (stale.length > 0) await storage.remove(stale);
+  // Its own name for each run: two runs at once, or one cut off half way, never lose a file in use.
+  const run = `${userId}/${jobId}/${Date.now()}-`;
 
   async function put(name: string, bytes: Uint8Array): Promise<string | null> {
-    const path = `${folder}/${name}`;
+    const path = run + name;
     const { error } = await storage.upload(path, bytes, { contentType: "application/pdf", upsert: false });
     if (error) {
       console.error("agent tailor upload error:", error.message);
@@ -252,6 +275,15 @@ async function storePdfs(
     put(files.letterName, files.letterPdf),
   ]);
   return { cvPath, letterPath };
+}
+
+/** Files of earlier CVs, once the new one is on the timeline. A run from the last hour may still be writing. */
+async function clearOldPdfs(supabase: Supabase, userId: string, jobId: string) {
+  const storage = supabase.storage.from(SENT_CV_BUCKET);
+  const folder = `${userId}/${jobId}`;
+  const { data: files } = await storage.list(folder, { limit: 100 });
+  const old = (files ?? []).filter((file) => file.name && file.id && !(Number(/^(\d{13})-/.exec(file.name)?.[1]) > Date.now() - 3600_000));
+  if (old.length) await storage.remove(old.map((file) => `${folder}/${file.name}`));
 }
 
 async function writeOutcome(
@@ -268,7 +300,7 @@ async function writeOutcome(
   if (role) names.role = role;
 
   if (result.outcome === "wait") {
-    await setJob(supabase, userId, job.id, { status: "needs_review", ...names });
+    if (!(await setJob(supabase, userId, job.id, job.status, { status: "needs_review", ...names }))) return;
     await logEvent(supabase, userId, job.id, "warn", "cv_wait", WAITING_FOR_FREE_CVS, {
       waitUntil,
       reason: "daily_limit",
@@ -276,7 +308,14 @@ async function writeOutcome(
     return;
   }
 
+  // Off the queue first, so nothing can pick the job up while its files change.
+  if (!(await setJob(supabase, userId, job.id, job.status, { status: "needs_review", ...names }))) return;
   const stored = await storePdfs(supabase, userId, job.id, result.files);
+  if (!stored.cvPath) {
+    // Not on the queue without a CV. The Apply page offers "Make a new CV".
+    await logEvent(supabase, userId, job.id, "warn", "cv_skipped", "The CV could not be saved. Make a new one.", {});
+    return;
+  }
   const record = {
     source: result.source,
     flaggedLines: result.flaggedLines,
@@ -286,15 +325,16 @@ async function writeOutcome(
     letterPath: stored.letterPath,
     company,
     role,
+    whole: true, // Email, projects, education and certificates are on it (27 Dec 2026).
   };
   await logEvent(supabase, userId, job.id, "info", "tailored_cv", "Tailored CV attached", record);
+  await clearOldPdfs(supabase, userId, job.id).catch(() => {});
 
   if (result.outcome === "needs_check") {
-    await setJob(supabase, userId, job.id, { status: "needs_review", ...names });
     await logEvent(supabase, userId, job.id, "warn", "honesty_hold", NEEDS_YOUR_CHECK, record);
     return;
   }
-  await setJob(supabase, userId, job.id, { status: "queued", ...names });
+  await setJob(supabase, userId, job.id, "needs_review", { status: "queued" });
 }
 
 async function produce(
@@ -410,7 +450,7 @@ export async function tailorQueuedJob(
     return;
   }
 
-  const posting = feedJob
+  const posting: Awaited<ReturnType<typeof readPosting>> = feedJob
     ? { company: feedJob.company, role: feedJob.title, text: feedJob.description, location: feedJob.location }
     : await readPosting(userId, job.job_url);
   if (!posting) {
@@ -420,8 +460,14 @@ export async function tailorQueuedJob(
 
   const company = posting.company || job.company || "";
   const role = posting.role || job.role || "";
-  const gate = runFitGate({ jobText: posting.text, ats: job.ats, existingApps: ctx.existingApps,
-    salaryFloor: payFloor(ctx.eligibility.salaryExpectation) });
+  let gate = postingVerdict({ title: role, text: posting.text, ats: job.ats, existingApps: ctx.existingApps,
+    eligibility: ctx.eligibility, masterCv: ctx.masterCv });
+  if (gate.verdict !== "skip") {
+    // A form with no true answer for this user is found before a CV is made for it, not after.
+    const questions = feedJob ? await readForm(job.job_url, feedJob.board) : posting.questions;
+    const stop = formStop(questions, ctx.eligibility, posting.location);
+    if (stop) gate = { ...gate, verdict: "skip", reasons: [stop] };
+  }
   await logEvent(
     supabase,
     userId,
@@ -433,16 +479,16 @@ export async function tailorQueuedJob(
   );
 
   if (gate.verdict === "skip") {
-    await setJob(supabase, userId, job.id, { status: "cancelled", ...(company ? { company } : {}), ...(role ? { role } : {}) });
+    await setJob(supabase, userId, job.id, job.status, { status: "cancelled", ...(company ? { company } : {}), ...(role ? { role } : {}) });
     return;
   }
   if (gate.verdict === "stretch" && !force) {
-    await setJob(supabase, userId, job.id, { status: "needs_review", ...(company ? { company } : {}), ...(role ? { role } : {}) });
+    await setJob(supabase, userId, job.id, job.status, { status: "needs_review", ...(company ? { company } : {}), ...(role ? { role } : {}) });
     return;
   }
 
   const { result, waitUntil } = await produce(supabase, userId, ctx, { ...posting, company: company || posting.company, role: role || posting.role });
-  await writeOutcome(supabase, userId, job, company || "Company", role || "Role", result, waitUntil);
+  await writeOutcome(supabase, userId, job, company || "Company", role || "Role", withoutChecked(result, ctx.rightLines), waitUntil);
 }
 
 export async function tailorNewJobs(supabase: Supabase, userId: string, jobs: QueueJob[], feed?: Posting[], acceptedStretch = false): Promise<void> {
@@ -461,8 +507,9 @@ export async function tailorNewJobs(supabase: Supabase, userId: string, jobs: Qu
   }
 }
 
-/** The user tapped a held job: accept a flagged CV, or tailor a stretch / a wait whose day has turned. */
-export async function confirmHeldJob(supabase: Supabase, userId: string, job: QueueJob): Promise<void> {
+/** The user tapped a held job: accept a CV they checked line by line, or tailor a stretch / a wait whose day has turned.
+ *  Returns what is still missing, in plain words, or null. */
+export async function confirmHeldJob(supabase: Supabase, userId: string, job: QueueJob, right: readonly string[] = []): Promise<string | null> {
   const { data: events } = await supabase
     .from("apply_events")
     .select("step, data")
@@ -472,12 +519,28 @@ export async function confirmHeldJob(supabase: Supabase, userId: string, job: Qu
     .limit(40);
   const kind = holdKind(events ?? []);
   if (kind === "needs_check") {
-    await setJob(supabase, userId, job.id, { status: "queued" });
-    await logEvent(supabase, userId, job.id, "info", "cv_accepted", "Queued after your check", {});
-    return;
+    const held = (events ?? []).find((event) => event.step === "honesty_hold")?.data as { flaggedLines?: unknown; whole?: unknown } | undefined;
+    const lines = Array.isArray(held?.flaggedLines) ? held.flaggedLines.filter((line): line is string => typeof line === "string") : [];
+    if (held?.whole !== true) return OLD_CV;
+    if (lines.some(mustFix)) return "One line has to be fixed first. Make a new CV, or use your own.";
+    if (!lines.every((line) => right.includes(line))) return "Tick every line that is right, or make a new CV.";
+    if (!(await setJob(supabase, userId, job.id, "needs_review", { status: "queued" }))) return "This job changed. Refresh the page.";
+    await logEvent(supabase, userId, job.id, "info", "cv_accepted", "You checked this CV", { right: lines });
+    const { data: settings } = await supabase.from("user_settings").select("preferences").eq("user_id", userId).maybeSingle();
+    const keep = lines.filter((line) => line.length >= REMEMBER_FROM && !line.endsWith("…"));
+    if (keep.length) await patchPreferences(supabase, userId, {
+      agentRightLines: [...new Set([...keep, ...savedLines(settings?.preferences)])].slice(0, REMEMBER_MOST),
+    }).catch(() => {}); // Remembering is an extra. The CV is accepted either way.
+    return null;
   }
   const ctx = await loadContext(supabase, userId);
-  await tailorQueuedJob(supabase, userId, job, ctx, kind === "stretch");
+  await tailorQueuedJob(supabase, userId, job, ctx, kind === "stretch" || kind === "waiting");
+  return null;
+}
+
+/** Write this job's CV again from today's main CV. The user chose the job, so a stretch is fine. */
+export async function remakeCv(supabase: Supabase, userId: string, job: QueueJob): Promise<void> {
+  await tailorQueuedJob(supabase, userId, job, await loadContext(supabase, userId), true);
 }
 
 /** Jobs held for tomorrow's free CVs, released once that time has passed. */
@@ -493,7 +556,7 @@ export async function releaseExpiredCvWaits(supabase: Supabase, userId: string):
     .from("apply_events")
     .select("job_id, step, data, ts")
     .eq("user_id", userId)
-    .eq("step", "cv_wait")
+    .in("step", ["cv_wait", "tailored_cv"])
     .order("ts", { ascending: false })
     .limit(200);
   const now = Date.now();
@@ -503,6 +566,7 @@ export async function releaseExpiredCvWaits(supabase: Supabase, userId: string):
     const jobId = event.job_id as string;
     if (seen.has(jobId)) continue;
     seen.add(jobId);
+    if (event.step !== "cv_wait") continue; // A CV has been written since. The wait is over.
     const waitUntil = event.data && typeof event.data === "object" ? (event.data as { waitUntil?: unknown }).waitUntil : null;
     if (typeof waitUntil !== "string" || new Date(waitUntil).getTime() > now) continue;
     const job = jobs.find((row) => row.id === jobId);
@@ -512,7 +576,8 @@ export async function releaseExpiredCvWaits(supabase: Supabase, userId: string):
   const ctx = await loadContext(supabase, userId);
   for (const job of due.slice(0, DAILY_TAILOR_LIMIT)) {
     try {
-      await tailorQueuedJob(supabase, userId, job, ctx, false);
+      // It had passed the check, or the user had said yes to the stretch, before the day's CVs ran out.
+      await tailorQueuedJob(supabase, userId, job, ctx, true);
     } catch (err) {
       console.error("agent tailor release failed:", err instanceof Error ? err.message : "unknown");
     }

@@ -13,7 +13,7 @@ export default function Jobs() {
     if (value) query.set(name,value);
   }
   const search=query.toString();
-  const [result,setResult]=useState<{key:string;page?:BoardPage & {remaining:number;paused?:boolean}}>();
+  const [result,setResult]=useState<{key:string;page?:BoardPage & {remaining:number;paused?:boolean;oneClick?:boolean}}>();
   const [retry,setRetry]=useState(0);
   const timer=useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(()=>()=>clearTimeout(timer.current),[]);
@@ -67,6 +67,6 @@ export default function Jobs() {
     </form>
     {!current ? <p role="status">Looking for jobs…</p> : !page ?
       <p role="alert">We could not load jobs. <button onClick={()=>{setResult(undefined);setRetry(n=>n+1);}}>Try again</button></p> :
-      <JobResults key={search} page={page} all={all} remaining={page.remaining} paused={page.paused} search={search}/>}
+      <JobResults key={search} page={page} all={all} remaining={page.remaining} paused={page.paused} oneClick={page.oneClick} search={search}/>}
   </>;
 }

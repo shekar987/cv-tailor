@@ -91,6 +91,29 @@ export function fromLever(ref: JobRef, data: unknown): ImportedJob | null {
   });
 }
 
+/** What Lever calls each kind of question, in the shape lib/formCheck reads. */
+const LEVER_LISTS: Record<string, string> = { "multiple-choice": "multi_value_single_select", dropdown: "multi_value_single_select", "multiple-select": "multi_value_multi_select" };
+
+/** Lever: each block of extra questions sits on the form page as JSON, in a hidden field of its own. */
+export function leverQuestions(html: string): FormQuestion[] {
+  const questions: unknown[] = [];
+  for (const [tag] of html.matchAll(/<input\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi)) {
+    if (!/\bname\s*=\s*["'][^"']*\[baseTemplate\]/i.test(tag)) continue;
+    const value = /\bvalue\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(tag);
+    try {
+      const block = obj(JSON.parse(decodeEntities(value?.[1] ?? value?.[2] ?? "")));
+      for (const item of Array.isArray(block?.fields) ? block.fields : []) {
+        const field = obj(item);
+        if (!field) continue;
+        const list = LEVER_LISTS[str(field.type)];
+        questions.push({ label: str(field.text, 2000), required: field.required === true,
+          fields: [{ type: list ?? "input_text", values: list && Array.isArray(field.options) ? field.options.map((o) => ({ label: str(obj(o)?.text) })) : [] }] });
+      }
+    } catch { /* One block we cannot read says nothing about the others. */ }
+  }
+  return formQuestions(questions);
+}
+
 /** Ashby: the board's job list, the posting found by its id. */
 export function fromAshby(ref: JobRef, data: unknown): ImportedJob | null {
   const board = obj(data);

@@ -9,8 +9,8 @@
 // "We couldn't read that link — paste the description instead."
 //
 // Relative .ts imports only, so it runs under node:test.
-import { parseJobUrl, sourceApiUrl, formApiUrl, shortLinkUrl, SOURCE_LABELS, SUPPORTED_SOURCES_TEXT, type JobRef } from "./parse.ts";
-import { extractJob, type ImportedJob } from "./sources.ts";
+import { parseJobUrl, sourceApiUrl, formApiUrl, formPageUrl, shortLinkUrl, SOURCE_LABELS, SUPPORTED_SOURCES_TEXT, type JobRef } from "./parse.ts";
+import { extractJob, leverQuestions, type ImportedJob } from "./sources.ts";
 
 export type FetchedJobPage = { status: number; body: string; url: string };
 /** Reads one address; null when it could not be reached at all. */
@@ -70,5 +70,11 @@ export async function fetchJobFromUrl(rawUrl: unknown, fetcher: JobFetcher, { fo
   }
   const job = extractJob(ref, page.body);
   if (!job) return fail(422, "no_description", `We found that link on ${label} but couldn't read a job description from it.`);
+  const formPage = form ? formPageUrl(ref) : null;
+  if (formPage) {
+    const seen = await fetcher(formPage, { maxBytes: MAX_REDIRECT_PAGE_BYTES }).catch(() => null);
+    const questions = seen?.status === 200 ? leverQuestions(seen.body) : [];
+    if (questions.length) return { ok: true, job: { ...job, questions } };
+  }
   return { ok: true, job };
 }

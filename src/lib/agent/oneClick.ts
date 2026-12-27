@@ -72,6 +72,14 @@ export function formUrl(raw: string) {
   return url.href;
 }
 
+/** Some employers send their Greenhouse link on to their own site, which we have no permission to open.
+ *  Greenhouse keeps the same form at an address made for embedding, and that one stays put. */
+export function embeddedForm(raw: string) {
+  const job = advert(raw);
+  return job?.board === "greenhouse" && job.employer && /^\d+$/.test(job.id ?? "") && !new URL(raw).pathname.startsWith("/embed")
+    ? `https://job-boards.greenhouse.io/embed/job_app?for=${encodeURIComponent(job.employer)}&token=${job.id}` : null;
+}
+
 type Candidate = { appliedBefore?: {date:string}; applicationFlags?: {referralPending:boolean}; job_url: string; status: string; tailored_cv?: { stored: boolean } | null };
 export function readyJobs<T extends Candidate>(jobs: T[]) {
   return jobs.filter((j) => !j.appliedBefore && !j.applicationFlags?.referralPending && j.status === "queued" && j.tailored_cv?.stored && boardOf(j.job_url)).slice(0, 10);

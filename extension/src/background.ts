@@ -4,6 +4,7 @@ import {
   validPdf,
   boardOf,
   confirmation,
+  embeddedForm,
   formFrame,
   sameJob,
 } from "../../src/lib/agent/oneClick.ts";
@@ -32,16 +33,21 @@ async function look<T>(tabId: number, func: () => T) {
   return (await ask(false)) ?? [];
 }
 
+const ELSEWHERE = "This employer uses its own form. Apply on its page.";
 /** Wait for the form. A slow connection can take half a minute. */
-async function selectForm(tabId: number, url: string): Promise<{ frameId: number } | { problem: string }> {
+async function selectForm(tabId: number, url: string): Promise<{ frameId: number } | { problem: string; moved?: boolean }> {
   const stop = Date.now() + 45000;
+  let hidden = 0;
   for (let i = 0; Date.now() < stop; i++) {
     await pause(400);
     const tab = await chrome.tabs.get(tabId).catch(() => null);
     if (!tab) return { problem: "The form’s tab was closed. Try this job again." };
     if (tab.status !== "complete" && i < 20) continue;
+    // Chrome hides the address of a site we may not open: the link went on to the employer's own site.
+    hidden = tab.status === "complete" && !tab.url ? hidden + 1 : 0;
+    if (hidden > 5) return { problem: ELSEWHERE, moved: true };
     if (!tab.url || tab.url === "about:blank") continue;
-    if (!sameJob(tab.url, url)) return { problem: "This employer uses its own form. Apply on its page." };
+    if (!sameJob(tab.url, url)) return { problem: ELSEWHERE, moved: true };
     const frames = await look(tabId, () => {
       const count = document.querySelectorAll("input:not([type=hidden]),select,textarea").length;
       const real = count > 2 || !!document.querySelector("input[type=email],input[type=file]");
@@ -118,7 +124,13 @@ async function run(job: JobApplyRequest, cred: ExtCredential): Promise<ApplyStat
   }
   if (!tabId) return needs("Chrome could not open the form. Try again.");
   await chrome.storage.session.set({ [tabKey]: tabId });
-  const found = await selectForm(tabId, jobUrl);
+  let found = await selectForm(tabId, jobUrl);
+  const embedded = "moved" in found && found.moved ? embeddedForm(jobUrl) : null;
+  if (embedded) {
+    await chrome.tabs.update(tabId, { url: embedded });
+    await pause(400);
+    found = await selectForm(tabId, jobUrl);
+  }
   if ("problem" in found) return needs(found.problem);
   const { frameId } = found;
   await chrome.scripting.executeScript({

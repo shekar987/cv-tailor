@@ -230,8 +230,55 @@ test("another board, and a caller that did not ask, get no form questions", asyn
   const api = `https://api.lever.co/v0/postings/acme/${id}?mode=json`;
   const lever = mock({ [api]: { json: { text: "Engineer", description: BODY, questions: [GH_QUESTION] } } });
   assert.equal(ok(await fetchJobFromUrl(`https://jobs.lever.co/acme/${id}`, lever.fetcher, { form: true })).questions, undefined);
-  assert.deepEqual(lever.asked, [api]);
+  assert.deepEqual(lever.asked, [api, `https://jobs.lever.co/acme/${id}/apply`], "Lever's form page is asked for, and may be missing");
+  const quiet = mock({ [api]: { json: { text: "Engineer", description: BODY } } });
+  ok(await fetchJobFromUrl(`https://jobs.lever.co/acme/${id}`, quiet.fetcher));
+  assert.deepEqual(quiet.asked, [api]);
   const plain = mock({ [GH_API]: { json: GH_JOB } });
   ok(await fetchJobFromUrl(GH_LINK, plain.fetcher));
   assert.deepEqual(plain.asked, [GH_API]);
+});
+
+// jh-107: a real Lever form, read 27 Dec 2026, cut to its shape. Each block is JSON in a hidden field.
+test("Lever with the form: its questions are read from the form page and checked like Greenhouse's", async () => {
+  const { checkForm } = await import("../src/lib/formCheck.ts");
+  const { formStop } = await import("../src/lib/agent/postingVerdict.ts");
+  const id = "3f2c1a9e-8b7d-4c6e-9a1b-2d3e4f5a6b7c";
+  const block = (fields: object[]) => `<input type="hidden" value="${JSON.stringify({ text: "Questions > one", fields }).replace(/&/g, "&amp;").replace(/"/g, "&quot;")}" name="cards[7123][baseTemplate]"/>`;
+  const visa = (options: string[]) => ({ type: "multiple-choice", required: true, id: "a", text: "Could you please tell us what’s your current right to work status?", options: options.map((text) => ({ text, optionId: text.length })) });
+  const real = ["I'm a UK or Irish National", "I have indefinite leave to remain or settled status", "I have a visa that gives me permanent right to work in the UK",
+    "I have a visa that gives me temporary right to work in the UK, and might need sponsorship in the future", "I will need visa sponsorship to start this role"];
+  const page = (options: string[]) => `<form><input type="text" name="name" required>${block([{ type: "textarea", required: true, id: "b", text: "Why us?" }, visa(options)])}` +
+    `<input name="cards[9][baseTemplate]" type="hidden" value="{broken">${block([{ type: "multiple-choice", required: false, id: "c", text: "What gender do you identify as?", options: [{ text: "Woman" }] }])}</form>`;
+  const read = async (options: string[]) => {
+    const { fetcher, asked } = mock({ [`https://api.lever.co/v0/postings/acme/${id}?mode=json`]: { json: { text: "Engineer", description: BODY } }, [`https://jobs.lever.co/acme/${id}/apply`]: { body: page(options) } });
+    const job = ok(await fetchJobFromUrl(`https://jobs.lever.co/acme/${id}`, fetcher, { form: true }));
+    assert.ok(asked.every((url) => isImportFetchHost(new URL(url).hostname)));
+    return job.questions!;
+  };
+  const questions = await read(real);
+  assert.deepEqual(questions.map((q) => [q.label.slice(0, 7), q.required, q.fields[0].type, q.fields[0].values.length]), [["Why us?", true, "input_text", 0], ["Could y", true, "multi_value_single_select", 5]]);
+  const { normalizeEligibility } = await import("../src/lib/knockouts.ts");
+  const visaUntil = normalizeEligibility({ rightToWork: { status: "time_limited", countries: ["UK"], permissionEnds: "2029-01" } });
+  const item = checkForm(questions, visaUntil).find((i) => i.topic === "your right to work")!;
+  assert.deepEqual([item.state, item.yourAnswer], ["risk", real[3]], "the one true choice is named");
+  assert.equal(formStop(questions, visaUntil), null);
+  // Nothing on this list is true for someone whose visa ends.
+  assert.match(formStop(await read(["British or Irish citizen", real[1]]), visaUntil) ?? "", /^The form asks “Could you please tell us .*” No choice on the form is true for you: your right to work has an end date\.$/);
+});
+
+test("a Greenhouse job on the employer's own page is found on Greenhouse itself", async () => {
+  const { ownSiteGreenhouse, ownSiteJobId } = await import("../src/lib/importJob/parse.ts");
+  const { readJobFromAnyUrl } = await import("../src/lib/importJob/readJob.ts");
+  const link = "https://careers.acmelabs.example/careers/job/?gh_jid=4012345";
+  const page = '<script src="https://boards.greenhouse.io/embed/job_board/js?for=acmelabs"></script><div id="grnhse_app"></div>';
+  assert.equal(ownSiteGreenhouse(link, page), GH_LINK);
+  assert.equal(ownSiteGreenhouse(link, '<iframe src="https://job-boards.greenhouse.io/embed/job_app?token=4012345&amp;for=acmelabs">'), GH_LINK);
+  assert.equal(ownSiteGreenhouse(link, page + '<a href="https://boards.greenhouse.io/embed/job_board/js?for=other">'), null, "two employers: we cannot tell");
+  assert.equal(ownSiteGreenhouse(link, "<h1>Careers</h1>"), null);
+  for (const other of ["https://careers.acmelabs.example/job/1", "http://careers.acmelabs.example/?gh_jid=4012345", "https://careers.acmelabs.example/?gh_jid=x1", GH_LINK + "?gh_jid=4012345", "nonsense"]) assert.equal(ownSiteJobId(other), null, other);
+  const { fetcher } = mock({ [`${GH_API}?questions=true`]: { json: { ...GH_JOB, questions: [GH_QUESTION] } } });
+  const read = await readJobFromAnyUrl(link, { board: fetcher, page: async () => ({ status: 200, body: page, url: link, contentType: "text/html" }) }, { form: true });
+  assert.ok(read.ok);
+  assert.deepEqual([read.job.company, read.job.via, read.job.questions?.length], ["Acme Labs Ltd", "board", 1]);
 });

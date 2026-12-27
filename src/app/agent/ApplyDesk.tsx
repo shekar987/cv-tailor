@@ -62,6 +62,8 @@ type Props = {
   onAgain: (id: string) => void;
   onDrop: (id: string) => void;
   onSent: (id: string) => void;
+  /** "Apply in one click" is on, so saving the answers also sends. */
+  oneClick?: boolean;
   sponsorship?: string;
   register?: Record<string, string | null>;
   grouped?: boolean;
@@ -70,7 +72,7 @@ type Props = {
   finishExtra?: ReactNode[];
 };
 
-export default function ApplyDesk({ jobs, onAnyway, working, disabled, left, onAnswer, onSend, onShow, onAgain, onDrop, onSent, sponsorship, register, grouped, sentItems = [], checkExtra = [], finishExtra = [] }: Props) {
+export default function ApplyDesk({ jobs, onAnyway, working, disabled, left, onAnswer, onSend, onShow, onAgain, onDrop, onSent, oneClick, sponsorship, register, grouped, sentItems = [], checkExtra = [], finishExtra = [] }: Props) {
   const [values, setValues] = useState<Record<string, string>>({});
   const [off, setOff] = useState<ReadonlySet<string>>(new Set());
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
@@ -121,6 +123,7 @@ export default function ApplyDesk({ jobs, onAnyway, working, disabled, left, onA
                   </label>
                   <span className="ad-stamp">Ready</span>
                   {job.extension!.error && <p className="ad-reason" role="alert"><strong>{job.extension!.error}</strong></p>}
+                  {job.one_click_stop && <p className="ad-reason" data-one-click-stop>Not sent yet. {job.one_click_stop}</p>}
                   {!!check.length && <dl className="ad-check">{check.map(item => (
                     <div key={item.label}><dt>{item.label}</dt><dd>{item.value}</dd></div>
                   ))}</dl>}
@@ -172,6 +175,7 @@ export default function ApplyDesk({ jobs, onAnyway, working, disabled, left, onA
           <h2>{many(asked.length, "question")} for you</h2>
           <p className="ad-note">
             {many(waiting(idle).length, "form")} {waiting(idle).length === 1 ? "is" : "are"} waiting. We remember your answers, so you are not asked again.
+            {oneClick && " Saving also sends, unless a form has something you should see first."}
           </p>
           <form onSubmit={event => {
             event.preventDefault();
@@ -187,7 +191,7 @@ export default function ApplyDesk({ jobs, onAnyway, working, disabled, left, onA
               </fieldset>
             ))}
             <button type="submit" className="ad-main" disabled={disabled || !answered}>
-              {answered === asked.length || !answered ? "Save and finish the forms" : `Save ${answered} of ${asked.length} answers`}
+              {answered === asked.length || !answered ? (oneClick ? "Save and send" : "Save and finish the forms") : `Save ${answered} of ${asked.length} answers`}
             </button>
           </form>
         </section>

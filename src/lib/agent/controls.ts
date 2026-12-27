@@ -7,10 +7,11 @@ export function needsCheck(step?: string | null, status?: string) {
 export function controls(prefs: Record<string, unknown> = {}) {
   const value = prefs.agentDailySubmitCap;
   const cap = typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 10 ? value : 10;
-  return { paused: prefs.agentPaused === true, cap };
+  // Off until the user has read what we tell employers and switched it on.
+  return { paused: prefs.agentPaused === true, cap, oneClick: prefs.agentOneClick === true, notices: prefs.agentOneClickNotices === true };
 }
 
-export function capacity(policy: ReturnType<typeof controls>, sent: number, pending: number) {
+export function capacity<P extends { paused: boolean; cap: number }>(policy: P, sent: number, pending: number) {
   return {
     ...policy, sent, pending,
     blocked: policy.paused || sent + pending >= policy.cap,
@@ -58,7 +59,7 @@ const steps: Record<string, string> = {
   extension_start: "Started filling the form", extension: "Form update",
   fit_gate: "Checked job fit", tailored_cv: "Tailored CV ready",
   cv_wait: "Waiting for a CV", honesty_hold: "Check your CV",
-  approved_answer: "Answer saved", form_review: "Answers for this job", send_approved: "Send pressed", sent_by_user: "You sent it yourself", retry_checked: "Retry approved",
+  one_click: "You pressed Apply", one_click_off: "Apply needs a new press", cv_accepted: "CV accepted", approved_answer: "Answer saved", form_review: "Answers for this job", send_approved: "Send pressed", sent_by_user: "You sent it yourself", retry_checked: "Retry approved",
   observed: "Checked the form", submit_unconfirmed: "No confirmation received",
   captcha_after_submit: "Check the security challenge",
 };
@@ -67,12 +68,15 @@ export function eventLabel(step: string) {
 }
 
 export function updateControls(current: Record<string, unknown>, body: Record<string, unknown>) {
-  const { cap, paused } = body;
-  if (typeof paused !== "boolean" && cap === undefined) return null;
+  const { cap, paused, oneClick, notices } = body;
+  if (typeof paused !== "boolean" && typeof oneClick !== "boolean" && cap === undefined) return null;
+  if (oneClick === true && body.read !== true) return null;
   if (cap !== undefined && (typeof cap !== "number" || !Number.isInteger(cap) || cap < 1 || cap > 10))
     return null;
   const preferences = { ...current };
   if (typeof paused === "boolean") preferences.agentPaused = paused;
   if (cap !== undefined) preferences.agentDailySubmitCap = cap;
+  if (typeof oneClick === "boolean") preferences.agentOneClick = oneClick;
+  if (oneClick === true) preferences.agentOneClickNotices = notices === true;
   return preferences;
 }
