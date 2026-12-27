@@ -21,7 +21,7 @@
 // Node's test runner needs), so it runs identically on the server, in the
 // browser (the live re-check) and under node:test.
 
-import { matchAtsKeywords } from "./atsMatch.ts";
+import { matchNamedKeywords } from "./atsMatch.ts";
 import { FLAT_SKILLS, type SkillsShape } from "./formatStyles/ids.ts";
 import { parseSkillsBlock, toolItems, toolLines, writeToolLines, addToolItem } from "./skillsLines.ts";
 import { unglue } from "./textRuns.ts";
@@ -335,7 +335,7 @@ export function skillsFromCv(cvText: string): { name: string; level: ClaimLevel 
     const k = skillKey(name);
     if (!k || seen.has(k)) continue;
     seen.add(k);
-    const level: ClaimLevel = experience && matchAtsKeywords(experience, [name]).matched > 0 ? "production" : "project";
+    const level: ClaimLevel = experience && matchNamedKeywords(experience, [name]).matched > 0 ? "production" : "project";
     void projects;
     out.push({ name, level });
     if (out.length >= MAX_CLAIM_SKILLS) break;
@@ -355,7 +355,7 @@ export function seedClaimsFromCv(cvText: string, modelGuesses: { name: string; l
     const k = skillKey(g.name);
     if (!k || seen.has(k)) continue;
     seen.add(k);
-    const evidenced = experience && matchAtsKeywords(experience, [g.name]).matched > 0;
+    const evidenced = experience && matchNamedKeywords(experience, [g.name]).matched > 0;
     // A model's "learning" guess is not evidence. Studying language is applied
     // in seedClaims, and only to a skill the CV does not already show in a job.
     extra.push({ name: g.name, level: evidenced ? "production" : "project" });
@@ -365,7 +365,7 @@ export function seedClaimsFromCv(cvText: string, modelGuesses: { name: string; l
   if (!experience) return seeded;
   return {
     ...seeded,
-    skills: seeded.skills.map((s) => (matchAtsKeywords(experience, [s.name]).matched > 0 ? { ...s, level: "production" as const } : s)),
+    skills: seeded.skills.map((s) => (matchNamedKeywords(experience, [s.name]).matched > 0 ? { ...s, level: "production" as const } : s)),
   };
 }
 
@@ -373,8 +373,8 @@ export function seedClaims(cvText: string, guesses: { name: string; level: Claim
   const learning = learningText(cvText);
   const familiar = familiarText(cvText);
   const skills: ClaimSkill[] = normalizeSkillGuesses(guesses).map((g) => {
-    const onLearningLine = learning ? matchAtsKeywords(learning, [g.name]).matched > 0 : false;
-    const onFamiliarLine = familiar ? matchAtsKeywords(familiar, [g.name]).matched > 0 : false;
+    const onLearningLine = learning ? matchNamedKeywords(learning, [g.name]).matched > 0 : false;
+    const onFamiliarLine = familiar ? matchNamedKeywords(familiar, [g.name]).matched > 0 : false;
     // Studying language overrides a guess. A learning guess with no such line
     // is not learning. "Familiar with" is its own group, unless the caller
     // already evidenced production use.
@@ -680,15 +680,15 @@ export function distinctiveTokens(name: string): string[] {
  */
 export function isLearningTech(item: string, registry: ClaimsRegistry | null | undefined): boolean {
   const skills = registry?.skills ?? [];
-  const named = (name: string) => matchAtsKeywords(item, [name]).matched > 0;
+  const named = (name: string) => matchNamedKeywords(item, [name]).matched > 0;
   return skills.some((s) => s.level === "learning" && named(s.name)) && !skills.some((s) => s.level !== "learning" && named(s.name));
 }
 
 export function skillMentioned(text: string, name: string): boolean {
   if (!text) return false;
-  if (matchAtsKeywords(text, [name]).matched > 0) return true;
+  if (matchNamedKeywords(text, [name]).matched > 0) return true;
   const tokens = distinctiveTokens(name);
-  return tokens.length > 0 && matchAtsKeywords(text, tokens).matched > 0;
+  return tokens.length > 0 && matchNamedKeywords(text, tokens).matched > 0;
 }
 
 // Whether a text names a requirement from the posting — the WHOLE term
@@ -759,8 +759,8 @@ function namesPart(text: string, t: string): boolean {
     if (text.replace(/\*\*/g, "").trim() === cap) return true;
     return new RegExp(`(?<![.!?]\\s|^|\\n|[-\\w])${cap}(?![-\\w'])`).test(text);
   }
-  if (matchAtsKeywords(text, [t]).matched > 0) return true;
-  for (const [re, list] of IMPLIED) if (re.test(t)) return matchAtsKeywords(text, list).matched > 0;
+  if (matchNamedKeywords(text, [t]).matched > 0) return true;
+  for (const [re, list] of IMPLIED) if (re.test(t)) return matchNamedKeywords(text, list).matched > 0;
   return false;
 }
 export function namesRequirement(text: string, term: string): boolean {
@@ -902,9 +902,9 @@ export function registryMentions(registry: ClaimsRegistry | null | undefined): (
   const production = new Set((registry?.skills ?? []).filter((s) => s.level === "production").map((s) => s.name.toLowerCase()));
   return (text, name) => {
     if (!text) return false;
-    if (matchAtsKeywords(text, [name]).matched > 0) return true;
+    if (matchNamedKeywords(text, [name]).matched > 0) return true;
     const tokens = distinctiveTokens(name).filter((t) => !production.has(t.toLowerCase()) || t.toLowerCase() === name.toLowerCase());
-    return tokens.length > 0 && matchAtsKeywords(text, tokens).matched > 0;
+    return tokens.length > 0 && matchNamedKeywords(text, tokens).matched > 0;
   };
 }
 

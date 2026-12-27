@@ -225,3 +225,44 @@ test("automated testing: no other keyword moves", () => {
   assert.ok(!hit("Unit tests in pytest", "Automated testing and Kubernetes"));
   assert.ok(hit("Unit tests in pytest, deployed on Kubernetes", "Automated testing and Kubernetes"));
 });
+
+test("named examples prove general requirements on the actual work line, never the reverse", async () => {
+  const {buildEvidenceMap} = await import("../src/lib/evidenceMap.ts");
+  const {classifyByRules} = await import("../src/lib/gapCheck.ts");
+  const {supported} = await import("../src/lib/tailorSupport.ts");
+  for (const [term, examples] of Object.entries({
+    "Infrastructure as code": ["Terraform","CloudFormation","Pulumi"],
+    "Cloud infrastructure": ["AWS Lambda and SQS","Azure Functions","GCP Cloud Run"],
+    "Code testing": ["pytest","Jest","Playwright","unit tests"],
+    "API design": ["Built REST endpoints","Implemented GraphQL endpoints"],
+  })) {
+    for (const example of examples) {
+      const line = term === "API design" ? example : "Used "+example;
+      const cv = "Alex\nEXPERIENCE\nDeveloper | Oak Ltd\nJan 2023 - May 2024\n- "+line;
+      assert.ok(hit(cv,term),line);
+      assert.ok(!hit(term,example),example);
+      const map = buildEvidenceMap({required_skills:[term]},cv,null,null);
+      assert.equal(map.items[0].status,"experience",term);
+      assert.equal(map.items[0].evidence,line);
+      assert.deepEqual(classifyByRules(map,cv).items,[]);
+      if (term !== "API design") assert.deepEqual(supported(cv,null,[term]),[]);
+    }
+  }
+  assert.ok(!hit("Consumed REST endpoints", "API design"));
+  assert.ok(!hit("Built a dashboard\nConsumed REST endpoints", "API design"));
+  assert.ok(!hit("Learning Terraform", "Infrastructure as code"));
+  assert.ok(!hit("Cloud infrastructure", "AWS Lambda"));
+  assert.ok(!hit("Unit tests", "Jest"));
+});
+
+test("only explicit company context removes a field from the gap lists",async()=>{
+  const {withoutCompanyOnlyTerms} = await import("../src/lib/atsMatch.ts");
+  const field="quantum computing";
+  const analysis={required_skills:[field,"SQL"],nice_to_have_skills:[field],top_15_ats_keywords:[field,"Python"]};
+  const jd="About us\nWe are a quantum computing company.\nRequirements\nSQL and Python";
+  assert.deepEqual(withoutCompanyOnlyTerms(analysis,jd),{required_skills:["SQL"],nice_to_have_skills:[],top_15_ats_keywords:["Python"]});
+  for (const text of [jd+"\nExperience in quantum computing", "Knowledge of quantum computing", "About us\nYou must understand quantum computing", "UK role"]) {
+    assert.deepEqual(withoutCompanyOnlyTerms(analysis,text),analysis);
+  }
+  assert.equal(analysis.required_skills.length,2);
+});

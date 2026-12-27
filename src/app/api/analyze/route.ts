@@ -13,7 +13,7 @@ import { applyModelRenames, classifyByRules, gapRenameInput, type GapCheck } fro
 import { supported, jobTerms } from "@/lib/tailorSupport";
 import { normalizeClaims } from "@/lib/claims";
 import { GAP_RENAME_PROMPT, JD_ANALYZER_PROMPT } from "@/prompts/steps";
-import { matchAtsKeywords } from "@/lib/atsMatch";
+import { matchAtsKeywords, withoutCompanyOnlyTerms } from "@/lib/atsMatch";
 import {
   detectGates,
   mergeModelGates,
@@ -198,6 +198,7 @@ export async function POST(req: NextRequest) {
       fallbackKey = fb.apiKeyOverride;
     }
 
+    result = withoutCompanyOnlyTerms(result, jobDescription);
     const analysis = (result && typeof result === "object" ? result : {}) as {
       top_15_ats_keywords?: unknown;
       required_skills?: unknown;

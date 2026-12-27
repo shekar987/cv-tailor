@@ -19,7 +19,7 @@
 // Computer Science) and listed in IMPLIED.
 //
 // Imports only ./atsMatch.ts, ./claims.ts and ./bulletIds.ts (node:test).
-import { matchAtsKeywords } from "./atsMatch.ts";
+import { exampleLine, matchNamedKeywords } from "./atsMatch.ts";
 import { sectionsOf, distinctiveTokens, namesRequirement, learningText, type ClaimsRegistry, type ClaimLevel, type GraftRule } from "./claims.ts";
 import { parseMasterExperience } from "./bulletIds.ts";
 import { isLabelOnlyProjectName } from "./projectLinks.ts";
@@ -207,7 +207,7 @@ export function projectFacts(cv: string, pool: string | null | undefined): { pro
 }
 
 function findLine(term: string, lines: SourceLine[]): SourceLine | null {
-  for (const l of lines) if (namesRequirement(l.text, term)) return l;
+  for (const l of lines) if (namesRequirement(l.text, term) || exampleLine(l.text, term)) return l;
   return null;
 }
 
@@ -225,13 +225,13 @@ function registryLevel(term: string, registry: ClaimsRegistry | null | undefined
   if (exact) return { level: exact.level, exact: true };
   let best: { level: ClaimLevel; len: number } | null = null;
   for (const s of skills) {
-    if (matchAtsKeywords(term, [s.name]).matched > 0 && (!best || s.name.length > best.len)) best = { level: s.level, len: s.name.length };
+    if (matchNamedKeywords(term, [s.name]).matched > 0 && (!best || s.name.length > best.len)) best = { level: s.level, len: s.name.length };
   }
   if (best) return { level: best.level, exact: false };
   // Only a distinctive name reads through a longer one: "APIs" is not the
   // project-level "OpenAI API".
   if (key(term).split(" ").some((w) => GENERIC_WORDS.has(w))) return null;
-  const containing = skills.filter((s) => matchAtsKeywords(s.name, [term]).matched > 0);
+  const containing = skills.filter((s) => matchNamedKeywords(s.name, [term]).matched > 0);
   return containing.length === 1 ? { level: containing[0].level, exact: false } : null;
 }
 
@@ -276,14 +276,14 @@ export function buildEvidenceMap(
   // knowledge") would only repeat it.
   const title = typeof a.role_title === "string" ? a.role_title.trim() : "";
   const isTitle = (term: string) =>
-    !!title && (term.toLowerCase() === title.toLowerCase() || (term.trim().split(/\s+/).length >= 2 && matchAtsKeywords(title, [term]).matched > 0));
+    !!title && (term.toLowerCase() === title.toLowerCase() || (term.trim().split(/\s+/).length >= 2 && matchNamedKeywords(title, [term]).matched > 0));
   const add = (list: string[], importance: Importance) => {
     for (const whole of list) {
       if (isTitle(whole)) continue;
       for (const term of requirementParts(whole)) {
         const k = term.toLowerCase().replace(/[^a-z0-9+#]+/g, " ").trim();
         if (!k || seen.has(k) || isTitle(term)) continue;
-        if (terms.some((x) => matchAtsKeywords(x.term, [term]).matched > 0)) continue;
+        if (terms.some((x) => matchNamedKeywords(x.term, [term]).matched > 0)) continue;
         seen.add(k);
         terms.push({ term, importance });
       }
