@@ -9,10 +9,11 @@ import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
 import StatusText from "@/components/ui/StatusText";
 import Badge from "@/components/ui/Badge";
+import FormCheck from "./FormCheck";
 import { type TailorView, formatDay, READ_LABEL, EVIDENCE_LABEL, TailorProvider, PROVIDER_LABELS, hasOwnNotice } from "./useTailor";
 
 export default function JobChecks({ view }: { view: TailorView }) {
-  const { gateError, preCheck, jdInfo, research, runFullTailor, loading, gaps, savingGap, answerGap, gateInfo, researchBinding, gateExtras, seniorityBlocks, gateRead, gateVerdicts, companyHits, companyBlocks, smartMode, coreGaps, gapBlocks, variants, variantPick, variantOverride, setVariantOverride, poolRunLine, isUnlimited, provider, setProvider, ranProvider, error, errorType } = view;
+  const { gateError, preCheck, jdInfo, research, runFullTailor, loading, gaps, savingGap, answerGap, gateInfo, researchBinding, gateExtras, seniorityBlocks, gateRead, gateVerdicts, formCheck, formStop, companyHits, companyBlocks, smartMode, coreGaps, gapBlocks, variants, variantPick, variantOverride, setVariantOverride, poolRunLine, isUnlimited, provider, setProvider, ranProvider, error, errorType } = view;
   return (<>
             {/* The pre-check call itself failed — don't block on it, just let
                 them proceed straight to the full run (which re-runs Step 1 fresh). */}
@@ -133,7 +134,7 @@ export default function JobChecks({ view }: { view: TailorView }) {
                       {READ_LABEL[gateRead]}
                     </Badge>
                     <p className="gateNote">
-                      {gateExtras.knockouts.read.reason}
+                      {formStop && gateExtras.knockouts.read.read !== "skip" ? formStop.reason : gateExtras.knockouts.read.reason}
                       {!gateExtras.knockouts.profileSet && (
                         <>
                           {" "}Answer the Eligibility questions on{" "}
@@ -163,6 +164,7 @@ export default function JobChecks({ view }: { view: TailorView }) {
                     )}
                   </>
                 )}
+                <FormCheck items={formCheck} />
                 <div className="gateLabel" style={gateExtras?.knockouts ? { marginTop: 'var(--space-5)' } : undefined}>
                   Rough keyword match, before tailoring
                 </div>

@@ -2,6 +2,7 @@
 import { useState, useEffect, useMemo, useRef } from "react";
 import { readMasterCV, readProfile, getUserSettings, importFromLocalStorageIfNeeded, saveClaims, type Profile } from "@/lib/cvStore";
 import { checkOutcome } from "./Checking";
+import { checkForm, formGates } from "@/lib/formCheck";
 import { jdQuality, summarizeGates, type Eligibility, type GateVerdict, type GateRead, type GatesSummary } from "@/lib/knockouts";
 import { initialWorkspace, isJobLink, jobForPrefill, rememberPendingJob, setupRoute } from "@/lib/startRouting";
 import { normalizeProfile } from "@/lib/profile";
@@ -450,7 +451,8 @@ function buildFileBaseName(profile: Profile | null, analysis: Result["analysis"]
 // What "Import job from link" (/api/jd/fetch) read for the posting now in
 // the JD box. Applied falls back to its company and title when the analysis
 // named none — only while the box still holds the imported text.
-type ImportedJob = { company: string; title: string; location: string; description: string; applyUrl: string; source: string };
+// `questions` is the application form as the board gave it, read by lib/formCheck.
+type ImportedJob = { company: string; title: string; location: string; description: string; applyUrl: string; source: string; questions?: unknown };
 const IMPORT_FAILED = "We couldn't read that link — paste the description instead.";
 
 // Only consume a link once the workspace is restored and setup has finished.
@@ -1202,7 +1204,14 @@ export function useTailor() {
 
   // The eligibility read and its verdicts, hard fails first, "check these
   // yourself" last. Declared above executeTailor for the same reason.
-  const gateRead: GateRead = gateExtras?.knockouts?.read.read ?? "apply";
+  // A question on the application form that no true answer passes (lib/formCheck)
+  // reads as a skip too. Only while the box still holds the imported job.
+  const formCheck = useMemo(
+    () => (importedJob?.questions && importedJob.description.trim() === jobDescription.trim() ? checkForm(importedJob.questions, eligibility, importedJob.location) : null),
+    [importedJob, jobDescription, eligibility]
+  );
+  const formStop = formGates(formCheck).find((i) => i.state === "stop") ?? null;
+  const gateRead: GateRead = formStop ? "skip" : gateExtras?.knockouts?.read.read ?? "apply";
   // The seniority read blocks like a skip read: the posting is written for a
   // level the user's years don't cover, so tailoring is a credit spent on a
   // long shot at best.
@@ -1405,7 +1414,7 @@ export function useTailor() {
       // the Applied row can record it after the gate state is cleared below.
       const gatesSummary =
         source === "jd" && gateExtras?.knockouts
-          ? summarizeGates(gateExtras.knockouts.verdicts, gateExtras.knockouts.read.read)
+          ? summarizeGates(gateExtras.knockouts.verdicts, gateRead)
           : undefined;
       const fresh: Result = {
         ...(data as Result),
@@ -1969,6 +1978,7 @@ export function useTailor() {
         description: data.description.slice(0, MAX_JD_CHARS),
         applyUrl: typeof data.applyUrl === "string" ? data.applyUrl : "",
         source: typeof data.source === "string" && data.source in SOURCE_LABELS ? SOURCE_LABELS[data.source as JobSource] : "the link",
+        questions: data.questions,
       };
       if (
         jobDescription.trim() && jobDescription.trim() !== url &&
@@ -2481,6 +2491,8 @@ export function useTailor() {
     gateExtras,
     seniorityBlocks,
     gateRead,
+    formCheck,
+    formStop,
     gateVerdicts,
     companyHits,
     companyBlocks,

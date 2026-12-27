@@ -5,6 +5,7 @@ import { MAX_JD_CHARS } from "../limits.ts";
 import { boardDisplayName, postingPageUrl, type JobRef, type JobSource } from "./parse.ts";
 import { capText, decodeEntities, htmlToPlainText, tidyPlainText, unescapeHtml } from "./text.ts";
 import { jobPostingFromJsonLd } from "./readable.ts";
+import { formQuestions, type FormQuestion } from "../formCheck.ts";
 
 export type ImportedJob = {
   company: string;
@@ -14,6 +15,8 @@ export type ImportedJob = {
   description: string;
   applyUrl: string;
   source: JobSource;
+  /** What the application form asks, when it was asked for and the board says (lib/formCheck). */
+  questions?: FormQuestion[];
 };
 
 type Raw = Record<string, unknown>;
@@ -108,13 +111,16 @@ export function fromAshby(ref: JobRef, data: unknown): ImportedJob | null {
 export function fromGreenhouse(ref: JobRef, data: unknown): ImportedJob | null {
   const job = obj(data);
   if (!job) return null;
-  return finish(ref, {
+  const posting = finish(ref, {
     title: decodeEntities(str(job.title)),
     company: decodeEntities(str(job.company_name)) || boardDisplayName(ref.board),
     location: decodeEntities(str(obj(job.location)?.name)),
     body: htmlToPlainText(unescapeHtml(str(job.content, MAX_HTML))),
     applyUrl: cleanLink(job.absolute_url),
   });
+  // `questions` only: the compliance and demographic lists beside it are never read.
+  const questions = formQuestions(job.questions);
+  return posting && questions.length ? { ...posting, questions } : posting;
 }
 
 /**
