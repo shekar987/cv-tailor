@@ -6,6 +6,8 @@ import { classifySeniority, seniorityFit } from "../seniority.ts";
 import { companyNamesMatch } from "../companyMatch.ts";
 import { normaliseJobUrl } from "./ats.ts";
 import type { Posting } from "./feed.ts";
+import { checkCompanyRules, type CompanyRule } from "../companyRules.ts";
+import { buildTriageProfile, stretchReason, triageJd, triageLine } from "../triage/jdTriage.ts";
 
 const uk = /\b(UK|GB|United Kingdom|Great Britain|England|Scotland|Wales|Northern Ireland|London|Manchester|Bristol|Belfast|Cambridge|Oxford|Leeds|Glasgow|Edinburgh|Cardiff|Newcastle upon Tyne|Birmingham|Nottingham|Brighton|Sheffield|Liverpool|Reading|Bath|Southampton|Bournemouth|Aberdeen|Dundee|Coventry|Leicester|Exeter|York|Milton Keynes|Basingstoke|Guildford|Swindon|Cheltenham|Swansea|Portsmouth)\b/i;
 const overseas = /\b(New York|Ontario|Canada|Massachusetts|USA|United States|Alabama|Australia|Pennsylvania|New Zealand|Connecticut|India|South Africa|East London, ZA)\b|,\s*(ON|MA|AL|PA|NY|CT|CA|US|AU|IN|VA|TX|GA|OH|MD|WA|KY|MO)\b/i;
@@ -36,16 +38,31 @@ function skip(reason: string, stage: keyof typeof progress = "excluded") {
   return { verdict: "Skip" as const, score: 0, progress: progress[stage], reason: reason.replace(/\s+/g, " ").trim() };
 }
 
-export function feedVerdict(cvText: string, targets: readonly string[], settings: unknown, existingApps: Past[], now: number) {
+// The same checks as Tailor, in the same order: a job that says Apply here must not
+// turn into Stretch or Skip when the user opens it there.
+export function feedVerdict(cvText: string, targets: readonly string[], settings: unknown, existingApps: Past[], now: number,
+  rules: readonly CompanyRule[] = []) {
   const overlap = feedEvidence(cvText || "", targets);
   const eligibility = normalizeEligibility(settings);
   const salaryFloor = payFloor(eligibility.salaryExpectation);
+  const triageProfile = buildTriageProfile(settings, cvText);
+  const today = new Date(now).toLocaleDateString("en-CA", {timeZone: "Europe/London"});
+  const rows = existingApps.map(app => ({company_name: app.company, date_applied: app.date_applied, status: "applied"}));
+  const blocked = new Map<string, string | undefined>();
+  function companyRule(job: Posting) {
+    const key = JSON.stringify([job.company, job.title]);
+    if (!blocked.has(key)) blocked.set(key, checkCompanyRules({company: job.company, role: job.title, rules, rows, today})
+      .find(hit => hit.level === "skip")?.phrase);
+    return blocked.get(key);
+  }
   const roleReason = "We couldn’t match both the role and three skills in your CV.";
   const screen = (job: Posting) => {
     const date = job.posted_at ?? job.first_seen_at;
     if (date && Date.parse(date) < now - 180 * 86400000) return skip("This advert is over 6 months old.");
     if (!ukOnly([job]).length) return skip("The location is outside the UK.");
     if (!overlap.hasRole(job.title)) return skip(roleReason);
+    const rule = rules.length ? companyRule(job) : undefined;
+    if (rule) return skip(`${rule[0].toUpperCase()}${rule.slice(1)}.`);
     return existingApps.some(app => Date.parse(app.date_applied) >= now - 90 * 86400000 &&
       companyNamesMatch(app.company, job.company)) ? "recent" : "read";
   };
@@ -61,14 +78,23 @@ export function feedVerdict(cvText: string, targets: readonly string[], settings
     const jobText = job.title + "\n" + job.description;
     const gate = runFitGate({ jobText, ats: job.board, existingApps, salaryFloor });
     if (gate.verdict !== "strong") return skip(skipLabel(gate.reasons[0]).replace(/^Salary below floor$/, "The pay is below what you asked for."), gate.verdict === "stretch" ? "review" : "excluded");
-    const hard = compareGates(detectGates(jobText), eligibility).find(item => item.verdict === "hard");
+    const gates = compareGates(detectGates(jobText), eligibility);
+    const hard = gates.find(item => item.verdict === "hard");
     if (hard) return skip(skipLabel(hard.reason));
+    // Tailor calls these a stretch: a contract type the user did not ask for, a year short.
+    const soft = gates.find(item => item.verdict === "soft");
+    const triage = triageJd(jobText, triageProfile);
+    if (triage.verdict === "skip") return skip(triageLine(triage.hits[0]));
+    const stretch = soft?.reason ?? stretchReason(triage, eligibility.yearsExperience);
+    if (stretch) return skip(stretch, "review");
+    if (fit.fits === null && fit.level !== "unknown") return skip("Set your years of experience on My CV to check this level.", "review");
     return { verdict: "Apply" as const, score, reason: `The role and ${score} skills match your CV.` };
   };
   // An early soft skip might have hidden a later hard failure.
   const canSuggest = (job: Posting) => {
     const jobText = job.title + "\n" + job.description;
     return runFitGate({jobText, ats: job.board, existingApps, salaryFloor}).verdict !== "skip" &&
+      triageJd(jobText, triageProfile).verdict !== "skip" &&
       !compareGates(detectGates(jobText), eligibility).some(item => item.verdict === "hard");
   };
   return Object.assign(decide, {screen, canSuggest});

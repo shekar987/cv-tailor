@@ -691,6 +691,8 @@ const FIXED_TERM_RE = /\bfixed[- ]term\b|\bFTC\b/;
 const CONTRACT_RE = /\bcontract(?:or)?\b[^.;\n]{0,15}?\b(?:role|position|basis|opportunity|only|assignment|engagement)\b|\bday[- ]rate\b|\b(?:inside|outside)\s+IR35\b|\bfreelance\b|\bcontract\s+(?:to\s+)?(?:hire|perm)\b|\b\d{1,2}[- ]months?\s+contract\b/i;
 const PERMANENT_RE = /\bpermanent\b|\bperm\b/i;
 const INTERN_RE = /\binternship\b|\bintern\b|\bplacement\s+(?:year|student)\b/i;
+// "A job, internship or project counts" is about the applicant's past, not this role.
+const INTERN_PAST_RE = /\b(?:previous|prior|past|completed|through|via|from|such as|including)\b[^.;\n]{0,40}\bintern|\b(?:jobs?|work|roles?|employment|projects?)\s*(?:,|\/|\bor\b|\band\b)\s*(?:an?\s+)?intern|\binternships?\s*(?:,|\/|\bor\b)\s?[^.;\n]{0,60}\b(?:projects?|experience|work)\b|\bintern\s+interviews?\b/i;
 const PART_TIME_RE = /\bpart[- ]time\b/i;
 const IR35_RE = /\b(inside|outside)\s+IR35\b/i;
 
@@ -700,7 +702,7 @@ function detectEmployment(u: Unit): Gate | null {
   const isPerm = PERMANENT_RE.test(t);
   if (isContract && isPerm) return null; // "permanent or contract" - not a gate
   let type: EmploymentType | null = null;
-  if (INTERN_RE.test(t)) type = "internship";
+  if (INTERN_RE.test(t) && !INTERN_PAST_RE.test(t)) type = "internship";
   else if (FIXED_TERM_RE.test(t)) type = "fixed_term";
   else if (isContract) type = "contract";
   else if (PART_TIME_RE.test(t)) type = "part_time";

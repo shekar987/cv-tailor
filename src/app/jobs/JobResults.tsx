@@ -1,6 +1,7 @@
 "use client";
 import { companyNamesMatch } from "@/lib/companyMatch";
 import { useState } from "react";
+import { internship, winnable } from "@/lib/agent/jobGroups";
 import type { BoardPage, JobCard } from "@/lib/agent/jobsBoard";
 
 export function TodayMatches({page}:{page:BoardPage}) {
@@ -17,7 +18,6 @@ export function TodayMatches({page}:{page:BoardPage}) {
 }
 
 const supported=(r:JobCard)=>["greenhouse","ashby","lever"].includes(r.board);
-export const internship=(r:Pick<JobCard,"title">)=>/\b(?:interns?|internships?|industrial placement|placement year)\b/i.test(r.title);
 export function JobResults({page,all,remaining,paused=false,search=""}:{page:BoardPage;all:boolean;remaining:number;paused?:boolean;search?:string}) {
   const [rows,setRows]=useState(page.rows);
   const limit=Math.min(remaining,10);
@@ -25,7 +25,7 @@ export function JobResults({page,all,remaining,paused=false,search=""}:{page:Boa
     const picks:JobCard[]=[];
     if (!all) for (const row of rows) {
       if (picks.length>=Math.min(5,limit)) break;
-      if (!internship(row) && !row.older && row.stamp==="Apply" && supported(row) && !picks.some(p=>companyNamesMatch(p.company,row.company))) picks.push(row);
+      if (winnable(row) && supported(row) && !picks.some(p=>companyNamesMatch(p.company,row.company))) picks.push(row);
     }
     return picks.map(row=>row.url);
   });

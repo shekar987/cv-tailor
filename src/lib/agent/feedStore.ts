@@ -5,6 +5,7 @@ import { employers } from "./employers.ts";
 import { readBoard, type Board, type Posting } from "./feed.ts";
 import { feedEvidence, savedRoles } from "./feedEvidence.ts";
 import { feedVerdict, ukOnly } from "./feedMatch.ts";
+import { MAX_ACTIVE_RULES, normalizeRule } from "../companyRules.ts";
 import { normalizeEligibility } from "../knockouts.ts";
 import { classifySeniority, seniorityFit } from "../seniority.ts";
 import { extraBoards, sourcesEnabled } from "./extraBoards.ts";
@@ -84,15 +85,18 @@ async function collectFeed(db:RouteSupabase, userId:string, limit:number,
     let rows = (await page(0)).data as Omit<Posting,"description">[];
     if (!rows.length) return hidden;
     if (limit <= 0) return {apply, skipped, message: "You’ve used today’s free application allowance."};
-    const [settings, past, master, profile] = await Promise.all([
+    const [settings, past, master, profile, rules] = await Promise.all([
       db.from("user_settings").select("eligibility,variants,preferences").eq("user_id",userId).maybeSingle().throwOnError(),
       recentApplications(db,userId,91,now),
       db.from("master_cvs").select("text").eq("user_id",userId).maybeSingle().throwOnError(),
       db.from("cv_profiles").select("data").eq("user_id",userId).maybeSingle().throwOnError(),
+      db.from("company_rules").select("company_name,rule_type,value,anchor_date,source_text,dismissed_at").eq("user_id",userId)
+        .order("created_at",{ascending:false}).range(0,MAX_ACTIVE_RULES-1).throwOnError(),
     ]);
     if (!master.data?.text?.trim()) return {apply, skipped, message: "We need your CV to match jobs to your skills."};
     const targets = savedRoles(settings.data?.variants, profile.data?.data?.tagline, settings.data?.preferences?.targetRoles);
-    const decide = feedVerdict(master.data.text, targets, settings.data?.eligibility, past, now);
+    const decide = feedVerdict(master.data.text, targets, settings.data?.eligibility, past, now,
+      (rules.data ?? []).map(normalizeRule).filter(rule => rule !== null));
     const seen = new Set<string>();
     const screened: {job: Posting; check: ReturnType<typeof decide.screen>}[] = [];
     let guaranteedSkips = 0;
