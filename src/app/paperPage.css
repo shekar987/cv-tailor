@@ -33,7 +33,9 @@
 /* The shared wordmark is drawn for a dark page: on paper its outline is ink. */
 .paperPage .legalHead .wordmarkMark rect[stroke] { stroke: var(--jh-ink); }
 
-/* /start (JH-116): the three answers are the buttons, so they look like buttons. */
+/* /start (JH-116): the answers are the buttons, so they look like buttons. */
+.paperPage .start button.startChip { background: var(--jh-paper-2); border: 1.5px solid var(--jh-ink); }
+.paperPage .start button.startChip:hover:not(:disabled) { background: var(--jh-ink); color: var(--jh-paper); }
 .paperPage .start .startChip[data-selected="true"], .paperPage .start .startChip:has(:checked) { background: var(--jh-ink); border-color: var(--jh-ink); color: var(--jh-paper); }
 .paperPage button.startChoice { background: var(--jh-paper-2); border: 1.5px solid var(--jh-ink); padding: var(--space-4); }
 .paperPage button.startChoice:hover:not(:disabled) { background: var(--jh-ink); }

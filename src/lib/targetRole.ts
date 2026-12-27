@@ -4,48 +4,49 @@
 // one tap changes it. Saved as preferences.targetRoles, which the job feed already reads.
 //
 // A guess is made only when the CV is plain about it. Anything else is null, and the user
-// is asked: one more tap is better than a wrong answer saved in their name. That goes
-// twice for years, because the saved number can reach the top line of a CV.
+// is asked. Years are always asked: two review rounds broke every way of counting them
+// from a CV, and the saved number can reach the top line of the next one.
 import { parseMasterExperience } from "./bulletIds.ts";
 
 /** `search` finds the same kind of job in the list of all UK jobs. */
 export type RoleChoice = { id: string; label: string; titles: readonly string[]; search: string };
 type Rule = RoleChoice & { held: RegExp; says: RegExp; skills: RegExp };
 
-// `titles` are what the feed compares with an advert's title. `held` is a job title of this
-// kind. `says` is the kind of work in the user's own words. `skills` is used only for a
+// `titles` are what the feed compares with an advert's title. `held` is a whole job title of this
+// kind, without its grade. `says` is the kind of work in the user's own words. `skills` is used only for a
 // student or graduate whose CV never names a role.
 const RULES: readonly Rule[] = [
   { id: "software", label: "Software engineer", titles: ["Software Engineer"], search: "software",
-    held: /\b(?:software|web|full[- ]?stack|back[- ]?end|front[- ]?end|mobile|ios|android|java|python|\.net|php|react|node(?:\.js)?)\s+(?:application\s+)?(?:engineer|developer|programmer)\b/i,
+    held: /^(?:software|web|full[- ]?stack|back[- ]?end|front[- ]?end)(?: application)? (?:engineer|developer|programmer)$|^(?:mobile|ios|android|java|python|\.net|php|react|node(?:\.js)?) (?:developer|programmer|software engineer)$/i,
     says: /\b(?:software|web|full[- ]?stack|back[- ]?end|front[- ]?end|mobile|ios|android)\s+(?:engineer(?:ing)?|develop(?:er|ment)|programmer)\b/gi,
     skills: /\b(?:react|angular|vue|node(?:\.js)?|javascript|typescript|java|c#|\.net|django|flask|fastapi|spring|rest apis?|kotlin|swift|php)\b/gi },
   { id: "ai", label: "AI or machine learning engineer", titles: ["Machine Learning Engineer", "AI Engineer"], search: "machine learning",
-    held: /\b(?:machine learning|ml|ai|artificial intelligence|deep learning|nlp)\s+(?:engineer|developer|researcher)\b/i,
+    held: /^(?:machine learning|ml|ai|artificial intelligence|deep learning|nlp) (?:engineer|developer|researcher)$/i,
     says: /\b(?:machine learning|ml|ai|artificial intelligence|deep learning|nlp)\s+(?:engineer(?:ing)?|develop(?:er|ment)|research(?:er)?)\b/gi,
     skills: /\b(?:pytorch|tensorflow|keras|llms?|langchain|hugging ?face|transformers|rag|computer vision|nlp|deep learning)\b/gi },
   { id: "data-analyst", label: "Data analyst", titles: ["Data Analyst", "Business Intelligence Analyst"], search: "data analyst",
-    held: /\b(?:data|business intelligence|bi|reporting|insights?)\s+analyst\b/i,
+    held: /^(?:data|business intelligence|bi|reporting|insights?) analyst$/i,
     says: /\b(?:data|business intelligence|bi|reporting|insights?)\s+analy(?:st|tics)\b/gi,
     skills: /\b(?:power ?bi|tableau|looker|excel|dashboards?|statistics|data visuali[sz]ation)\b/gi },
   { id: "data-scientist", label: "Data scientist", titles: ["Data Scientist"], search: "data scientist",
-    held: /\bdata\s+scientist\b/i,
+    held: /^data scientist$/i,
     says: /\bdata\s+scien(?:tist|ce)\b/gi,
     skills: /\b(?:pandas|numpy|scikit-learn|jupyter|statistical model(?:l)?ing|regression|a\/b test(?:ing|s)?)\b/gi },
   { id: "data-engineer", label: "Data engineer", titles: ["Data Engineer"], search: "data engineer",
-    held: /\bdata\s+engineer\b/i,
+    held: /^data engineer$/i,
     says: /\bdata\s+engineer(?:ing)?\b/gi,
     skills: /\b(?:airflow|dbt|spark|kafka|snowflake|databricks|bigquery|redshift|etl)\b/gi },
   { id: "cloud", label: "Cloud or DevOps engineer", titles: ["DevOps Engineer", "Cloud Engineer", "Platform Engineer"], search: "platform",
-    held: /\b(?:dev ?ops|cloud|platform|site reliability)\s+engineer\b/i,
+    held: /^(?:dev ?ops|cloud|platform|site reliability) engineer$/i,
     says: /\b(?:dev ?ops|cloud|platform|site reliability)\s+engineer(?:ing)?\b/gi,
     skills: /\b(?:kubernetes|terraform|ansible|jenkins|helm|prometheus|grafana)\b/gi },
   { id: "product", label: "Product manager", titles: ["Product Manager", "Associate Product Manager"], search: "product manager",
-    held: /\bproduct\s+(?:manager|owner)\b/i,
+    held: /^(?:associate )?product (?:manager|owner)$/i,
     says: /\bproduct\s+(?:manager|management|owner)\b/gi,
     skills: /\b(?:product roadmaps?|user stories|product backlogs?)\b/gi },
-  { id: "marketing", label: "Marketing", titles: ["Marketing Executive"], search: "marketing",
-    held: /\bmarketing\s+(?:executive|assistant|manager|associate|coordinator|specialist|officer|graduate)\b/i,
+  { id: "marketing", label: "Marketing", titles: ["Marketing Executive", "Marketing Assistant", "Marketing Associate", "Marketing Coordinator", "Marketing Specialist", "Marketing Manager",
+      "Digital Marketing Executive", "Digital Marketing Manager", "Content Marketing Executive", "Content Marketing Manager", "Social Media Executive", "Social Media Manager"], search: "marketing",
+    held: /^(?:digital |content |social media |email |growth )?marketing (?:executive|assistant|manager|associate|coordinator|specialist|officer)$/i,
     says: /\bmarketing\s+(?:executive|assistant|manager|associate|coordinator|specialist|officer|graduate|roles?|jobs?|career)\b/gi,
     skills: /\b(?:seo|hubspot|copywriting|mailchimp|google ads|email marketing|social media marketing)\b/gi },
 ];
@@ -58,6 +59,11 @@ const count = (text: string, re: RegExp) => new Set((text.match(re) ?? []).map((
 
 /** A role typed by hand, kept beside the listed ones. "" when nothing is left of it. */
 export const ownRole = (typed: string): string => (clean(typed).length > 1 ? OWN + clean(typed) : "");
+/** The choices, with a job typed but not yet added. */
+export const withTyped = (ids: readonly string[], typed: string): string[] => {
+  const id = ownRole(typed);
+  return id && ids.length < MAX_ROLES && !ids.includes(id) ? [...ids, id] : [...ids];
+};
 export const roleLabel = (id: string): string =>
   id.startsWith(OWN) ? id.slice(OWN.length) : ROLE_CHOICES.find((role) => role.id === id)?.label ?? "";
 
@@ -80,104 +86,37 @@ export function savedChoices(preferences: unknown): string[] {
   return [...new Set(ids)].slice(0, MAX_ROLES);
 }
 
-// Headings end a section however they are typed. The CV reader below knows them in capitals.
-const WORK = /^(?:(?:work|professional|relevant|technical|commercial|industry|employment)\s+)*(?:experience|employment|history)$|^(?:work|employment|career)\s+history$/i;
-const OTHER = /^(?:(?:education|qualifications?|academic|certifications?|certificates?|training|courses?|(?:technical |key |core |personal |selected |side |academic )?(?:skills|projects?|competencies)|portfolio|languages|awards|achievements|publications|references|hobbies|interests|volunteering|volunteer|summary|profile|activities|leadership|additional)(?:\s+(?:and|&)\s+\w+|\s+(?:experience|work|information|background|history))?)$/i;
-function sections(cvText: string): { text: string; work: string[] } {
-  const work: string[] = [];
-  let inWork = false;
-  const lines = cvText.split(/\r?\n/).map((raw) => {
-    const name = raw.trim().replace(/^[#*\s]+|[*:\s]+$/g, "");
-    if (WORK.test(name)) { inWork = true; return "EXPERIENCE"; }
-    if (OTHER.test(name)) { inWork = false; return name.toUpperCase(); }
-    if (inWork && raw.trim()) work.push(raw.trim());
-    return raw;
-  });
-  return { text: lines.join("\n"), work };
-}
-
-// "Marketing" in an agency's name, or a recruiter who fills software jobs, is not the job.
-const NOT_THE_JOB = /\b(?:recruit\w*|talent|sales|account\s+(?:manager|executive)|teacher|lecturer|tutor|trainer)\b/i;
-const EMPLOYER = /\b(?:agency|ltd|limited|llp|plc|inc|group|company|university|college|school|consult(?:ancy|ing)|solutions|services|technologies|labs?)\b/i;
-const jobTitles = (header: string) => header.split(/\s*[|,·•@]\s*|\s+[–—-]\s+|\s+at\s+/i).filter((part) => part && !EMPLOYER.test(part));
-const isHeld = (header: string, rule: Rule) => !NOT_THE_JOB.test(header) && jobTitles(header).some((part) => rule.held.test(part));
-
-const STUDENT = /\b(?:student|graduate|graduating|undergraduate|recent(?:ly)? graduat\w+)\b/i;
-const WANTS = /\b(?:looking for|seeking|aspiring|aiming (?:for|to)|hoping to|(?:want|would like) to (?:work|become|be|start))\b/i;
+// Grades and dates around a title, never part of it.
+const GRADE = /^(?:(?:senior|junior|graduate|lead|principal|staff|mid[- ]level|entry[- ]level|trainee|jr\.?|sr\.?)\s+)+/i;
+const AFTER = /\s*(?:\(.*|\b(?:I{1,3}|IV)$)/;
+const titleOf = (header: string) => header.split(/\s*[|,·•@]\s*|\s+[–—-]\s+|\s+at\s+/i)[0].trim().replace(AFTER, "").replace(GRADE, "").trim();
+const STUDENT = /\b(?:student|graduate|graduating|undergraduate)\b/i;
+const STUDENT_JOB = /\b(?:sales assistant|shop|retail|store assistant|customer (?:service|assistant)|cashier|barista|bar(?:tender| staff)|wait(?:er|ress)|waiting staff|kitchen|crew|team member|warehouse|delivery|driver|tutor|steward|intern(?:ship)?|placement|volunteer)\b/i;
+const WANTS = /\b(?:looking for|seeking|aspiring|aiming (?:for|to)|hoping to|(?:want|would like) to (?:work|become|be|start))\b(.*)$/i;
 
 /**
  * The role this CV points to, or null when it does not say. What they say they want comes
- * first, then their latest job. Skills are read only for a student or a graduate: for anyone
- * else, a tool on the page says little about the job they do.
+ * first, then the title of their latest job. Skills are read only for a student or graduate
+ * whose other work is plainly a student job: for anyone else, a tool on the page says
+ * little about what they do.
  */
 export function guessRole(cvText: string): string | null {
-  const { text } = sections(cvText || "");
-  const top = text.split("\n").filter((line) => line.trim()).slice(1, 12);
+  const text = cvText || "";
+  const top = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).slice(1, 12);
   const single = (matches: Rule[]) => (matches.length === 1 ? matches[0].id : null);
 
-  const wanted = top.join("\n").split(/\n|(?<=[.!?])\s+/).filter((line) => WANTS.test(line)).join("\n");
+  // Only what follows "looking for", and not the employer it is said about.
+  const wanted = top.join("\n").split(/\n|(?<=[.!?])\s+/)
+    .map((line) => WANTS.exec(line)?.[1].split(/\s(?:at|with|within|for)\s/i)[0] ?? "").join("\n");
   const named = RULES.filter((rule) => count(wanted, rule.says));
   if (named.length) return single(named);
 
-  const latest = parseMasterExperience(text)[0]?.header;
-  const held = latest ? RULES.filter((rule) => isHeld(latest, rule)) : [];
+  const jobs = parseMasterExperience(text).map((role) => role.header);
+  const held = jobs.length ? RULES.filter((rule) => rule.held.test(titleOf(jobs[0]))) : [];
   if (held.length) return single(held);
-  if (!STUDENT.test(top.join("\n"))) return null;
+  if (!STUDENT.test(top.join("\n")) || !jobs.every((job) => STUDENT_JOB.test(job))) return null;
 
   const ranked = RULES.map((rule) => ({ id: rule.id, score: 3 * Math.min(1, count(top.join("\n"), rule.says)) + Math.min(6, count(text, rule.skills)) }))
     .sort((a, b) => b.score - a.score);
   return ranked[0].score >= 3 && ranked[0].score > ranked[1].score ? ranked[0].id : null;
-}
-
-const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
-const POINT = String.raw`(?:(\d{1,2})\/|([A-Za-z]{3,9})\.?\s+)?((?:19|20)\d{2})`;
-const RANGE = new RegExp(String.raw`${POINT}\s*(?:[–—-]|to)\s*(?:${POINT}|(present))`, "i");
-const monthOf = (number: string | undefined, name: string | undefined): number | null => {
-  const at = number ? Number(number) - 1 : name ? MONTHS.indexOf(name.slice(0, 3).toLowerCase()) : -1;
-  return at >= 0 && at < 12 ? at : null;
-};
-// Employers do not count these as years of experience, so neither do we.
-const STUDY = /\b(?:intern(?:ship)?|placement|apprentice(?:ship)?|trainee|volunteer(?:ing)?|student|year in industry)\b/i;
-// A job that could be of the chosen kind under another name: "Python Lead", "Engineering Manager".
-const NEARBY = /\b(?:engineer(?:ing)?|develop(?:er|ment)|programmer|architect|devops|analyst|analytics|scientist|data|software|technical|product|marketing|digital|brand|content|it|cto)\b/i;
-
-/**
- * Full years of work of the chosen kind, never rounded up, or null to ask. It is a number only
- * when every dated line of the work section was read. 0 is only for a student or graduate whose
- * other jobs are plainly something else.
- */
-export function yearsInRole(cvText: string, ids: readonly string[], now = new Date()): number | null {
-  const { text, work } = sections(cvText || "");
-  const roles = parseMasterExperience(text);
-  const rules = RULES.filter((rule) => ids.includes(rule.id));
-  // A job typed by hand has no list of titles to look for, so its years are theirs to say.
-  if (!ids.length || rules.length !== ids.length) return null;
-  const student = STUDENT.test(text.split("\n").filter((line) => line.trim()).slice(0, 12).join("\n"));
-  if (!work.length) return student ? 0 : null;
-  const headers = roles.map((role) => role.header).join("\n");
-  const unread = work.some((line) => !/^[-•*]/.test(line) && /\b(?:19|20)\d{2}\b/.test(line) && !headers.includes(line));
-  if (!roles.length || unread) return null;
-
-  const today = now.getFullYear() * 12 + now.getMonth();
-  const perRole = rules.map((rule) => {
-    const months = new Set<number>();
-    let open = false;
-    for (const { header } of roles) {
-      if (STUDY.test(header)) continue;
-      if (!isHeld(header, rule)) {
-        open ||= NEARBY.test(header) && !NOT_THE_JOB.test(header);
-        continue;
-      }
-      const range = RANGE.exec(header);
-      const start = range && monthOf(range[1], range[2]), end = range && monthOf(range[4], range[5]);
-      // "2019 - 2021" can be thirteen months or three years: that is for them to say.
-      if (!range || start === null || (!range[7] && end === null)) { open = true; continue; }
-      const to = Math.min(range[7] ? today : Number(range[6]) * 12 + end!, today);
-      // Two jobs in the same months are counted once.
-      for (let at = Number(range[3]) * 12 + start; at < to && months.size < 720; at++) months.add(at);
-    }
-    if (open || (!months.size && !student)) return null;
-    return Math.floor(months.size / 12);
-  });
-  return perRole.includes(null) ? null : Math.min(...(perRole as number[]));
 }

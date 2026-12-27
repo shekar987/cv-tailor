@@ -5238,6 +5238,7 @@ button.inlineLink { margin-block: -8px; }
 .startFound .startGroup { margin-bottom: var(--space-4); }
 .startContactLine p { margin: 0; font-size: var(--text-md, 1rem); color: var(--text); }
 .startContactLine p span { display: block; font-size: var(--text-sm); color: var(--muted); margin-top: var(--space-1); }
+button.startChip { font: inherit; font-weight: 600; }
 button.startChoice { width: 100%; font: inherit; text-align: left; }
 button.startChoice:disabled { cursor: default; opacity: .6; }
 button.startChoice[data-selected="true"]:disabled { opacity: 1; }

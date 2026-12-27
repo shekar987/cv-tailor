@@ -148,7 +148,7 @@ test("step 2 quotes evidence, keeps one question in front and does not gate on u
   assert.match(html, /<details class="startLater"><summary>2 things on your CV were hard to read\. Check them if you like\.</);
   assert.match(html, /Your CV says:.*Park Map/);
   for (const label of ["Keep", "Fix", "Drop", "Looks right", "Add it later on My CV"]) assert.ok(html.includes(">" + label + "<"));
-  assert.equal((html.match(/class="cta"/g) ?? []).length, 0);
+  assert.equal((html.match(/class="cta"/g) ?? []).length, 1);
   assert.equal((html.match(/data-rtw=/g) ?? []).length, 3);
   assert.doesNotMatch(html, /disabled/);
 });

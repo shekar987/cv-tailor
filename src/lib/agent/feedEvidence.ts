@@ -31,9 +31,6 @@ function field(raw: string) {
   const group = roleFamily(title);
   // "Software Engineer Recruiter" and "Software Engineering Manager" are other jobs.
   const otherJob = /\b(?:recruit\w*|talent|sales|marketing|account|manager|teacher|lecturer|trainer)\b/.test(title);
-  // A marketer is a marketer, whichever channel or grade the title names.
-  if (/^(?:(?:digital|content|social media|email|growth|performance|brand|field|events?|b2b|crm)\s+)*marketing (?:executive|assistant|associate|coordinator|specialist|officer|graduate)$/.test(title))
-    return "marketing";
   if (otherJob) return title;
   if (/^(?:back ?end|front ?end|full ?stack|software|web|mobile|ios|android|ai|ml|machine learning|artificial intelligence|applications?|api|product|founding|forward deployed|(?:generative|gen|applied) ai|llm|go|golang|ruby|rust|django|angular|vue|kotlin|swift|react|python|java|javascript|typescript|\.net|c#|c\+\+)(?: software| development)? (?:engineer(?:ing)?|developer|programmer)\b/.test(title)
     || /^(?:developer|programmer|software engineering|back ?end|front ?end|full ?stack)$/.test(title))

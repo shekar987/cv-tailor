@@ -13,7 +13,7 @@ import Card from "../../components/ui/Card.tsx";
 import Input from "../../components/ui/Input.tsx";
 import { RTW_CHOICES } from "../../lib/firstRun.ts";
 import { checkContact, type ContactField } from "../../lib/contactCheck.ts";
-import { roleLabel } from "../../lib/targetRole.ts";
+import { roleLabel, withTyped } from "../../lib/targetRole.ts";
 import { MAX_CV_CHARS } from "../../lib/limits.ts";
 import {
   YEAR_CHIPS,
@@ -60,6 +60,8 @@ const LINK_FIELDS: { field: "linkedin" | "github" | "website"; label: string }[]
   { field: "website", label: "Website" },
 ];
 
+export type StartAnswers = { status: Exclude<StartRightToWork, "unknown">; years: YearChipId; roles: string[] };
+
 export type StartViewProps = {
   step: 1 | 2 | 3;
   reading?: boolean;
@@ -81,13 +83,12 @@ export type StartViewProps = {
   onField?: (field: keyof StartFields, value: string) => void;
   onYearChip?: (id: YearChipId) => void;
   items?: UncertainItem[];
-  /** The exact number the CV's dates give, while it is the one in use. */
-  yearsFromCv?: number | null;
   /** The job they want: a guess from the CV until they change it. */
   roles?: readonly string[];
   onRoles?: (roles: string[]) => void;
-  /** The one tap: saves everything on this screen and opens the jobs. */
-  onContinue?: (decisions: Decisions, status: Exclude<StartRightToWork, "unknown">) => void;
+  onRightToWork?: (status: Exclude<StartRightToWork, "unknown">) => void;
+  /** Saves everything on this screen and opens the jobs. */
+  onContinue?: (decisions: Decisions, answers: StartAnswers) => void;
 };
 
 function fieldMessage(problems: { field: ContactField; message: string }[], field: ContactField): string | null {
@@ -112,9 +113,9 @@ export default function StartView({
   onSaveText,
   onField,
   onYearChip,
+  onRightToWork,
   items = [],
   roles = [],
-  yearsFromCv = null,
   onRoles,
   onContinue,
 }: StartViewProps) {
@@ -122,16 +123,18 @@ export default function StartView({
   const [open, setOpen] = useState(false);
   // Choosing a job keeps the choices up, without bringing the contact form with them.
   const [picking, setPicking] = useState(false);
-  const [tapped, setTapped] = useState<StartRightToWork>("unknown");
+  const [typed, setTyped] = useState("");
   const problems = checkContact(fields);
   const remaining = items.filter((item) => decisions[item.id] === undefined).length;
-  const block = startReadyBlock(problems, roles, yearChip);
-  // Anything we could not read is opened for them. The rest is one quiet line.
-  const editing = open || picking || !!block;
-  // The number they are about to save is said in full, with where it came from.
-  const level = yearChip === "0" ? "graduate level" : yearsFromCv !== null
-    ? `${yearsFromCv} ${yearsFromCv === 1 ? "year" : "years"} in this work, from the dates on your CV`
-    : yearChip ? `${yearChip} years in this work` : "";
+  const wanted = withTyped(roles, typed);
+  const block = startReadyBlock(problems, wanted, yearChip, rightToWork);
+  const contactOpen = open || problems.length > 0;
+  const rolesOpen = open || picking || !roles.length;
+  /** Whichever question is answered last opens the jobs. No button to find. */
+  function answered(years: YearChipId | null, status: StartRightToWork) {
+    if (years !== null && status !== "unknown" && !startReadyBlock(problems, wanted, years, status))
+      onContinue?.(decisions, { years, status, roles: wanted });
+  }
   const over = cvDraft.length > MAX_CV_CHARS;
   const pasteRef = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
@@ -141,7 +144,7 @@ export default function StartView({
   return (
     <div className="start">
       <h1 className="pageTitle" data-start-step={step}>
-        {step === 1 ? "Add your CV" : step === 2 ? "One tap, then your jobs" : "You are ready"}
+        {step === 1 ? "Add your CV" : step === 2 ? "Two taps, then your jobs" : "You are ready"}
       </h1>
       {step === 1 && (
         <p className="tagline">We read it, find jobs you can win and write a CV for each one. You add it once.</p>
@@ -224,25 +227,21 @@ export default function StartView({
       {step === 2 && (
         <div className="startQuick">
           <Card className="startFound">
-            {editing ? (
+            {!rolesOpen && !contactOpen ? (
+              <div className="startContactLine">
+                <p>
+                  <strong>{roles.map(roleLabel).filter(Boolean).join(", ")}</strong>
+                  <span>{[fields.name, fields.email].filter(Boolean).join(" · ")}</span>
+                </p>
+                <Button variant="ghost" type="button" disabled={saving} onClick={() => setOpen(true)} data-start-change>Change</Button>
+              </div>
+            ) : (
               <>
-                <fieldset className="startGroup">
+                {rolesOpen && <fieldset className="startGroup">
                   <legend className="label">Which job do you want?</legend>
-                  <RolePicker roles={roles} disabled={saving} name="start-role" onChange={(next) => { setPicking(true); onRoles?.(next); }} />
-                </fieldset>
-                <fieldset className="startGroup">
-                  <legend className="label">Years in this kind of work</legend>
-                  <div className="startChips">
-                    {YEAR_CHIPS.map((c) => (
-                      <label key={c.id} className="startChip" data-years={c.id} data-selected={yearChip === c.id ? "true" : undefined}>
-                        <input type="radio" className="srOnly" name="start-years" value={c.id} checked={yearChip === c.id} disabled={saving}
-                          onChange={() => { setPicking(true); onYearChip?.(c.id); }} />
-                        {c.label}
-                      </label>
-                    ))}
-                  </div>
-                </fieldset>
-                {(open || problems.length > 0) && <div className="startFields" onChange={() => setOpen(true)}>
+                  <RolePicker roles={roles} typed={typed} onTyped={setTyped} disabled={saving} onChange={(next) => { setPicking(true); onRoles?.(next); }} />
+                </fieldset>}
+                {contactOpen && <div className="startFields" onChange={() => setOpen(true)}>
                   <Field label="Name" id="start-name" value={fields.name} autoComplete="name" onChange={(v) => onField?.("name", v)} />
                   <Field label="Email" id="start-email" value={fields.email} type="email" autoComplete="email" inputMode="email"
                     message={fieldMessage(problems, "email")} field="email" onChange={(v) => onField?.("email", v)} />
@@ -256,15 +255,20 @@ export default function StartView({
                   ))}
                 </div>}
               </>
-            ) : (
-              <div className="startContactLine">
-                <p>
-                  <strong>{roles.map(roleLabel).filter(Boolean).join(", ")}</strong>, {level}
-                  <span>{[fields.name, fields.email].filter(Boolean).join(" · ")}</span>
-                </p>
-                <Button variant="ghost" type="button" disabled={saving} onClick={() => setOpen(true)} data-start-change>Change</Button>
-              </div>
             )}
+          </Card>
+
+          <Card>
+            <fieldset className="startGroup">
+              <legend className="label">How many full years have you worked in this job?</legend>
+              <div className="startChips">
+                {YEAR_CHIPS.map((c) => (
+                  <button key={c.id} type="button" className="startChip" data-years={c.id} disabled={saving} aria-pressed={yearChip === c.id}
+                    data-selected={yearChip === c.id ? "true" : undefined}
+                    onClick={() => { onYearChip?.(c.id); answered(c.id, rightToWork); }}>{c.label}</button>
+                ))}
+              </div>
+            </fieldset>
           </Card>
 
           <Card>
@@ -272,18 +276,23 @@ export default function StartView({
               <legend className="label">What is your right to work in the UK?</legend>
               <div className="startChoices">
                 {RTW_CHOICES.map((c) => (
-                  <button key={c.status} type="button" className="startChoice" data-rtw={c.status}
-                    data-selected={(tapped === "unknown" ? rightToWork : tapped) === c.status ? "true" : undefined}
-                    disabled={saving || !!block} aria-describedby={block ? "start-reason" : undefined}
-                    onClick={() => { setTapped(c.status); onContinue?.(decisions, c.status); }}>
-                    <span className="startChoice__label">{saving && tapped === c.status ? "Finding your jobs…" : c.label}</span>
+                  <button key={c.status} type="button" className="startChoice" data-rtw={c.status} disabled={saving} aria-pressed={rightToWork === c.status}
+                    data-selected={rightToWork === c.status ? "true" : undefined}
+                    onClick={() => { onRightToWork?.(c.status); answered(yearChip, c.status); }}>
+                    <span className="startChoice__label">{c.label}</span>
                     <span className="startChoice__detail">{c.detail}</span>
                   </button>
                 ))}
               </div>
-              {block && <p id="start-reason" className="fitEvidence" data-warn role="alert">{block}</p>}
             </fieldset>
           </Card>
+
+          {/* Says what is missing, or, when a choice above came last or a save failed, offers the way on. */}
+          <div className="startActions" aria-live="polite">
+            {block ? (rightToWork !== "unknown" || yearChip !== null || problems.length > 0) &&
+              <p id="start-reason" className="fitEvidence" data-warn>{block}</p>
+              : <Button type="button" disabled={saving} data-start-continue onClick={() => answered(yearChip, rightToWork)}>{saving ? "Finding your jobs…" : "Show my jobs"}</Button>}
+          </div>
 
           {items.length > 0 && (
             <details className="startLater">

@@ -30,16 +30,17 @@ export function startStep(state: StartState): 1 | 2 | 3 {
   return 3;
 }
 
-// One number per chip, so the free check's seniority line can run (null years
-// is the "Tailor anyway" hold). 0 is a graduate. 2 sits in 1-2 and under the
-// mid-level line (3). 4 sits in 3-5, covers mid, and stays under senior (5).
-// 6 covers senior. A number already saved in the same band is kept, so an
-// exact figure typed later on My CV is not rounded by a return visit here.
+// The exact number, because it can be printed on a CV: "1-2" used to be saved as 2.
+// 0 is a graduate. Six covers senior, and "6 or more" is saved as 6 until they say
+// a larger number on My CV, which a return visit here keeps.
 export const YEAR_CHIPS = [
-  { id: "0", label: "0 (graduate)", years: 0 },
-  { id: "1-2", label: "1-2", years: 2 },
-  { id: "3-5", label: "3-5", years: 4 },
-  { id: "6+", label: "6+", years: 6 },
+  { id: "0", label: "None yet", years: 0 },
+  { id: "1", label: "1", years: 1 },
+  { id: "2", label: "2", years: 2 },
+  { id: "3", label: "3", years: 3 },
+  { id: "4", label: "4", years: 4 },
+  { id: "5", label: "5", years: 5 },
+  { id: "6+", label: "6 or more", years: 6 },
 ] as const;
 
 export type YearChipId = (typeof YEAR_CHIPS)[number]["id"];
@@ -48,12 +49,11 @@ export function yearsForChip(id: YearChipId): number {
   return YEAR_CHIPS.find((c) => c.id === id)!.years;
 }
 
-/** The chip a stored number belongs in, or null when years were never set. */
+/** The chip a stored number belongs to, or null when years were never set. */
 export function yearChipFor(years: number | null): YearChipId | null {
   if (typeof years !== "number" || !Number.isFinite(years)) return null;
-  if (years <= 0) return "0";
-  if (years <= 2) return "1-2";
-  if (years <= 5) return "3-5";
+  const whole = Math.max(0, Math.floor(years));
+  if (whole < 6) return String(whole) as YearChipId;
   return "6+";
 }
 
@@ -78,13 +78,11 @@ export function withStartAnswers<E extends { rightToWork: { status: StartRightTo
   };
 }
 
-/**
- * Why the right-to-work buttons stay off, or "". They are the last tap, so only
- * what the CV did not tell us can stand in their way, and one thing at a time.
- */
-export function startReadyBlock(problems: ContactProblem[], roles: readonly string[], yearChip: YearChipId | null): string {
+/** What is still missing before the last tap can save, one thing at a time, or "". */
+export function startReadyBlock(problems: ContactProblem[], roles: readonly string[], yearChip: YearChipId | null, rightToWork: StartRightToWork): string {
   if (problems.length > 0) return contactBlockMessage(problems);
-  if (!roles.length) return "Choose the job you want first.";
-  if (yearChip === null) return "Choose your years first.";
+  if (!roles.length) return "Choose the job you want.";
+  if (yearChip === null) return "Choose your years.";
+  if (!RTW_SET.has(rightToWork)) return "Choose your right to work.";
   return "";
 }

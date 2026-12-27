@@ -57,6 +57,9 @@ const companies = ["Oakline", "Elm Studio", "Birch Labs", "Cedar Health", "Larch
 const rows = companies.map((company, i) => ({ title: i % 2 ? "Full Stack Engineer" : "Software Engineer", company, location: "London",
   url: `https://jobs.ashbyhq.com/example-${i}/1`, board: "ashby", stamp: "Apply", reason: `The role and ${8 - i} skills match your CV.`, sponsor: "On the UK sponsor register", age: `Posted ${i + 1} days ago` }));
 
+const { savedChoices } = await build({ entryPoints: ["src/lib/targetRole.ts"], bundle: true, write: false, format: "esm", platform: "node" })
+  .then((out) => import("data:text/javascript;base64," + Buffer.from(out.outputFiles[0].contents).toString("base64")));
+const choices = (targetRoles) => savedChoices({ targetRoles });
 const store = process.env.PLAYWRIGHT_BROWSERS_PATH;
 const local = store && existsSync(store) && readdirSync(store).map((d) => join(store, d, "chrome-linux64/chrome")).find(existsSync);
 const browser = await chromium.launch(local ? { executablePath: local } : {});
@@ -80,7 +83,7 @@ async function visit(width, height, cv, matching) {
     if (path === "/api/jobs") {
       const saved = await tab.evaluate(() => JSON.parse(localStorage.db || "{}").preferences?.targetRoles ?? []);
       const found = matching(saved, url.searchParams);
-      return json({ rows: found, total: found.length, roles: saved.includes("Software Engineer") ? ["software"] : saved.includes("Marketing Executive") ? ["marketing"] : [], remaining: 5, oneClick: false });
+      return json({ rows: found, total: found.length, roles: choices(saved), remaining: 5, oneClick: false });
     }
     if (path === "/api/agent/jobs") { state.applied = route.request().postDataJSON(); return json({ queuedCount: state.applied.urls.length }); }
     if (path === "/agent") return route.fulfill({ contentType: "text/html", body: "<h1>Apply</h1>" });
@@ -102,13 +105,14 @@ try {
     await v.shot("1-add"); await v.narrow();
     v.state.clicks++; // choosing the file
     await upload(v.tab);
-    await v.tab.getByRole("heading", { name: "One tap, then your jobs" }).waitFor();
-    await v.tab.getByText("graduate level").waitFor();
+    await v.tab.getByRole("heading", { name: "Two taps, then your jobs" }).waitFor();
+    await v.tab.getByText("Software engineer", { exact: true }).waitFor();
     await v.shot("2-tap"); await v.narrow();
+    await v.click(v.tab.getByRole("button", { name: "None yet" }));
     await v.click(v.tab.getByRole("button", { name: /Time-limited visa/ }));
     await v.tab.waitForURL(/\/jobs\?welcome=1/);
     await v.tab.getByRole("button", { name: "Prepare 5 applications" }).waitFor();
-    assert.equal(v.state.clicks, 2);
+    assert.equal(v.state.clicks, 3);
     const saved = await v.tab.evaluate(() => JSON.parse(localStorage.db));
     assert.deepEqual(saved.preferences.targetRoles, ["Software Engineer"]);
     assert.equal(saved.eligibility.rightToWork.status, "time_limited");
@@ -119,26 +123,32 @@ try {
     await v.click(v.tab.getByRole("button", { name: "Prepare 5 applications" }));
     await v.tab.waitForURL(/\/agent\?run=1/);
     assert.equal(v.state.applied.urls.length, 5);
-    assert.equal(v.state.clicks, 3);
+    assert.equal(v.state.clicks, 4);
     console.log("  CV to 5 jobs ready to check: " + v.state.clicks + " clicks");
     await v.close();
 
-    // A CV that does not say which job: one question first, then the same tap.
+    // A CV that does not say which job: that is asked too, and nothing else.
     const u = await visit(width, height, PLAIN, () => []);
     await upload(u.tab);
-    await u.tab.getByText("Choose the job you want first.").waitFor();
-    assert.ok(await u.tab.getByRole("button", { name: /Time-limited visa/ }).isDisabled());
-    assert.equal(await u.tab.locator("#start-email").count(), 0); // only what is missing is asked
+    await u.tab.getByText("Which job do you want?").waitFor();
+    assert.equal(await u.tab.locator("#start-email").count(), 0);
+    // Answered in the "wrong" order, there is still a way on.
+    await u.click(u.tab.getByRole("button", { name: /Permanent right to work/ }));
+    await u.click(u.tab.getByRole("button", { name: "2", exact: true }));
+    await u.tab.getByText("Choose the job you want.").waitFor();
     await u.shot("4-which-job"); await u.narrow();
     await u.click(u.tab.getByText("Marketing", { exact: true }));
-    // The CV does not say how long, so it is asked, never filled in for them.
-    await u.tab.getByText("Choose your years first.").waitFor();
-    await u.click(u.tab.getByText("1-2", { exact: true }));
-    await u.click(u.tab.getByRole("button", { name: /Permanent right to work/ }));
+    await u.click(u.tab.getByRole("button", { name: "Show my jobs" }));
     // No match is never the end: there is a next step, and the job can be changed here.
-    await u.tab.getByRole("link", { name: "See all UK marketing jobs" }).waitFor();
+    const all = u.tab.getByRole("link", { name: "See all UK marketing jobs" });
+    await all.waitFor();
     await u.shot("5-none"); await u.narrow();
-    assert.match(await u.tab.getByRole("link", { name: "See all UK marketing jobs" }).getAttribute("href"), /tab=all&q=marketing$/);
+    assert.match(await all.getAttribute("href"), /tab=all&q=marketing$/);
+    // Change, think again, and nothing is lost.
+    await u.click(u.tab.getByRole("button", { name: "Change" }));
+    await u.click(u.tab.getByText("Data analyst", { exact: true }));
+    await u.click(u.tab.getByRole("button", { name: "Cancel" }));
+    await u.tab.getByText("Looking for: Marketing").waitFor();
     await u.click(u.tab.getByRole("button", { name: "Change" }));
     await u.click(u.tab.getByText("Software engineer", { exact: true }));
     // A filter typed half way does not close the choice, and a typed job needs no Add button.
@@ -146,12 +156,12 @@ try {
     await u.tab.waitForURL(/place=Leeds/);
     assert.ok(await u.tab.getByLabel("Software engineer", { exact: true }).isChecked());
     await u.tab.getByLabel("Another job title").fill("QA");
-    await u.tab.getByLabel("Another job title").blur();
-    assert.ok(await u.tab.getByLabel("QA", { exact: true }).isChecked());
     await u.shot("6-change"); await u.narrow();
     await u.click(u.tab.getByRole("button", { name: "Show me these jobs" }));
-    await u.tab.waitForFunction(() => JSON.parse(localStorage.db).preferences.targetRoles.includes("Software Engineer") && JSON.parse(localStorage.db).preferences.targetRoles.includes("QA"));
-    assert.equal(await u.tab.evaluate(() => JSON.parse(localStorage.db).eligibility.yearsExperience), 2);
+    await u.tab.getByText("Looking for: Marketing, Software engineer, QA").waitFor();
+    const kept = await u.tab.evaluate(() => JSON.parse(localStorage.db));
+    assert.ok(kept.preferences.targetRoles.includes("Software Engineer") && kept.preferences.targetRoles.includes("QA"));
+    assert.equal(kept.eligibility.yearsExperience, 2);
     await u.close();
   }
   console.log("PASS");

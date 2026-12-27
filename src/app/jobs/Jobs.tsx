@@ -5,30 +5,37 @@ import type { BoardPage } from "@/lib/agent/jobsBoard";
 import { savePreferences } from "@/lib/cvStore";
 import { createClient } from "@/lib/supabase/client";
 import { takeOmissions } from "@/lib/startNotice";
-import { roleLabel, roleSearch, rolesToSave } from "@/lib/targetRole";
+import { roleLabel, roleSearch, rolesToSave, savedChoices, withTyped } from "@/lib/targetRole";
 import RolePicker from "../start/RolePicker";
 import { JobResults } from "./JobResults";
 
-/** What "For you" looks for. One line, until there is nothing to look for or nothing found. */
+/** What "For you" looks for. One line, until there is nothing to look for and nothing found. */
 export function LookingFor({ roles, empty, onSave }: { roles: string[]; empty: boolean; onSave: (roles: string[]) => Promise<boolean> }) {
   const [draft, setDraft] = useState(roles);
-  const [picking, setPicking] = useState(false);
-  const open = picking || (!roles.length && empty);
+  const [typed, setTyped] = useState("");
+  // Null until they open, close or touch it. An empty list opens it by itself.
+  const [picking, setPicking] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
-  if (!open) return <p className="jobs-role">Looking for: <strong>{roles.map(roleLabel).filter(Boolean).join(", ") || "jobs like the ones on your CV"}</strong>
+  const wanted = withTyped(draft, typed);
+  function close() { setDraft(roles); setTyped(""); setFailed(false); setPicking(false); }
+  if (!(picking ?? (!roles.length && empty))) return <p className="jobs-role">Looking for: <strong>{roles.map(roleLabel).filter(Boolean).join(", ") || "jobs like the ones on your CV"}</strong>
     <button type="button" onClick={() => { setDraft(roles); setPicking(true); }}>Change</button></p>;
-  return <form className="jobs-pick" onSubmit={async e => {
+  return <form className="jobs-pick" onKeyDown={e => { if (e.key === "Escape" && !busy) close(); }} onSubmit={async e => {
     e.preventDefault();
+    if (!wanted.length && !roles.length) return;
     setBusy(true);
     setFailed(false);
     // On success the list loads again and this starts afresh.
-    if (!await onSave(draft)) { setBusy(false); setFailed(true); }
+    if (!await onSave(wanted)) { setBusy(false); setFailed(true); }
   }}>
     <h2>Which job do you want?</h2>
-    <RolePicker roles={draft} onChange={setDraft} disabled={busy} name="jobs-role" />
+    <RolePicker roles={draft} typed={typed} disabled={busy} onChange={next => { setPicking(true); setDraft(next); }}
+      onTyped={text => { setPicking(true); setTyped(text); }} />
     {failed && <p role="alert">We could not save that. Check your connection and try again.</p>}
-    <button type="submit" className="td-tailor" disabled={busy || !draft.length}>{busy ? "Finding jobs…" : "Show me these jobs"}</button>
+    <button type="submit" className="td-tailor" disabled={busy || (!wanted.length && !roles.length)}>
+      {busy ? "Finding jobs…" : !wanted.length && roles.length ? "Go by my CV instead" : "Show me these jobs"}</button>
+    <button type="button" className="jobs-years" disabled={busy} onClick={close}>Cancel</button>
     <a className="jobs-years" href="/customize#eligibility">My years of experience</a>
   </form>;
 }
@@ -62,7 +69,11 @@ export default function Jobs() {
   },[welcome]);
   async function saveRoles(roles:string[]) {
     const saved=await savePreferences({targetRoles:rolesToSave(roles)});
-    if(saved.ok) {setResult(undefined);setRetry(n=>n+1);}
+    if(saved.ok) {
+      setMine({roles:savedChoices({targetRoles:rolesToSave(roles)}),empty:false});
+      setResult(undefined);
+      setRetry(n=>n+1);
+    }
     return saved.ok;
   }
   useEffect(()=>{

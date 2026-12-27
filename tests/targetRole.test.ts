@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { guessRole, MAX_ROLES, ownRole, ROLE_CHOICES, roleLabel, roleSearch, rolesToSave, savedChoices, yearsInRole } from "../src/lib/targetRole.ts";
+import { guessRole, MAX_ROLES, ownRole, ROLE_CHOICES, roleLabel, roleSearch, rolesToSave, savedChoices, withTyped } from "../src/lib/targetRole.ts";
 import { feedEvidence, searchRoles } from "../src/lib/agent/feedEvidence.ts";
 import { feedVerdict } from "../src/lib/agent/feedMatch.ts";
 import { EMPTY_ELIGIBILITY } from "../src/lib/knockouts.ts";
@@ -57,60 +57,31 @@ test("a graduate without the job title on the CV finds the job once we know what
   assert.equal(feedVerdict(GRADUATE, wanted.roles, settings, [], NOW.getTime(), [], wanted.only)(job).verdict, "Apply");
 });
 
-const cv = (work: string, about = "", heading = "EXPERIENCE", after = "") => `Jo Lee\nLondon\n\nPROFILE\n${about}\n\n${heading}\n${work}\n${after}`;
 
-test("what they say they want comes first, then their latest job, and nothing is guessed from tools alone", () => {
+const cv = (work: string, about = "") => `Jo Lee\nLondon\n\nPROFILE\n${about}\n\nEXPERIENCE\n${work}\n`;
+
+test("what they say they want comes first, then the title of their latest job", () => {
   assert.equal(guessRole(cv("Software Engineer | Acme | Jan 2020 - Jan 2024\n• Built APIs in Java", "Seeking a data analyst role.")), "data-analyst");
-  assert.equal(guessRole(ENGINEER), "software");
-  for (const [work, about] of [
-    ["Registered Nurse | City Hospital | Jan 2019 - Jan 2024\n• Cared for patients", ""],
-    ["Senior Accountant | Hale & Co | Jan 2015 - Present\n• Used Excel, Power BI and Tableau dashboards", ""],
-    ["UX Designer | Studio | Jan 2020 - Present\n• HTML, JavaScript and React prototypes", ""],
-    ["Store Manager | Corner Shop | Jan 2018 - Present\n• Beat the sales target by 15% through local marketing", "Store manager with a target of growth."],
-    ["Software Sales Executive | Acme | Jan 2019 - Present\n• Worked with marketing to target new accounts", ""],
-    ["Receptionist | Bright Marketing Agency | Jan 2016 - Present\n• Answered calls", ""],
-    ["Recruitment Consultant, Software Engineer desk | Hays | Jan 2016 - Present\n• Filled roles", ""],
-  ]) assert.equal(guessRole(cv(work, about)), null, work);
+  assert.equal(guessRole(cv("Data Analyst | Acme | Jan 2020 - Jan 2024\n• SQL", "Data analyst looking for a software engineer role.")), "software");
+  for (const title of ["Software Engineer", "Senior Software Engineer", "Software Engineer II", "Full Stack Developer (Contract)", "Junior Web Developer", "Java Developer"])
+    assert.equal(guessRole(cv(`${title} | Acme | Jan 2020 - Present\n• Built APIs`)), "software", title);
+  assert.equal(guessRole(cv("Marketing Manager | Acme | Jan 2018 - Present\n• Ran campaigns")), "marketing");
   assert.equal(guessRole("  "), null);
 });
 
-test("years are the CV's own full years of this job, whatever the headings look like", () => {
-  // Jan 2022 to Aug 2025 is 43 months. The bar work is not counted.
-  assert.equal(yearsInRole(ENGINEER.replace("2019 - 2021", "Jan 2019 - Jan 2021"), ["software"], NOW), 3);
-  const one = (dates: string, title = "Software Engineer") => yearsInRole(cv(`${title} | Acme | ${dates}\n• Built APIs`), ["software"], NOW);
-  assert.equal(one("Jul 2023 - Jul 2025"), 2);
-  assert.equal(one("Jul 2023 - Jun 2025"), 1);
-  assert.equal(one("Jan 2024 - Present"), 2);
-  assert.equal(one("03/2022 - 03/2023"), 1);
-  assert.equal(one("Jul 2015 - Jul 2025", "Senior Java Developer"), 10);
-  for (const heading of ["Work Experience", "Technical Experience", "Employment History", "**Experience:**"])
-    assert.equal(yearsInRole(cv("Software Engineer | Acme | Jul 2023 - Jul 2025\n• Built APIs", "", heading,
-      "\nEducation\nBSc Software Engineering, University of East London, Sep 2019 - Jun 2022\n\nProjects\nWeb developer portfolio | Jan 2021 - Present"), ["software"], NOW), 2, heading);
-});
-
-test("anything the CV leaves open is asked, never saved as a number", () => {
-  const ask = (work: string, ids = ["software"], about = "") => assert.equal(yearsInRole(cv(work, about), ids, NOW), null, work);
-  ask("Software Engineer | Acme | 2019 - 2021\n• Built APIs");
-  ask("Software Engineer | Acme | 2024 - Present\n• Built APIs");
-  ask("Software Engineer | Acme | Jan 2016 to date\n• Built APIs");
-  ask("Software Engineer | Acme | 2016-20\n• Built APIs");
-  ask("Software Engineer Acme Technologies Ltd Jul 2015 - Jul 2025\n• Built APIs", ["software"], "Recent graduate.");
-  ask("Engineering Manager | Acme | Jan 2016 - Present\n• Led a team");
-  ask("Web Developer | Acme | Jan 2016 - Present\n• Built sites", ["ai"]);
-  ask("Registered Nurse | City Hospital | Jan 2016 - Present\n• Cared for patients");
-  ask("Staff Nurse | City Hospital | Jan 2012 - Present\n• Cared for patients", [ownRole("Registered Nurse")]);
-  ask("Software Engineer | Acme | Jul 2023 - Jul 2025\n• Built APIs\nData Lead | Beta | Jan 2016 - Jan 2020\n• Led", ["software", "data-analyst"]);
-  assert.equal(yearsInRole("Jo Lee\n\nSKILLS\nPython", ["software"], NOW), null);
-});
-
-test("graduate level is said only of a student or graduate whose other jobs are plainly something else", () => {
-  assert.equal(yearsInRole(GRADUATE, ["software"], NOW), 0);
-  assert.equal(yearsInRole("Jo Lee\nComputing graduate\n\nEDUCATION\nBSc Computing, 2022 - 2025", ["software"], NOW), 0);
-  // Internships and study placements are not years of experience.
-  const placed = (title: string) => yearsInRole(cv(`Software Engineer | Acme | Jul 2023 - Jul 2025\n• Built APIs\n${title} | Beta | Jan 2020 - Jan 2023\n• Helped`), ["software"], NOW);
-  for (const title of ["Web Developer Intern", "Web Developer (Industrial Placement)", "Web Developer (Year in Industry)"]) assert.equal(placed(title), 2, title);
-  // Two chosen jobs: the lower number, never the sum.
-  assert.equal(yearsInRole(cv("Data Analyst | Beta | Jan 2024 - Jan 2025\n• SQL\nSoftware Engineer | Acme | Jan 2020 - Jan 2024\n• Built APIs", "Graduate."), ["software", "data-analyst"], NOW), null);
+test("nothing is guessed from a tool, an employer's name or another trade", () => {
+  for (const [work, about] of [
+    ["Registered Nurse | City Hospital | Jan 2019 - Jan 2024\n• Cared for patients", ""],
+    ["Senior Accountant | Hale & Co | Jan 2014 - Present\n• Excel, Power BI and Tableau dashboards", "ACA-qualified accountant and Durham graduate."],
+    ["UX Designer | Studio | Jan 2016 - Present\n• HTML, JavaScript, React and Vue prototypes", "Design graduate."],
+    ["Mobile Engineer | Otis Lifts | Jan 2016 - Present\n• Repaired lifts", ""],
+    ["PA to the Marketing Manager | Acme | Jan 2016 - Present\n• Diary", ""],
+    ["Store Manager | Corner Shop | Jan 2018 - Present\n• Beat the sales target by 15% through local marketing", ""],
+    ["Software Sales Executive | Acme | Jan 2019 - Present\n• Worked with marketing to target new accounts", ""],
+    ["Receptionist | Bright Marketing Agency | Jan 2016 - Present\n• Answered calls", ""],
+    ["Recruitment Consultant, Software Engineer desk | Hays | Jan 2016 - Present\n• Filled roles", ""],
+    ["Project Manager | Acme | Jan 2016 - Present\n• Delivery", "Project manager seeking a delivery role at a web development company."],
+  ]) assert.equal(guessRole(cv(work, about)), null, work);
 });
 
 test("a choice is saved as job titles and read back as the same choice", () => {
@@ -151,13 +122,15 @@ test("setup ends at the job they came with, or at their jobs", () => {
   assert.equal(afterSetup({ getItem() { throw Error("blocked"); } }), "/jobs?welcome=1");
 });
 
-test("the picker stops at three and keeps a typed job on the list", () => {
+test("a job typed but not added is still saved, and the picker stops at three", () => {
+  assert.deepEqual(withTyped(["software"], " QA "), ["software", ownRole("QA")]);
+  assert.deepEqual(withTyped(["software"], "x"), ["software"]);
+  assert.deepEqual(withTyped(["software", "ai", "cloud"], "QA"), ["software", "ai", "cloud"]);
   const own = ownRole("Civil engineer");
-  const html = renderToStaticMarkup(createElement(RolePicker, { roles: ["software", "ai", own], onChange() {} }));
+  const html = renderToStaticMarkup(createElement(RolePicker, { roles: ["software", "ai", own], typed: "", onChange() {}, onTyped() {} }));
   assert.equal((html.match(/checked=""/g) ?? []).length, 3);
   assert.match(html, /Civil engineer/);
   assert.match(html, /Three is the most/);
-  assert.equal((html.match(/type="checkbox"[^>]*disabled/g) ?? []).length + (html.match(/disabled=""[^>]*type="checkbox"/g) ?? []).length, ROLE_CHOICES.length - 2);
 });
 
 test("a line of programming languages does not end the skills section", () => {
@@ -170,8 +143,8 @@ test("a line of programming languages does not end the skills section", () => {
   assert.equal(feedEvidence("Sam Example\n\nSKILLS\nReact, Flask, Docker\n\nLANGUAGES\nEnglish, Hindi", ["Software Engineer"], true)("Software Engineer", advert + " English and Hindi help."), 3);
 });
 
-test("a marketer finds marketing jobs, whichever channel or grade the title names", () => {
+test("a chosen job never costs a marketer the adverts their own title matched", () => {
   const { hasRole } = feedEvidence("", rolesToSave(["marketing"]), true);
-  for (const title of ["Marketing Executive", "Digital Marketing Executive", "Marketing Assistant", "Junior Content Marketing Associate", "Graduate Marketing Coordinator"]) assert.ok(hasRole(title), title);
-  for (const title of ["Product Marketing Manager", "Marketing Data Analyst", "Sales Executive", "Head of Marketing"]) assert.ok(!hasRole(title), title);
+  for (const title of ["Marketing Executive", "Senior Marketing Manager", "Digital Marketing Executive", "Junior Marketing Assistant"]) assert.ok(hasRole(title), title);
+  for (const title of ["Product Marketing Manager", "Marketing Data Analyst", "Sales Executive"]) assert.ok(!hasRole(title), title);
 });
