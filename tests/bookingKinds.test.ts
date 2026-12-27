@@ -45,11 +45,11 @@ describe("rateLine — LinkedIn with no recorded replies", () => {
     assert(result.includes("310"), `rateLine should include the sent count: ${result}`);
   });
 
-  it("shows percentage for LinkedIn when at least one reply is recorded", async () => {
+  it("shows the answered count for LinkedIn when at least one reply is recorded", async () => {
     const { rateLine } = await import("../src/lib/replyRates.ts");
     const result = rateLine({ source: "LinkedIn", sent: 100, replies: 5 });
-    assert(result.includes("5%"), `rateLine should show 5%: ${result}`);
-    assert(result.includes("5/100"), `rateLine should show 5/100: ${result}`);
+    assert(result.includes("5 answered"), `rateLine should show 5 answered: ${result}`);
+    assert(result.includes("100 sent"), `rateLine should show 100 sent: ${result}`);
   });
 
   it("shows 'Not enough yet' for fewer than 5 sent", async () => {
