@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import {
   buildLetterFromEvidence,
   bulletInCv,
+  roleNames,
   safeLetterEdit,
   bulletToFirstPerson,
   type EvidenceSource,
@@ -493,7 +494,7 @@ it("tells the result in two sentences and uses one relevant project and one adve
   const {letter} = buildLetterFromEvidence(sample);
   assert.match(letter,/At Pine Dock, I indexed booking records\. This reduced lookup time by 40%\./);
   assert.match(letter,/You run ferries between island communities\./);
-  assert.match(letter,/Fare Book.*built a booking calendar for ferries/);
+  assert.match(letter,/In my project Fare Book, I built a booking calendar for ferries/);
   assert.doesNotMatch(letter,/Map Light|Agile|Scrum|drawn to|contribute to your team/i);
 });
 
@@ -516,4 +517,38 @@ it("rejects later edits that introduce unclaimed methods or boilerplate", () => 
   for (const edit of ["I indexed records in Agile/Scrum teams.", "I am drawn to this role at Fen Ferry.", "I can contribute to your team's work."]) {
     assert.equal(safeLetterEdit(edit, sample.cvText, draft), false);
   }
+});
+
+const crowded = `EXPERIENCE
+Engineer | Pine Dock, Leeds Jul 2022 – Oct 2024
+• Indexed booking records, reducing lookup time by 40%
+PROJECTS
+Fare Book: Ferry Booking Platform (personal portfolio project) 2026
+React, TypeScript, PostgreSQL, AWS Lambda, SQS | Live: example.com
+• Built a booking calendar for ferries; provisioned servers with Terraform
+Map Light: Cycling Maps 2025
+React, Mapbox | Live: example.org
+• Drew cycling maps`;
+
+it("names the project, never its technology line, and never joins two projects", () => {
+  for (const selected of [undefined, ["Fare Book — Ferry Booking Platform"]]) {
+    const {letter} = buildLetterFromEvidence({...sample, cvText: crowded, selected,
+      evidence: [{...sample.evidence[0], bulletText: "Indexed booking records, reducing lookup time by 40%"}]});
+    assert.match(letter, /In my project Fare Book, I built a booking calendar for ferries\./);
+    assert.doesNotMatch(letter, /React|Terraform|Map Light|2025|2026/);
+  }
+});
+
+it("reads the employer when the dates and town share its line", () => {
+  assert.deepEqual(roleNames("Engineer | Pine Dock, Leeds Jul 2022 – Oct 2024"), {title: "Engineer", employer: "Pine Dock"});
+  assert.equal(roleNames("Engineer | Pine Dock, Ltd | 2022 - 2024").employer, "Pine Dock, Ltd");
+  assert.equal(roleNames("Developer | Jan 2022 – Jun 2022").employer, "");
+});
+
+it("reports the advert's mission or description, and skips its sales talk", () => {
+  const line = (jobDescription: string) => buildLetterFromEvidence({...sample, jobDescription}).letter.split("\n\n")[1];
+  assert.match(line("Our mission is to decrease the cost of ferry travel while improving safety."), /Your advert says your mission is to decrease the cost of ferry travel while improving safety\.$/);
+  assert.match(line("Fen Ferry is a transport company that links small islands."), /Your advert describes Fen Ferry as a transport company that links small islands\.$/);
+  for (const text of ["Fen Ferry is the leading ferry company.", "Fen Ferry is an equal opportunity employer.", "Fen Ferry is a team looking for engineers with Rust.", "Our mission is to use our skills in Rust."])
+    assert.match(line(text), /Fen Ferry\.$/);
 });

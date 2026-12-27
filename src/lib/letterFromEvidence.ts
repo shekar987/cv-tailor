@@ -1,5 +1,4 @@
 import { generatedText } from "./generatedText.ts";
-import { projectFacts } from "./evidenceMap.ts";
 import { splitSentences } from "./speechText.ts";
 //
 // A free, deterministic cover letter builder that uses only the user's own
@@ -80,6 +79,7 @@ export function bulletInCv(bulletText: string, cvText: string): boolean {
 // ── roleNames ─────────────────────────────────────────────────────────────────
 
 const JOB_TITLE = /\b(?:engineer|developer|programmer|architect|analyst|manager|consultant|designer|specialist|officer|lead|intern|scientist|assistant|administrator|associate|director|technician|tester|trainee|apprentice|founder)\b/i;
+const TRAILING_DATES = /[,(]?\s*(?:(?:[A-Z][a-z]{2,8}\.?|\d{1,2}\/)\s*)?(?:19|20)\d\d\s*(?:[–—-]|to)\s*(?:present|current|now|(?:(?:[A-Z][a-z]{2,8}\.?|\d{1,2}\/)\s*)?(?:19|20)\d\d)\)?$/i;
 const DATE_PART = /\b(?:19|20)\d\d\b|\bpresent\b/i;
 
 /**
@@ -88,11 +88,13 @@ const DATE_PART = /\b(?:19|20)\d\d\b|\bpresent\b/i;
  * out, and never says "At ,".
  */
 export function roleNames(header: string): { title: string; employer: string } {
-  const parts = header.replace(/\*\*/g, "").split(/\s*[|\t]\s*|\s+[—–-]\s+/)
+  const parts = header.replace(/\*\*/g, "").trim().replace(TRAILING_DATES, "").replace(/[\s|—–-]+$/, "").split(/\s*[|\t]\s*|\s+[—–-]\s+/)
     .map((p) => p.trim()).filter((p) => p && !DATE_PART.test(p));
   const titles = parts.filter((p) => JOB_TITLE.test(p));
   if (titles.length !== 1) return { title: parts[0] ?? "", employer: "" };
-  return { title: titles[0], employer: parts.find((p) => p !== titles[0]) ?? "" };
+  // "Brane Group, Hyderabad": a letter names the employer, not its town.
+  const employer = (parts.find((p) => p !== titles[0]) ?? "").replace(/,(?!\s*(?:inc|ltd|llc|llp|plc|co)\b)[^,]+$/i, "");
+  return { title: titles[0], employer };
 }
 
 // ── bulletToFirstPerson ───────────────────────────────────────────────────────
@@ -126,6 +128,20 @@ const filler = /\b(?:I am drawn to|contribute to your team|Agile\s*\/\s*Scrum te
 // Only use direct descriptions of the employer's work. Do not turn a list
 // of requirements or a technology stack into a claim about the applicant.
 function companyLine(jd: string, company: string) {
+  // The advert's own mission or description, reported as the advert's words.
+  const puffery = /\b(?:we|us|you|using|must|skills?|experience|hiring|looking|seeking|leader|leading|best|only|united|passionate|committed|excited|opportunit\w*|employer|everyone wins)\b|[.:;!?<>|]|https?/i;
+  const facts = jd.split(/\r?\n/).flatMap(splitSentences).map((x) => x.trim().replace(/\.$/, ""));
+  for (const fact of facts) {
+    const mission = fact.match(/^(?:our mission is|(?:at [^,]+, )our mission is|we(?:['’]re| are) on a mission) (to .{12,140})$/i);
+    if (mission && !puffery.test(mission[1]) && !/\bour\b/i.test(mission[1]))
+      return "Your advert says your mission is " + mission[1] + ".";
+  }
+  for (const fact of facts) {
+    if (!company || !fact.toLowerCase().startsWith(company.toLowerCase() + " is ")) continue;
+    const what = fact.slice(company.length + 4);
+    if (/^(?:an?|the) .{12,140}$/i.test(what) && !puffery.test(what) && !/\bour\b/i.test(what))
+      return "Your advert describes " + company + " as " + what + ".";
+  }
   for (const sentence of jd.split(/\r?\n/).flatMap(splitSentences)) {
     const named = company && sentence.toLowerCase().startsWith(company.toLowerCase() + " ");
     const rest = named ? sentence.slice(company.length + 1) : sentence.replace(/^We /i, "");
@@ -197,6 +213,41 @@ function story(bullet: string) {
   return second ? [action(first), action(second)] : [action(first)];
 }
 
+const BULLET = /^\s*[-*•▪◦–]\s+/;
+const shortName = (name: string) => name.split(/\s*(?:[:|(]|\s[—–-]\s)/)[0].replace(/\s+(?:19|20)\d\d$/, "").trim();
+const shortProjectName = (name: string) => shortName(name).toLowerCase();
+
+// Each project's own name and bullets. The name is the first plain line above
+// the bullets: the technology line under it is never read as a project, and one
+// project's work is never told as another's.
+export function letterProjects(cv: string): { name: string; lines: string[] }[] {
+  const raw = cv.split(/^\s*(?:(?:personal|selected|technical|key) )?projects:?\s*$/im)[1]
+    ?.split(/^\s*(?:education|skills|experience|work experience|certifications?|interests|awards|references|languages)[: ]*$/im)[0];
+  if (!raw) return [];
+  const projects: { name: string; lines: string[] }[] = [];
+  let heading = false;
+  for (const text of raw.split(/\r?\n/)) {
+    const line = text.trim();
+    if (!line) continue;
+    const current = projects[projects.length - 1];
+    if (BULLET.test(line)) {
+      heading = false;
+      current?.lines.push(line.replace(BULLET, ""));
+      continue;
+    }
+    if (heading) continue; // technology, links or dates under the name
+    // A wrapped bullet carries on in lower case or ends as a sentence.
+    if (current && (/^[a-z(]/.test(line) || /\.$/.test(line))) {
+      const last = current.lines.length - 1;
+      if (last >= 0) current.lines[last] += " " + line;
+      continue;
+    }
+    projects.push({ name: shortName(line), lines: [] });
+    heading = true;
+  }
+  return projects.filter((p) => p.name && p.name.length <= 40 && !p.name.includes(",") && p.lines.length > 0);
+}
+
 function groundedBody(input: LetterFromEvidenceInput, evidence: EvidenceSource[]) {
   const jd = input.jobDescription ?? "";
   const words = (s: string) =>
@@ -212,7 +263,8 @@ function groundedBody(input: LetterFromEvidenceInput, evidence: EvidenceSource[]
     .map((e) => ({
       e,
       lines: story(e.bulletText),
-      score: score(e.bulletText) + Number(/\d/.test(e.bulletText)) * 2,
+      // What was done and what it changed reads better than a list of tools.
+      score: score(e.bulletText) + Number(/\d/.test(e.bulletText)) * 2 + Number(story(e.bulletText).length > 1) * 3,
     }))
     .sort((a, b) => b.score - a.score || b.lines.length - a.lines.length);
   const body: SentenceRecord[] = [];
@@ -234,29 +286,17 @@ function groundedBody(input: LetterFromEvidenceInput, evidence: EvidenceSource[]
     if (lines.length === 1 && next)
       body.push({ text: next.lines[0], kind: "evidence", evidenceId: next.e.id });
   }
-  // Retain blank lines between projects. Short title-case names can otherwise
-  // be mistaken for a new CV section by the general section reader.
-  const raw = input.cvText
-    .split(/^\s*(?:(?:personal|selected|technical|key) )?projects:?\s*$/im)[1]
-    ?.split(
-      /^\s*(?:education|skills|experience|certifications?|interests|awards|references|languages)[: ]*$/im,
-    )[0];
-  const projects = projectFacts(raw ? "" : input.cvText, raw)
-    .projects.filter(
-      (p) => !input.selected || input.selected.some((name) => name.toLowerCase() === p.name.toLowerCase()),
-    )
-    .flatMap((p) =>
-      p.text
-        .trim()
-        .split("\n")
-        .map((line) => ({ name: p.name, line, score: score(line) })),
-    )
+  const chosen = input.selected?.map(shortProjectName);
+  const projects = letterProjects(input.cvText)
+    .filter((p) => !chosen || chosen.includes(shortProjectName(p.name)))
+    .flatMap((p) => p.lines.map((line) => ({ name: p.name, line, score: score(line) })))
     .filter((p) => p.score && !filler.test(p.line) && !body.some((s) => s.text.includes(p.name)))
     .sort((a, b) => b.score - a.score);
   const project = projects[0];
   if (project) {
-    const line = story(project.line)[0];
-    body.push({ kind: "evidence", text: "On " + project.name + ", " + line, evidenceId: project.name });
+    // One action per project sentence: a second one after a semicolon is left out.
+    const line = story(project.line.split(/;\s/)[0])[0];
+    body.push({ kind: "evidence", text: "In my project " + project.name + ", " + line, evidenceId: project.name });
   }
   return body;
 }
