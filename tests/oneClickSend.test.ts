@@ -26,7 +26,8 @@ test("one question that needs the user's own eyes stops the whole form", () => {
     "Do you have a disability or health condition?", "Do you need any reasonable adjustments?", "Do you have a long-term condition?", "How many days of sickness absence have you had?",
     "Passport number", "National Insurance number", "NINO", "Date of birth", "Birth date", "Share code", "Biometric residence permit number", "Nationality", "Country of birth", "Unique Taxpayer Reference (UTR)",
     "Choose a password", "Create a username", "Type the 9th word of this advert", "What is 4 + 3?", "What is 4 plus 3?", "Enter the code word from the job advert", "Leave this field blank",
-    "Did you use AI tools to write this application?", "Did you use generative AI?", "Was any part of this application written by ChatGPT?",
+    "Did you use AI tools to write this application?", "Did you use generative AI?", "Are you a bot?", "Was this application AI-generated?", "Did you use Claude or Copilot?", "Any pending charges against you?", "NI No.", "National ID", "Residence permit number",
+    "Do you need any accommodations for the interview?", "Was any part of this application written by ChatGPT?",
     "I certify that my answers are true", "Signature", "I confirm that the above is true and accurate", "Type your full name to sign"])
     assert.equal(oneClickStops(review([...plain, [label, "No"]]), on).length, 1, label);
 });
@@ -34,7 +35,7 @@ test("one question that needs the user's own eyes stops the whole form", () => {
 test("ordinary questions are not mistaken for a stop", () => {
   for (const label of ["Tell us about a project you led", "Notice period", "Years of experience with Python", "GitHub", "GitHub username", "Which office would you prefer?",
     "Do you have AWS certification?", "Current employer", "Healthcare domain experience", "Portfolio", "Have you worked in the health sector?", "Experience with large language models",
-    "Which AI tools have you used in production?", "Have you built bank APIs?", "Have you worked on fraud detection?", "Current location", "Do you have experience with SQL?", "BSc or MSc subject",
+    "Which AI tools have you used in production?", "Have you built bank APIs?", "Have you built accommodation booking systems?", "Have you built service charge billing?", "Have you worked on fraud detection?", "Current location", "Do you have experience with SQL?", "BSc or MSc subject",
     "Full name", "Preferred name", "LinkedIn URL", "Expected salary", "When can you start?", "Are you able to work from our London office two days a week?", "What is your current job title?",
     "Do you have a degree in Computer Science?", "How many years of commercial experience do you have?", "How did you find this role?", "Website"])
     assert.deepEqual(oneClickStops(review([...plain, [label, "Yes"]]), on), [], label);
@@ -63,7 +64,8 @@ test("only a known privacy notice may be accepted for the user, and only when th
   assert.equal(privacyOnly("Privacy Policy", "I agree to the Terms and confirm my answers are true"), false, "the option counts too");
   for (const label of ["I confirm the information is true and complete", "I agree to the Terms and Conditions and Privacy Policy", "Mutual arbitration agreement",
     "I agree that my data may be shared with third parties", "I consent to you keeping my data for future opportunities", "I consent to my interview being recorded and my personal data stored",
-    "I agree to automated decisions about my personal data", "I agree to my personal data being sent to the United States", "I consent to you holding my personal data for 24 months"])
+    "I agree to automated decisions about my personal data", "I agree to my personal data being sent to the United States", "I consent to you holding my personal data for 24 months",
+    "I consent to you processing my personal data including special category data", "I have read the Privacy Policy and Candidate Agreement", "I agree to receive updates and to the Privacy Policy"])
     assert.equal(oneClickStops(review(plain, [label]), on).length, 1, label);
 });
 
@@ -141,6 +143,9 @@ test("a held CV: a tick for each line, and a line to fix cannot be ticked away",
   assert.match(draw([], true), /not complete/);
   assert.doesNotMatch(draw([], true), /Use this CV/);
   assert.match(draw([line]), /Use my own CV/);
+  const none = renderToStaticMarkup(createElement(HeldCv, { jobId: "a", lines: [], old: false, none: true, letter: false, busy: false, onAccept() {}, onRemake() {}, onOwn() {} }));
+  assert.match(none, /has no CV yet[\s\S]*Make a new CV/);
+  assert.doesNotMatch(none, /Read the CV|Use this CV/);
 });
 
 test("a pasted link gets the verdict Tailor would give", async () => {

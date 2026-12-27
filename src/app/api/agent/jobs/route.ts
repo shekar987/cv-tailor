@@ -530,6 +530,13 @@ export async function PATCH(req: NextRequest) {
           return NextResponse.json({ job: updated ?? held });
         }
       }
+      // Nothing to put back: a run that was cut off, or a file that was never saved. Write the CV now.
+      const made = (ev ?? []).find(e => e.step === "tailored_cv")?.data as { cvPath?: string; whole?: boolean } | undefined;
+      if (kind === "none" && !stale && !(made?.cvPath && made.whole)) {
+        await remakeCv(supabase, userId, held as QueueJob);
+        const { data: updated } = await supabase.from("apply_jobs").select("*").eq("id", id).eq("user_id", userId).maybeSingle();
+        return NextResponse.json({ job: updated ?? held });
+      }
       // Back to the queue; keep the attempt count, clear the last run's marks.
       // A job cancelled while its CV waited for a check goes back to that check, not past it.
       patch = { status: kind === "needs_check" || kind === "stretch" || kind === "waiting" ? "needs_review" : "queued", last_error: null, claimed_by: null, claimed_at: null, heartbeat_at: null };

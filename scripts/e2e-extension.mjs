@@ -517,6 +517,7 @@ try {
   await page.locator("[data-one-click-stop]").waitFor();
   await settled();
   assert.match(await page.locator("[data-one-click-stop]").innerText(), /did not write: “Preferred team: Sales”/);
+  // A searched list keeps the right answer it already holds.
   const own = Object.fromEntries(byId("guess").extension.review.filled.map((f) => [f.label, f]));
   assert.deepEqual([own["Full name"].value, own["Full name"].found, own.Email.value, own.Email.found], ["Alex Green", undefined, "alex@example.test", undefined], JSON.stringify(own));
   assert.deepEqual([clicks, sent], [{}, []]);
@@ -526,12 +527,14 @@ try {
   await closeForms();
   jobs = [{ ...job("held", "lever", "jobs.lever.co", "/tidewell/held", "Tidewell", "Junior Engineer"), status: "needs_review",
     cv_hold: { kind: "needs_check", message: "Needs your check", flaggedLines: ["Reduced query time by 30% for the claims service", "Improved response time by 1000 ms"], waitUntil: null } },
+    { ...job("none", "lever", "jobs.lever.co", "/larch/none", "Larch", "Data Engineer"), tailored_cv: null, created_at: new Date(Date.now() - 600000).toISOString() },
     { ...job("old", "lever", "jobs.lever.co", "/fernhill/old", "Fernhill", "Backend Developer"), tailored_cv: { cvFileName: "a.pdf", letterFileName: "b.pdf", stored: false, old: true } }];
   await page.goto(site + "/agent", { waitUntil: "domcontentloaded" });
   const held = page.locator('[data-held-cv="held"]');
   await held.waitFor();
   assert.ok(await held.getByRole("button", { name: "Use this CV (2 to tick)" }).isDisabled());
   await page.locator('[data-held-cv="old"]').getByText("not complete", { exact: false }).waitFor();
+  await page.locator('[data-held-cv="none"]').getByRole("button", { name: "Make a new CV" }).waitFor();
   assert.equal(await page.getByRole("button", { name: "Apply now" }).count(), 0, "an old CV cannot be sent");
   await shot("10-held-cv");
   for (const tick of await held.getByRole("checkbox").all()) await tick.check();

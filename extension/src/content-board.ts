@@ -25,6 +25,8 @@ type Field = {
   read: () => string;
   /** Options the form offers now. Long lists that need typing return []. */
   options?: () => Promise<string[]> | string[];
+  /** A list that is searched by typing. Trying another value could lose the one it holds. */
+  search?: boolean;
   /** Pick by option index or, for searchable lists, by text. */
   pick?: (value: string) => Promise<boolean>;
 };
@@ -135,7 +137,7 @@ function leave(el: HTMLElement) {
 const press = (el: Element, type: string) =>
   el.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, button: 0 }));
 
-function combobox(el: HTMLInputElement, label: string): Pick<Field, "kind" | "read" | "options" | "pick"> {
+function combobox(el: HTMLInputElement, label: string): Pick<Field, "kind" | "read" | "options" | "pick" | "search"> {
   const control = () => el.closest(".select__control") ?? el;
   const shell = () => el.closest(".select-shell,.select__container,[data-field-path]") ?? control().parentElement!;
   const many = !!el.closest(".select__value-container--is-multi");
@@ -163,6 +165,7 @@ function combobox(el: HTMLInputElement, label: string): Pick<Field, "kind" | "re
   };
   return {
     kind: many ? "many" : "one",
+    search: true,
     read,
     options: async () => {
       await open();
@@ -424,7 +427,7 @@ async function read(root: Element, job: JobApplyRequest, checks: Set<string>, dr
         if (value !== name || uploadFailed(boxOf(el)) || (teamtailor() && !cvAttached(name ?? ""))) value = "";
       }
     }
-    const found = !!value && kind !== "file" && !kept.wrote.get(label)?.has(value);
+    const found = !!value && kind !== "file" && !ours(label, value);
     // Equality answers go to the employer only. We never copy them back.
     if (value && diversity(label)) value = "Answered";
     const ask = !value && required && field.options;
@@ -475,6 +478,11 @@ function fingerprint(root: Element, consents: { label: string }[]) {
   ]);
 }
 
+/** Ours, also when the form tidied it a moment later ("7700 900123"). */
+const ours = (label: string, value: string) => {
+  const mine = kept.wrote.get(label);
+  return !!mine && (mine.has(value) || (!!squeezed(value) && [...mine].some(v => squeezed(v) === squeezed(value))));
+};
 const squeezed = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "").replace(/^(?:0044|44|0)(?=7\d{9}$)/, "");
 async function fill(job: JobApplyRequest): Promise<{ review?: FormReview; problem?: string; changed?: boolean; reloaded?: boolean }> {
   await until(() => !!application() && !!submitButton(document), 10000);
@@ -518,7 +526,8 @@ async function fill(job: JobApplyRequest): Promise<{ review?: FormReview; proble
         // Send nothing is replaced: they may have corrected it in the tab.
         const own = !job.send && job.decisions?.some(d => normal(d.question) === normal(label));
         if (normal(now) === normal(given.value)) { wrote(label, now); continue; }
-        const guessed = first && !kept.wrote.get(label)?.has(now);
+        // A searched list or a date keeps what it holds: it may be right, and one click stops on it anyway.
+        const guessed = first && !ours(label, now) && !field.search && !/^(?:date|month|week|time|datetime-local|number)$/.test(el.type);
         if (!(own || guessed) || ["many", "tick"].includes(kind)) continue;
       }
       if (field.pick) {
@@ -537,7 +546,8 @@ async function fill(job: JobApplyRequest): Promise<{ review?: FormReview; proble
         await wait(0);
         // A form may tidy what we typed ("+44 7700 900123"). Only the same answer counts as ours.
         const shows = field.read();
-        if (squeezed(shows) === squeezed(value)) wrote(label, shows);
+        if (!shows && now) setValue(el, now); // The form refused ours. Better its own than nothing.
+        else if (squeezed(shows) === squeezed(value)) wrote(label, shows);
       }
     }
     await wait(350);

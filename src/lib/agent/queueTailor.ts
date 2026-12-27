@@ -258,13 +258,11 @@ async function storePdfs(
   files: NonNullable<PerJobCvResult["files"]>,
 ): Promise<{ cvPath: string | null; letterPath: string | null }> {
   const storage = supabase.storage.from(SENT_CV_BUCKET);
-  const folder = `${userId}/${jobId}`;
-  const { data: existing } = await storage.list(folder, { limit: 100 });
-  const stale = (existing ?? []).filter((file) => file.name && file.id).map((file) => `${folder}/${file.name}`);
-  if (stale.length > 0) await storage.remove(stale);
+  // Its own name for each run: two runs at once, or one cut off half way, never lose a file in use.
+  const run = `${userId}/${jobId}/${Date.now()}-`;
 
   async function put(name: string, bytes: Uint8Array): Promise<string | null> {
-    const path = `${folder}/${name}`;
+    const path = run + name;
     const { error } = await storage.upload(path, bytes, { contentType: "application/pdf", upsert: false });
     if (error) {
       console.error("agent tailor upload error:", error.message);
@@ -277,6 +275,15 @@ async function storePdfs(
     put(files.letterName, files.letterPdf),
   ]);
   return { cvPath, letterPath };
+}
+
+/** Files of earlier CVs, once the new one is on the timeline. A run from the last hour may still be writing. */
+async function clearOldPdfs(supabase: Supabase, userId: string, jobId: string) {
+  const storage = supabase.storage.from(SENT_CV_BUCKET);
+  const folder = `${userId}/${jobId}`;
+  const { data: files } = await storage.list(folder, { limit: 100 });
+  const old = (files ?? []).filter((file) => file.name && file.id && !(Number(/^(\d{13})-/.exec(file.name)?.[1]) > Date.now() - 3600_000));
+  if (old.length) await storage.remove(old.map((file) => `${folder}/${file.name}`));
 }
 
 async function writeOutcome(
@@ -304,6 +311,11 @@ async function writeOutcome(
   // Off the queue first, so nothing can pick the job up while its files change.
   if (!(await setJob(supabase, userId, job.id, job.status, { status: "needs_review", ...names }))) return;
   const stored = await storePdfs(supabase, userId, job.id, result.files);
+  if (!stored.cvPath) {
+    // Not on the queue without a CV. The Apply page offers "Make a new CV".
+    await logEvent(supabase, userId, job.id, "warn", "cv_skipped", "The CV could not be saved. Make a new one.", {});
+    return;
+  }
   const record = {
     source: result.source,
     flaggedLines: result.flaggedLines,
@@ -316,6 +328,7 @@ async function writeOutcome(
     whole: true, // Email, projects, education and certificates are on it (27 Dec 2026).
   };
   await logEvent(supabase, userId, job.id, "info", "tailored_cv", "Tailored CV attached", record);
+  await clearOldPdfs(supabase, userId, job.id).catch(() => {});
 
   if (result.outcome === "needs_check") {
     await logEvent(supabase, userId, job.id, "warn", "honesty_hold", NEEDS_YOUR_CHECK, record);
@@ -521,7 +534,7 @@ export async function confirmHeldJob(supabase: Supabase, userId: string, job: Qu
     return null;
   }
   const ctx = await loadContext(supabase, userId);
-  await tailorQueuedJob(supabase, userId, job, ctx, kind === "stretch");
+  await tailorQueuedJob(supabase, userId, job, ctx, kind === "stretch" || kind === "waiting");
   return null;
 }
 
@@ -563,7 +576,8 @@ export async function releaseExpiredCvWaits(supabase: Supabase, userId: string):
   const ctx = await loadContext(supabase, userId);
   for (const job of due.slice(0, DAILY_TAILOR_LIMIT)) {
     try {
-      await tailorQueuedJob(supabase, userId, job, ctx, false);
+      // It had passed the check, or the user had said yes to the stretch, before the day's CVs ran out.
+      await tailorQueuedJob(supabase, userId, job, ctx, true);
     } catch (err) {
       console.error("agent tailor release failed:", err instanceof Error ? err.message : "unknown");
     }

@@ -615,6 +615,9 @@ export default function AgentPage() {
   const left = policy.cap - policy.sent;
   // A CV from before 27 December has to be made again before anything else can happen to its job.
   const oldCv = (j: Job) => !!j.tailored_cv?.old && ["needs_review", "queued", "needs_human", "dry_run_done"].includes(j.status) && j.extension?.status !== "check_needed";
+  // Making a CV takes up to a minute or two. After that, a job without one needs a button, not patience.
+  const noCv = (j: Job) => !j.tailored_cv && !j.cv_hold && ["queued", "needs_review"].includes(j.status) && j.fit_gate?.verdict !== "stretch" &&
+    now - Date.parse(j.created_at) > 3 * 60000;
   const onDeskNow = (j: Job) => !oldCv(j) && onDesk(j);
   
   async function toExtension(body: Record<string, unknown>) {
@@ -705,7 +708,7 @@ export default function AgentPage() {
       {j.took && <p className="ad-note">Sent {j.took} after you pressed Apply.</p>}
     </article>
   ));
-  const heldCv = (j: Job) => <HeldCv jobId={j.id} lines={j.cv_hold?.flaggedLines ?? []} old={!!j.tailored_cv?.old} letter={!!j.tailored_cv?.letterFileName}
+  const heldCv = (j: Job) => <HeldCv jobId={j.id} lines={j.cv_hold?.flaggedLines ?? []} old={!!j.tailored_cv?.old} none={noCv(j)} letter={!!j.tailored_cv?.letterFileName}
     busy={cvBusy === j.id} onAccept={right => void changeCv(j.id, () => patchJob(j.id, "confirm", { right }))}
     onRemake={() => void changeCv(j.id, () => patchJob(j.id, "remake"))} onOwn={file => void changeCv(j.id, () => attachOwnCv(j.id, file))} />;
   const checkExtra = (jobs ?? []).filter(j => !working[j.id] && !onDeskNow(j) && !["submitted", "cancelled", "needs_human", "needs_review", "failed"].includes(j.status)).map(j => (
@@ -715,7 +718,7 @@ export default function AgentPage() {
       <p className="ad-note">{working[j.id] ? "Filling" : statusLabel(j)}</p>
       {!!readyJobs([j]).length && <button type="button" className={!policy.oneClick ? "ad-quiet" : ready.length > 1 ? "ad-setup-btn" : "ad-main"} disabled={!extConnected || policy.blocked || applying}
         onClick={() => void applyJobs([j], policy.oneClick ? "press" : "fill")}>{policy.oneClick ? "Apply now" : "Fill the form"}</button>}
-      {oldCv(j) && heldCv(j)}
+      {(oldCv(j) || noCv(j)) && heldCv(j)}
     </article>
   ));
   if (policy.oneClick && ready.length > 1) checkExtra.unshift(
@@ -728,7 +731,7 @@ export default function AgentPage() {
       {["cancelled", "needs_review"].includes(j.status) && !j.cv_hold && j.fit_gate?.reasons?.[0] &&
         <p className="ad-reason">{j.fit_gate.verdict === "skip" ? "Skipped" : "A stretch"}: {j.fit_gate.reasons[0]}</p>}
       <AppliedBefore job={j} onAnyway={applyAnyway} />
-      {(j.cv_hold?.kind === "needs_check" || oldCv(j)) && heldCv(j)}
+      {(j.cv_hold?.kind === "needs_check" || oldCv(j) || noCv(j)) && heldCv(j)}
       {(j.observer || j.screenshot_url) && (
         <button type="button" className="ad-quiet" onClick={() => toggleFields(j.id)}>
           {openFields.has(j.id) ? "Hide fields" : "Fields"}
