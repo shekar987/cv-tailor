@@ -15,7 +15,7 @@
 // ./claims.ts, ./roleTitle.ts) so it runs on the server and under node:test
 // with no `@/` alias.
 
-import { matchAtsKeywords } from "./atsMatch.ts";
+import { matchNamedKeywords } from "./atsMatch.ts";
 import { namesRequirement, sectionsOf, distinctiveTokens, learningText, TOOLS_LEAD_SLOTS, type ClaimsRegistry } from "./claims.ts";
 import { titleInText } from "./roleTitle.ts";
 import { FLAT_SKILLS, type SkillsShape } from "./formatStyles/ids.ts";
@@ -120,7 +120,7 @@ export function capTechnicalTools(
   const req = termList(required);
   const kw = termList(keywords);
   const tier = (tool: string) =>
-    matchAtsKeywords(tool, req).matched > 0 ? 0 : matchAtsKeywords(tool, kw).matched > 0 ? 1 : 2;
+    matchNamedKeywords(tool, req).matched > 0 ? 0 : matchNamedKeywords(tool, kw).matched > 0 ? 1 : 2;
   const ranked = tools
     .map((tool, order) => ({ tool, order, tier: tier(tool) }))
     .sort((a, b) => a.tier - b.tier || a.order - b.order);
@@ -141,7 +141,7 @@ function capToolsGrouped(skills: string, keywords: unknown, required: unknown, m
   if (tools.length <= max) return { skills, fix: null };
   const req = termList(required);
   const kw = termList(keywords);
-  const tier = (tool: string) => (matchAtsKeywords(tool, req).matched > 0 ? 0 : matchAtsKeywords(tool, kw).matched > 0 ? 1 : 2);
+  const tier = (tool: string) => (matchNamedKeywords(tool, req).matched > 0 ? 0 : matchNamedKeywords(tool, kw).matched > 0 ? 1 : 2);
   const ranked = tools.map((tool, order) => ({ tool, order, tier: tier(tool) })).sort((a, b) => a.tier - b.tier || a.order - b.order);
   const keptSet = new Set(ranked.slice(0, max).map((r) => r.tool));
   return { skills: keepToolItems(block, keptSet), fix: { kept: tools.filter((t) => keptSet.has(t)), dropped: tools.filter((t) => !keptSet.has(t)) } };
@@ -405,9 +405,9 @@ function askedToolCandidates(
   const kw = termList(a.top_15_ats_keywords);
   // Named by the posting either way round: "PostgreSQL" is asked for by
   // "PostgreSQL and database design".
-  const asked = (tool: string) => [...req, ...kw].some((term) => matchAtsKeywords(tool, [term]).matched > 0 || matchAtsKeywords(term, [tool]).matched > 0);
+  const asked = (tool: string) => [...req, ...kw].some((term) => matchNamedKeywords(tool, [term]).matched > 0 || matchNamedKeywords(term, [tool]).matched > 0);
   const levelled = (t: string, level: string) =>
-    (registry?.skills ?? []).some((s) => s.level === level && (matchAtsKeywords(t, [s.name]).matched > 0 || matchAtsKeywords(s.name, [t]).matched > 0));
+    (registry?.skills ?? []).some((s) => s.level === level && (matchNamedKeywords(t, [s.name]).matched > 0 || matchNamedKeywords(s.name, [t]).matched > 0));
   // The master CV's own spelling when it lists the tool by name.
   const masterItems = masterSkills.split(/[,|;\n]|\s\/\s/).map((s) => s.replace(/^[^:]*:\s*/, "").replace(/\s*\([^)]*\)\s*/g, " ").trim()).filter(Boolean);
   const candidates: AskedCandidate[] = [];
@@ -416,12 +416,12 @@ function askedToolCandidates(
     if (!t || t.split(" ").length > 3 || /\s(?:and|or|&)\s|,/i.test(t)) continue;
     // A capability is never a tool; and a term the skills block already
     // carries on either line needs no second mention.
-    if (isPracticePhrase(t) || matchAtsKeywords(skills, [t]).matched > 0) continue;
+    if (isPracticePhrase(t) || matchNamedKeywords(skills, [t]).matched > 0) continue;
     if (!namesRequirement(masterSkills, t) || levelled(t, "learning") || (learnt && namesRequirement(learnt, t))) continue;
     // An item the master CV lists by name, or one distinctive name it
     // implies ("SQL" by PostgreSQL) — never a concept ("Relational
     // databases", "API development" read as tools on the first try).
-    const listed = masterItems.find((i) => i.toLowerCase() === t.toLowerCase()) ?? masterItems.find((i) => matchAtsKeywords(i, [t]).matched > 0 && i.split(" ").length <= 3);
+    const listed = masterItems.find((i) => i.toLowerCase() === t.toLowerCase()) ?? masterItems.find((i) => matchNamedKeywords(i, [t]).matched > 0 && i.split(" ").length <= 3);
     const name = listed ?? (!t.includes(" ") && distinctiveTokens(t).length > 0 ? t : null);
     if (!name) continue;
     candidates.push({ name, project: levelled(t, "project") });

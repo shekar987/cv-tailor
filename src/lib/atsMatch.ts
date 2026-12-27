@@ -336,7 +336,65 @@ function matchKeyword(keyword: string, cv: CvIndex): boolean {
   });
 }
 
+// Examples count for scoring and visible evidence only. The writing and
+// claims paths must still check what the CV actually names.
+const examples: Record<string, RegExp> = {
+  "infrastructure as code": /\b(?:terraform|cloudformation|pulumi)\b/i,
+  "cloud infrastructure": /\b(?:AWS|Amazon Web Services|Azure|GCP|Google Cloud|EC2|SQS|DynamoDB|CloudFront|CloudWatch|BigQuery|Cloud Run)\b/i,
+  "code testing": /\b(?:pytest|jest|playwright|unit[ -]tests?)\b/i,
+  "api design": /\b(?:built|designed|implemented|developed|created|wrote|building|designing|implementing|developing)\s+(?:[\w-]+\s+){0,4}(?:REST(?:ful)?|GraphQL)\s+(?:API\s+)?endpoints?\b/i,
+};
+
+export function exampleLine(text: string, term: string): string | undefined {
+  const key = term.trim().toLowerCase().replace(/[-\s]+/g," ").replace(/^iac$/, "infrastructure as code");
+  if (!Object.hasOwn(examples, key)) return undefined;
+  return text.split(/\r?\n/).find(line =>
+    !/\b(?:learning|studying|no experience|never used|not used|want to learn)\b/i.test(line) &&
+    examples[key].test(line));
+}
+
+// Only discard a term when every mention sits in unambiguous company prose.
+// A requirement in the same paragraph, or unclear context, stays in the check.
+export function withoutCompanyOnlyTerms(input: unknown, jd: string): unknown {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return input;
+  const company: string[] = [], other: string[] = [];
+  let about = false;
+  for (const raw of jd.split(/\r?\n/)) {
+    const line = raw.replace(/^[#*\s]+/, "").trim();
+    if (!line) { about = false; continue; }
+    const header = /^(?:about us|about the company|who we are|company overview)(?::\s*|$)/i.exec(line);
+    if (header) about = true;
+    const rest = line.slice(header?.[0].length ?? 0);
+    if (!rest) continue;
+    const description = /^(?:we (?:are|build|develop|provide|specialise in|specialize in)|our (?:company|business|mission|platform|product)|[\w.-]+ is (?:an?|the))\b/i.test(rest);
+    const requirement = /\b(?:you|your|candidate|experience|skills?|required?|requires|must|qualifications?|expertise|knowledge|familiarity|hiring|looking for|seeking|responsibilities)\b/i.test(rest);
+    if (!description || requirement || !/\b(?:company|business|industry|sector|field|speciali[sz]e in)\b/i.test(rest)) about = false;
+    (about && description ? company : other).push(rest.toLowerCase());
+  }
+  if (!company.length) return input;
+  const out = {...input} as Record<string, unknown>;
+  for (const key of ["required_skills","nice_to_have_skills","top_15_ats_keywords"]) {
+    const terms = out[key];
+    if (!Array.isArray(terms)) continue;
+    out[key] = terms.filter(term => {
+      if (typeof term !== "string" || !term.trim()) return true;
+      const phrase = term.trim().toLowerCase();
+      if (!phrase.includes(" ")) return true;
+      return !company.some(line => line.includes(phrase)) || other.some(line => line.includes(phrase));
+    });
+  }
+  return out;
+}
+
 export function matchAtsKeywords(cvText: string, keywords: unknown): AtsMatchResult {
+  return matchKeywords(cvText, keywords, true);
+}
+
+export function matchNamedKeywords(cvText: string, keywords: unknown): AtsMatchResult {
+  return matchKeywords(cvText, keywords, false);
+}
+
+function matchKeywords(cvText: string, keywords: unknown, examplesAllowed: boolean): AtsMatchResult {
   const list = Array.isArray(keywords)
     ? keywords.filter((k): k is string => typeof k === "string" && k.trim() !== "")
     : [];
@@ -345,7 +403,8 @@ export function matchAtsKeywords(cvText: string, keywords: unknown): AtsMatchRes
   const matchedKeywords: string[] = [];
   const missedKeywords: string[] = [];
   for (const keyword of list) {
-    (matchKeyword(keyword, cv) ? matchedKeywords : missedKeywords).push(keyword);
+    const found = matchKeyword(keyword, cv) || (examplesAllowed && exampleLine(cvText || "",keyword));
+    (found ? matchedKeywords : missedKeywords).push(keyword);
   }
   return { matched: matchedKeywords.length, total: list.length, matchedKeywords, missedKeywords };
 }

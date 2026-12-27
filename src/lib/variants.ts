@@ -6,7 +6,7 @@
 // it chose and why, and the user can override for that run. Imports only
 // ./atsMatch.ts (lead skills are checked against the claims registry with
 // the same matcher that scores the CV); unit-tested.
-import { matchAtsKeywords } from "./atsMatch.ts";
+import { matchNamedKeywords } from "./atsMatch.ts";
 
 export const ROLE_TYPES = ["backend", "frontend", "fullstack", "ai_engineering", "data_engineering", "ml_engineering", "devops", "other"] as const;
 export type RoleType = (typeof ROLE_TYPES)[number];
@@ -40,7 +40,7 @@ export function productionLeadSkills(
   const dropped: LeadSkillDrop[] = [];
   for (const skill of leadSkills) {
     const matches = claims.skills.filter(
-      (s) => matchAtsKeywords(s.name, [skill]).matched > 0 || matchAtsKeywords(skill, [s.name]).matched > 0
+      (s) => matchNamedKeywords(s.name, [skill]).matched > 0 || matchNamedKeywords(skill, [s.name]).matched > 0
     );
     if (matches.some((s) => s.level === "production")) kept.push(skill);
     else if (matches.length === 0) dropped.push({ skill, reason: "unregistered" });

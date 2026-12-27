@@ -1,6 +1,7 @@
 import { CATEGORY_LABEL } from "@/lib/knockouts";
 import { statusLabel } from "@/lib/tracker";
 import Link from "next/link";
+import { exampleLine } from "@/lib/atsMatch";
 import { gapFor } from "@/lib/gapCheck";
 import { fallbackNotice } from "@/lib/fallbackRoute";
 import { JD_PARTIAL_NOTICE } from "@/lib/limits";
@@ -212,6 +213,7 @@ export default function JobChecks({ view }: { view: TailorView }) {
                               <strong>{i.term}</strong>
                               {i.importance === "required" ? " (required)" : i.importance === "preferred" ? " (preferred)" : ""} — {gap?.class === "rename" ? "not named in your CV" : EVIDENCE_LABEL[i.status]}
                               {i.where ? `: ${i.where}` : ""}
+                              {i.evidence && exampleLine(i.evidence, i.term) && <> — “{i.evidence}”</>}
                               {gap?.class === "rename" && gap.line ? (
                                 <>
                                   . Your CV may show it as &ldquo;{gap.line}&rdquo;{gap.where ? ` (${gap.where})` : ""}. If that is the same work, you can name it that way in your main CV.

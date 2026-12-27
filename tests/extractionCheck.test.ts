@@ -45,6 +45,7 @@ test("expectedCounts reads entry-shaped lines under the three headings", () => {
   // warning on Customize for a correctly extracted CV).
   assert.deepEqual(expectedCounts("PROJECTS\nWidget Tracker | 2024\nGo, PostgreSQL, Docker\n- Tracks widgets.\nRideX\nReact Native, Firebase, Google Maps API\n- Ride hailing."), { projects: 2, education: null, certifications: null });
   // A title that happens to contain a comma is still a title.
+  assert.deepEqual(expectedCounts("PROJECTS\nFern: Full-Stack App (live: fern.example) 2026\nNext.js 15, TypeScript, Supabase (Postgres, Auth, RLS), Vercel\n• One of 9 projects delivered on time\nOak: Booking Platform\nReact, Firebase, Stripe | Live: oak.example\n• Shipped it"), { projects: 2, education: null, certifications: null });
   assert.deepEqual(expectedCounts("PROJECTS\nAlpha, the Widget Tracker | 2024\n- did\nBeta\n- did"), { projects: 2, education: null, certifications: null });
 });
 

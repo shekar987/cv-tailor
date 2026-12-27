@@ -63,7 +63,7 @@ import { sanitizeCompanyResearch } from "@/lib/companyResearch";
 import { projectKey, stripLinkText, type SavedProjectLinks } from "@/lib/projectLinks";
 import { toBritish, toBritishDeep, type SpellingChange } from "@/lib/britishSpelling";
 import { applyLetterLint, hasHonestGap, tidyFinishedLetter, type LetterLint, type LetterRules, type LetterTidy } from "@/lib/letterLint";
-import { matchAtsKeywords, tailoredSectionsText } from "@/lib/atsMatch";
+import { matchAtsKeywords, tailoredSectionsText, withoutCompanyOnlyTerms } from "@/lib/atsMatch";
 import {
   surgicalUntilStable,
   listRepairs,
@@ -247,7 +247,7 @@ async function runPipeline(opts: {
     // Step 1 call is actually being reused, not re-paid-for.
     console.log(reusedAnalysis ? "[tailor] Step 0: reused analysis from pre-check gate" : "[tailor] Step 0: ran JD analyzer fresh");
   }
-  const analysis = reusedAnalysis
+  const rawAnalysis = reusedAnalysis
     ? precomputedAnalysis
     : await callLLM({
         provider,
@@ -256,6 +256,7 @@ async function runPipeline(opts: {
         userInput: jd,
         expectJson: true,
       });
+  const analysis = withoutCompanyOnlyTerms(rawAnalysis, jd);
   // The tailoring steps read the analysis JSON; when real research exists it
   // rides along inside it, grounding emphasis choices in the company's actual
   // stack and product rather than JD inference alone.

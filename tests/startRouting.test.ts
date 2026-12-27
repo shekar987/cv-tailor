@@ -58,6 +58,14 @@ describe("setupRoute", () => {
     assert.equal(setupRoute(DONE, { ...settings, eligibility: null }), "start");
   });
 
+  it("a user who has made a tailored CV is not sent back when a new read clears the confirmation", () => {
+    const back = { ...settings, preferences: { first_tailored_at: "2026-12-26T13:33:36.273Z" } };
+    assert.equal(setupRoute({ hasCv: true, detailsConfirmed: false }, back), "ready");
+    assert.equal(setupRoute({ hasCv: false, detailsConfirmed: false }, back), "start");
+    assert.equal(setupRoute({ hasCv: true, detailsConfirmed: false }, { ...back, eligibility: null }), "start");
+    assert.equal(setupRoute({ hasCv: true, detailsConfirmed: false }, { ...settings, preferences: {} }), "start");
+  });
+
   it("a failed CV or profile read overrides other missing answers", () => {
     assert.equal(setupRoute({ hasCv: null, detailsConfirmed: false }, settings), "unknown");
     assert.equal(setupRoute({ hasCv: false, detailsConfirmed: null }, settings), "unknown");
