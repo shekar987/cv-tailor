@@ -10,6 +10,7 @@ import { documentRules } from "@/lib/documentGuard";
 import { NextRequest, NextResponse } from "next/server";
 import { signedIn, unauthorized, readJsonBody, invalidBody, declaresMoreThan, payloadTooLarge } from "@/lib/routeAuth";
 import { checkBurstLimit } from "@/lib/apiRateLimit";
+import { placeBullets } from "@/lib/placedBullets";
 import { smartMatch, type Project } from "@/lib/smartMatch";
 import { matchAtsKeywords } from "@/lib/atsMatch";
 
@@ -59,6 +60,7 @@ export async function POST(req: NextRequest) {
     }));
 
   const result = smartMatch(cvText, jdText, projects);
+  result.sections.projects = placeBullets(cvText, projects.map(p => p.name), result.sections.projects);
 
   // Compute ATS score against any JD keywords provided by the client (the
   // gate's top_15 list). No model call — the same deterministic matcher.

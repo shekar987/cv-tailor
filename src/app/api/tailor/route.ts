@@ -47,6 +47,7 @@ import {
   JD_ANALYZER_PROMPT,
   rejectedBulletsBlock,
 } from "@/prompts/steps";
+import { placeBullets } from "@/lib/placedBullets";
 import { lintBullets, countFlags, trimBoltOn } from "@/lib/quality";
 import { fitOnePage, fitTwoPages, fitToRealPages, experienceRefillCandidates, projectRefillCandidates, type PageFitReport, type RefillCandidate } from "@/lib/onePage";
 import { buildCvPdfWithPages } from "@/lib/buildCvPdf";
@@ -1463,6 +1464,8 @@ async function runPipeline(opts: {
     rules: retiredClaims, rtwStatement: rightToWork.statement,
   }), cv, claims ?? null, jd);
   // Restoring measured facts can bring back wording from an older master CV.
+  // ... and a project keeps only its own lines, whatever the model or the repairs moved.
+  grounded.projects = placeBullets([cv, projectsPool].join("\n"), projectsPool ? selectedFinal.map(p => p.name) : projectNames, grounded.projects);
   const finished = finishWording(grounded, retiredClaims);
   retiredReports.push(grounded.retiredClaims);
   retiredLocated.push(...grounded.retiredClaims.locations);

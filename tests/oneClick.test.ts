@@ -572,7 +572,7 @@ test("JH-82: setup, connection and Practice only sit behind Setup, and practice 
   const setup = readFileSync("src/app/agent/SetupDrawer.tsx", "utf8");
   assert.match(page, /Setup/);
   assert.match(setup, /Practice only/);
-  assert.match(page, /Practice only/);
+  assert.match(page, /data-chrome-line/);
   assert.match(page + setup, /Connect|Download the extension/);
   assert.doesNotMatch(page, /Add Jobhuntz to Chrome/);
 });
@@ -582,4 +582,32 @@ test("JH-82: connecting Chrome is on the page itself, and a cancelled job is nob
   assert.ok(page.indexOf("data-connect-first") > 0 && page.indexOf("data-connect-first") < page.indexOf("<ApplyDesk"));
   assert.match(page, /finishExtra = offDesk\.filter\(j => \["needs_human", "needs_review", "failed"\]/);
   assert.match(page, /holdStretch &&/);
+});
+
+test("one line says what Chrome really does now, from the extension and not from an old job", async () => {
+  const { chromeLine, chromeLastSeen, noteChromeSeen } = await import("../src/app/agent/sendFacts.ts");
+  assert.equal(chromeLine({ connected: true, practice: true }), "Chrome is connected. Practice only is on: forms are filled, nothing is sent.");
+  assert.equal(chromeLine({ connected: true, practice: false }), "Chrome is connected. Practice only is off: Send goes to the employer.");
+  assert.equal(chromeLine({ connected: true }), "Chrome is connected.", "an older extension does not say");
+  assert.equal(chromeLine({ connected: false }), "");
+  const kept = new Map<string, string>();
+  const store = () => ({ getItem: (key: string) => kept.get(key) ?? null, setItem: (key: string, value: string) => { kept.set(key, value); } });
+  const now = Date.parse("2026-12-27T17:00:00Z");
+  assert.equal(chromeLastSeen(store, now), null);
+  noteChromeSeen(store, now - 2 * 3600000);
+  assert.equal(chromeLine({ connected: false, lastSeen: chromeLastSeen(store, now) }), "Chrome is not connected. Last seen here 2h ago.");
+  noteChromeSeen(store, now - 5 * 86400000);
+  assert.equal(chromeLastSeen(store, now), "on 22 December");
+  const off = () => { throw Error("storage is off"); };
+  assert.doesNotThrow(() => noteChromeSeen(off, now));
+  assert.equal(chromeLastSeen(off, now), null);
+  const page = readFileSync("src/app/agent/page.tsx", "utf8");
+  assert.doesNotMatch(page, /practiceOnFromJobs/);
+  assert.match(page, /type: "JH_PRACTICE"/);
+  assert.match(readFileSync("extension/src/background.ts", "utf8"), /JH_PRACTICE"\) return \{ ok: true, practice: await practiceOnly\(\) \}/);
+});
+
+test("a link to a site nobody can fill is refused when it is pasted, before a CV is made", () => {
+  const route = readFileSync("src/app/api/agent/jobs/route.ts", "utf8");
+  assert.ok(route.indexOf("if (!boardOf(url))") > 0 && route.indexOf("if (!boardOf(url))") < route.indexOf('.from("apply_jobs")'));
 });

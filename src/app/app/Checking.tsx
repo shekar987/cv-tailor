@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { formGates } from "@/lib/formCheck";
+import { stretchReason } from "@/lib/triage/jdTriage";
 import type { TailorView } from "./useTailor";
 
 export function checkOutcome(status: number, body: Record<string, unknown> | null) {
@@ -49,12 +50,13 @@ export function jobVerdict(view: TailorView) {
   if (!view.jobDescription.trim() || gateExtras?.companyHits?.jd !== view.jobDescription) return null;
   const stop = formStop(view);
   const skip = !!stop || gateRead === "skip" || shownTriage?.verdict === "skip" || view.companyBlocks;
-  const stretch = gateRead === "long_shot" || shownTriage?.verdict === "review" || view.seniorityBlocks || view.gapBlocks;
+  const against = stretchReason(shownTriage, view.eligibility?.yearsExperience);
+  const stretch = gateRead === "long_shot" || !!against || view.seniorityBlocks || view.gapBlocks;
   const stamp = skip ? "Skip" : stretch ? "Stretch" : "Apply";
   const sponsorship = gateVerdicts.find(g => g.gate.category === "sponsorship" && g.verdict === "hard");
   const match = gateExtras.evidence?.items.find(item => item.evidence?.trim());
   const reason = sponsorship?.reason || stop?.reason || gateVerdicts.find(g => g.verdict === (skip ? "hard" : "soft"))?.reason ||
-    ((skip || stretch) && shownTriage?.reasons[0]) || (view.seniorityBlocks && gateExtras?.seniority?.reason) ||
+    (skip && shownTriage?.reasons[0]) || (stretch && against) || (view.seniorityBlocks && gateExtras?.seniority?.reason) ||
     (skip ? "Check the job requirements before applying." : stretch ? "Your CV may not cover every requirement." : match ? `Your CV shows ${match.term}.` : "We found nothing in this advert that rules you out.");
   return { stamp, formNote: formNote(view), sponsorNote: gateExtras.sponsorNote, reason: reason.split(/(?<=[.!?])\s/)[0], items: gateExtras?.evidence?.items ?? [] };
 }

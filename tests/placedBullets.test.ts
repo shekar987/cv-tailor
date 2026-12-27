@@ -1,0 +1,110 @@
+// jh-105 (27 Dec 2026): a finished CV printed one project's bullets under another, and the
+// CV that Auto-apply attached had no email, projects or education.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { misplacedBullets, placeBullets, placeOriginals } from "../src/lib/placedBullets.ts";
+import { compareDocumentFacts } from "../src/lib/documentFacts.ts";
+import { extractPdfText } from "../src/lib/pdfTextCheck.ts";
+
+const master = `Ava Stone
+SUMMARY
+Backend engineer with 2 years' experience in Python.
+
+SKILLS
+Python, SQL, React, AWS
+
+EXPERIENCE
+Backend Engineer | Oak | Jul 2022 – Present
+- Built 20 booking APIs with Python and FastAPI for 1,000 clinics.
+- Cut query time by 30% with better indexes.
+
+PROJECTS
+Harbour | 2026
+React, AWS Lambda, SQS, PostgreSQL
+- Built an event-driven delivery pipeline on AWS with Lambda, SQS and a dead-letter queue.
+- Wrote 192 unit tests and 16 browser tests that run in GitHub Actions.
+Ferry | 2025
+React, Firebase, Stripe
+- Stopped double bookings with Firestore transactions when two drivers accept a trip.
+- Added card payments with Stripe and a weekly payout report for drivers.
+
+EDUCATION
+BSc Computer Science | UEL | 2019 – 2022
+First Class
+
+CERTIFICATIONS
+AWS Certified AI Practitioner`;
+const names = ["Harbour | 2026", "Ferry | 2025"];
+const harbour = ["Built an event-driven delivery pipeline on AWS with Lambda, SQS and a dead-letter queue.", "Wrote 192 unit tests and 16 browser tests that run in GitHub Actions."];
+const ferry = ["Stopped double bookings with Firestore transactions when two drivers accept a trip.", "Added card payments with Stripe and a weekly payout report for drivers."];
+
+test("a bullet under another project or job is found, a reworded one in its place is not", () => {
+  const found = misplacedBullets(master, names, { "0": [], "1": harbour });
+  assert.deepEqual(found.map((m) => [m.printedUnder, m.belongsTo]), [["Ferry", "Harbour"], ["Ferry", "Harbour"]]);
+  assert.deepEqual(misplacedBullets(master, names, { "0": harbour, "1": ferry }), []);
+  assert.deepEqual(misplacedBullets(master, names, { "0": ["Designed an AWS delivery pipeline using Lambda and SQS.", "Wrote 192 unit tests, run in GitHub Actions."], "1": ["Prevented double bookings through Firestore transactions."] }), []);
+  assert.equal(misplacedBullets(master, names, { "0": ["Built 20 booking APIs with Python and FastAPI for 1,000 clinics."] })[0].belongsTo, "Backend Engineer, Oak");
+  const job = "EXPERIENCE\nBackend Engineer | Oak | Jul 2022 – Present\n- " + ferry[0] + "\n- Cut query time by 30% with better indexes.";
+  assert.deepEqual(misplacedBullets(master, names, {}, job).map((m) => m.belongsTo), ["Ferry"]);
+});
+
+test("a project gets its own lines back, and the saved details are put right too", () => {
+  assert.deepEqual(placeBullets(master, names, { "0": harbour, "1": harbour }), { "0": harbour, "1": ferry });
+  const right = { "0": harbour, "1": ferry };
+  assert.equal(placeBullets(master, names, right), right, "nothing to move, nothing copied");
+  const read = placeOriginals(master, names.map((name) => ({ name, originalBullets: harbour })));
+  assert.deepEqual(read.map((p) => p.originalBullets), [harbour, ferry]);
+});
+
+test("the download is held for a bullet under the wrong project, and names the right one", () => {
+  const report = compareDocumentFacts(master, null, { printed: { names, bullets: { "0": harbour, "1": harbour }, source: master } });
+  assert.equal(report.held, true);
+  assert.match(report.issues[0].line, /under Ferry/);
+  assert.match(report.issues[0].source, /^Harbour: Built an event-driven/);
+});
+
+test("the CV for a queued job is a whole CV: contact line, projects under their names, education, certificates", async () => {
+  const { preparePerJobCv } = await import("../src/lib/agent/perJobCv.ts");
+  const { jobDocument } = await import("../src/lib/agent/jobDocument.ts");
+  const { normalizePreferences } = await import("../src/lib/preferences.ts");
+  const { normalizeEligibility } = await import("../src/lib/knockouts.ts");
+  const { normalizeProfile } = await import("../src/lib/profile.ts");
+  const jdText = "Backend Engineer\nWhat you will do\n- Build APIs with Python and SQL.\n- Run event-driven services on AWS with Lambda and SQS.\nRequirements\n- Python, SQL, AWS";
+  const profile = normalizeProfile({ name: "Ava Stone", tagline: "Backend Engineer", location: "London, UK", phone: "+44 7700 900123", email: "ava@example.com",
+    linkedin: "linkedin.com/in/ava-stone", github: "github.com/avastone", website: "", rightToWork: [], certifications: ["AWS Certified AI Practitioner"],
+    education: [{ degree: "BSc Computer Science", dates: "2019 – 2022", institution: "UEL", note: "First Class" }],
+    // The second project was read with the first one's lines.
+    projects: names.map((name, i) => ({ name, tech: i ? "React, Firebase" : "React, AWS Lambda", links: [], originalBullets: harbour })) });
+  const make = (saved: typeof profile | null) => preparePerJobCv({ masterCv: master, jdText, company: "Elm", role: "Backend Engineer", candidateName: "Ava Stone",
+    projects: profile.projects.map((p) => ({ name: p.name, tech: p.tech.split(", "), originalBullets: p.originalBullets })),
+    document: jobDocument({ profile: saved, preferences: normalizePreferences({}), eligibility: normalizeEligibility({}), masterCv: master, role: "Backend Engineer", jdText }),
+    budget: { dailyUsed: 0, dailyLimit: 9, aiCredit: false, hasOwnKey: false, unlimited: false } });
+  const result = await make(profile);
+  assert.deepEqual([result.outcome, result.flaggedLines], ["ready", []]);
+  const text = (await extractPdfText(result.files!.cvPdf)).replace(/\s+/g, " ");
+  for (const part of ["ava@example.com", "+44 7700 900123", "Harbour", "Ferry", "Stopped double bookings", "BSc Computer Science", "AWS Certified AI Practitioner"]) assert.ok(text.includes(part), part);
+  assert.equal(text.split("dead-letter queue").length, 2, "said once, under Harbour");
+  const none = await make(null);
+  assert.equal(none.outcome, "needs_check");
+  assert.match(none.flaggedLines[0], /details are not saved yet/);
+  const noEmail = await make({ ...profile, email: "" });
+  assert.equal(noEmail.outcome, "needs_check");
+  assert.match(noEmail.flaggedLines[0], /no email address/);
+});
+
+test("the queue passes the whole document, never the name alone", async () => {
+  const { readFileSync } = await import("node:fs");
+  assert.match(readFileSync("src/lib/agent/queueTailor.ts", "utf8"), /document: jobDocument\(\{/);
+});
+
+test("true lines are not held: the job's own name, a line that is word for word in the main CV, 1000 for 1,000", async () => {
+  const { reviewJobCv } = await import("../src/lib/agent/perJobCv.ts");
+  const claims = { skills: [{ name: "FastAPI", level: "project", confirmed: true }] };
+  const review = (experience: string, coverLetter = "I am applying for the Backend Engineer role at Elm.") => reviewJobCv({
+    sections: { summary: "", skills: "", experience, projects: {}, coverLetter }, masterCv: master, jdText: "Backend Engineer at Elm. Python.", role: "Backend Engineer", company: "Elm", claims: claims as never }).flaggedLines;
+  const head = "EXPERIENCE\nBackend Engineer | Oak | Jul 2022 – Present\n- ";
+  assert.deepEqual(review(head + "Built 20 booking APIs with Python and FastAPI for 1,000 clinics."), []);
+  assert.deepEqual(review(head + "Cut query time by 30% for 1000 clinics."), []);
+  assert.ok(review(head + "Cut query time by 45% with better indexes.").some((line) => /45/.test(line)));
+  assert.ok(review(head + "Led the FastAPI platform team.").some((line) => /FastAPI/.test(line)), "a new claim is still held");
+});

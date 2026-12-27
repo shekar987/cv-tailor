@@ -687,6 +687,33 @@ export function buildTriageProfile(eligibility: unknown, cvText: unknown): Triag
   return answers || experience ? { ...answers, ...(experience ? { experience } : {}) } : undefined;
 }
 
+/** One hit as a sentence: "Security clearance: SC clearance required." */
+export function triageLine(hit: TriageHit): string {
+  const name = hit.phrase.split(" (")[0];
+  if (hit.rule === "languages") return `The title asks for ${name}, which your CV does not show.`;
+  if (hit.rule === "tech_required") return `It asks for ${name}, which your work experience does not show.`;
+  if (hit.rule === "years" || hit.rule === "years_review") return `It asks for ${hit.phrase}.`;
+  const label = TRIAGE_RULE_LABELS[hit.rule];
+  return `${hit.phrase.toLowerCase().startsWith(label.toLowerCase()) ? hit.phrase : `${label}: ${hit.phrase}`}.`;
+}
+
+/**
+ * What makes a job a stretch, in one plain sentence. Null when nothing does: a tool the
+ * advert only hopes for, or a number of years the user already has, is not against them.
+ * Tailor and the Jobs page both use this, so one advert never gets two stamps.
+ */
+export function stretchReason(triage: JdTriage | null | undefined, years?: number | null): string | null {
+  for (const hit of triage?.hits ?? []) {
+    if (hit.level !== "review" || hit.rule === "tech_desirable") continue;
+    if (hit.rule === "years_review") {
+      const wanted = numberOf([...hit.phrase.matchAll(YEARS_RE)][0]?.[1] ?? "");
+      if (typeof years === "number" && Number.isFinite(wanted) && years >= wanted) continue;
+    }
+    return triageLine(hit);
+  }
+  return null;
+}
+
 /** The answers read from { rightToWork, yearsExperience }, bounded. */
 export function triageProfileOf(value: unknown): TriageProfile | undefined {
   if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;

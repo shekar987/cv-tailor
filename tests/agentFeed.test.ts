@@ -872,3 +872,34 @@ test("one advert with no text never hides the employer's other jobs, many mean a
   assert.deepEqual(parseBoard(board, { jobs: [...good, advert(6, "<p>TBC</p>")] }).map(job => job.external_id), ["1", "2", "3", "4", "5"]);
   assert.throws(() => parseBoard(board, { jobs: [advert(1), advert(2, ""), advert(3, "")] }), /Incomplete posting/);
 });
+
+test("the Jobs page and Tailor give one advert the same stamp", async () => {
+  const { feedVerdict } = await import("../src/lib/agent/feedMatch.ts");
+  const { stretchReason, triageJd } = await import("../src/lib/triage/jdTriage.ts");
+  const user = { yearsExperience: 2, employmentTypes: ["permanent"], rightToWork: { status: "time_limited" } };
+  const rate = (text: string, settings: unknown = user, rules: unknown[] = [], past: { company: string; date_applied: string }[] = []) =>
+    feedVerdict(software, [], settings, past, Date.now(), rules as never)({ ...advert("Software Engineer"), company: "Oak", description: advert("Software Engineer").description + "\n" + text });
+  assert.equal(rate("").verdict, "Apply");
+  assert.equal(rate("Requirements:\n2+ years of experience with Python.").verdict, "Apply", "two years asked, two years held");
+  assert.equal(rate("Nice to have:\nExperience with Scala.").verdict, "Apply", "a wish is not a stretch");
+  assert.equal(rate("A job, internship, substantial project, or similar experience counts.").verdict, "Apply", "the applicant's past is not the role");
+  const intern = rate("This is a 12-week internship in London.");
+  assert.equal(intern.verdict, "Skip");
+  assert.match(intern.reason, /internship role; your profile lists permanent/);
+  const rule = { company_name: "Oak", rule_type: "no_reapply_until", value: "2099-01-01", source_text: "no new applications this year", dismissed_at: null };
+  assert.match(rate("", user, [rule]).reason, /^No reapply until 1 Jan 2099/);
+  assert.equal(rate("", user, [{ ...rule, dismissed_at: "2026-12-01" }]).verdict, "Apply");
+  assert.equal(stretchReason(triageJd("Software Engineer\nRequirements:\n2+ years of experience with Python.", { yearsExperience: 1 }), 1), "It asks for 2+ years.");
+});
+
+test("the number on Jobs counts the list under it: no internships, no adverts over 60 days old", async () => {
+  const { readJobs } = await import("../src/lib/agent/jobsBoard.ts");
+  const { db, rows } = jobsFixture();
+  rows[0].title = "Software Engineer Internship";
+  (rows[1] as { posted_at: string | null }).posted_at = new Date(Date.now() - 90 * 86400000).toISOString();
+  const page = await readJobs(db, "me", new URLSearchParams(), () => null);
+  assert.equal(page.total, 38);
+  assert.equal(page.rows.filter(row => row.stamp === "Apply").length, 40, "both are still listed in their own groups");
+  const today = await readJobs(jobsFixture().db, "me", new URLSearchParams("today=1"), () => null);
+  assert.equal(today.rows.length, 3);
+});

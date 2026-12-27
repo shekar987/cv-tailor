@@ -8,6 +8,7 @@ import type { Posting } from "./feed.ts";
 import { sourcesEnabled } from "./extraBoards.ts";
 import { annotateReposts } from "./feedHistory.ts";
 import { lightPage, readFeed } from "./feedStore.ts";
+import { winnable } from "./jobGroups.ts";
 
 type Light = Omit<Posting,"description">;
 export type JobCard = Pick<Light,"title"|"url"|"company"|"location"|"board"> & {
@@ -81,10 +82,13 @@ export async function readJobs(db:RouteSupabase, userId:string, params:URLSearch
   }
   const today=params.get("today")==="1";
   const feed=await readFeed(db,userId,Infinity,{matches, includeStretch:!today});
-  const rows=(today?feed.apply.slice(0,3):feed.apply).map(r=>card(r,"Apply",r.reason));
+  const matched=feed.apply.map(r=>card(r,"Apply",r.reason));
+  // Someone who filters for internships came for them, so there the number counts them too.
+  const counted=level==="intern" ? matched.filter(row=>!row.older) : matched.filter(winnable);
+  const rows=today ? counted.slice(0,3) : matched;
   if (!today) for(const r of feed.skipped) rows.push(card(r,"Stretch",r.reason));
   await annotateReposts(db,rows);
-  return {rows,total:feed.apply.length,message:feed.message};
+  return {rows,total:counted.length,message:feed.message};
 }
 
 type Checked = {jobs?:Posting[]; error?:string; rejected?:{url:string;reason:string}[]};
