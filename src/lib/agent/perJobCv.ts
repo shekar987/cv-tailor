@@ -361,13 +361,17 @@ export function reviewJobCv(input: {
   sections.experience = ownWork(sections.experience, (line) => doubtful.has(line));
   for (const issue of skillIssues()) pushFlag(flags, issue.text);
   for (const text of soldAsWork()) pushFlag(flags, text);
-  // About the user: the whole summary, and the letter where it says "I" or "my".
-  const aboutMe = [...sentencesOf(sections.summary), ...sentencesOf(sections.coverLetter).filter((sentence) => /\b(?:I|my)\b/.test(sentence))].filter((sentence) => !inMaster(sentence));
-  for (const sentence of aboutMe) {
-    const years = wrongYears(sentence, input.masterCv, masterRoles.map((role) => role.header));
+  // The summary is all about the user. In a letter, only what they say they did or have done for years.
+  const IN_LETTER = /\bI(?:'ve|’ve| have)?(?: also| then| successfully| personally)? (?:led|managed|headed|mentored|coached|supervised|directed)\b/;
+  const claimsOf = (sentence: string, letter: boolean) => {
+    if (inMaster(sentence)) return;
+    const years = letter && (!/\b(?:I|my)\b/.test(sentence) || !/\bexperience\b|\b(?:build|built|work|develop|engineer)/i.test(sentence)) ? null
+      : wrongYears(sentence, input.masterCv, masterRoles.map((role) => role.header));
     if (years !== null) pushFlag(flags, `Your main CV does not show ${years} years: "${sentence}"`);
-    else if (inCharge(/\b(?:I|my)\b/.exec(sentence) ? sentence.slice(sentence.search(/\b(?:I|my)\b/)) : sentence, input.masterCv)) pushFlag(flags, `Not in your main CV: "${sentence}"`);
-  }
+    else if (inCharge(letter ? IN_LETTER.exec(sentence)?.[0] ?? "" : sentence, input.masterCv)) pushFlag(flags, `Not in your main CV: "${sentence}"`);
+  };
+  for (const sentence of sentencesOf(sections.summary)) claimsOf(sentence, false);
+  for (const sentence of sentencesOf(sections.coverLetter)) claimsOf(sentence, true);
   // What could not be put right from the job's or project's own lines waits for the user.
   for (const role of parseWorkSection(sections.experience)) for (const { text: line } of role.bullets)
     if (sameRole(role.header).length && !flags.some((flag) => flag.includes(line)) && stray(line, roleText(role.header))) pushFlag(flags, `Not in your main CV for this job: "${line}"`);

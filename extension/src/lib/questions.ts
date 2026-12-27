@@ -144,8 +144,8 @@ function elsewhere(label: string) {
  *  refused", "no restrictions", "for the next two years") changes the meaning, so we ask. */
 const PLACE = "in the of within uk united kingdom great britain england london country where this role job position is based located for";
 const PLAIN = {
-  right_to_work: [/^(?:do you (?:currently )?have|have you got|i have|are you|can you|right to work)\b/,
-    "do you currently have got i are can a legal legally valid right to work eligible entitled authorized permitted allowed " + PLACE],
+  right_to_work: [/^(?:do you (?:currently )?(?:have|hold)|have you got|i have|are you|can you|right to work)\b/,
+    "do you currently have hold got i are can a legal legally valid right to work eligible entitled authorized permitted allowed " + PLACE],
   sponsorship: [/^(?:do|will|would) you\b.*\b(?:require|need)\b.*\bsponsor/,
     "do will would you now or either and at any point time future currently require requires need a an from us our by employer visa visas status immigration employment based work working permit sponsor sponsorship to start continue " + PLACE],
 } as const;

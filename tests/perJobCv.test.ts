@@ -272,5 +272,6 @@ test("years, counts and being in charge must stand in the main CV", async () => 
   assert.match(review("Engineer with 12 years' experience in Python.")[0], /does not show 12 years/);
   assert.match(review("", "I have five years of experience in Python.").join(), /does not show 5 years/);
   assert.match(review("", "I led the billing team.").join(), /Not in your main CV: "I led/);
-  assert.deepEqual(review("Software engineer building Python services.", "Your team leads the market, and I would like to help."), []);
+  assert.deepEqual(review("Software engineer building Python services.", ["Your team leads the market, and I would like to help.", "I admire your leading role in clinic software.",
+    "I worked with a product manager and two designers.", "I would like to learn from your engineering leadership.", "I finished my degree in 3 years."].join("\n")).filter((line) => /^Not in|does not show/.test(line)), []);
 });
