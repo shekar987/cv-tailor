@@ -15,6 +15,7 @@ Free. Needs a Jobhuntz account. Optional drafting runs on your own device where 
 
 ## Permissions
 
+- Side panel: copy your saved answers and letter beside a form without giving access to another website.
 - Job boards (Greenhouse, Lever, Ashby, Workable, Teamtailor, Pinpoint): to fill the forms you chose.
 - jobhuntz.app: to read your chosen jobs and report results.
 - storage, scripting: to keep the connection and to fill the form.

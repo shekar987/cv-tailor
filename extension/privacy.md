@@ -8,4 +8,6 @@ The extension uses your profile, CV, cover letter and answers to enter informati
 
 On Pinpoint, you answer employer questions, make diversity choices and give consent yourself in the form tab.
 
+The side panel keeps your saved answers and letter in Chrome session storage until you close the form tab and never reads the page beside it.
+
 Optional suggestions use Chrome’s on-device model. Jobhuntz receives the form’s questions, the answers filled in and any suggested answers so you can review them, your approved answers for reuse, whether equality questions were answered (never what you chose), and job outcomes including confirmation text and URL. They are stored with your account and confirmed applications appear in the tracker. Chrome can hold pending results locally until delivery. Disconnecting does not erase your Jobhuntz records. No data is sold or used for advertising.
