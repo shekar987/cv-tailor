@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
-import { csvNames, findRegister } from "../scripts/refresh-sponsor-register.mjs";
+import { csvNames, findRegister, worthKeeping } from "../scripts/refresh-sponsor-register.mjs";
 
 // Next supplies this marker for server modules. Run the same code in Node.
 const marker = registerHooks({resolve(id,context,next) {
@@ -30,4 +30,14 @@ test("real register matches exact legal or trading names only for sponsorship no
     assert.equal(sponsorNote("  ", status), null);
   }
   for (const status of ["full","unknown",undefined]) assert.equal(sponsorNote("HH Kitchens",status),null);
+});
+
+test("a build replaces our copy only with a newer and complete register", () => {
+  const list = (date, count) => ({ date, names: Array(count).fill("name") });
+  const ours = list("2026-12-23", 120000);
+  assert.equal(worthKeeping(list("2026-12-24", 121000), ours), null);
+  assert.equal(worthKeeping(list("2026-12-24", 121000), null), null);
+  assert.match(worthKeeping(list("2026-12-23", 121000), ours), /already have/);
+  assert.match(worthKeeping(list("2026-12-24", 100000), ours), /lost more than a tenth/);
+  assert.match(worthKeeping(list("2026-12-24", 400), ours), /unexpectedly short/);
 });
