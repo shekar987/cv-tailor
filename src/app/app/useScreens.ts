@@ -88,10 +88,10 @@ export function useScreens(view: TailorView) {
   }, [screen, phase, receipt, view, go, checkedText]);
 
   useEffect(() => {
-    if (screen !== "check" || phase !== "review" || !autoContinue(receipt)) return;
+    if (screen !== "check" || phase !== "review" || !autoContinue(receipt) || view.gaps.length || view.savingGap) return;
     const timer = window.setTimeout(() => void proceed(), 1000);
     return () => clearTimeout(timer);
-  }, [screen, phase, receipt]);
+  }, [screen, phase, receipt, view.gaps.length, view.savingGap]);
 
   useEffect(() => {
     if (result && (tailorSessionId ?? "restored") !== last.current) {

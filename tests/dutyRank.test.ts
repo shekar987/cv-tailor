@@ -115,3 +115,12 @@ test("relocation needs a saved yes and one different UK workplace", () => {
     assert.equal(documentLocation(base,job,true),base);
   }
 });
+
+import { advertTools } from "../src/lib/advertTools.ts";
+test("ask about named tools once, never a job title or a generic phrase", () => {
+  const title = "Junior Forward Deployed Python Developer";
+  const advert = title + "\nUse Claude Code and Terraform. Terraform or Docker. Work in pairs.";
+  assert.deepEqual(advertTools(advert,title,["junior forward","Terraform","terraform","Docker","Python","Teamwork","Jest"]),["Claude Code","Terraform","Docker"]);
+  assert.deepEqual(advertTools("Work with Salesforce and Visual Studio Code", "", ["Salesforce", "Visual Studio Code"]),["Salesforce","Visual Studio Code"]);
+  assert.deepEqual(advertTools("Go to the office. React to requests.","",[]),[]);
+});
