@@ -36,7 +36,7 @@ test("other Eligibility answers give their own true answers; unanswered gives no
 
 test("no consent or conviction answer exists in the bank", () => {
   const keys = buildAnswerBank(CAN_WORK_NOW).map((e) => e.key);
-  assert.deepEqual(keys, ["sponsorship", "sponsorship_future", "right_to_work", "visa_details", "start_date", "full_time", "salary_expectation", "office_days"]);
+  assert.deepEqual(keys, ["sponsorship", "sponsorship_future", "right_to_work", "visa_details", "start_date", "full_time", "salary_expectation", "office_days", "owned_at_work"]);
 });
 
 // ── matchQuestion: ten form questions ───────────────────────────────────────
@@ -124,7 +124,7 @@ test("answersByQuestion: every bank question keyed to the user's own answer", ()
   assert.equal(byQ[normaliseQuestion("Do you have the right to work in the UK?")], "Yes");
   assert.equal(byQ[normaliseQuestion("What is your current immigration status?")], "I currently hold a visa that allows me to work in the UK without sponsorship until December 2027, and would require sponsorship to continue beyond that.");
   assert.ok(Object.values(answersByQuestion(null)).every((a) => a === null), "nothing until the Eligibility answers are given");
-  assert.ok(!Object.keys(QUESTION_BANK).some((q) => /consent|convict|criminal|agree/.test(q)), "no consent or convictions question in the bank");
+  assert.ok(!Object.keys(QUESTION_BANK).some((q) => /consent|convict|criminal|agree/.test(q.replace(/scope and change agreed$/, ""))), "no consent or convictions question in the bank");
 });
 
 test("a consent or convictions question never gets an answer, even close to a bank question", () => {
@@ -190,4 +190,26 @@ test("office days use exact questions and the current user's own words only", ()
   assert.equal(normalizeEligibility({officeDays:"a".repeat(210)}).officeDays,"a".repeat(200));
   const html = renderToStaticMarkup(createElement(FormAnswers,{facts:saved}));
   assert.match(html,/Office days and commute[^]*Two mornings a week in Bristol, by train[^]*data-copy-answer="office_days"/);
+});
+
+test("work ownership is blank by default and available to copy only for exact questions", () => {
+  const ownedAtWork = "I led testing.\nWe agreed scope in planning.";
+  const saved = normalizeEligibility({ ownedAtWork });
+  for (const question of [
+    "Which stages of development did you own?",
+    "How were scope and change agreed?",
+    "Which stages of development did you own and how were scope and change agreed?",
+  ]) {
+    assert.equal(matchQuestion(question).key, "owned_at_work");
+    assert.equal(answerFor(question, saved).answer, ownedAtWork);
+    assert.equal(answerFor(question, CAN_WORK_NOW).answer, null);
+    assert.equal(answerFor(question, normalizeEligibility({ ownedAtWork: "  " })).answer, null);
+  }
+  assert.equal(answerFor("I agree to disclose which stages of development I owned", saved).blocked, "consent");
+  assert.equal(answerFor("Which stages of development did you own at university?", saved).answer, null);
+  assert.equal(answerFor("Which stages of development did you own (at university)?", saved).answer, null);
+  assert.equal(normalizeEligibility({ ownedAtWork: 42 }).ownedAtWork, "");
+  const render = (facts: AnswerFacts | null) => renderToStaticMarkup(createElement(FormAnswers, { facts }));
+  assert.match(render(saved), /What you owned at work[^]*I led testing\.[^]*data-copy-answer="owned_at_work"/);
+  assert.doesNotMatch(render(null), /data-copy-answer="owned_at_work"/);
 });

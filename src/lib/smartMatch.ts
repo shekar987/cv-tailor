@@ -5,7 +5,7 @@ import { generatedText, generatedProjects } from "./generatedText.ts";
 //
 // Scoring uses atsMatch so Java never matches JavaScript.
 
-import { matchAtsKeywords } from "./atsMatch.ts";
+import { exampleLine, matchAtsKeywords } from "./atsMatch.ts";
 import { parseMasterExperience, type MasterRole } from "./bulletIds.ts";
 
 // ── Types ────────────────────────────────────────────────────────────────────
@@ -331,6 +331,8 @@ function coveredByFromRules(
     const hitBullet = allBullets.find((b) => matchAtsKeywords(b.text, [term]).matched > 0);
     if (hitBullet) {
       result[term] = hitBullet.text.slice(0, 60);
+    } else if (exampleLine(cvText,term)) {
+      result[term] = exampleLine(cvText,term)!.trim();
     } else if (skillsText.trim()) {
       result[term] = skillsText.trim().slice(0, 60);
     }

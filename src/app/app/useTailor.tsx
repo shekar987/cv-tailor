@@ -18,7 +18,7 @@ import { type TailorGameStatus } from "../TailorGamePopup";
 
 import { gameForTailorCount, nextTailorCount } from "@/lib/games/pick";
 import type { GameKind } from "@/lib/games/core";
-import { matchAtsKeywords, tailoredSectionsText, type AtsMatchResult } from "@/lib/atsMatch";
+import { exampleLine, matchAtsKeywords, tailoredSectionsText, type AtsMatchResult } from "@/lib/atsMatch";
 import { checkContact, contactBlockMessage } from "@/lib/contactCheck";
 import { factGuardNotices, normalizeFactGuard, type FactGuardReport } from "@/lib/factGuard";
 import { confirmSkill, jobTerms, supported } from "@/lib/tailorSupport";
@@ -1028,7 +1028,7 @@ export function useTailor() {
   const gaps = useMemo(() => {
     const terms = jobTerms(gateAnalysis);
     const covered = supported(masterCvText,claims,terms);
-    return terms.filter(t => !covered.includes(t) && !dismissedSkills.includes(skillKey(t)) &&
+    return terms.filter(t => !covered.includes(t) && !exampleLine(masterCvText, t) && !dismissedSkills.includes(skillKey(t)) &&
       !claims?.skills.some(s => s.confirmed && skillKey(s.name) === skillKey(t)));
   },[gateAnalysis,claims,masterCvText,dismissedSkills]);
 

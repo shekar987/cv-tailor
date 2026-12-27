@@ -95,6 +95,7 @@ export type Eligibility = {
   availability: { status: "now" | "from" | "unknown"; from: string | null };
   salaryExpectation?: string;
   officeDays?: string;
+  ownedAtWork?: string;
   canWorkFullTime: "yes" | "no" | "unknown";
   // The user looks for junior and early-career roles only (5 Nov 2026): the
   // pre-check holds any posting that reads as mid-level or senior
@@ -174,6 +175,7 @@ export const EMPTY_ELIGIBILITY: Eligibility = {
   availability: { status: "unknown", from: null },
   salaryExpectation: "",
   officeDays: "",
+  ownedAtWork: "",
   canWorkFullTime: "unknown",
   earlyCareerOnly: false,
   updatedAt: null,
@@ -246,6 +248,7 @@ export function normalizeEligibility(v: unknown): Eligibility {
     employmentTypes,
     availability: { status: oneOf(av.status, ["now", "from", "unknown"] as const, "unknown"), from: ym(av.from) },
     salaryExpectation: typeof e.salaryExpectation === "string" ? e.salaryExpectation.trim().slice(0, 200) : "",
+    ownedAtWork: typeof e.ownedAtWork === "string" ? e.ownedAtWork.trim().slice(0, 1000) : "",
     officeDays: typeof e.officeDays === "string" ? e.officeDays.trim().slice(0, 200) : "",
     canWorkFullTime: oneOf(e.canWorkFullTime, ["yes", "no", "unknown"] as const, "unknown"),
     earlyCareerOnly: e.earlyCareerOnly === true,
@@ -271,6 +274,7 @@ export function isEligibilitySet(e: Eligibility): boolean {
     e.availability.status !== "unknown" ||
     !!e.salaryExpectation?.trim() ||
     !!e.officeDays?.trim() ||
+    !!e.ownedAtWork?.trim() ||
     e.canWorkFullTime !== "unknown"
   );
 }

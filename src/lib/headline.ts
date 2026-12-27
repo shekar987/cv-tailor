@@ -30,7 +30,7 @@
 //
 // Imports only its import-free siblings (relative .ts paths), so it runs
 // under node:test.
-import { matchAtsKeywords } from "./atsMatch.ts";
+import { matchNamedKeywords } from "./atsMatch.ts";
 import { ROLE_NOUN_RE } from "./roleTitle.ts";
 import { cleanTagline, dedupeParentheticals, stripSkillGroupLabels } from "./profile.ts";
 import type { RenderOptions } from "./formatStyles/ids.ts";
@@ -113,7 +113,7 @@ export function topProductionSkills(claims: HeadlineClaims, requiredSkills: unkn
   const out: string[] = [];
   for (const term of [...termList(requiredSkills), ...termList(keywords)]) {
     if (out.length >= max) break;
-    const hit = production.find((s) => matchAtsKeywords(s.name, [term]).matched > 0);
+    const hit = production.find((s) => matchNamedKeywords(s.name, [term]).matched > 0);
     if (hit && !out.includes(hit.name.trim())) out.push(hit.name.trim());
   }
   return out;
@@ -210,7 +210,7 @@ export function buildHeadline(input: HeadlineInput, render?: Pick<RenderOptions,
       .find(Boolean) ?? "";
   const years = yearsLabel(input.yearsExperience);
   const roleWords = role.toLowerCase();
-  const inRole = (name: string) => roleWords.includes(name.toLowerCase()) || matchAtsKeywords(role, [name]).matched > 0;
+  const inRole = (name: string) => roleWords.includes(name.toLowerCase()) || matchNamedKeywords(role, [name]).matched > 0;
   let stackItems = topProductionSkills(input.claims, input.requiredSkills, input.keywords, TAGLINE_STACK_ITEMS + 4).filter((name) => !inRole(name));
   if (input.leadLanguages) {
     const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
