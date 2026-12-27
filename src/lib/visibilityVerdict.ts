@@ -116,32 +116,34 @@ export function renderBandBlock(coverage: AtsMatchResult, required: AtsMatchResu
 // once read "Low match 49/100" beside "you're a strong fit" for the same
 // company. The Fit Score is authoritative for whether to send: it can only
 // lower the band, never raise it, and the verdict line names the research
-// figure so the two never contradict.
+// verdict so the two never contradict. In words only (JH-98): the total stays
+// in the data and is never shown.
 
 export type FitReference = { total: number; tier: "low" | "medium" | "high" };
+export const FIT_LABELS: Record<FitReference["tier"], string> = { low: "Low match", medium: "Potential match", high: "Highly positive fit" };
 export type CombinedVerdict = { band: VisibilityBand; label: string; fitNote: string | null };
 
 export function combineWithFit(band: VisibilityBand, fit: FitReference | null | undefined): CombinedVerdict {
   if (!fit || !Number.isFinite(fit.total)) return { band, label: BAND_LABELS[band], fitNote: null };
-  const figure = `${Math.round(fit.total)}/100`;
+  const words = FIT_LABELS[fit.tier].toLowerCase();
   if (fit.tier === "low") {
     return {
       band: "weak",
-      label: `Weak fit. Company research scored ${figure} (low match) against your CV. Do not send it yet.`,
-      fitNote: `Company research: ${figure}, low match. The search-term count above is not a fit score.`,
+      label: `Weak fit. Company research found a ${words} with your CV. Do not send it yet.`,
+      fitNote: `Company research: ${words}. The search-term count above is not a fit score.`,
     };
   }
   if (fit.tier === "medium" && band === "ready") {
     return {
       band: "borderline",
-      label: `Borderline. The role's terms are covered, but company research scored ${figure} (potential match). Fix the gaps before sending.`,
-      fitNote: `Company research: ${figure}, potential match.`,
+      label: `Borderline. The role's terms are covered, but company research found only a ${words}. Fix the gaps before sending.`,
+      fitNote: `Company research: ${words}.`,
     };
   }
   return {
     band,
     label: BAND_LABELS[band],
-    fitNote: `Company research: ${figure}, ${fit.tier === "high" ? "highly positive fit" : "potential match"}.`,
+    fitNote: `Company research: ${words}.`,
   };
 }
 

@@ -6,10 +6,25 @@ import Card from "@/components/ui/Card";
 import Input from "@/components/ui/Input";
 import FormField from "@/components/ui/FormField";
 import StatusText from "@/components/ui/StatusText";
-import { type TailorView, FIT_TIER_META, FIT_COMPONENT_META, realValue } from "./useTailor";
+import { fitTier } from "@/lib/fitScore";
+import { FIT_LABELS } from "@/lib/visibilityVerdict";
+import { type TailorView, FIT_COMPONENT_META, realValue } from "./useTailor";
 
 export default function Research({ view, onChoose }: { view: TailorView; onChoose?: () => void }) {
   const { masterCvText, companyUrl, setCompanyUrl, handleResearch, researchLoading, loading, usage, researchError, research, showAllOpenings, applyOpening, setShowAllOpenings, runColdOutreachTailor, isUnlimited, recipientName, setRecipientName, personalNote, setPersonalNote, handleExtra, extrasLoading, coldEmail, result, coldEmailError, coldEmailCheck, copyColdEmail, emailCopied } = view;
+  // Each part of the fit read goes under "What fits" or "What is missing" by the
+  // same line that makes a low tier (JH-98). The part scores are never shown. Hard
+  // skills are capped by the keyword match, so a low part can still name a tool the
+  // CV shows: that line is not a gap.
+  const fitLines = FIT_COMPONENT_META.flatMap(({ key, label }) => {
+    const c = research?.fitScore?.components?.[key];
+    return c?.evidence && typeof c.score === "number" ? [{ label, text: c.evidence, fits: fitTier(c.score) !== "low" || (key === "hard_skills" && !!research?.fitScore?.matched_stack?.length) }] : [];
+  });
+  const gaps = research?.fitScore?.honest_gaps;
+  const fitGroups = [
+    { title: "What fits", lines: fitLines.filter((l) => l.fits) },
+    { title: "What is missing", lines: [...(gaps ? [{ label: "Honest gaps", text: gaps }] : []), ...fitLines.filter((l) => !l.fits)] },
+  ];
   return (<>
         {masterCvText && (
           <Card>
@@ -17,7 +32,7 @@ export default function Research({ view, onChoose }: { view: TailorView; onChoos
             <FormField
               label="Company website"
               htmlFor="companyUrl"
-              help="Paste the company's website. We read the site and its job adverts, then score how well your CV fits the company. This counts as 1 tailored CV: it uses one of your free ones, and one of today's 3. Looking up the same company again is free for 7 days."
+              help="Paste the company's website. We read the site and its job adverts, then say in words how well your CV fits the company, and why. This counts as 1 tailored CV: it uses one of your free ones, and one of today's 3. Looking up the same company again is free for 7 days."
             >
               <div className="researchRow">
                 <Input
@@ -60,39 +75,19 @@ export default function Research({ view, onChoose }: { view: TailorView; onChoos
                 {research.fitScore && typeof research.fitScore.total === "number" && (
                   <div className="fitBlock">
                     <div className="fitHeader">
-                      <span className={`fitTierBadge ${research.fitScore.tier ?? "low"}`}>
-                        {FIT_TIER_META[research.fitScore.tier ?? "low"].emoji}{" "}
-                        {FIT_TIER_META[research.fitScore.tier ?? "low"].label}
-                      </span>
-                      <span className="fitTotal">
-                        {research.fitScore.total}
-                        <span className="fitOutOf">/100</span>
-                      </span>
+                      <span className="fitTierBadge">{FIT_LABELS[research.fitScore.tier ?? "low"]}</span>
                     </div>
                     {research.fitScore.headline && <p className="gateNote">{research.fitScore.headline}</p>}
-                    <div className="fitBars">
-                      {FIT_COMPONENT_META.map(({ key, label, weight }) => {
-                        const c = research.fitScore?.components?.[key];
-                        if (!c || typeof c.score !== "number") return null;
-                        return (
-                          <div className="fitBar" key={key}>
-                            <div className="fitBarTop">
-                              <span>{label} · weighs {weight}%</span>
-                              <span>{c.score}</span>
-                            </div>
-                            <div className="fitBarTrack" role="img" aria-label={`${label}: ${c.score} out of 100`}>
-                              <div className="fitBarFill" style={{ width: `${c.score}%` }} />
-                            </div>
-                            {c.evidence && <p className="fitEvidence">{c.evidence}</p>}
-                          </div>
-                        );
-                      })}
-                    </div>
-                    {research.fitScore.honest_gaps && (
-                      <p className="fitGaps">
-                        <strong>Honest gaps:</strong> {research.fitScore.honest_gaps}
-                      </p>
-                    )}
+                    {fitGroups.map(({ title, lines }) => lines.length > 0 && (
+                      <div className="atsGroup" key={title}>
+                        <div className="atsGroupLabel recs">{title}</div>
+                        <ul className="atsList">
+                          {lines.map((l) => (
+                            <li key={l.label}><span><strong>{l.label}:</strong> {l.text}</span></li>
+                          ))}
+                        </ul>
+                      </div>
+                    ))}
                   </div>
                 )}
 

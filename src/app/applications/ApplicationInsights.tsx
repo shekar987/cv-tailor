@@ -15,9 +15,9 @@ import { useState } from "react";
 // stays behind "As a table".
 const VERDICT_LABEL: Record<ScoreVerdict, string> = { too_few: "Not enough results yet", no_signal: "No link found", weak: "Weak link", signal: "Clear link" };
 const BAND_ROWS: { band: VisibilityBand; label: string; range: string }[] = [
-  { band: "ready", label: "Ready", range: "75%+" },
-  { band: "borderline", label: "Borderline", range: "50–74%" },
-  { band: "weak", label: "Weak", range: "under 50%" },
+  { band: "ready", label: "Ready", range: "Three-quarters or more" },
+  { band: "borderline", label: "Borderline", range: "Half to three-quarters" },
+  { band: "weak", label: "Weak", range: "Under half" },
 ];
 function ScoreOutcomePanel({ s }: { s: ScoreOutcome }) {
   const pct = (v: number | null) => (v === null ? "—" : `${Math.round(v * 100)}%`);
@@ -79,9 +79,6 @@ function ScoreOutcomePanel({ s }: { s: ScoreOutcome }) {
         ))}
       </div>
       <ul className="scoreOutcome__notes">
-        <li>
-          Mean score: rejected <strong>{pct(s.meanRejected)}</strong> across {s.rejected}; progressed <strong>{pct(s.meanProgressed)}</strong> across {s.progressed}.
-        </li>
         {s.unscoredDecided > 0 && (
           <li>
             {s.unscoredDecided} application with a result{s.unscoredDecided === 1 ? " has" : "s have"} no stored score and {s.unscoredDecided === 1 ? "is" : "are"} not counted here.
@@ -96,7 +93,7 @@ function ScoreOutcomePanel({ s }: { s: ScoreOutcome }) {
             <tr>
               <th>Company</th>
               <th>Role</th>
-              <th>Score</th>
+              <th>Search terms found</th>
               <th>Outcome</th>
             </tr>
           </thead>
@@ -105,9 +102,7 @@ function ScoreOutcomePanel({ s }: { s: ScoreOutcome }) {
               <tr key={i} data-score-point={p.outcome}>
                 <td>{p.company}</td>
                 <td>{p.role}</td>
-                <td>
-                  {p.hits}/{p.total} ({Math.round(p.score * 100)}%)
-                </td>
+                <td>{`${p.hits} of ${p.total} terms`}</td>
                 <td>{p.outcome}</td>
               </tr>
             ))}

@@ -86,6 +86,15 @@ describe('how we check (JH-89)', () => {
     assert.doesNotMatch(text, /%|per cent|\b\d+x\b/i);
   });
 
+  it('says company research gives a verdict in words with its reasons, as our own reading (JH-98)', async () => {
+    const { text } = await methodPage();
+    const last = text.slice(text.indexOf('Company research'));
+    assert.match(last, /verdict in words/);
+    assert.match(last, /reasons/);
+    assert.match(last, /our own reading/);
+    assert.doesNotMatch(last, /\d|scor/i);
+  });
+
   it('covers the six checks, each with what it reads, cannot tell and never does', async () => {
     const { html, text } = await methodPage();
     const checks = [...html.matchAll(/<h2>([^<]+)<\/h2>/g)].map((m) => m[1]);

@@ -205,9 +205,9 @@ const VISIBILITY_BANDS: { key: string; label: string; test: (f: number) => boole
   { key: "high", label: "Three-quarters or more", test: (f) => f >= 0.75 },
 ];
 const REQUIRED_BANDS: { key: string; label: string; test: (f: number) => boolean }[] = [
-  { key: "low", label: "Under 50% of required skills", test: (f) => f < 0.5 },
-  { key: "mid", label: "50-79% of required skills", test: (f) => f >= 0.5 && f < 0.8 },
-  { key: "high", label: "80%+ of required skills", test: (f) => f >= 0.8 },
+  { key: "low", label: "Under half of the required skills", test: (f) => f < 0.5 },
+  { key: "mid", label: "Half to four-fifths", test: (f) => f >= 0.5 && f < 0.8 },
+  { key: "high", label: "Four-fifths or more", test: (f) => f >= 0.8 },
 ];
 const GATE_LABEL: Record<GateRead, string> = { apply: "Advice: apply", long_shot: "Advice: low chance", skip: "Advice: likely to be rejected automatically" };
 

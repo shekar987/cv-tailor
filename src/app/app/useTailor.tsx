@@ -399,17 +399,11 @@ type ResearchData = {
   domain?: string;
 };
 
-const FIT_TIER_META = {
-  low: { emoji: "⚠️", label: "Low match" },
-  medium: { emoji: "⚡", label: "Potential match" },
-  high: { emoji: "🔥", label: "Highly positive fit" },
-} as const;
-
-const FIT_COMPONENT_META: { key: string; label: string; weight: number }[] = [
-  { key: "hard_skills", label: "Hard skills", weight: 40 },
-  { key: "domain", label: "Domain experience", weight: 30 },
-  { key: "scale", label: "Complexity & scale", weight: 20 },
-  { key: "product", label: "Product empathy", weight: 10 },
+const FIT_COMPONENT_META: { key: string; label: string }[] = [
+  { key: "hard_skills", label: "Hard skills" },
+  { key: "domain", label: "Domain experience" },
+  { key: "scale", label: "Complexity & scale" },
+  { key: "product", label: "Product empathy" },
 ];
 
 // Step 1 sometimes answers a missing company or role with a placeholder
@@ -884,7 +878,7 @@ export function useTailor() {
   async function handleResearch(force = false) {
     if (researchLoading || loading) return;
     if (!masterCvText.trim()) {
-      setResearchError("Add your main CV on My CV first. The Fit Score compares the company with it.");
+      setResearchError("Add your main CV on My CV first. Company research compares the company with it.");
       return;
     }
     const url = companyUrl.trim();
@@ -2431,7 +2425,7 @@ export function useTailor() {
   })();
   // One verdict on one screen: when the research panel scored this same
   // company, its Fit Score is authoritative and can only lower the band
-  // (lib/visibilityVerdict combineWithFit). The line names the research figure.
+  // (lib/visibilityVerdict combineWithFit). The line names the research verdict.
   const verdict: CombinedVerdict | undefined = (() => {
     if (!visibilityBand) return undefined;
     const fit = research?.fitScore;
@@ -2621,4 +2615,4 @@ export function useTailor() {
 }
 
 export type TailorView = ReturnType<typeof useTailor>;
-export { type TailorProvider, hasOwnNotice, formatDay, READ_LABEL, EVIDENCE_LABEL, PROVIDER_LABELS, supportSkippedText, clip, STALE_REASON, buildFileBaseName, realValue, skillLinesNotice, fastCheckText, MainCvText, FIT_TIER_META, FIT_COMPONENT_META, JobQueryPrefill };
+export { type TailorProvider, hasOwnNotice, formatDay, READ_LABEL, EVIDENCE_LABEL, PROVIDER_LABELS, supportSkippedText, clip, STALE_REASON, buildFileBaseName, realValue, skillLinesNotice, fastCheckText, MainCvText, FIT_COMPONENT_META, JobQueryPrefill };

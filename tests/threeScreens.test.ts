@@ -249,3 +249,62 @@ test("the advice links to how we check in a new tab, and only once there is advi
   assert.doesNotMatch(render(null), link);
   assert.doesNotMatch(render(unchecked), link);
 });
+
+// JH-98: company research answers in words. The stored total and part scores stay in the data.
+const researched = (tier: "low" | "medium" | "high") => ({
+  ...view,
+  companyUrl: "oak.example",
+  research: {
+    profile: { company_name: "Oak" },
+    fitScore: {
+      total: 71,
+      tier,
+      headline: "Oak is a fair use of your time.",
+      honest_gaps: "Your CV does not show Kafka.",
+      components: {
+        hard_skills: { score: 83, evidence: "Your CV shows Python and SQL, which Oak lists." },
+        domain: { score: 34, evidence: "Your CV has no health work." },
+        scale: { score: 67, evidence: "You cut deployment time by 40%." },
+        product: { score: 77, evidence: "" },
+      },
+    },
+  },
+}) as unknown as TailorView;
+
+test("company research gives a verdict in words, what fits and what is missing, with no score or bar", async () => {
+  const { default: Research } = await import("../src/app/app/Research.tsx");
+  for (const [tier, words] of [["low", "Low match"], ["medium", "Potential match"], ["high", "Highly positive fit"]] as const) {
+    const html = renderToStaticMarkup(createElement(Research, { view: researched(tier) }));
+    assert.ok(html.includes(words), words);
+    assert.doesNotMatch(html, /71|83|34|67|77|\/100|out of 100|weighs|fitBar|score/i);
+    assert.doesNotMatch(html, /\p{Extended_Pictographic}/u);
+    const [fits, missing] = html.slice(html.indexOf("What fits")).split("What is missing");
+    assert.match(fits, /Python and SQL/);
+    assert.match(fits, /by 40%/, "a figure from the user's own CV stays as written");
+    assert.doesNotMatch(fits, /no health work|Kafka/);
+    assert.match(missing, /does not show Kafka/);
+    assert.match(missing, /no health work/);
+    assert.doesNotMatch(html, /Product empathy/, "a part with no evidence has nothing to say");
+  }
+});
+
+test("a tool the CV really shows stays under What fits when the hard-skills part is low", async () => {
+  const { default: Research } = await import("../src/app/app/Research.tsx");
+  const missing = (matched_stack: string[]) => {
+    const v = researched("low");
+    const fit = v.research!.fitScore!;
+    fit.components!.hard_skills!.score = 40;
+    fit.matched_stack = matched_stack;
+    return renderToStaticMarkup(createElement(Research, { view: v })).split("What is missing")[1];
+  };
+  assert.doesNotMatch(missing(["Python"]), /Python and SQL/);
+  assert.match(missing([]), /Python and SQL/);
+});
+
+test("the pitch box repeats the research verdict in the same words, with no number", async () => {
+  const { default: Pitch } = await import("../src/app/app/Pitch.tsx");
+  const html = renderToStaticMarkup(createElement(Pitch, { view: { ...researched("high"), extrasLoading: "" } as TailorView }));
+  assert.match(html, /highly positive fit/i);
+  assert.doesNotMatch(html, /71|\/100|scored/);
+  assert.doesNotMatch(html, /\p{Extended_Pictographic}/u);
+});

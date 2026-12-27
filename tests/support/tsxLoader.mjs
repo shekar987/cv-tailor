@@ -39,7 +39,7 @@ registerHooks({
   // A component that links with next/link, and a route test that builds a NextRequest:
   // Node's ESM resolver needs the file name next's package does not export.
   resolve(specifier, context, nextResolve) {
-    if (specifier === "next/link" || specifier === "next/server") return nextResolve(`${specifier}.js`, context);
+    if (["next/link", "next/server", "next/navigation"].includes(specifier)) return nextResolve(`${specifier}.js`, context);
     const aliased = resolveSrcAlias(specifier);
     if (aliased) return { url: aliased, shortCircuit: true };
     const extended = resolveExtensionless(specifier, context);

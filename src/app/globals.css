@@ -3021,17 +3021,6 @@ button.claimChip:focus-visible { outline: none; box-shadow: var(--focus-ring); }
   background: var(--surface-2);
   color: var(--text);
 }
-.fitTierBadge.high { color: var(--success); border-color: var(--success-border); background: var(--success-dim); }
-.fitTierBadge.low { color: var(--danger); border-color: var(--danger-border); background: var(--danger-dim); }
-.fitTotal {
-  font-size: var(--text-3xl);
-  font-weight: 300;
-  color: var(--text);
-  letter-spacing: var(--tracking-hero);
-  line-height: var(--leading-none);
-  font-variant-numeric: tabular-nums;
-}
-.fitOutOf { font-size: var(--text-sm); font-weight: 600; color: var(--muted); margin-left: var(--space-1); }
 
 .fitBars { display: flex; flex-direction: column; gap: var(--space-3); margin-top: var(--space-3); }
 .fitBarTop {
@@ -3062,14 +3051,6 @@ button.claimChip:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 /* The page estimate becomes a warning, not a neutral statement, when the
    document is longer than the candidate's experience justifies. */
 .fitEvidence[data-warn] { color: var(--danger); }
-.fitGaps {
-  font-size: var(--text-sm);
-  color: var(--text-subtle);
-  line-height: var(--leading-normal);
-  margin-top: var(--space-4);
-  max-width: var(--measure-prose);
-}
-.fitGaps strong { color: var(--text); }
 
 .stackChips { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .stackChip {

@@ -174,3 +174,27 @@ test("Insights opens by itself only from 10 applications with a result, and says
   const rows = [row("Rejected"), row("Ghosted"), row("Screening"), row("Applied"), row("Withdrawn"), row("Ready to submit")];
   assert.equal(computeInsights(rows).decided, 3);
 });
+
+// JH-98: how well a CV fits a job is a count of terms or words, never a percentage.
+test("Insights shows terms found as a count, and no score percentage", async () => {
+  const { createElement } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { default: ApplicationInsights } = await import("../src/app/applications/ApplicationInsights.tsx");
+  const rows = [
+    ...Array.from({ length: 5 }, () => row("Rejected", { kwHits: 13, kwTotal: 15 })),
+    ...Array.from({ length: 4 }, () => row("Rejected", { kwHits: 9, kwTotal: 15 })),
+    ...Array.from({ length: 3 }, () => row("Interview", { kwHits: 6, kwTotal: 15 })),
+  ];
+  const html = renderToStaticMarkup(
+    createElement(ApplicationInsights, { insights: computeInsights(rows), scoreOutcome: scoreOutcome(rows), insightsNote: "", lanes: [], withoutCv: 0, withoutJd: 0, isOwner: false }),
+  );
+  const panel = html.slice(html.indexOf("data-score-outcome")).replace(/<[^>]+>/g, " ");
+  assert.match(panel, /9 of 15 terms/);
+  assert.doesNotMatch(panel, /87%|60%|40%|75%|74%|under 50%|Mean score/);
+  assert.match(panel, /Three-quarters or more/);
+});
+
+test("required-skill groups are named in words, not percentages", () => {
+  const i = computeInsights([1, 6, 9].map((reqHits) => row("Rejected", { reqHits, reqTotal: 10 })));
+  assert.deepEqual(i.byRequired.map((b) => b.label), ["Under half of the required skills", "Half to four-fifths", "Four-fifths or more"]);
+});
