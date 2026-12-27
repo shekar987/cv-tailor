@@ -49,11 +49,11 @@ export function oneClickStops(review: FormReview | null | undefined, rules: { no
 }
 
 export type RuleLine = { label: string; value: string | null; fix: string };
-type Person = { name?: string; email?: string; phone?: string; location?: string; linkedin?: string; github?: string; website?: string } | null;
+type Person = { name?: string; email?: string; phone?: string; location?: string; linkedin?: string; github?: string; website?: string; education?: { degree: string; dates: string }[] } | null;
 const DETAILS = "/customize#your-details", ANSWERS = "/customize#eligibility";
 
 /** What Jobhuntz tells an employer without asking again, in the order a form asks it. */
-export function applyRules(person: Person, facts: AnswerFacts): { lines: RuleLine[]; missing: string[] } {
+export function applyRules(person: Person, facts: AnswerFacts, now = new Date()): { lines: RuleLine[]; missing: string[]; check: string[] } {
   const own = (value?: string | null) => value?.trim() || null;
   const bank = new Map(buildAnswerBank(facts).map(entry => [entry.key, entry.answer]));
   const lines: RuleLine[] = [
@@ -70,7 +70,25 @@ export function applyRules(person: Person, facts: AnswerFacts): { lines: RuleLin
     { label: "Pay you ask for", value: bank.get("salary_expectation") ?? null, fix: ANSWERS },
   ];
   const needed = new Set(["Name", "Email", "Phone", "Right to work in the UK", "Sponsorship, now or in the future"]);
-  return { lines, missing: lines.filter(line => !line.value && needed.has(line.label)).map(line => line.label) };
+  return { lines, check: studyCheck(person?.education ?? [], facts, now), missing: lines.filter(line => !line.value && needed.has(line.label)).map(line => line.label) };
+}
+const MONTHS = "january february march april may june july august september october november december".split(" ");
+/** A course that ends after the day the user says they can start full time. Both can be true, so this only asks them to look. */
+function studyCheck(education: { degree: string; dates: string }[], facts: AnswerFacts, now: Date): string[] {
+  if (facts.canWorkFullTime !== "yes" || facts.availability.status === "unknown") return [];
+  const today = now.getFullYear() * 12 + now.getMonth();
+  const from = /^(\d{4})-(\d{2})$/.exec(facts.availability.from ?? "");
+  const start = facts.availability.status === "from" && from ? Number(from[1]) * 12 + Number(from[2]) - 1 : today;
+  return education.flatMap(({ degree, dates }) => {
+    const [, month, year] = [...dates.matchAll(/(?:\b([a-z]{3,9})\.?\s+)?\b(20\d{2})\b/gi)].at(-1) ?? [];
+    if (!year) return [];
+    const at = month ? MONTHS.findIndex(name => name.startsWith(month.slice(0, 3).toLowerCase())) : -1;
+    // With a year alone, only a later year is sure to end after the start.
+    const ends = Number(year) * 12 + Math.max(at, 0);
+    if (ends <= Math.max(start, today)) return [];
+    const when = at >= 0 ? `${MONTHS[at][0].toUpperCase()}${MONTHS[at].slice(1)} ${year}` : year;
+    return [`Your CV says ${degree.trim() ? `your ${degree.trim()}` : "a course"} ends in ${when}. You tell employers you can start before that and work full time. If that is right, carry on.`];
+  }).slice(0, 1);
 }
 function rightToWorkSentence(facts: AnswerFacts) {
   return rightToWorkStatement({ ...facts, rightToWork: { ...facts.rightToWork, countries: facts.rightToWork.countries ?? [],

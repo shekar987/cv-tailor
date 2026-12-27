@@ -191,3 +191,14 @@ test("a form whose questions were answered in its own tab waits for Send, and th
   for (const file of ["src/app/privacy/page.tsx", "extension/privacy.md", "extension/store-listing.md"])
     assert.match(readFileSync(file, "utf8"), /Apply in one\s+click/, file);
 });
+
+test("a course that ends after the start date is pointed out once, and never changed", () => {
+  const facts = (status: "now" | "from", from: string | null = null, canWorkFullTime = "yes") => ({ rightToWork: { status: "time_limited" }, availability: { status, from }, canWorkFullTime }) as never;
+  const check = (dates: string, given: never) => applyRules({ education: [{ degree: "MSc Computer Science", dates }, { degree: "BTech", dates: "2019 – 2023" }] }, given, new Date("2026-12-27")).check;
+  assert.match(check("Sep 2025 – Jan 2027", facts("now"))[0], /^Your CV says your MSc Computer Science ends in January 2027\. You tell employers you can start before that/);
+  assert.match(check("2025 – 2027", facts("now"))[0], /ends in 2027/);
+  assert.deepEqual(check("Sep 2025 – Jan 2027", facts("from", "2027-02")), []);
+  assert.deepEqual(check("2025 – 2026", facts("now")), []);
+  assert.deepEqual(check("Sep 2025 – Jan 2027", facts("now", null, "no")), []);
+  assert.deepEqual(check("ongoing", facts("now")), []);
+});
