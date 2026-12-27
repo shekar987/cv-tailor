@@ -92,3 +92,6 @@
 
 .applications .rowExtra > summary { cursor: pointer; color: var(--jh-ink); padding-block: 14px; }
 .applications .stageListWrap[data-focused] { min-height: calc(100svh - 130px); }
+
+/* The whole email shows, own-point line included. A browser without this keeps the rows. */
+.applications [data-ask-review] textarea { field-sizing: content; }

@@ -253,7 +253,7 @@ export default function TodayBoard({ jobs, returning: initialReturning = false, 
       <Link className="td-quiet" href="/agent">Auto-apply</Link>
       <section className="td-card">
         <h2>Recorded replies · last 30 days</h2>
-        <p>Replies / sent · any reply, including a rejection, counts.</p>
+        <p>Answered means any reply, even a rejection or a test. Interviews have their own count.</p>
         {rates ? rates.map(rate => <p key={rate.source}>{rateLine(rate)}</p>)
           : <p>{ratesFailed || jobs ? "Could not load reply rates." : "Loading…"}</p>}
       </section>

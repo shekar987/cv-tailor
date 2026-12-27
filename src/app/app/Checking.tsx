@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { formGates } from "@/lib/formCheck";
 import type { TailorView } from "./useTailor";
 
@@ -82,6 +83,8 @@ export default function Checking({ receipt, choose, proceed, busy }: {
           <button className="inlineLink" onClick={proceed}>Make it anyway</button>
         </div>}
         <EvidenceCard items={receipt.items} stamp={receipt.stamp} />
+        {/* A new tab: a run may be going on this page. */}
+        {receipt.stamp && <Link className="inlineLink" href="/how-we-check" target="_blank" rel="noopener noreferrer">How we check</Link>}
       </>}
     </section>
   );

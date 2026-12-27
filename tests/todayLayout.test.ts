@@ -136,12 +136,46 @@ it("counts each send once across 30 London dates and shows rates from five sends
   ], [message, { ...message, note: "no reply" }, { ...message, kind: "linkedin_invite", note: "Replied" },
     { ...message, logged_on: "2026-04-01" }], "2026-03-31");
   assert.deepEqual(rates.map(rateLine), [
-    "Application · 2/5 · 40%", "Cold email · 1/2 · Not enough yet", "LinkedIn · 1/3 · Not enough yet"
+    "Application: 5 sent, 2 answered, 1 interview", "Cold email: 2 sent, 1 answered, 0 interviews. Not enough yet", "LinkedIn: 3 sent, 1 answered. Not enough yet"
   ]);
   assert.match(board, /<summary>More<\/summary>[^]*Recorded replies[^]*rateLine[^]*<\/details>/);
 });
 
 it("distinguishes unavailable LinkedIn data from zero sends", () => {
-  assert.equal(rateLine(replyRates([], null, "2026-03-31")[2]), "LinkedIn · Unavailable");
-  assert.equal(rateLine(replyRates([], [], "2026-03-31")[2]), "LinkedIn · 0/0 · Not enough yet");
+  assert.equal(rateLine(replyRates([], null, "2026-03-31")[2]), "LinkedIn: unavailable");
+  assert.equal(rateLine(replyRates([], [], "2026-03-31")[2]), "LinkedIn: 0 sent, 0 answered. Not enough yet");
+});
+
+it("an interview is an answer, but an answer is not always an interview", () => {
+  const row = (status: string, more = {}) => ({ date_applied: "2026-03-20", status, ...more });
+  const count = (...rows: ReturnType<typeof row>[]) => {
+    const [application] = replyRates(rows, [], "2026-03-31");
+    return [application.sent, application.replies, application.interviews];
+  };
+  for (const status of ["interview", "offer", "accepted", "Interview", "Accepted"]) assert.deepEqual(count(row(status)), [1, 1, 1], status);
+  // A screening call, a test, a rejection and a plain message back are answers only.
+  for (const status of ["screening", "assessment", "rejected"]) assert.deepEqual(count(row(status)), [1, 1, 0], status);
+  assert.deepEqual(count(row("applied", { last_contact_from: "them" })), [1, 1, 0]);
+  assert.deepEqual(count(row("rejected", { stages_reached: ["screening", "assessment"] })), [1, 1, 0]);
+  // The stage reached still counts after the row has closed, and once only.
+  assert.deepEqual(count(row("rejected", { stages_reached: ["screening", "interview", "offer"] })), [1, 1, 1]);
+  assert.deepEqual(count(row("withdrawn", { stages_reached: ["interview"] })), [1, 1, 1]);
+  assert.deepEqual(count(row("applied"), row("ghosted"), row("applied", { stages_reached: null })), [3, 0, 0]);
+});
+
+it("a source line shows answered and interviews side by side, with no percentage", () => {
+  assert.equal(rateLine({ source: "Application", sent: 120, replies: 14, interviews: 2 }), "Application: 120 sent, 14 answered, 2 interviews");
+  assert.equal(rateLine({ source: "Application", sent: 5, replies: 1, interviews: 1 }), "Application: 5 sent, 1 answered, 1 interview");
+  assert.equal(rateLine({ source: "Cold email", sent: 4, replies: 2, interviews: 1 }), "Cold email: 4 sent, 2 answered, 1 interview. Not enough yet");
+  // The outreach log has no stage, so LinkedIn interviews are unknown, not nought.
+  const linkedIn = replyRates([], Array.from({ length: 6 }, () => ({ kind: "linkedin_dm", logged_on: "2026-03-31", note: "Replied" })), "2026-03-31")[2];
+  assert.equal(linkedIn.interviews, null);
+  assert.equal(rateLine(linkedIn), "LinkedIn: 6 sent, 6 answered, interviews not recorded");
+});
+
+it("the reply counts keep their old fields and explain what each count means", () => {
+  const [application] = replyRates([{ date_applied: "2026-03-20", status: "interview" }], [], "2026-03-31");
+  assert.deepEqual(application, { source: "Application", sent: 1, replies: 1, interviews: 1 });
+  assert.match(board, /Answered means any reply, even a rejection or a test\./);
+  assert.doesNotMatch(board, /Replies \/ sent/);
 });
