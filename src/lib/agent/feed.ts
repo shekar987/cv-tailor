@@ -50,6 +50,7 @@ export function parseBoard(board: Board, payload: unknown): Posting[] {
   }
   const seen = new Set<string>();
   const result: Posting[] = [];
+  let unreadable = 0;
   for (const row of rows) {
     if (!row || !["string","number"].includes(typeof row.id) || !/^[a-z0-9_-]+$/i.test(String(row.id)))
       throw Error("Missing posting identity");
@@ -59,7 +60,12 @@ export function parseBoard(board: Board, payload: unknown): Posting[] {
     seen.add(ref.id);
     const parsed = source === "greenhouse" ? fromGreenhouse(ref, row)
       : source === "lever" ? fromLever(ref, row) : fromAshby(ref, { jobs: [row] });
-    if (!parsed?.title || !parsed.location) throw Error("Incomplete posting");
+    // One advert with no text or place is left out. It must not hide the employer's
+    // other jobs: on 27 December one empty advert hid 18 UK jobs at Point72.
+    if (!parsed?.title || !parsed.location) {
+      unreadable++;
+      continue;
+    }
     // Use the board's hosted form, never an arbitrary employer redirect.
     const url = postingPageUrl(ref);
     const published = source === "greenhouse" ? row.first_published
@@ -67,6 +73,8 @@ export function parseBoard(board: Board, payload: unknown): Posting[] {
     const { title, description, location } = parsed;
     result.push({ external_id: ref.id, title, company, board: source, slug, location, description, url, posted_at: asDate(published) });
   }
+  // Many unreadable adverts mean the board changed its format: keep what we stored.
+  if (unreadable * 5 > rows.length) throw Error("Incomplete posting");
   return result;
 }
 

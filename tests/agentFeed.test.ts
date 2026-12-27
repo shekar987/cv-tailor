@@ -33,8 +33,11 @@ test("unlisted Ashby jobs and invalid payloads never enter the feed", () => {
 
 test("distinct employer boards use documented HTTPS hosts", async () => {
   const { employers } = await import("../src/lib/agent/employers.ts");
-  assert.equal(new Set(employers.map(boardUrl)).size,115);
-  assert.equal(new Set(employers.map(b => b.company)).size,115);
+  assert.equal(employers.length,211);
+  assert.equal(new Set(employers.map(boardUrl)).size,employers.length);
+  assert.equal(new Set(employers.map(b => b.company)).size,employers.length);
+  // Five at a time, ten seconds each at worst and a second between: one part must end within Vercel's 300.
+  assert.ok(Math.ceil(Math.ceil(employers.length/2)/5)*11 < 300);
   assert.equal(new Set(employers.map(b => b.source)).size,3);
 });
 
@@ -858,4 +861,14 @@ test("JH-82: internships sit under the permanent jobs and start unticked", async
   assert.match(html, /checked=""/);
   const jobsPage=readFileSync("src/app/jobs/Jobs.tsx","utf8")+readFileSync("src/app/jobs/JobResults.tsx","utf8")+readFileSync("src/app/jobs/jobs.css","utf8");
   assert.match(jobsPage, /Applying needs Chrome on a computer\. Save jobs here and finish later\./);
+});
+
+test("one advert with no text never hides the employer's other jobs, many mean a changed format", async () => {
+  const { parseBoard } = await import("../src/lib/agent/feed.ts");
+  const board = { source: "greenhouse", slug: "demo", company: "Demo" } as const;
+  const advert = (id: number, content = "<p>Build and run the booking service with Python and SQL for our UK customers.</p>") =>
+    ({ id, title: "Software Engineer", location: { name: "London" }, content, first_published: "2026-12-01T09:00:00Z" });
+  const good = [1, 2, 3, 4, 5].map(id => advert(id));
+  assert.deepEqual(parseBoard(board, { jobs: [...good, advert(6, "<p>TBC</p>")] }).map(job => job.external_id), ["1", "2", "3", "4", "5"]);
+  assert.throws(() => parseBoard(board, { jobs: [advert(1), advert(2, ""), advert(3, "")] }), /Incomplete posting/);
 });
