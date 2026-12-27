@@ -8,6 +8,7 @@ import {
   jobCvFilenames,
   NEEDS_YOUR_CHECK,
   preparePerJobCv,
+  reviewJobCv,
   WAITING_FOR_FREE_CVS,
   type TailorBudget,
 } from "../src/lib/agent/perJobCv.ts";
@@ -155,4 +156,20 @@ test("board and feed jobs use Smart Match with honesty review even after the dai
   assert.equal(result.source,"smart");
   assert.equal(result.outcome,"ready");
   assert.ok(result.files?.cvPdf);
+});
+
+test("true work lines pass when the finished work section has no heading", () => {
+  const work = MASTER.slice(MASTER.indexOf("EXPERIENCE")).split(/\n(?=PROJECTS|EDUCATION|SKILLS)/)[0];
+  const claims = { version: 1 as const, confirmedAt: null, seededFrom: null,
+    skills: [{ name: "Python", level: "project" as const, confirmed: false }] };
+  const review = (experience: string) => reviewJobCv({
+    sections: { summary: "", skills: "Languages: Python", experience, projects: {}, coverLetter: "" },
+    masterCv: MASTER, jdText: JD, role: "Software Engineer", claims: claims as never,
+  }).flaggedLines.filter((line) => line.startsWith("written as work experience"));
+  const bare = work.replace(/^EXPERIENCE\s*\n/, "");
+  assert.match(bare, /Python/);
+  assert.deepEqual(review(work), []);
+  assert.deepEqual(review(bare), []);
+  // A line the main CV does not say is still held.
+  assert.equal(review(`${bare}\n• Led a Python rewrite for a national bank with nine million customers`).length, 1);
 });

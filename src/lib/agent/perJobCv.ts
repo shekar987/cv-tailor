@@ -15,7 +15,7 @@ import { fitToRealPages } from "../onePage.ts";
 import { misplacedBullets, placeBullets, printedBullets } from "../placedBullets.ts";
 import { orderJobProjects, type JobDocument } from "./jobDocument.ts";
 import { parseMasterExperience } from "../bulletIds.ts";
-import { checkClaims, sentencesOf, type ClaimsRegistry } from "../claims.ts";
+import { checkClaims, namesRequirement, sentencesOf, skillMentioned, type ClaimsRegistry } from "../claims.ts";
 import { buildEvidenceMap, graftRules } from "../evidenceMap.ts";
 import { finishEvidence } from "../finishEvidence.ts";
 import { guardFacts } from "../factGuard.ts";
@@ -284,12 +284,18 @@ export function reviewJobCv(input: {
     [input.masterCv],
     graftRules(evidence),
   );
-  const jobLines = parseMasterExperience(sections.experience).flatMap((role) => role.bullets.map((b) => b.text));
+  // The finished work section carries no heading, and the parser needs one to find the bullets.
+  const workSection = /^\s*(?:work\s+|professional\s+)?experience\s*:?\s*$/im.test(sections.experience) ? sections.experience : `EXPERIENCE\n${sections.experience}`;
+  const jobLines = parseMasterExperience(workSection).flatMap((role) => role.bullets.map((b) => b.text));
   for (const violation of claims.skillViolations) {
     if (violation.rule === "project_in_experience") {
-      const quoted = /"(.*?)(?:…|\.\.\.)?"$/.exec(violation.claim ?? "")?.[1] ?? "";
-      const line = quoted && jobLines.find((l) => fold(l).startsWith(fold(quoted)) || fold(l).includes(fold(quoted)));
-      if (line && inMaster(line)) continue;
+      // The claims check quotes only the first line that names the skill. Look at every
+      // one: a true line passes, and must not hide a line the main CV does not say.
+      const naming = jobLines.filter((l) => skillMentioned(l, violation.skill) || namesRequirement(l, violation.skill));
+      if (naming.length) {
+        for (const l of naming) if (!inMaster(l)) pushFlag(flags, `written as work experience: "${l}"`);
+        continue;
+      }
     }
     pushFlag(flags, violation.claim || violation.skill);
   }
