@@ -100,10 +100,10 @@ test("the page fit never trims the fixed line or the close paragraph when they a
   assert.ok(loose.report.removed.includes(fixed) || loose.report.removed.some((s) => close.includes(s)), "unprotected, the longest lines are the ones that go — UKJI's behaviour today");
 });
 
-test("cleanLetterBannedWords swaps used → applied and removes also / kind of without touching unsafe verbs", () => {
+test("cleanLetterBannedWords keeps used and removes also / kind of without touching unsafe verbs", () => {
   const raw = "I also used FastAPI and PostgreSQL in production. Used Docker daily, and I assisted the QA team.";
   const r = cleanLetterBannedWords(raw, CAREERSET.lint.letterBanned);
-  assert.equal(r.text, "I applied FastAPI and PostgreSQL in production. Applied Docker daily, and I assisted the QA team.");
-  assert.equal(r.changed, 3);
+  assert.equal(r.text, "I used FastAPI and PostgreSQL in production. Used Docker daily, and I assisted the QA team.");
+  assert.equal(r.changed, 1);
   assert.equal(cleanLetterBannedWords(raw, UKJI.lint.letterBanned).text, raw, "UKJI has no banned list: untouched");
 });
