@@ -5,6 +5,9 @@
 // /api/extract-profile path as "Save my CV" on My CV. Step 2 confirms the
 // details only when checkContact passes, and writes right to work and years
 // through saveEligibility. My CV stays the place for later edits.
+//
+// JH-116: step 2 is one tap. The job they want and the years come from the CV
+// and are shown, the right-to-work button saves it all and opens their jobs.
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -17,11 +20,12 @@ import {
   saveClaims,
   saveEligibility,
   saveMasterCV,
+  savePreferences,
   saveProfile,
   type Profile,
 } from "@/lib/cvStore";
 import { normalizeProfile } from "@/lib/profile";
-import { keptCount, reviewedProfile, uncertainItems, type Decisions, type ProfileSource } from "@/lib/quickStart";
+import { reviewedProfile, uncertainItems, type Decisions, type ProfileSource } from "@/lib/quickStart";
 import { rememberOmissions } from "@/lib/startNotice";
 import { EMPTY_ELIGIBILITY, normalizeEligibility, type Eligibility } from "@/lib/knockouts";
 import { mergeClaims, normalizeClaims, normalizeSkillGuesses, seedClaimsFromCv, type ClaimsRegistry } from "@/lib/claims";
@@ -29,8 +33,10 @@ import { checkContact } from "@/lib/contactCheck";
 import { stripMarkdown } from "@/lib/markdownText";
 import { MAX_CV_CHARS } from "@/lib/limits";
 import { loadWorkspace, saveWorkspace } from "@/lib/workspace";
+import { afterSetup } from "@/lib/startRouting";
+import { guessRole, rolesToSave, savedChoices, yearsInRole } from "@/lib/targetRole";
 import {
-  startContinueBlock,
+  startReadyBlock,
   startStep,
   withStartAnswers,
   yearChipFor,
@@ -68,17 +74,27 @@ export default function StartPage() {
   const [review, setReview] = useState<{ profile: Profile; cvText: string; source: ProfileSource } | null>(null);
   const items = useMemo(() => review && !review.profile.detailsConfirmedAt
     ? uncertainItems(review.cvText, review.profile) : [], [review]);
-  const readCount = useMemo(() => review ? keptCount(review.profile, []) : 0, [review]);
   const [eligibility, setEligibility] = useState<Eligibility>(EMPTY_ELIGIBILITY);
   const [rightToWork, setRightToWork] = useState<StartRightToWork>("unknown");
   const [yearChip, setYearChip] = useState<YearChipId | null>(null);
+  const [roles, setRoles] = useState<string[]>([]);
+  // What the CV's dates say, until the user picks a number themselves.
+  const [yearsRead, setYearsRead] = useState<number | null>(null);
   const userIdRef = useRef<string | null>(null);
   const savingRef = useRef(false);
   const settingsOk = useRef(true);
   const claimsRef = useRef<ClaimsRegistry | null>(null);
 
+  /** The job and the years a CV points to. A number they saved before stays. */
+  function readRole(cvText: string, next: string[], saved: number | null) {
+    const read = next.length ? yearsInRole(cvText, next) : null;
+    setRoles(next);
+    setYearsRead(read);
+    setYearChip(yearChipFor(saved ?? read));
+  }
+
   useEffect(() => {
-    if (step === 3 && !loading) router.replace("/app?welcome=1");
+    if (step === 3 && !loading) router.replace(afterSetup());
   }, [step, loading, router]);
 
   useEffect(() => {
@@ -105,7 +121,9 @@ export default function StartPage() {
       const elig = settings.eligibility ? normalizeEligibility(settings.eligibility) : EMPTY_ELIGIBILITY;
       setEligibility(elig);
       setRightToWork(elig.rightToWork.status);
-      setYearChip(yearChipFor(elig.yearsExperience));
+      const cvText = stored?.text ?? "";
+      const chosen = savedChoices(settings.preferences);
+      readRole(cvText, chosen.length ? chosen : [guessRole(cvText)].filter((id) => id !== null), elig.yearsExperience);
       setReview({ profile: profile ?? normalizeProfile({}), cvText: stored?.text ?? "", source: "saved" });
       setFields(fieldsFromProfile(profile));
       if (settings.readFailed) {
@@ -125,6 +143,16 @@ export default function StartPage() {
       active = false;
     };
   }, [router]);
+
+  function changeRoles(next: string[]) {
+    // Years belong to the job: a new job counts again, unless they chose the number.
+    const read = next.length ? yearsInRole(review?.cvText ?? "", next) : null;
+    const untouched = eligibility.yearsExperience === null && yearChip === yearChipFor(yearsRead);
+    setRoles(next);
+    if (!untouched) return;
+    setYearsRead(read);
+    setYearChip(yearChipFor(read));
+  }
 
   function invalidateWorkspace() {
     const userId = userIdRef.current;
@@ -199,6 +227,8 @@ export default function StartPage() {
       }
       setReview({ profile: next, cvText: rec.text, source: "extracted" });
       setFields(fieldsFromProfile(next));
+      const guess = guessRole(rec.text);
+      readRole(rec.text, roles.length ? roles : guess ? [guess] : [], eligibility.yearsExperience);
       setNotice(fixNote);
       setError(extractError);
       setStep(2);
@@ -208,11 +238,11 @@ export default function StartPage() {
     }
   }
 
-  async function continueToJob(decisions: Decisions) {
+  async function continueToJobs(decisions: Decisions, status: Exclude<StartRightToWork, "unknown">) {
     if (savingRef.current || !review) return;
-    const years = yearChip === null ? null : yearsToSave(yearChip, eligibility.yearsExperience);
-    const block = startContinueBlock(checkContact(fields), rightToWork, years);
-    if (block || rightToWork === "unknown" || years === null) return;
+    if (yearChip === null || startReadyBlock(checkContact(fields), roles, yearChip)) return;
+    const years = yearsToSave(yearChip, eligibility.yearsExperience ?? yearsRead);
+    setRightToWork(status);
     savingRef.current = true;
     setSaving(true);
     setError("");
@@ -236,7 +266,7 @@ export default function StartPage() {
         setError("Couldn't save your details. Check your connection and try again.");
         return;
       }
-      const nextElig = withStartAnswers(eligibility, { rightToWork, yearsExperience: years });
+      const nextElig = withStartAnswers(eligibility, { rightToWork: status, yearsExperience: years });
       const res = await saveEligibility(nextElig);
       if (!res.ok) {
         setError(
@@ -247,9 +277,15 @@ export default function StartPage() {
         return;
       }
       setEligibility(nextElig);
+      // Without the job they want, a graduate would be shown an empty list.
+      const wanted = await savePreferences({ targetRoles: rolesToSave(roles) });
+      if (!wanted.ok && !wanted.missingColumn && !wanted.missingTable) {
+        setError("Couldn't save the job you want. Check your connection and tap again.");
+        return;
+      }
       if (userIdRef.current) rememberOmissions(userIdRef.current, reviewed.omitted);
       left = true;
-      router.replace("/app?welcome=1");
+      router.replace(afterSetup());
     } finally {
       savingRef.current = false;
       if (!left) setSaving(false);
@@ -284,7 +320,8 @@ export default function StartPage() {
             }
             fields={fields}
             items={items}
-            readCount={readCount}
+            roles={roles}
+            onRoles={changeRoles}
             rightToWork={rightToWork}
             yearChip={yearChip}
             onPaste={() => {
@@ -296,10 +333,9 @@ export default function StartPage() {
               void saveCvText(cvDraft);
             }}
             onField={(field, value) => setFields((f) => ({ ...f, [field]: value }))}
-            onRightToWork={setRightToWork}
             onYearChip={setYearChip}
-            onContinue={(decisions) => {
-              void continueToJob(decisions);
+            onContinue={(decisions, status) => {
+              void continueToJobs(decisions, status);
             }}
           />
         )}

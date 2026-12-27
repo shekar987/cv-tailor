@@ -15,6 +15,13 @@ export function savedRoles(variants: unknown, tagline: unknown, targets: unknown
   return roles;
 }
 
+/** The roles to match. Once the user has said which job they want, nothing else decides. */
+export function searchRoles(variants: unknown, tagline: unknown, preferences: unknown): { roles: string[]; only: boolean } {
+  const targets = (preferences as { targetRoles?: unknown } | null | undefined)?.targetRoles;
+  const chosen = savedRoles(null, null, targets).map(role => role.trim()).filter(Boolean);
+  return chosen.length ? { roles: chosen, only: true } : { roles: savedRoles(variants, tagline, null), only: false };
+}
+
 // Analytics splits software into subfields. A shared noun like "engineer" is never enough.
 function field(raw: string) {
   const title = coreTitle(raw).toLowerCase().replace(/-/g, " ")
@@ -40,6 +47,7 @@ const learning = /^(?:currently\s+)?(?:learning|studying|training in)\b|\bcurren
 
 // Keep punctuation in C++ and C# and do not mistake JavaScript for Java.
 const technology = /(?<![\w.])(?:C\+\+|C#|\.NET|Go(?:lang)?(?!-to-)|Ruby|Rails|Rust|Python|JavaScript|Java|TypeScript|iOS|Android|Kotlin|Scala|Swift|PHP|Django|Flask|React(?:\.js|JS)?|Angular|Vue(?:\.js)?|Node\.?js|Next\.?js|Laravel|Spring Boot|Svelte|Flutter)(?![\w+#])/gi;
+const codeLanguage = /(?<![\w.])(?:Python|Java(?:Script)?|TypeScript|SQL|C\+\+|C#|Go(?:lang)?|Rust|Ruby|PHP|Kotlin|Swift|Scala|Perl|MATLAB|Bash|HTML5?|CSS3?|R)(?![\w+#])/;
 function titleSkills(text: string) {
   return (text.match(technology) ?? []).filter(name => name !== "go")
     .map(name => /^ios$/i.test(name) ? "iOS" : /^android$/i.test(name) ? "Android" : name);
@@ -50,15 +58,20 @@ function techKey(name: string) {
 
 // Collect listed skills plus named tools used in work or projects. Keep headings,
 // learning sections, profile prose and qualifications outside the skill evidence.
-export function feedEvidence(cv: string, targets: readonly string[]) {
-  const titles = [...targets, ...parseMasterExperience(cv).map(role => role.header)];
+// `only`: the user said which job they want, so the titles on the CV no longer decide.
+export function feedEvidence(cv: string, targets: readonly string[], only = false) {
+  const titles = only ? [...targets] : [...targets, ...parseMasterExperience(cv).map(role => role.header)];
   const listed: string[] = [], work: string[] = [];
   let area = "header";
   for (const raw of cv.split(/\r?\n/)) {
     let line = raw.trim().replace(/^\*{2}|\*{2}$/g, "");
     if (!line) continue;
     const heading = section.exec(line)?.[0];
-    if (heading) {
+    // "Languages: Python, SQL" inside the skills section is a line of skills, not a new
+    // section. It used to end the section, and every skill after it was lost.
+    const inline = area === "skills" && !!heading && /^languages/i.test(heading) && line.length > heading.length;
+    if (inline && !codeLanguage.test(line)) continue; // spoken languages
+    if (heading && !inline) {
       area = /skills|competencies|tools|technologies|stack/i.test(heading) ? "skills"
         : /experience|employment|history/i.test(heading) ? "work"
         : /project|portfolio/i.test(heading) ? "projects" : "other";
@@ -70,7 +83,7 @@ export function feedEvidence(cv: string, targets: readonly string[]) {
       if (/^(?:currently )?(learning|studying):?$/i.test(item)) area = "other";
       continue;
     }
-    if (area === "header" || area === "work") {
+    if (!only && (area === "header" || area === "work")) {
       if (line === item && line.length <= 150 && !/[.!?]$/.test(line))
         titles.push(line.replace(/^(?:headline|job title|role):\s*/i, "").split(/\s+at\s+|\s+@\s+/i)[0]);
     }

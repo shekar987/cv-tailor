@@ -3,6 +3,22 @@
 .jobs-phone {display:none;margin:12px 0 0;color:var(--jh-ink-muted);font-size:15px;line-height:1.45}
 .jobs h2 {margin:28px 0 8px;font-size:22px;font-weight:700;letter-spacing:-.03em}
 .jobs .td-h1 {text-wrap:balance}
+.jobs-role {margin:14px 0 0;font-size:16px;line-height:1.5;color:var(--jh-ink-muted)}
+.jobs-role strong {color:var(--jh-ink)}
+.jobs-role button,.jobs-role a {min-height:44px;padding:0 10px;border:0;background:none;font:inherit;font-weight:600;color:var(--jh-ink);text-decoration:underline;text-underline-offset:4px;cursor:pointer}
+.jobs-pick {margin:18px 0 0;padding:20px;border:1px solid var(--jh-skip-line);border-radius:6px;background:var(--jh-paper-2)}
+.jobs-pick h2 {margin:0 0 14px}
+.jobs-pick .td-tailor,.jobs-none .td-tailor {margin-top:18px;border:0;cursor:pointer}
+.jobs-pick .td-tailor:disabled {background:var(--jh-line);cursor:default}
+.jobs-none {padding:24px 0;font-size:18px}
+.rolePick .startChips {display:flex;flex-wrap:wrap;gap:8px}
+.rolePick .startChip {display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border:1px solid var(--jh-skip-line);border-radius:6px;background:var(--jh-paper);color:var(--jh-ink);font-weight:600;cursor:pointer}
+.rolePick .startChip[data-selected],.rolePick .startChip:has(:checked) {background:var(--jh-ink);border-color:var(--jh-ink);color:var(--jh-paper)}
+.rolePick .startChip:focus-within {outline:3px solid var(--jh-stamp-text);outline-offset:2px;box-shadow:none}
+.rolePick__own {display:flex;gap:8px;margin-top:12px;max-width:380px}
+.rolePick__own input {flex:1;min-width:0;min-height:44px;padding:0 12px;border:1px solid var(--jh-skip-line);border-radius:5px;font:inherit;font-size:16px;color:var(--jh-ink);background:var(--jh-paper)}
+.rolePick__own button {min-height:44px;padding:0 16px;border:1px solid var(--jh-skip-line);border-radius:5px;background:none;font:inherit;font-weight:600;color:var(--jh-ink);cursor:pointer}
+.rolePick__own button:disabled {color:var(--jh-ink-muted);cursor:default}
 .jobs-tabs {display:flex;gap:28px;margin-top:24px;border-bottom:1px solid var(--jh-line)}
 .jobs-tabs a {display:flex;align-items:center;min-height:48px;color:var(--jh-ink-muted);font-weight:600;text-decoration:none;border-bottom:3px solid transparent}
 .jobs-tabs a[aria-current] {color:var(--jh-ink);border-color:var(--jh-stamp)}

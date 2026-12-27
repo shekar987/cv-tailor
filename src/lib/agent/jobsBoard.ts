@@ -9,12 +9,13 @@ import { sourcesEnabled } from "./extraBoards.ts";
 import { annotateReposts } from "./feedHistory.ts";
 import { lightPage, readFeed } from "./feedStore.ts";
 import { winnable } from "./jobGroups.ts";
+import { savedChoices } from "../targetRole.ts";
 
 type Light = Omit<Posting,"description">;
 export type JobCard = Pick<Light,"title"|"url"|"company"|"location"|"board"> & {
   stamp: "Apply"|"Stretch"|null; reason: string; sponsor: string|null; age: string; older?: boolean; repost?: string;
 };
-export type BoardPage = { rows: JobCard[]; total: number; message?: string };
+export type BoardPage = { rows: JobCard[]; total: number; message?: string; roles?: string[] };
 type Lookup = (company:string) => string|null;
 // Trading names often differ from the register, so a missing name proves nothing. Show only a find.
 const REGISTERED = "On the UK sponsor register";
@@ -42,7 +43,7 @@ export async function readJobs(db:RouteSupabase, userId:string, params:URLSearch
   const place = params.get("place")?.trim().toLowerCase() || "";
   const level = params.get("level");
   const sponsors = params.get("sponsor")==="1";
-  const settings = await db.from("user_settings").select("eligibility").eq("user_id",userId).maybeSingle().throwOnError();
+  const settings = await db.from("user_settings").select("eligibility,preferences").eq("user_id",userId).maybeSingle().throwOnError();
   const status = normalizeEligibility(settings.data?.eligibility).rightToWork.status;
   const showNote = status==="time_limited" || status==="needs_sponsorship";
   const notes = new Map<string,string|null>();
@@ -88,7 +89,7 @@ export async function readJobs(db:RouteSupabase, userId:string, params:URLSearch
   const rows=today ? counted.slice(0,3) : matched;
   if (!today) for(const r of feed.skipped) rows.push(card(r,"Stretch",r.reason));
   await annotateReposts(db,rows);
-  return {rows,total:counted.length,message:feed.message};
+  return {rows,total:counted.length,message:feed.message,roles:savedChoices(settings.data?.preferences)};
 }
 
 type Checked = {jobs?:Posting[]; error?:string; rejected?:{url:string;reason:string}[]};

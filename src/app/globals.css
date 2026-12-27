@@ -5234,6 +5234,19 @@ button.inlineLink { margin-block: -8px; }
 .startChip[data-selected="true"] { border-color: var(--amber-border); background: var(--amber-dim); }
 .startActions { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-3); margin-top: var(--space-4); }
 .startActions .cta { width: 100%; }
+/* JH-116: what we read, in one line, then the one question. */
+.startFound .startGroup { margin-bottom: var(--space-4); }
+.startContactLine p { margin: 0; font-size: var(--text-md, 1rem); color: var(--text); }
+.startContactLine p span { display: block; font-size: var(--text-sm); color: var(--muted); margin-top: var(--space-1); }
+button.startChoice { width: 100%; font: inherit; text-align: left; }
+button.startChoice:disabled { cursor: default; opacity: .6; }
+button.startChoice[data-selected="true"]:disabled { opacity: 1; }
+.startLater summary { cursor: pointer; padding: var(--space-3) 0; color: var(--text-subtle); font-size: var(--text-sm); text-decoration: underline; text-underline-offset: 4px; }
+.startLater__list { display: grid; gap: var(--space-3); margin-top: var(--space-2); }
+.start .rolePick__own { display: flex; gap: var(--space-2); margin-top: var(--space-3); }
+.start .rolePick__own input { flex: 1; min-width: 0; min-height: 44px; padding: 0 var(--space-3); border: 1px solid var(--border-strong); border-radius: var(--radius-md, 8px); background: var(--bg); color: var(--text); font: inherit; }
+.start .rolePick__own button { min-height: 44px; padding: 0 var(--space-4); border: 1px solid var(--border-strong); border-radius: var(--radius-md, 8px); background: none; color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
+.start .rolePick__own button:disabled { color: var(--muted); cursor: default; }
 .startReading { margin: 0; }
 .startPaste { display: flex; flex-direction: column; gap: var(--space-2); margin-top: var(--space-4); }
 .startUpload .dropBrowse {

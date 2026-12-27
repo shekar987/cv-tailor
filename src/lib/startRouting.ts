@@ -54,6 +54,15 @@ export function jobForPrefill(query: string | null, storage?: JobStorage): strin
   }
 }
 
+/** Where setup ends: the job they came with, or the jobs we found for them. */
+export function afterSetup(storage?: Pick<Storage, "getItem">): "/app?welcome=1" | "/jobs?welcome=1" {
+  try {
+    return (storage ?? window.sessionStorage).getItem(PENDING_JOB)?.trim() ? "/app?welcome=1" : "/jobs?welcome=1";
+  } catch {
+    return "/jobs?welcome=1";
+  }
+}
+
 export function isJobLink(job: string): boolean {
   return /^https?:\/\/\S+$/i.test(job.trim());
 }

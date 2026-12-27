@@ -137,16 +137,18 @@ test("only extraction during this visit omits the same unchecked project, date a
   assert.deepEqual(result.profile.certifications, []);
 });
 
-test("step 2 quotes evidence, has one primary action and does not gate on untouched cards", () => {
+test("step 2 quotes evidence, keeps one question in front and does not gate on untouched cards", () => {
   const p = normalizeProfile({ name: "Lee Lane", email: "lee@example.org", projects: [{ name: "Park View" }] });
   const items = uncertainItems("PROJECTS\nPark Map\nRivers", p);
   const html = renderToStaticMarkup(createElement(StartView, {
     step: 2, fields: fieldsFromProfile(p), rightToWork: "full", yearChip: "0",
-    items, readCount: 3,
+    items, roles: ["software"],
   }));
-  assert.match(html, /We read 3 things from your CV\. 2 need a quick look\./);
+  // The cards are optional, so they wait behind one quiet line.
+  assert.match(html, /<details class="startLater"><summary>2 things on your CV were hard to read\. Check them if you like\.</);
   assert.match(html, /Your CV says:.*Park Map/);
   for (const label of ["Keep", "Fix", "Drop", "Looks right", "Add it later on My CV"]) assert.ok(html.includes(">" + label + "<"));
-  assert.equal((html.match(/class="cta"/g) ?? []).length, 1);
+  assert.equal((html.match(/class="cta"/g) ?? []).length, 0);
+  assert.equal((html.match(/data-rtw=/g) ?? []).length, 3);
   assert.doesNotMatch(html, /disabled/);
 });

@@ -79,16 +79,12 @@ export function withStartAnswers<E extends { rightToWork: { status: StartRightTo
 }
 
 /**
- * Why "Save and continue" stays off, or "" when it may save.
- * A contact problem wins, then a missing right-to-work answer, then years.
+ * Why the right-to-work buttons stay off, or "". They are the last tap, so only
+ * what the CV did not tell us can stand in their way, and one thing at a time.
  */
-export function startContinueBlock(
-  problems: ContactProblem[],
-  rightToWork: StartRightToWork,
-  yearsExperience: number | null
-): string {
+export function startReadyBlock(problems: ContactProblem[], roles: readonly string[], yearChip: YearChipId | null): string {
   if (problems.length > 0) return contactBlockMessage(problems);
-  if (!RTW_SET.has(rightToWork)) return "Choose your right to work.";
-  if (typeof yearsExperience !== "number" || !Number.isFinite(yearsExperience)) return "Choose your years of experience.";
+  if (!roles.length) return "Choose the job you want first.";
+  if (yearChip === null) return "Choose your years first.";
   return "";
 }
