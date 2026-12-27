@@ -298,6 +298,24 @@ export function formApiUrl(ref: JobRef): string | null {
   return ref.source === "greenhouse" ? `${sourceApiUrl(ref)}?questions=true` : null;
 }
 
+/** An employer's own page that shows a Greenhouse job: "…/careers/job/?gh_jid=4722195006". */
+export function ownSiteJobId(raw: string): string | null {
+  try {
+    const url = new URL(raw);
+    const id = url.protocol === "https:" ? url.searchParams.get("gh_jid") : null;
+    return id && GREENHOUSE_ID_RE.test(id) && !GREENHOUSE_PAGE_HOSTS.has(url.hostname.toLowerCase()) ? id : null;
+  } catch { return null; }
+}
+
+/** The same job on Greenhouse itself. The page names the employer's board in the script that draws it. */
+export function ownSiteGreenhouse(raw: string, html: string): string | null {
+  const id = ownSiteJobId(raw);
+  if (!id) return null;
+  const boards = new Set([...html.matchAll(/greenhouse\.io\/(?:embed\/job_(?:board|app)(?:\/js)?\?(?:[^"'<>\s]*?&(?:amp;)?)?for=|v1\/boards\/)([A-Za-z0-9_-]{1,100})/g)].map((m) => m[1].toLowerCase()));
+  // Two employers on one page: we cannot tell whose job it is.
+  return boards.size === 1 ? `https://job-boards.greenhouse.io/${[...boards][0]}/jobs/${id}` : null;
+}
+
 /** Lever keeps its questions on the public form page and nowhere in its API (jh-107). Ashby loads
  *  its form from an address that is not published, so it is not read here. */
 export function formPageUrl(ref: JobRef): string | null {

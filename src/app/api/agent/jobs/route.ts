@@ -13,6 +13,7 @@ import { LINKEDIN_BLOCKED, LINKEDIN_BLOCKED_MESSAGE } from "@/lib/agent/guardrai
 import { runFitGate } from "@/lib/fitGate";
 import { boardOf, UNSUPPORTED_SITE } from "@/lib/agent/oneClick";
 import { holdKind } from "@/lib/agent/perJobCv";
+import { onGreenhouse } from "@/lib/agent/ownSite";
 import { slotsLeft, validateBoard } from "@/lib/agent/jobsBoard";
 import { confirmHeldJob, releaseExpiredCvWaits, remakeCv, tailorNewJobs, type QueueJob } from "@/lib/agent/queueTailor";
 import { applyRules, livePress, oneClickStops, tookText } from "@/lib/agent/oneClickSend";
@@ -72,7 +73,8 @@ export async function POST(req: NextRequest) {
 
     const board = body.board === true;
     const mode: QueueMode = !board && body.feed !== true && body.mode === "submit" ? "submit" : "dry_run";
-    const lines = splitUrls(body.urls).map((l) => l.trim()).filter(Boolean);
+    const pasted = splitUrls(body.urls).map((l) => l.trim()).filter(Boolean);
+    const lines = board || body.feed === true ? pasted : await onGreenhouse(pasted.slice(0, MAX_URLS_PER_REQUEST + 1));
     if (lines.length === 0) {
       return NextResponse.json({ error: "Paste at least one job link." }, { status: 400 });
     }

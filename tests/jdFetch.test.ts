@@ -266,3 +266,19 @@ test("Lever with the form: its questions are read from the form page and checked
   // Nothing on this list is true for someone whose visa ends.
   assert.match(formStop(await read(["British or Irish citizen", real[1]]), visaUntil) ?? "", /^The form asks “Could you please tell us .*” No choice on the form is true for you: your right to work has an end date\.$/);
 });
+
+test("a Greenhouse job on the employer's own page is found on Greenhouse itself", async () => {
+  const { ownSiteGreenhouse, ownSiteJobId } = await import("../src/lib/importJob/parse.ts");
+  const { readJobFromAnyUrl } = await import("../src/lib/importJob/readJob.ts");
+  const link = "https://careers.acmelabs.example/careers/job/?gh_jid=4012345";
+  const page = '<script src="https://boards.greenhouse.io/embed/job_board/js?for=acmelabs"></script><div id="grnhse_app"></div>';
+  assert.equal(ownSiteGreenhouse(link, page), GH_LINK);
+  assert.equal(ownSiteGreenhouse(link, '<iframe src="https://job-boards.greenhouse.io/embed/job_app?token=4012345&amp;for=acmelabs">'), GH_LINK);
+  assert.equal(ownSiteGreenhouse(link, page + '<a href="https://boards.greenhouse.io/embed/job_board/js?for=other">'), null, "two employers: we cannot tell");
+  assert.equal(ownSiteGreenhouse(link, "<h1>Careers</h1>"), null);
+  for (const other of ["https://careers.acmelabs.example/job/1", "http://careers.acmelabs.example/?gh_jid=4012345", "https://careers.acmelabs.example/?gh_jid=x1", GH_LINK + "?gh_jid=4012345", "nonsense"]) assert.equal(ownSiteJobId(other), null, other);
+  const { fetcher } = mock({ [`${GH_API}?questions=true`]: { json: { ...GH_JOB, questions: [GH_QUESTION] } } });
+  const read = await readJobFromAnyUrl(link, { board: fetcher, page: async () => ({ status: 200, body: page, url: link, contentType: "text/html" }) }, { form: true });
+  assert.ok(read.ok);
+  assert.deepEqual([read.job.company, read.job.via, read.job.questions?.length], ["Acme Labs Ltd", "board", 1]);
+});

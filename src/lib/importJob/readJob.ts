@@ -16,7 +16,7 @@
 // Relative .ts imports only, so it runs under node:test.
 import { MAX_JD_CHARS } from "../limits.ts";
 import { fetchJobFromUrl, MAX_URL_CHARS, type FetchJobResult, type JobFetcher } from "./fetchJob.ts";
-import { parseJobUrl, type JobSource } from "./parse.ts";
+import { ownSiteGreenhouse, ownSiteJobId, parseJobUrl, type JobSource } from "./parse.ts";
 import { readablePosting, type PageReading } from "./readable.ts";
 import { composeJobText, type ImportedJob } from "./sources.ts";
 
@@ -90,6 +90,13 @@ export async function readJobFromAnyUrl(rawUrl: unknown, fetchers: { board: JobF
   if ("error" in link) return link.error;
   const href = link.url.toString();
   const ref = parseJobUrl(href);
+  if (!ref && ownSiteJobId(href)) {
+    // A Greenhouse job on the employer's own page: the board has the whole advert and its form.
+    const page = await fetchers.page(href, { maxBytes: MAX_PAGE_BYTES });
+    const link = page?.status === 200 ? ownSiteGreenhouse(href, page.body) : null;
+    const board = link ? await fetchJobFromUrl(link, fetchers.board, options) : null;
+    if (board?.ok) return { ok: true, job: { ...board.job, via: "board" } };
+  }
   if (!ref) return readJobPage(href, fetchers.page);
   const board = await fetchJobFromUrl(href, fetchers.board, options);
   if (board.ok) return { ok: true, job: { ...board.job, via: "board" } };
