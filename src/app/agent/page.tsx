@@ -14,7 +14,7 @@ import Skeleton from "@/components/ui/Skeleton";
 import StatusText from "@/components/ui/StatusText";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { createClient } from "@/lib/supabase/client";
-import { ATS_LABELS, type Ats } from "@/lib/agent/ats";
+import { ATS_LABELS, detectAts, type Ats } from "@/lib/agent/ats";
 import { workerPresence } from "@/lib/agent/deviceStatus";
 import { formatDate } from "@/lib/formatDate";
 import ApplyDesk, { AppliedBefore } from "./ApplyDesk";
@@ -729,7 +729,7 @@ export default function AgentPage() {
                       <Fragment key={j.id}>
                         <tr data-job-row data-status={j.status}>
                           <td className="agentTable__job">
-                            <span className="agentAts">{ATS_LABELS[j.ats] ?? j.ats}</span>
+                            <span className="agentAts">{ATS_LABELS[detectAts(j.job_url) === "teamtailor" ? "teamtailor" : j.ats] ?? j.ats}</span>
                             <div className="agentTable__jobTop">
                               {j.screenshot_url && (
                                 <button
@@ -916,7 +916,7 @@ export default function AgentPage() {
           <SectionHeading>Add jobs</SectionHeading>
           <form onSubmit={handleQueue}>
             <label className="cvHelp" htmlFor="agent-urls">
-              Paste one link per line from Greenhouse, Lever, Ashby or Workable.
+              Paste one link per line from Greenhouse, Lever, Ashby, Workable or Teamtailor. Teamtailor on the employer's own web address is not supported yet.
             </label>
             <textarea
               id="agent-urls"

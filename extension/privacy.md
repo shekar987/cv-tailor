@@ -2,7 +2,7 @@
 
 Draft for publication with the extension.
 
-When you connect, Jobhuntz creates a device credential. Chrome stores it locally for up to one day. You can revoke the device in Auto-apply. Its access covers jobhuntz.app and the four supported hiring sites, and it opens a form only when you ask Jobhuntz to apply.
+When you connect, Jobhuntz creates a device credential. Chrome stores it locally for up to one day. You can revoke the device in Auto-apply. Its access covers jobhuntz.app and the five supported hiring sites, and it opens a form only when you ask Jobhuntz to apply.
 
 The extension uses your profile, CV, cover letter and answers to enter information into the chosen employer’s form. A website may save input or attachments as soon as they are entered, even before anything is sent. Its own privacy terms apply. The extension clicks Submit, and accepts the notices listed on your review, only after you press Send on Jobhuntz.
 

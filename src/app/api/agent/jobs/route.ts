@@ -8,7 +8,7 @@ import { flagsForJob, readFlags } from "@/lib/applicationFlags";
 import { readApplicationFlags } from "@/lib/readApplicationFlags";
 import { signedIn, unauthorized, readJsonBody, invalidBody } from "@/lib/routeAuth";
 import { checkBurstLimit } from "@/lib/apiRateLimit";
-import { detectAts, normaliseJobUrl, isLinkedIn } from "@/lib/agent/ats";
+import { detectAts, normaliseJobUrl, isLinkedIn, atsForQueue, type Ats } from "@/lib/agent/ats";
 import { LINKEDIN_BLOCKED, LINKEDIN_BLOCKED_MESSAGE } from "@/lib/agent/guardrails";
 import { runFitGate } from "@/lib/fitGate";
 import { holdKind } from "@/lib/agent/perJobCv";
@@ -149,7 +149,7 @@ export async function POST(req: NextRequest) {
             user_id: userId,
             job_url: c.job_url,
             job_url_norm: c.job_url_norm,
-            ats: c.ats,
+            ats: atsForQueue(c.ats as Ats),
             mode,
             status: posting && status === "queued" ? "needs_review" : status,
             ...(posting ? { company: posting.company, role: posting.title } : {}),

@@ -96,7 +96,7 @@ async function run(job: JobApplyRequest, cred: ExtCredential): Promise<ApplyStat
   const prior = (job.resume || job.send) && ((await chrome.storage.session.get(tabKey))[tabKey] as number);
   const tab = prior ? await chrome.tabs.get(prior).catch(() => null) : null;
   const destination = formUrl(jobUrl);
-  if (!destination) return needs("We cannot fill this employer’s form yet.");
+  if (!destination) return needs("We cannot fill this employer’s form yet. Teamtailor is supported on the employer's teamtailor.com address; an employer that uses its own web address is not supported yet.");
   if (!(await chrome.permissions.contains({ origins: [new URL(destination).origin + "/*"] })))
     return needs("Chrome has switched off this site for Jobhuntz. Allow it in the extension’s settings.");
   // The user may have finished and sent it in the form's own tab. That counts, once.
@@ -175,7 +175,9 @@ async function run(job: JobApplyRequest, cred: ExtCredential): Promise<ApplyStat
       return { ...uncertain, error: "A security check appeared after Submit. Finish it in the form’s tab." };
     }
   }
-  return uncertain;
+  return boardOf(jobUrl) === "teamtailor"
+    ? { ...uncertain, error: "Check this one yourself." }
+    : uncertain;
 }
 
 async function apply(job: JobApplyRequest, origin: string) {

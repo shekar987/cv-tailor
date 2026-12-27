@@ -48,6 +48,7 @@ const site = "https://jobhuntz.app";
 const shots = process.argv[2] && resolve(process.argv[2]);
 const live = process.env.LIVE_FORMS; // a folder with other builds of the same forms
 const forms = Object.fromEntries(["greenhouse", "ashby", "lever"].map((b) => [b, read(join(live || "tests/fixtures", b + "-live.html"))]));
+forms.teamtailor = read("tests/fixtures/teamtailor/form-1.html");
 const page = browser.pages()[0];
 page.setDefaultTimeout(60000);
 page.on("pageerror", (e) => console.error("page", e.message));
@@ -298,6 +299,25 @@ try {
   await page.getByText("Complete the security check", { exact: false }).waitFor();
   await shot("5-stuck");
   assert.deepEqual(clicks, {});
+
+  console.log("9. Teamtailor fills the known fields and leaves consent, the CV and unknown questions to the user");
+  extra = ""; clicks = {};
+  await closeForms();
+  jobs = [job("tt", "teamtailor", "example1.teamtailor.com", "/jobs/10001-software-engineer", "Example Employer 1", "Software Engineer")];
+  await page.goto(site + "/agent?run=1", { waitUntil: "domcontentloaded" });
+  await page.locator("[data-stuck-job], [data-answer-once]").first().waitFor();
+  await settled();
+  const tt = byId("tt").extension;
+  assert.ok(tt, JSON.stringify(byId("tt")));
+  assert.equal(byId("tt").status, "needs_human");
+  assert.ok((tt.review?.blocks ?? []).some((b) => /Upload CV|CV/.test(b)), JSON.stringify(tt));
+  assert.ok((tt.review?.consents ?? []).some((c) => /privacy/i.test(c.label)) || (tt.questions ?? []).some((q) => /privacy/i.test(q)));
+  assert.deepEqual(clicks, {});
+  const formTab = browser.pages().find((tab) => tab !== page);
+  if (formTab) {
+    assert.equal(await formTab.locator("#candidate_consent_given").isChecked(), false);
+    assert.equal(await formTab.locator("#candidate_first_name").inputValue(), "Alex");
+  }
   console.log("PASS");
 } catch (error) {
   console.error(JSON.stringify(jobs.map((j) => ({ id: j.id, status: j.status, extension: j.extension })), null, 1).slice(0, 6000));

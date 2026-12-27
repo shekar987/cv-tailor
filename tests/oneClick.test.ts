@@ -484,11 +484,12 @@ test("answers and Send are checked on the server against the signed-in user's la
   } finally { mocks.forEach(m => m.restore()); }
 });
 
-test("the extension asks for its four job boards once, at install", () => {
+test("the extension asks for its job boards once, at install", () => {
   const manifest = JSON.parse(readFileSync("extension/manifest.json", "utf8"));
   assert.equal(manifest.optional_host_permissions, undefined);
-  assert.equal(manifest.host_permissions.length, 8);
-  assert.ok(manifest.host_permissions.every((host: string) => !/\*\.|<all_urls>/.test(host)));
+  assert.equal(manifest.host_permissions.length, 9);
+  assert.ok(manifest.host_permissions.includes("https://*.teamtailor.com/*"));
+  assert.ok(manifest.host_permissions.every((host: string) => host === "https://*.teamtailor.com/*" || !/\*\.|<all_urls>/.test(host)));
 });
 
 
