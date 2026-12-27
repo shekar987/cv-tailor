@@ -65,7 +65,7 @@ function unwrapWholeBold(text: string): string {
 // The master CV's experience section as numbered roles and bullets. A
 // bullet-less master (PDF extraction lost the glyphs) counts every content
 // line under a header as a bullet, as contentBudget does.
-export function parseMasterExperience(cvText: string): MasterRole[] {
+export function parseMasterExperience(cvText: string, includeEmpty = false): MasterRole[] {
   const lines = (cvText || "").split("\n");
   const start = lines.findIndex((l) => EXPERIENCE_HEADING.test(l));
   if (start === -1) return [];
@@ -128,7 +128,7 @@ export function parseMasterExperience(cvText: string): MasterRole[] {
         bullets: content.map((l, bi) => ({ id: `R${ri + 1}.${bi + 1}`, role: ri + 1, index: bi + 1, text: l.replace(BULLET, "").trim() })),
       };
     })
-    .filter((r) => r.bullets.length > 0);
+    .filter((r) => includeEmpty || r.bullets.length > 0);
 }
 
 // The numbered listing the experience prompt shows the model.
@@ -529,7 +529,7 @@ const MONTH_IDX: Record<string, number> = { jan: 0, feb: 1, mar: 2, apr: 3, may:
 const DATE_TOKEN = /\b(?:(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+|(\d{1,2})\/)?((?:19|20)\d{2})\b|\b(present|current|now|ongoing)\b/gi;
 // [start, end] as month indexes; a current role ends at +Infinity; null when
 // the header carries no year.
-export function headerSpan(header: string): [number, number] | null {
+export function headerSpan(header: string, preserveOrder = false): [number, number] | null {
   const d = ROLE_HEADER.exec(header);
   if (!d) return null;
   const tail = header.slice(Math.max(0, d.index - 12));
@@ -539,6 +539,7 @@ export function headerSpan(header: string): [number, number] | null {
     else if (m[3]) points.push(Number(m[3]) * 12 + (m[1] ? MONTH_IDX[m[1].toLowerCase()] : m[2] ? Math.min(11, Math.max(0, Number(m[2]) - 1)) : 0));
   }
   if (points.length === 0) return null;
+  if (preserveOrder && points.length === 2) return [points[0], points[1]];
   const finite = points.filter((p) => Number.isFinite(p));
   const start = finite.length ? Math.min(...finite) : points[0];
   const end = points.includes(Number.POSITIVE_INFINITY) ? Number.POSITIVE_INFINITY : Math.max(...finite);

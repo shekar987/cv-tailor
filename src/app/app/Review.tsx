@@ -49,7 +49,7 @@ export default function Review({ view }: { view: TailorView }) {
                 ])].join(", ")}.
               </div>
             )}
-            <DownloadChecks groups={factGuardList} lines={lines} letter={letter}>
+            <DownloadChecks groups={factGuardList} lines={lines} letter={letter} facts={view.facts} confirmFact={view.confirmFact}>
               {letter && <LetterWarning view={view} />}
               {factGuardList.length > 0 && (
               <div data-fact-guard>

@@ -209,3 +209,117 @@ test("Remove targets one live summary sentence, preserving nearby edits and repe
   assert.equal(summarySentenceRange("Built fast systems.", "fast system"), null);
   assert.deepEqual(summarySentenceRange("My live translation AI.", "live translation ai"), { start: 0, end: 23 });
 });
+
+import { compareDocumentFacts, type FinishedFacts } from "../src/lib/documentFacts.ts";
+const history = `EXPERIENCE
+Software Engineer | Oak (formerly Pine) | Jul 2022 – Present
+- Built booking tools.
+Software Engineer | Birch | Apr 2020 – Jun 2022
+- Tested releases.
+EDUCATION
+BSc Computer Science | UEL | First Class Honours
+CERTIFICATIONS
+AWS Academy Cloud Foundations`;
+const degree = {degree:"BSc Computer Science",institution:"UEL",note:"First Class",dates:""};
+const saved = {education:[degree],certifications:["AWS Academy Cloud Foundations"]};
+const checkFacts = (doc: FinishedFacts, hand:string[]=[], ok:string[]=[]) => compareDocumentFacts(history,saved,doc,hand,ok);
+
+test("one employer, title and ordered pair of dates must match the same job", () => {
+  for (const experience of ["Software Engineer | Oak | 07/2022 to Present","@@JOB@@Software Engineer | Pine@@July 2022 – Current","Software Engineer | Birch | 04/2020 - 06/2022"]) {
+    assert.deepEqual(checkFacts({experience}).issues,[],experience);
+  }
+  for (const experience of ["Senior Software Engineer | Oak | Jul 2022 – Present","Software Engineer | Elm | Jul 2022 – Present","Software Engineer | Birch | Jul 2022 – Present","Software Engineer | Oak | Jul 2022 – Dec 2024"]) {
+    const report = checkFacts({experience});
+    assert.equal(report.held,true,experience);
+    assert.equal(report.issues[0].line,experience);
+    assert.match(report.issues[0].source,/Software Engineer/);
+  }
+});
+
+test("the degree, institution and class stay together, without guessing acronyms", () => {
+  const education = (change: Partial<typeof degree>) => checkFacts({education:[{...degree,...change}]});
+  assert.equal(education({degree:"Bachelor of Science in Computer Science",note:"1st-class honours"}).held,false);
+  for (const change of [{note:"Distinction"},{degree:"MSc Computer Science"},{degree:"BSc History"},{institution:"University of East London"}]) {
+    assert.equal(education(change).held,true);
+    assert.match(education(change).issues[0].source,/First Class/);
+  }
+  assert.equal(checkFacts({summary:"Graduated with Distinction."}).held,true);
+});
+
+test("certificates are checked even when extraction put the wrong name in the profile", () => {
+  const name = "AWS Certified Cloud Practitioner";
+  const report = compareDocumentFacts(history,{...saved,certifications:[name]},{certifications:[name]});
+  assert.equal(report.held,true);
+  assert.equal(report.issues[0].line,name);
+  assert.equal(report.issues[0].source,"AWS Academy Cloud Foundations");
+  assert.equal(checkFacts({certifications:saved.certifications}).held,false);
+});
+
+test("a hand edit warns and its confirmation only covers that exact fact on this run", () => {
+  const doc = {certifications:["New badge"]};
+  const key = checkFacts(doc).issues[0].key;
+  assert.equal(checkFacts(doc,[key]).held,false);
+  assert.equal(checkFacts(doc,[key]).issues[0].manual,true);
+  assert.deepEqual(checkFacts(doc,[key],[key]).issues,[]);
+  assert.equal(checkFacts(doc,[],[key]).held,true);
+  assert.equal(checkFacts({...doc,coverLetter:"I worked at Elm."},[key],[key]).held,true);
+});
+
+test("letter employment and certificates are checked without mistaking the target for a past job", () => {
+  for (const coverLetter of ["I worked as a Senior Software Engineer at Oak.","I worked at Elm.","At Oak, I built booking tools from May 2020 to Present.","I hold the AWS Certified Cloud Practitioner certification.","I joined Oak in July 2021."]) {
+    const report = checkFacts({coverLetter});
+    assert.equal(report.held,true,coverLetter);
+    assert.equal(report.issues[0].line,coverLetter);
+  }
+  assert.equal(checkFacts({coverLetter:"I am applying for the Developer role at Elm.\nI worked as a Software Engineer at Oak from July 2022 to Present."}).held,false);
+});
+
+test("a scan without usable facts warns without blocking", () => {
+  const report = compareDocumentFacts("???",saved,{experience:"Analyst | X | 2020 – 2025",certifications:["New badge"]});
+  assert.equal(report.held,false);
+  assert.equal(report.notice,"We could not check dates and titles");
+});
+
+test("degree dates use the same month rules and the class belongs to that degree", () => {
+  const main = history.replace("BSc Computer Science | UEL | First Class Honours",
+    "UEL\nBSc Computer Science (Hons) | Sep 2018 – Jun 2021\nFirst Class Honours\nMSc Data | Elm | Distinction");
+  const verify = (note:string) => compareDocumentFacts(main,saved,{education:[{...degree,dates:"09/2018 to 06/2021",note}]});
+  assert.equal(verify("First-class honours").held,false);
+  assert.equal(verify("Distinction").held,true);
+});
+
+test("two-line job headings, reversed dates and an unsupported employer alias", () => {
+  for (const experience of ["Lead Engineer | Oak\nJul 2022 – Present","Software Engineer | Birch | Jun 2022 – Apr 2020","Software Engineer | Birch (Elm) | Apr 2020 – Jun 2022"]) {
+    assert.equal(checkFacts({experience}).held,true,experience);
+  }
+});
+
+test("check past jobs in letters in either order, without treating availability as employment", () => {
+  for (const coverLetter of ["I worked at Oak as a Senior Engineer.","I was promoted to Lead Engineer at Oak.","I worked as a Software Engineer at Oak from February 2021 to Present.","I hold a BSc in History.","I earned the Google Data Analytics Certificate."]) {
+    assert.equal(checkFacts({coverLetter}).held,true,coverLetter);
+  }
+  for (const coverLetter of ["I am available for work from September 2027.","At Oak, I built booking tools.","I hold a BSc in Computer Science.","I worked at Oak as a Software Engineer."]) {
+    assert.equal(checkFacts({coverLetter}).held,false,coverLetter);
+  }
+});
+
+test("personal job and date claims are distinct from the target role, greeting and availability", () => {
+  for (const coverLetter of ["I was a Senior Software Engineer.","From June 2018 to July 2019 I worked in support.","My role at Elm involved testing.","I was a developer at Elm.","I am a Certified Kubernetes Administrator."]) {
+    assert.equal(checkFacts({coverLetter}).held,true,coverLetter);
+  }
+  for (const coverLetter of ["At present, I build applications.","I was responsible for maintaining the dashboard.","27 December 2026","I am applying for a Senior Engineer position at Elm.","I am available immediately for full-time employment."]) {
+    assert.equal(checkFacts({coverLetter}).held,false,coverLetter);
+  }
+});
+test("in a CV with two roles, a role with removed dates is flagged", () => {
+  assert.equal(checkFacts({experience:"Software Engineer | Oak |"}).held,true);
+  assert.equal(checkFacts({experience:"Software Engineer | Oak"}).held,true);
+});
+
+test("letter: a current employer and a degree class need evidence even alongside the vacancy", () => {
+  for (const coverLetter of ["I currently work at Elm.","I worked at Elm and am applying for this position.","I have been working at Elm since July 2022.","I graduated with an upper second."]) {
+    assert.equal(checkFacts({coverLetter}).held,true,coverLetter);
+  }
+  assert.equal(checkFacts({coverLetter:"I currently work at Oak."}).held,false);
+  assert.equal(checkFacts({coverLetter:"I am applying for the Software Engineer position at Elm."}).held,false);
+});

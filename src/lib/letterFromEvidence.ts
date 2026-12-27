@@ -79,7 +79,7 @@ export function bulletInCv(bulletText: string, cvText: string): boolean {
 
 // ── roleNames ─────────────────────────────────────────────────────────────────
 
-const JOB_TITLE = /\b(?:engineer|developer|programmer|architect|analyst|manager|consultant|designer|specialist|officer|lead|intern|scientist|assistant|administrator|associate|director|technician|tester|trainee|apprentice|founder)\b/i;
+export const JOB_TITLE = /\b(?:engineer|developer|programmer|architect|analyst|manager|consultant|designer|specialist|officer|lead|intern|scientist|assistant|administrator|associate|director|technician|tester|trainee|apprentice|founder)\b/i;
 const TRAILING_DATES = /[,(]?\s*(?:(?:[A-Z][a-z]{2,8}\.?|\d{1,2}\/)\s*)?(?:19|20)\d\d\s*(?:[–—-]|to)\s*(?:present|current|now|(?:(?:[A-Z][a-z]{2,8}\.?|\d{1,2}\/)\s*)?(?:19|20)\d\d)\)?$/i;
 const DATE_PART = /\b(?:19|20)\d\d\b|\bpresent\b/i;
 
