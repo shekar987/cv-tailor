@@ -434,14 +434,16 @@ async function read(root: Element, job: JobApplyRequest, checks: Set<string>, dr
     if (cv) { cv.required = true; cv.value = ""; }
     else rows.unshift({ label: "Upload CV", kind: "file", required: true, value: "" });
   }
+  const review = reviewFields(rows);
+  // A typed Jobhuntz answer cannot pick a Teamtailor address suggestion, so this
+  // is a block, not a question that would come back after the user answers it.
   if (teamtailor()) {
-    const address = root.querySelector<HTMLInputElement>("#candidate_location");
-    if (address && !address.value.trim()) {
-      const row = rows.find((item) => /address/i.test(item.label));
-      if (row) row.value = "";
+    const address = review.asks.findIndex((ask) => /^address$/i.test(ask.label));
+    if (address >= 0) {
+      review.asks.splice(address, 1);
+      review.blocks.push("Pick your address in the form’s own tab.");
     }
   }
-  const review = reviewFields(rows);
   const block = wall();
   if (block) review.blocks.unshift(block);
   if (drafts && review.asks.some(a => a.long) && (await checkAvailability()) === "available") {

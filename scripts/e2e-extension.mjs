@@ -352,7 +352,11 @@ try {
     assert.equal(await tab.locator("#candidate_phone").inputValue(), "+447700900123");
     assert.equal(await tab.locator("#candidate_job_applications_attributes_0_cover_letter").inputValue(), "Dear team");
     assert.equal(await tab.locator("#candidate_consent_given").isChecked(), false);
-    if (n !== 3) assert.equal(await tab.locator("#candidate_location").inputValue(), "");
+    if (n !== 3) {
+      assert.equal(await tab.locator("#candidate_location").inputValue(), "");
+      assert.ok((row.extension.review?.blocks ?? []).some((b) => /address/i.test(b)), JSON.stringify(row.extension));
+      assert.ok(!(row.extension.review?.asks ?? []).some((a) => /^address$/i.test(a.label)), JSON.stringify(row.extension));
+    }
   }
   assert.ok(byId("tt1").extension.review.asks.some((a) => /currently employed/i.test(a.label)));
   assert.ok(byId("tt2").extension.review.asks.some((a) => /right to work in the UK/i.test(a.label)));
@@ -381,6 +385,8 @@ try {
   assert.equal(await yesTab.locator("input[name='candidate[answers_attributes][0][choice]']:checked").count(), 1);
   assert.equal(await yesTab.locator("#candidate_answers_attributes_3_text").inputValue(), "Graduate visa");
   assert.equal(await yesTab.locator("#candidate_location").inputValue(), "", "an address decision is not typed into the autocomplete");
+  assert.ok((byId("tt-yes").extension.review?.blocks ?? []).some((b) => /address/i.test(b)));
+  assert.ok(!(byId("tt-yes").extension.review?.asks ?? []).some((a) => /^address$/i.test(a.label)));
   assert.equal(await listTab.locator("input[name='candidate[answers_attributes][3][choices][]']:checked").count(), 1);
 
   console.log("11. A live Teamtailor CV input receives the CV, not the additional-files input");
