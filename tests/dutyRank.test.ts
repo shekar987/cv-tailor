@@ -82,3 +82,13 @@ test("the final summary keeps whole sentences within both limits", () => {
   assert.equal(finish(long + " Also tested."), long);
   assert.equal(finish("Engineer. " + long), "Engineer.");
 });
+
+test("paired results follow the source even when a draft reverses them", () => {
+  const source = "- Cut load time by 20%\n- Cut errors by 10%";
+  const joined = "Cut load time and errors by 10% and 20% respectively.";
+  const result = finishEvidence({skills:"",summary:joined, projects:{"0":[joined]}}, source, null, "");
+  assert.equal(result.summary, "Cut load time by 20%. Cut errors by 10%.");
+  assert.deepEqual(result.projects["0"],[result.summary]);
+  assert.equal(finishEvidence({skills:"",experience:"- "+joined},joined,null,"").experience,
+    "- Cut load time by 10% and cut errors by 20%.");
+});

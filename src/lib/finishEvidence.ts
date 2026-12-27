@@ -50,6 +50,29 @@ function proof(cv: string, claims: ClaimsRegistry | null) {
   };
 }
 
+// Prefer the original actions. A number alone is not enough to select a CV line.
+function separateResults(sentence: string, cv: string) {
+  if (!/\brespectively\b/i.test(sentence)) return sentence;
+  const figures = sentence.match(/\b\d+(?:\.\d+)?%?/g) ?? [];
+  const prefix = sentence.match(/^\s*(?:[-•*]\s+)?/)?.[0] ?? "";
+  const lines = cv.split(/\r?\n/).flatMap(splitSentences)
+    .map(s => s.replace(/^[-•*]\s+/, "").trim())
+    .filter(s => !/\brespectively\b/i.test(s));
+  const matches = figures.map(value => lines.filter(line =>
+    line.match(/\b\d+(?:\.\d+)?%?/g)?.includes(value) &&
+    line.toLowerCase().match(/[a-z]{4,}/g)?.some(w => sentence.toLowerCase().includes(w))));
+  if (matches.length >= 2 && matches.every(group => group.length === 1)) {
+    const chosen = lines.filter(line => matches.some(group => group[0] === line));
+    return prefix + chosen.map(s => s.replace(/([^.!?])$/, "$1.")).join(" ");
+  }
+  // Only expand an explicit parallel pair when the source says it that way.
+  const body = sentence.slice(prefix.length);
+  const pair = /^(Cut|Increased|Reduced|Improved|Raised|Lowered) (.+?) and (.+?) (by|to) ([\d.]+%?) and ([\d.]+%?),? respectively([.!?]?)$/i.exec(body);
+  if (!pair || !cv.includes(body.replace(/[.!?]$/, ""))) return "";
+  const [,verb,a,b,by,x,y,end] = pair;
+  return prefix + verb+" "+a+" "+by+" "+x+" and "+verb.toLowerCase()+" "+b+" "+by+" "+y+end;
+}
+
 function limitSummary(text: string) {
   const kept: string[] = [];
   let words = 0, results = 0;
@@ -132,6 +155,9 @@ export function finishEvidence<T extends Text>(
     return text
       .split("\n")
       .map((line) => {
+        if (/\brespectively\b/i.test(line)) {
+          line = splitSentences(line).map(s => separateResults(s, cv)).filter(Boolean).join(" ");
+        }
         if (
           cv.includes(line.trim()) ||
           (!/\/|\bor\b/i.test(line) && !unclaimed?.test(line)) ||
