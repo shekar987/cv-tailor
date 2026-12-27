@@ -50,6 +50,18 @@ function proof(cv: string, claims: ClaimsRegistry | null) {
   };
 }
 
+function limitSummary(text: string) {
+  const kept: string[] = [];
+  let words = 0, results = 0;
+  for (const sentence of splitSentences(text)) {
+    words += sentence.split(/\s+/).length;
+    results += sentence.match(/\b\d+(?:[.,]\d+)*/g)?.length ?? 0;
+    if (words > 80 || results > 3) return kept.join(" ");
+    kept.push(sentence);
+  }
+  return text;
+}
+
 type Text = {
   skills: string;
   headline?: string;
@@ -165,6 +177,7 @@ export function finishEvidence<T extends Text>(
     "coverLetter",
   ] as const)
     if (sections[key]) out[key] = prose(sections[key]);
+  if (out.summary) out.summary = limitSummary(out.summary);
   if (sections.projects)
     out.projects = Object.fromEntries(
       Object.entries(sections.projects).map(([key, lines]) => [

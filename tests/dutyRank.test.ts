@@ -73,3 +73,12 @@ test("project order travels with links, bullets and pinned cards", () => {
   assert.deepEqual(order.map(i => rows[i]), [rows[2], rows[1], rows[0]]);
   assert.deepEqual(projectOrder(rows.slice(0,2), ""), [0,1]);
 });
+
+test("the final summary keeps whole sentences within both limits", () => {
+  const summary = "Built Node.js tools. Fixed 10 faults and closed 12 tickets. Saved 4 hours. Shipped 8 releases.";
+  const finish = (summary:string) => finishEvidence({summary, skills:""}, cv, null, jd).summary;
+  assert.equal(finish(summary), "Built Node.js tools. Fixed 10 faults and closed 12 tickets. Saved 4 hours.");
+  const long = "Built " + "large ".repeat(78) + "tools.";
+  assert.equal(finish(long + " Also tested."), long);
+  assert.equal(finish("Engineer. " + long), "Engineer.");
+});
