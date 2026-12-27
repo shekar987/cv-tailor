@@ -282,3 +282,29 @@ test("a Greenhouse job on the employer's own page is found on Greenhouse itself"
   assert.ok(read.ok);
   assert.deepEqual([read.job.company, read.job.via, read.job.questions?.length], ["Acme Labs Ltd", "board", 1]);
 });
+
+test("Teamtailor: the employer's questions are read from the form page, below the address the short link lands on", async () => {
+  const { teamtailorQuestions } = await import("../src/lib/importJob/sources.ts");
+  const { formPageUrl, parseJobUrl } = await import("../src/lib/importJob/parse.ts");
+  const { formAsks } = await import("../src/lib/agent/askFirst.ts");
+  const { readFileSync } = await import("node:fs");
+  const asks = (n: number) => formAsks(teamtailorQuestions(readFileSync(`tests/fixtures/teamtailor/form-${n}.html`, "utf8")));
+  const one = asks(1);
+  assert.deepEqual(one.find((ask) => /hybrid/.test(ask.label)), { label: "Would you be open to working in a hybrid arrangement? This will be a mix of working in the office and working from home.", options: ["Yes", "No"] });
+  assert.ok(one.some((ask) => ask.long && /right-to-work status/.test(ask.label)) && !one.some((ask) => /Please specify|First name|referred/.test(ask.label)), "optional questions and the user's details are left out");
+  assert.ok(asks(3).find((ask) => /salary/.test(ask.label))?.many, "a list with several choices");
+  assert.ok(![1, 2, 3, 4].flatMap(asks).some((ask) => /disab|DBS/i.test(ask.label)), "health and criminal records stay with the form");
+  const { unanswered } = await import("../src/lib/agent/askFirst.ts");
+  const work = asks(2).find((ask) => /right to work in the UK/.test(ask.label));
+  assert.deepEqual(work, { label: "Do you have the right to work in the UK?", options: ["Yes", "No"], own: true });
+  const me = { profile: { firstName: "A", lastName: "B", email: "a@b.c", phone: "07", location: "London" }, uk: true, answers: { "do you have the right to work in the uk?": "Yes" }, decisions: [] };
+  assert.equal(unanswered([work!], me).length, 1, "a question that can shut the form is the user's, even when we could guess it");
+  assert.equal(unanswered([work!], { ...me, decisions: [{ question: work!.label, value: "Yes" }] }).length, 0);
+  assert.deepEqual(teamtailorQuestions("<h1>Closed</h1>"), []);
+  const followUp = '<div class="question" data-question-show-if-uuid="1" data-question-mandatory="true"><label for="a">Please specify</label><input type="text" name="b"></div>';
+  assert.deepEqual(teamtailorQuestions(followUp), [], "a question that depends on another one is asked on the open form");
+  assert.equal(teamtailorQuestions(followUp.replace(' data-question-show-if-uuid="1"', "")).length, 1);
+  const ref = parseJobUrl("https://acme.teamtailor.com/jobs/1234567-engineer")!;
+  assert.equal(formPageUrl(ref, "https://acme.teamtailor.com/jobs/1234567-engineer"), "https://acme.teamtailor.com/jobs/1234567-engineer/applications/new");
+  for (const other of ["", "https://acme.teamtailor.com/jobs/9999999-other", "https://evil.example/jobs/1234567-engineer", "https://other.teamtailor.com/jobs/1234567-engineer"]) assert.equal(formPageUrl(ref, other), null, other);
+});

@@ -326,8 +326,15 @@ export function ownSiteGreenhouse(raw: string, html: string): string | null {
 
 /** Lever keeps its questions on the public form page and nowhere in its API (jh-107). Ashby loads
  *  its form from an address that is not published, so it is not read here. */
-export function formPageUrl(ref: JobRef): string | null {
-  return ref.source === "lever" && ref.board ? `${postingPageUrl(ref)}/apply` : null;
+export function formPageUrl(ref: JobRef, landed = ""): string | null {
+  if (!ref.board) return null;
+  if (ref.source === "lever") return `${postingPageUrl(ref)}/apply`;
+  if (ref.source !== "teamtailor") return null;
+  // Teamtailor sends the short address on to one with the job's name in it, and the form sits below that one.
+  const own = parseJobUrl(landed);
+  if (own?.source !== "teamtailor" || own.board !== ref.board || own.id !== ref.id) return null;
+  const url = new URL(landed);
+  return `https://${url.hostname}${url.pathname.replace(/\/+$/, "")}/applications/new`;
 }
 
 /** The posting's own public page, for when the source gives no apply link. */

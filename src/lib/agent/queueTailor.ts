@@ -225,7 +225,7 @@ async function readPosting(userId: string, url: string): Promise<{ company: stri
 
 /** The form of a job from our own list: its advert is known, its questions are not. Never a reason to fail. */
 async function readForm(url: string, board: string): Promise<FormQuestion[] | undefined> {
-  if (board !== "greenhouse" && board !== "lever") return undefined;
+  if (!["greenhouse", "lever", "teamtailor"].includes(board)) return undefined;
   const read = await fetchJobFromUrl(url, boardFetcher, { form: true }).catch(() => null);
   return read?.ok ? read.job.questions : undefined;
 }

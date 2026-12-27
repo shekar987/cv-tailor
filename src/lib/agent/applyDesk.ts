@@ -14,7 +14,7 @@ export type DeskJob = {
   /** Why "Apply in one click" left this filled form for the user. */
   one_click_stop?: string | null;
   /** What the form will ask, known before it is opened. */
-  ask_first?: { asks: Ask[]; written: number } | null;
+  ask_first?: { asks: Ask[]; written: Ask[] } | null;
 };
 export type Question = Ask & { id: string; jobs: { id: string; label: string; company: string; options?: string[] }[] };
 
@@ -25,7 +25,7 @@ export const questions = (jobs: DeskJob[]) =>
   once(waiting(jobs).flatMap(job => job.extension!.review!.asks.map(ask => ({ job, ask }))));
 /** The same, for forms nobody has opened yet. */
 export const questionsFirst = (jobs: DeskJob[]) =>
-  once(jobs.flatMap(job => (job.ask_first?.asks ?? []).map(ask => ({ job, ask }))));
+  once(jobs.flatMap(job => [...(job.ask_first?.asks ?? []), ...(job.ask_first?.written ?? [])].map(ask => ({ job, ask }))));
 
 function once(all: { job: DeskJob; ask: Ask }[]): Question[] {
   const groups = new Map<string, Question>();
@@ -45,7 +45,7 @@ function once(all: { job: DeskJob; ask: Ask }[]): Question[] {
     if (together && sources.some(source => source.ask === ask))
       add({ id: "heard", label: "How did you hear about these jobs?", ...(common.length ? { options: common } : {}), jobs: from });
     else
-      add({ ...ask, id: JSON.stringify([normal(ask.label), ask.options ?? [], ask.long || oneEmployer(ask.label) || !shareable(ask.label, !!ask.options) ? job.id : ""]), jobs: from });
+      add({ ...ask, id: JSON.stringify([normal(ask.label), ask.options ?? [], ask.long || ask.own || oneEmployer(ask.label) || !shareable(ask.label, !!ask.options) ? job.id : ""]), jobs: from });
   }
   return [...groups.values()].sort((a, b) => b.jobs.length - a.jobs.length || Number(!!a.long) - Number(!!b.long));
 }

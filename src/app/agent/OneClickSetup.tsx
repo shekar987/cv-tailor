@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import type { RuleLine } from "@/lib/agent/oneClickSend";
 
-type Rules = { lines: RuleLine[]; missing: string[]; saved: { key: string; value: string }[] };
+type Rules = { lines: RuleLine[]; missing: string[]; check?: string[]; saved: { key: string; value: string }[] };
 const nameOf = (key: string) => ({ "@heard": "How did you hear about us?", "@diversity": "Equality questions" })[key] ?? key[0].toUpperCase() + key.slice(1);
 
 /** Read once what we tell employers, say it is true, then one click on Apply may send. */
@@ -52,6 +52,7 @@ export function OneClickSetup({ on, notices, onSave, onForget }: {
         {!on && (rules.missing.length
           ? <p className="ad-note" role="status">Add these first: {rules.missing.join(", ")}.</p>
           : <form onSubmit={event => { event.preventDefault(); void save({ oneClick: true, notices: accept, read }); }}>
+              {rules.check?.map(line => <p key={line} className="ad-reason" data-rule-check>{line} <a href="/customize#eligibility">Change my start date</a></p>)}
               <label className="ad-rule"><input type="checkbox" checked={read} onChange={event => setRead(event.target.checked)} />
                 <span>I have read these answers and they are true.</span></label>
               <label className="ad-rule"><input type="checkbox" checked={accept} onChange={event => setAccept(event.target.checked)} />

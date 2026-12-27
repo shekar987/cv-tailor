@@ -27,7 +27,7 @@ export function AskFirst({ jobs, typed, onType, run, oneClick, canApply, busy, o
   const asked = questionsFirst(jobs);
   if (!asked.length) return null;
   const values = typedValues(asked, typed);
-  const written = jobs.filter(job => job.ask_first?.written).length;
+  const short = asked.filter(question => !question.long), written = asked.filter(question => question.long);
   const answered = asked.filter(question => values[question.id]?.trim()).length;
   const row = (question: Question) => (
     <fieldset key={question.id} className="ad-question">
@@ -36,7 +36,7 @@ export function AskFirst({ jobs, typed, onType, run, oneClick, canApply, busy, o
       <AnswerBox question={question} value={values[question.id] ?? ""} onChange={value => onType(all => typeInto(all, question, value))} />
     </fieldset>
   );
-  const rest = asked.slice(SHOWN);
+  const rest = short.slice(SHOWN);
   return (
     <form className="ad-job ad-first" data-ask-first onSubmit={event => {
       event.preventDefault();
@@ -45,14 +45,17 @@ export function AskFirst({ jobs, typed, onType, run, oneClick, canApply, busy, o
       <h3>{many(asked.length, "question")} before you apply</h3>
       <p className="ad-note">
         Only you can answer {asked.length === 1 ? "this" : "these"}. Do it once here, and the {jobs.length === 1 ? "form" : "forms"} will not stop half way.
-        {!!written && ` ${many(written, "form")} also ${written === 1 ? "wants" : "want"} a written answer. You do that when the form is open.`}
       </p>
-      {asked.slice(0, SHOWN).map(row)}
+      {short.slice(0, SHOWN).map(row)}
       {!!rest.length && <details><summary>{many(rest.length, "more question")}</summary>{rest.map(row)}</details>}
-      <button type="submit" className="ad-main" disabled={busy || !answered}>
-        {!canApply ? "Save answers" : oneClick ? (run > 1 ? `Save and apply to all ${run}` : "Save and apply") : `Save and fill ${many(run, "form")}`}
+      {!!written.length && <>
+        <p className="ad-note">{written.length === 1 ? "The last one is" : `The last ${written.length} are`} in your own words. Write now, or leave {written.length === 1 ? "it" : "them"} for when the form is open.</p>
+        {written.map(row)}
+      </>}
+      <button type="submit" className="ad-main" disabled={busy || (!answered && (!!short.length || !canApply))}>
+        {!canApply ? "Save answers" : !answered && !short.length ? (oneClick ? (run > 1 ? `Apply to all ${run}` : "Apply now") : `Fill ${many(run, "form")}`) : oneClick ? (run > 1 ? `Save and apply to all ${run}` : "Save and apply") : `Save and fill ${many(run, "form")}`}
       </button>
-      {canApply && !answered && <button type="button" className="ad-quiet" disabled={busy} onClick={onSkip}>Skip and {oneClick ? "apply" : "fill"} now</button>}
+      {canApply && !answered && !!short.length && <button type="button" className="ad-quiet" disabled={busy} onClick={onSkip}>Skip and {oneClick ? "apply" : "fill"} now</button>}
     </form>
   );
 }

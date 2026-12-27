@@ -10,7 +10,7 @@
 //
 // Relative .ts imports only, so it runs under node:test.
 import { parseJobUrl, sourceApiUrl, formApiUrl, formPageUrl, shortLinkUrl, SOURCE_LABELS, SUPPORTED_SOURCES_TEXT, type JobRef } from "./parse.ts";
-import { extractJob, leverQuestions, type ImportedJob } from "./sources.ts";
+import { extractJob, leverQuestions, teamtailorQuestions, type ImportedJob } from "./sources.ts";
 
 export type FetchedJobPage = { status: number; body: string; url: string };
 /** Reads one address; null when it could not be reached at all. */
@@ -74,10 +74,13 @@ export async function fetchJobFromUrl(rawUrl: unknown, fetcher: JobFetcher, { fo
   }
   const job = extractJob(ref, page.body);
   if (!job) return fail(422, "no_description", `We found that link on ${label} but couldn't read a job description from it.`);
-  const formPage = form ? formPageUrl(ref) : null;
+  const formPage = form ? formPageUrl(ref, page.url) : null;
   if (formPage) {
     const seen = await fetcher(formPage, { maxBytes: MAX_REDIRECT_PAGE_BYTES }).catch(() => null);
-    const questions = seen?.status === 200 ? leverQuestions(seen.body) : [];
+    const read = ref.source === "teamtailor" ? teamtailorQuestions : leverQuestions;
+    // The form of this very job, not of one the site sent us on to.
+    const same = parseJobUrl((seen?.url ?? "").replace(/\/(?:apply|applications\/new)\/?(?:\?.*)?$/, ""));
+    const questions = seen?.status === 200 && same?.source === ref.source && same.board === ref.board && same.id === ref.id ? read(seen.body) : [];
     if (questions.length) return { ok: true, job: { ...job, questions } };
   }
   return { ok: true, job };

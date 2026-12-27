@@ -3,7 +3,7 @@ import { acceptOption, notice } from "./questions.ts";
 /** An answer the user gave for one job. Several choices are kept on separate lines. */
 export type ReviewDecision = { question: string; value: string };
 /** A question the form needs and we cannot answer. */
-export type Ask = { label: string; options?: string[]; many?: boolean; long?: boolean; draft?: string };
+export type Ask = { label: string; options?: string[]; many?: boolean; long?: boolean; draft?: string; /** Asked before the form is open: only an answer for this very job counts. */ own?: boolean };
 /** `found`: the form held this before we came, or it changed after we wrote it. */
 export type Filled = { label: string; value: string; check?: boolean; found?: boolean };
 /** A notice and the exact option that accepts it. */

@@ -18,7 +18,7 @@ const MAX_SIZE = 40_000;
  *  lists we could not read whole are left to the form itself. */
 export function formAsks(questions: readonly FormQuestion[] | undefined): Ask[] {
   const asks = new Map<string, Ask>();
-  for (const { label, required, fields } of questions ?? []) {
+  for (const { label, required, own, fields } of questions ?? []) {
     const [field, more] = fields;
     if (!required || !field || more || label.length >= WHOLE_LABEL || asks.has(label)) continue;
     const many = field.type === "multi_value_multi_select";
@@ -26,10 +26,10 @@ export function formAsks(questions: readonly FormQuestion[] | undefined): Ask[] 
       const options = field.values.map(value => value.label);
       if (!options.length || new Set(options).size < options.length) continue;
       if (notice(label) && acceptOption(options) >= 0) continue;
-      asks.set(label, { label, options, ...(many ? { many } : {}) });
+      asks.set(label, { label, options, ...(many ? { many } : {}), ...(own ? { own } : {}) });
     } else if (field.type === "input_text" || field.type === "textarea") {
       if (notice(label)) continue;
-      asks.set(label, { label, ...(field.type === "textarea" ? { long: true } : {}) });
+      asks.set(label, { label, ...(field.type === "textarea" ? { long: true } : {}), ...(own ? { own } : {}) });
     }
   }
   const list = [...asks.values()].slice(0, MAX_ASKS);
@@ -68,21 +68,21 @@ export function namesEmployer(value: string, companies: readonly (string | null)
 
 type AskRow = { job_id: string; data: { asks?: unknown } | null };
 type DecisionRow = { job_id: string; data: { decisions?: Known["decisions"] } | null };
-/** For each job not opened yet: the short questions to ask now, and how many written answers wait for the open form,
- *  where Chrome can draft them. Rows come newest first. */
+/** For each job not opened yet: the short questions to ask now, and the written ones. Those can also wait for the open
+ *  form, where Chrome can draft them, so they never hold a job. Rows come newest first. */
 export function askBeforeApply(jobs: { id: string; job_url: string }[], asked: AskRow[], decided: DecisionRow[], person: Omit<Known, "decisions" | "uk">, ukUrls: ReadonlySet<string>) {
   return new Map(jobs.flatMap(({ id, job_url }) => {
     const asks = savedAsks(asked.find(row => row.job_id === id)?.data?.asks);
     if (!asks.length) return [];
     const left = unanswered(asks, { ...person, uk: ukUrls.has(job_url), decisions: decided.find(row => row.job_id === id)?.data?.decisions ?? [] });
-    return [[id, { asks: left.filter(ask => !ask.long), written: left.filter(ask => ask.long).length }] as const];
+    return [[id, { asks: left.filter(ask => !ask.long), written: left.filter(ask => ask.long) }] as const];
   }));
 }
 
 /** What only the user can say: nothing they saved answers it, or no choice on the list means the same. */
 export function unanswered(asks: readonly Ask[], person: Known): Ask[] {
-  return asks.filter(({ label, options, many, long }) => {
-    const given = known(label, person, { long: !!long, list: !!options })?.value.trim();
+  return asks.filter(({ label, options, many, long, own }) => {
+    const given = known(label, person, { long: !!long, list: !!options, ownOnly: !!own })?.value.trim();
     if (!given) return true;
     return !!options && !(many ? given.split("\n") : [given]).every(value => choice(options, value, label) >= 0);
   });
