@@ -81,6 +81,8 @@ export type StartViewProps = {
   onField?: (field: keyof StartFields, value: string) => void;
   onYearChip?: (id: YearChipId) => void;
   items?: UncertainItem[];
+  /** The exact number the CV's dates give, while it is the one in use. */
+  yearsFromCv?: number | null;
   /** The job they want: a guess from the CV until they change it. */
   roles?: readonly string[];
   onRoles?: (roles: string[]) => void;
@@ -112,6 +114,7 @@ export default function StartView({
   onYearChip,
   items = [],
   roles = [],
+  yearsFromCv = null,
   onRoles,
   onContinue,
 }: StartViewProps) {
@@ -125,7 +128,10 @@ export default function StartView({
   const block = startReadyBlock(problems, roles, yearChip);
   // Anything we could not read is opened for them. The rest is one quiet line.
   const editing = open || picking || !!block;
-  const level = yearChip === "0" ? "graduate level" : yearChip ? `${yearChip} years in this work` : "";
+  // The number they are about to save is said in full, with where it came from.
+  const level = yearChip === "0" ? "graduate level" : yearsFromCv !== null
+    ? `${yearsFromCv} ${yearsFromCv === 1 ? "year" : "years"} in this work, from the dates on your CV`
+    : yearChip ? `${yearChip} years in this work` : "";
   const over = cvDraft.length > MAX_CV_CHARS;
   const pasteRef = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {

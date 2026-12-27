@@ -31,6 +31,9 @@ function field(raw: string) {
   const group = roleFamily(title);
   // "Software Engineer Recruiter" and "Software Engineering Manager" are other jobs.
   const otherJob = /\b(?:recruit\w*|talent|sales|marketing|account|manager|teacher|lecturer|trainer)\b/.test(title);
+  // A marketer is a marketer, whichever channel or grade the title names.
+  if (/^(?:(?:digital|content|social media|email|growth|performance|brand|field|events?|b2b|crm)\s+)*marketing (?:executive|assistant|associate|coordinator|specialist|officer|graduate)$/.test(title))
+    return "marketing";
   if (otherJob) return title;
   if (/^(?:back ?end|front ?end|full ?stack|software|web|mobile|ios|android|ai|ml|machine learning|artificial intelligence|applications?|api|product|founding|forward deployed|(?:generative|gen|applied) ai|llm|go|golang|ruby|rust|django|angular|vue|kotlin|swift|react|python|java|javascript|typescript|\.net|c#|c\+\+)(?: software| development)? (?:engineer(?:ing)?|developer|programmer)\b/.test(title)
     || /^(?:developer|programmer|software engineering|back ?end|front ?end|full ?stack)$/.test(title))
@@ -69,8 +72,7 @@ export function feedEvidence(cv: string, targets: readonly string[], only = fals
     const heading = section.exec(line)?.[0];
     // "Languages: Python, SQL" inside the skills section is a line of skills, not a new
     // section. It used to end the section, and every skill after it was lost.
-    const inline = area === "skills" && !!heading && /^languages/i.test(heading) && line.length > heading.length;
-    if (inline && !codeLanguage.test(line)) continue; // spoken languages
+    const inline = area === "skills" && !!heading && /^languages/i.test(heading) && codeLanguage.test(line.slice(heading.length));
     if (heading && !inline) {
       area = /skills|competencies|tools|technologies|stack/i.test(heading) ? "skills"
         : /experience|employment|history/i.test(heading) ? "work"

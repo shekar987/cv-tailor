@@ -131,6 +131,9 @@ try {
     assert.equal(await u.tab.locator("#start-email").count(), 0); // only what is missing is asked
     await u.shot("4-which-job"); await u.narrow();
     await u.click(u.tab.getByText("Marketing", { exact: true }));
+    // The CV does not say how long, so it is asked, never filled in for them.
+    await u.tab.getByText("Choose your years first.").waitFor();
+    await u.click(u.tab.getByText("1-2", { exact: true }));
     await u.click(u.tab.getByRole("button", { name: /Permanent right to work/ }));
     // No match is never the end: there is a next step, and the job can be changed here.
     await u.tab.getByRole("link", { name: "See all UK marketing jobs" }).waitFor();
@@ -138,9 +141,17 @@ try {
     assert.match(await u.tab.getByRole("link", { name: "See all UK marketing jobs" }).getAttribute("href"), /tab=all&q=marketing$/);
     await u.click(u.tab.getByRole("button", { name: "Change" }));
     await u.click(u.tab.getByText("Software engineer", { exact: true }));
+    // A filter typed half way does not close the choice, and a typed job needs no Add button.
+    await u.tab.getByRole("searchbox", { name: "Place" }).fill("Leeds");
+    await u.tab.waitForURL(/place=Leeds/);
+    assert.ok(await u.tab.getByLabel("Software engineer", { exact: true }).isChecked());
+    await u.tab.getByLabel("Another job title").fill("QA");
+    await u.tab.getByLabel("Another job title").blur();
+    assert.ok(await u.tab.getByLabel("QA", { exact: true }).isChecked());
     await u.shot("6-change"); await u.narrow();
     await u.click(u.tab.getByRole("button", { name: "Show me these jobs" }));
-    await u.tab.waitForFunction(() => JSON.parse(localStorage.db).preferences.targetRoles.includes("Software Engineer"));
+    await u.tab.waitForFunction(() => JSON.parse(localStorage.db).preferences.targetRoles.includes("Software Engineer") && JSON.parse(localStorage.db).preferences.targetRoles.includes("QA"));
+    assert.equal(await u.tab.evaluate(() => JSON.parse(localStorage.db).eligibility.yearsExperience), 2);
     await u.close();
   }
   console.log("PASS");

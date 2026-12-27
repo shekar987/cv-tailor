@@ -321,6 +321,7 @@ export default function StartPage() {
             fields={fields}
             items={items}
             roles={roles}
+            yearsFromCv={eligibility.yearsExperience === null && yearsRead !== null && yearChipFor(yearsRead) === yearChip ? yearsRead : null}
             onRoles={changeRoles}
             rightToWork={rightToWork}
             yearChip={yearChip}

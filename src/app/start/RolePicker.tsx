@@ -15,6 +15,7 @@ export default function RolePicker({ roles, onChange, disabled = false, name = "
   function toggle(id: string) {
     onChange(roles.includes(id) ? roles.filter((role) => role !== id) : [...roles, id].slice(0, MAX_ROLES));
   }
+  // Leaving the box adds the job too, so nothing typed is lost for want of a button.
   function add() {
     const id = ownRole(typed);
     if (!id || full) return;
@@ -35,6 +36,7 @@ export default function RolePicker({ roles, onChange, disabled = false, name = "
       <div className="rolePick__own">
         <input type="text" aria-label="Another job title" placeholder="Another job title" value={typed} maxLength={60}
           id={name + "-own"} disabled={disabled || full} onChange={(e) => setTyped(e.target.value)}
+          onBlur={add}
           onKeyDown={(e) => {
             if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
             e.preventDefault();

@@ -12,11 +12,12 @@ import { JobResults } from "./JobResults";
 /** What "For you" looks for. One line, until there is nothing to look for or nothing found. */
 export function LookingFor({ roles, empty, onSave }: { roles: string[]; empty: boolean; onSave: (roles: string[]) => Promise<boolean> }) {
   const [draft, setDraft] = useState(roles);
-  const [open, setOpen] = useState(!roles.length && empty);
+  const [picking, setPicking] = useState(false);
+  const open = picking || (!roles.length && empty);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   if (!open) return <p className="jobs-role">Looking for: <strong>{roles.map(roleLabel).filter(Boolean).join(", ") || "jobs like the ones on your CV"}</strong>
-    <button type="button" onClick={() => { setDraft(roles); setOpen(true); }}>Change</button></p>;
+    <button type="button" onClick={() => { setDraft(roles); setPicking(true); }}>Change</button></p>;
   return <form className="jobs-pick" onSubmit={async e => {
     e.preventDefault();
     setBusy(true);
@@ -28,6 +29,7 @@ export function LookingFor({ roles, empty, onSave }: { roles: string[]; empty: b
     <RolePicker roles={draft} onChange={setDraft} disabled={busy} name="jobs-role" />
     {failed && <p role="alert">We could not save that. Check your connection and try again.</p>}
     <button type="submit" className="td-tailor" disabled={busy || !draft.length}>{busy ? "Finding jobs…" : "Show me these jobs"}</button>
+    <a className="jobs-years" href="/customize#eligibility">My years of experience</a>
   </form>;
 }
 
@@ -42,6 +44,8 @@ export default function Jobs() {
   const search=query.toString();
   const [result,setResult]=useState<{key:string;page?:BoardPage & {remaining:number;paused?:boolean;oneClick?:boolean}}>();
   const [retry,setRetry]=useState(0);
+  // The last "For you" answer, so a filter being typed does not close the picker.
+  const [mine,setMine]=useState<{roles:string[];empty:boolean}>();
   const timer=useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(()=>()=>clearTimeout(timer.current),[]);
   // Straight from setup: say once what we left out of their details, and where to add it.
@@ -66,7 +70,9 @@ export default function Jobs() {
     fetch("/api/jobs?"+search,{signal:controller.signal,cache:"no-store"}).then(async res=>{
       if(!res.ok) throw Error();
       const page=await res.json();
-      if(!controller.signal.aborted) setResult({key:search,page});
+      if(controller.signal.aborted) return;
+      setResult({key:search,page});
+      if(!search.includes("tab=all") && !page.message) setMine({roles:page.roles??[],empty:!page.rows.length && !search});
     }).catch(()=>{if(!controller.signal.aborted) setResult({key:search});});
     return ()=>controller.abort();
   },[search,retry]);
@@ -96,7 +102,7 @@ export default function Jobs() {
       <a href={tab(true)} aria-current={all?"page":undefined}>All UK jobs</a>
     </nav>
     {omitted>0 && <p className="jobs-role" role="status">We left out {omitted===1?"1 thing":omitted+" things"} we could not find in your CV. <a href="/customize">Check my CV</a></p>}
-    {!all && page && !page.message && <LookingFor key={retry} roles={page.roles??[]} empty={!page.rows.length} onSave={saveRoles}/>}
+    {!all && mine && !page?.message && <LookingFor key={retry+mine.roles.join()} roles={mine.roles} empty={mine.empty} onSave={saveRoles}/>}
     <form className="jobs-filter" role="search" onSubmit={e=>{e.preventDefault();update(e.currentTarget);}}
       onChange={e=>update(e.currentTarget,e.target instanceof HTMLInputElement && e.target.type==="search"?400:0)}>
       <label className="jobs-search">
@@ -116,6 +122,7 @@ export default function Jobs() {
       <>{!all && !search && !page.rows.length && !!page.roles?.length && !page.message && <div className="jobs-none">
           <p>Nothing new that passes every check for you today. We look again every morning.</p>
           <a className="td-tailor" href={"/jobs?tab=all&q="+encodeURIComponent(roleSearch(page.roles[0]))}>See all UK {roleSearch(page.roles[0])} jobs</a>
+          <a className="jobs-years" href="/customize">Add more skills to my CV</a>
         </div>}
         <JobResults key={search+retry} page={page} all={all} remaining={page.remaining} paused={page.paused} oneClick={page.oneClick} search={search}/></>}
   </>;

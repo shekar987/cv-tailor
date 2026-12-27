@@ -11,6 +11,7 @@
 .jobs-pick .td-tailor,.jobs-none .td-tailor {margin-top:18px;border:0;cursor:pointer}
 .jobs-pick .td-tailor:disabled {background:var(--jh-line);cursor:default}
 .jobs-none {padding:24px 0;font-size:18px}
+.jobs-years {display:inline-flex;align-items:center;min-height:44px;margin-left:14px;font-size:16px;color:var(--jh-ink-muted);text-underline-offset:4px}
 .rolePick .startChips {display:flex;flex-wrap:wrap;gap:8px}
 .rolePick .startChip {display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border:1px solid var(--jh-skip-line);border-radius:6px;background:var(--jh-paper);color:var(--jh-ink);font-weight:600;cursor:pointer}
 .rolePick .startChip[data-selected],.rolePick .startChip:has(:checked) {background:var(--jh-ink);border-color:var(--jh-ink);color:var(--jh-paper)}
