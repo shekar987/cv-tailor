@@ -249,3 +249,9 @@ test("the advice links to how we check in a new tab, and only once there is advi
   assert.doesNotMatch(render(null), link);
   assert.doesNotMatch(render(unchecked), link);
 });
+
+test("New job starts a clean run above the result and outside More", () => {
+  const page = tailorSource();
+  const top = page.slice(page.indexOf("Your CV is ready"), page.indexOf("More for this job"));
+  assert.match(top, /onClick=\{flow.choose\}>New job<\/button>/);
+});

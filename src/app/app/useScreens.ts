@@ -109,7 +109,8 @@ export function useScreens(view: TailorView) {
     setPhase("idle");
     setReceipt(null);
     view.startNewJob();
-    go("job", "replace");
+    // Clearing a result already returns to the job screen in the effect above.
+    if (!last.current) go("job", "replace");
   }
   return { screen, check, receipt, choose, proceed, busy: phase === "running", idle: phase === "idle", go };
 }
