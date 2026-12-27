@@ -32,7 +32,7 @@ export function HeldCv({ jobId, lines, old, letter, none, busy, onAccept, onRema
         : <>
           {!!fix.length && <><p className="ad-reason"><strong>This has to be put right first.</strong> Make a new CV, or use your own.</p>
             <ul className="ad-lines">{fix.map(line => <li key={line}>{line.slice(FIX_FIRST.length)}</li>)}</ul></>}
-          {!!check.length && <><p className="ad-reason">We could not find {check.length === 1 ? "this line" : "these lines"} in your main CV. Tick {check.length === 1 ? "it if it is" : "the ones that are"} right.</p>
+          {!!check.length && <><p className="ad-reason">Check {check.length === 1 ? "this line" : "these lines"} against your main CV. Tick {check.length === 1 ? "it if it is" : "the ones that are"} right.</p>
             <ul className="ad-lines">{check.map(line => (
               <li key={line}><label className="ad-rule"><input type="checkbox" checked={right.has(line)} onChange={() => setRight(all => {
                 const next = new Set(all);

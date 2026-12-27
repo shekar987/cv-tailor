@@ -14,7 +14,8 @@ import { compareDocumentFacts } from "../documentFacts.ts";
 import { fitToRealPages } from "../onePage.ts";
 import { misplacedBullets, placeBullets, printedBullets } from "../placedBullets.ts";
 import { orderJobProjects, type JobDocument } from "./jobDocument.ts";
-import { parseMasterExperience } from "../bulletIds.ts";
+import { parseMasterExperience, parseWorkSection } from "../bulletIds.ts";
+import { ownLine, swapLine } from "./ownLine.ts";
 import { checkClaims, namesRequirement, sentencesOf, skillMentioned, type ClaimsRegistry } from "../claims.ts";
 import { buildEvidenceMap, graftRules } from "../evidenceMap.ts";
 import { finishEvidence } from "../finishEvidence.ts";
@@ -246,8 +247,37 @@ export function reviewJobCv(input: {
   // Word for word in the main CV: the user's own statement, whatever a tool list says.
   const inMaster = (line: string) => masterLines.has(fold(line)) || (fold(line).length > 40 && fold(input.masterCv).includes(fold(line)));
   const retired = input.retiredClaims ?? [];
+  // Our own rewording of a true line can fail the checks below. The user's line, word for word, goes in its place.
+  const profile = normalizeStructuredProfile(null);
+  // "I am applying for the X role at Y": the job's own names are known, nothing else is.
+  const known = input.masterCv + "\n" + input.role + "\n" + (input.company ?? "");
+  const untraced = (line: string) => sentencesOf(line).map((s) => s.replace(/^[•\-*]\s+/, "").trim())
+    .filter((s) => s.length >= 8 && !inMaster(s)).filter((s) => {
+      const traced = traceSentence(s, profile, known);
+      return !traced.traced && (traced.reason.startsWith("unknown proper noun") || traced.reason.startsWith("unknown number"));
+    });
+  const masterRoles = parseMasterExperience(input.masterCv);
+  const sameRole = (header: string) => masterRoles.filter((role) => {
+    const one = roleNames(header), two = roleNames(role.header);
+    return fold(one.title) === fold(two.title) && fold(one.employer) === fold(two.employer);
+  });
+  function workLine(line: string, work: string): string | null {
+    const role = parseWorkSection(work).find((r) => r.bullets.some((b) => b.text === line));
+    const from = role ? sameRole(role.header) : [];
+    return from.length === 1 ? ownLine(line, from[0].bullets.map((b) => b.text)) : null;
+  }
+  const ownWork = (work: string, doubt: (line: string) => boolean) => parseWorkSection(work).flatMap((role) => role.bullets).reduce((text, { text: line }) => {
+    const own = !inMaster(line) && doubt(line) ? workLine(line, text) : null;
+    return own ? swapLine(text.split("\n"), line, own).join("\n") : text;
+  }, work);
+  const doubt = (line: string) => untraced(line).length > 0;
+  const given: JobSections = { ...input.sections, experience: ownWork(input.sections.experience, doubt),
+    projects: Object.fromEntries(Object.entries(input.sections.projects).map(([id, bullets]) => [id, bullets.reduce((lines, line) => {
+      const own = !inMaster(line) && doubt(line) ? ownLine(line, input.document?.profile.projects[Number(id)]?.originalBullets ?? []) : null;
+      return own ? swapLine(lines, line, own) : lines;
+    }, bullets)])) };
   const gate = honestyGate({
-    sections: asSections(input.sections),
+    sections: asSections(given),
     masterCv: input.masterCv,
     retiredClaims: retired,
   });
@@ -276,29 +306,31 @@ export function reviewJobCv(input: {
     key_responsibilities: [] as string[],
   };
   const evidence = buildEvidenceMap(analysis, input.masterCv, null, input.claims ?? null);
-  const projectText = Object.values(sections.projects).flat().join("\n");
-  const cvText = [sections.summary, sections.skills, sections.experience, projectText].filter(Boolean).join("\n");
-  const claims = checkClaims(
-    [{ where: "cv", text: cvText, experience: sections.experience, skills: sections.skills }],
-    input.claims ?? null,
-    [input.masterCv],
-    graftRules(evidence),
-  );
-  // The finished work section carries no heading, and the parser needs one to find the bullets.
-  const workSection = /^\s*(?:work\s+|professional\s+)?experience\s*:?\s*$/im.test(sections.experience) ? sections.experience : `EXPERIENCE\n${sections.experience}`;
-  const jobLines = parseMasterExperience(workSection).flatMap((role) => role.bullets.map((b) => b.text));
-  for (const violation of claims.skillViolations) {
-    if (violation.rule === "project_in_experience") {
-      // The claims check quotes only the first line that names the skill. Look at every
-      // one: a true line passes, and must not hide a line the main CV does not say.
-      const naming = jobLines.filter((l) => skillMentioned(l, violation.skill) || namesRequirement(l, violation.skill));
-      if (naming.length) {
-        for (const l of naming) if (!inMaster(l)) pushFlag(flags, `written as work experience: "${l}"`);
-        continue;
+  const skillIssues = (): { line: string | null; text: string }[] => {
+    const claims = checkClaims(
+      [{ where: "cv", text: [sections.summary, sections.skills, sections.experience, Object.values(sections.projects).flat().join("\n")].filter(Boolean).join("\n"), experience: sections.experience, skills: sections.skills }],
+      input.claims ?? null,
+      [input.masterCv],
+      graftRules(evidence),
+    );
+    const jobLines = parseWorkSection(sections.experience).flatMap((role) => role.bullets.map((b) => b.text));
+    return claims.skillViolations.flatMap((violation): { line: string | null; text: string }[] => {
+      const names = (line: string) => skillMentioned(line, violation.skill) || namesRequirement(line, violation.skill);
+      if (violation.rule === "project_in_experience") {
+        // The claims check quotes only the first line that names the skill. Look at every
+        // one: a true line passes, and must not hide a line the main CV does not say.
+        const naming = jobLines.filter(names);
+        // Reworded, and the user's own line says the same skill: still true.
+        if (naming.length) return naming.filter((l) => !inMaster(l) && !names(workLine(l, sections.experience) ?? "")).map((line) => ({ line, text: `${violation.skill} is not in your main CV as work: "${line}"` }));
       }
-    }
-    pushFlag(flags, violation.claim || violation.skill);
-  }
+      // Where a skill stands in the list is our choice. A level the user never confirmed is only our guess, and holds nothing.
+      if (!violation.confirmed && (violation.rule === "project_lead_tool" || violation.rule === "project_as_competency")) return [];
+      return [{ line: null, text: violation.claim || violation.skill }];
+    });
+  };
+  const doubtful = new Set(skillIssues().flatMap((issue) => issue.line ?? []));
+  sections.experience = ownWork(sections.experience, (line) => doubtful.has(line));
+  for (const issue of skillIssues()) pushFlag(flags, issue.text);
 
   const terms = jdCopyTerms(analysis, evidence, [input.masterCv]);
   for (const sentence of sentencesOf(sections.summary)) {
@@ -308,28 +340,14 @@ export function reviewJobCv(input: {
     if (jdCopyHits(sentence, "coverLetter", terms).length > 0) pushFlag(flags, sentence);
   }
 
-  const profile = normalizeStructuredProfile(null);
-  const lines = [
-    ...sentencesOf(sections.summary),
-    ...sentencesOf(sections.experience),
-    ...Object.values(sections.projects).flat(),
-    ...sentencesOf(sections.coverLetter),
-  ];
-  for (const line of lines) {
-    const sentence = line.replace(/^[•\-*]\s+/, "").trim();
-    if (sentence.length < 8 || inMaster(sentence)) continue;
-    // "I am applying for the X role at Y": the job's own names are known, nothing else is.
-    const traced = traceSentence(sentence, profile, input.masterCv + "\n" + input.role + "\n" + (input.company ?? ""));
-    if (!traced.traced && (traced.reason.startsWith("unknown proper noun") || traced.reason.startsWith("unknown number"))) {
-      pushFlag(flags, sentence);
-    }
-  }
+  for (const line of [...sentencesOf(sections.summary), ...sentencesOf(sections.experience), ...Object.values(sections.projects).flat(), ...sentencesOf(sections.coverLetter)])
+    for (const sentence of untraced(line)) pushFlag(flags, sentence);
 
   // The never-say list also runs inside the honesty gate. A phrase it could
   // not remove (no safe replacement, still present) is a flag, not a silent pass.
   if (retired.length > 0) {
     const left = findRetired(
-      [sections.summary, sections.skills, sections.experience, projectText, sections.coverLetter].join("\n"),
+      [sections.summary, sections.skills, sections.experience, Object.values(sections.projects).flat().join("\n"), sections.coverLetter].join("\n"),
       retired,
     );
     for (const phrase of left) pushFlag(flags, phrase);

@@ -2,12 +2,12 @@
 // CV printed three CampaignPulse bullets under RideX: every word was true, the place was not.
 // The main CV is read block by block (each job, each project). A printed bullet whose words
 // and figures belong to another block, and hardly to its own, is reported with both names.
-import { parseMasterExperience } from "./bulletIds.ts";
+import { parseMasterExperience, parseWorkSection } from "./bulletIds.ts";
 import { roleNames } from "./letterFromEvidence.ts";
 
 export type Misplaced = { bullet: string; printedUnder: string; belongsTo: string; source: string };
 
-const words = (s: string) => new Set((s.normalize("NFKC").toLowerCase().match(/[\p{L}\d][\p{L}\d+#.%-]*/gu) ?? [])
+export const words = (s: string) => new Set((s.normalize("NFKC").toLowerCase().match(/[\p{L}\d][\p{L}\d+#.%-]*/gu) ?? [])
   .map((w) => w.replace(/[.%-]+$/, "")).filter((w) => w.length > 2 || /\d/.test(w)));
 const key = (s: string) => s.normalize("NFKC").toLowerCase().split(/\s[—–|·]\s|\s\(|\s{2,}/)[0].replace(/[^\p{L}\d]+/gu, "");
 const BULLET = /^\s*[-•*▪–]\s*/;
@@ -63,7 +63,7 @@ export function misplacedBullets(master: string, projectNames: readonly string[]
     const own = blocks.findIndex((b) => b.kind === "project" && b.key === key(name));
     for (const bullet of bullets) check(bullet, own, name.split(" | ")[0].trim());
   }
-  for (const role of parseMasterExperience(experience)) {
+  for (const role of parseWorkSection(experience)) {
     const { title, employer } = roleNames(role.header);
     const same = (header: string) => { const r = roleNames(header); return key(r.title) === key(title) && key(r.employer) === key(employer); };
     const own = blocks.findIndex((b) => b.kind === "job" && same(b.key.slice(4)));

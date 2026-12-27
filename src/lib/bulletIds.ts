@@ -62,6 +62,11 @@ function unwrapWholeBold(text: string): string {
   return m ? `${m[1].trim()}${m[2]}` : text;
 }
 
+/** A finished work section carries no heading, and the reader below starts from one. */
+export function parseWorkSection(section: string): MasterRole[] {
+  return parseMasterExperience(section.split("\n").some((line) => EXPERIENCE_HEADING.test(line)) ? section : `EXPERIENCE\n${section}`);
+}
+
 // The master CV's experience section as numbered roles and bullets. A
 // bullet-less master (PDF extraction lost the glyphs) counts every content
 // line under a header as a bullet, as contentBudget does.

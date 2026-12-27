@@ -165,11 +165,46 @@ test("true work lines pass when the finished work section has no heading", () =>
   const review = (experience: string) => reviewJobCv({
     sections: { summary: "", skills: "Languages: Python", experience, projects: {}, coverLetter: "" },
     masterCv: MASTER, jdText: JD, role: "Software Engineer", claims: claims as never,
-  }).flaggedLines.filter((line) => line.startsWith("written as work experience"));
+  }).flaggedLines.filter((line) => line.includes("is not in your main CV as work"));
   const bare = work.replace(/^EXPERIENCE\s*\n/, "");
   assert.match(bare, /Python/);
   assert.deepEqual(review(work), []);
   assert.deepEqual(review(bare), []);
   // A line the main CV does not say is still held.
   assert.equal(review(`${bare}\n• Led a Python rewrite for a national bank with nine million customers`).length, 1);
+});
+
+test("a line we reworded goes out in the user's own words, and only an invented one waits", () => {
+  const master = MASTER.replace("- Built Python services for the billing API.", "- Built Python services for the billing API and cut the frequently used queries by 30%.\n- Mentored two trainees through their first release.") + `
+PROJECTS
+RideX
+- Built a booking app with React and Kubernetes for a class project.
+`;
+  const claims = { version: 1 as const, confirmedAt: null, seededFrom: null,
+    skills: ["Python", "SQL", "Kubernetes"].map((name) => ({ name, level: "project" as const, confirmed: false })) };
+  const review = (...bullets: string[]) => reviewJobCv({
+    sections: { summary: "", skills: "Languages: Python, SQL", experience: ["Software Engineer | Northwind Labs | 2022 - 2024", ...bullets.map((b) => "• " + b)].join("\n"), projects: {}, coverLetter: "" },
+    masterCv: master, jdText: JD, role: "Software Engineer", claims: claims as never });
+  const reworded = "Built Python services for the billing API, cutting frequently accessed queries by 30%.";
+  assert.deepEqual(review(reworded).flaggedLines, [], "the user's own line says the same skill");
+  const named = review("Built Kubernetes services for the billing API and cut the used queries by 30%.");
+  assert.deepEqual(named.flaggedLines, []);
+  assert.match(named.sections.experience, /Built Python services for the billing API and cut the frequently used queries by 30%/, "a skill from a project never moves into a job");
+  assert.doesNotMatch(named.sections.experience, /Kubernetes/);
+  const number = review("Built Python services for the billing API and cut the frequently used queries by 45%.");
+  assert.match(number.sections.experience, /by 30%/);
+  assert.deepEqual(number.flaggedLines, []);
+  const twice = review("Built Python services for the billing API and cut the frequently used queries by 30%.", "Built Python services for the billing API and cut the used queries by 45%.");
+  assert.equal(twice.sections.experience.match(/billing API/g)?.length, 1, "never printed twice");
+  const invented = review("Led a Python rewrite of the national payments platform for nine million customers.");
+  assert.equal(invented.flaggedLines.length, 1);
+  assert.match(invented.flaggedLines[0], /^Python is not in your main CV as work: "Led a Python rewrite/);
+});
+
+test("a skill level the user never confirmed holds nothing by its place in the list", () => {
+  const review = (confirmed: boolean) => reviewJobCv({
+    sections: { summary: "", skills: "Technical Tools: Docker, SQL, Python", experience: "", projects: {}, coverLetter: "" },
+    masterCv: MASTER.replace("Languages: Python, SQL", "Technical Tools: Docker, SQL, Python"), jdText: JD, role: "Software Engineer",
+    claims: { version: 1, confirmedAt: confirmed ? "2026-12-27" : null, seededFrom: null, skills: [{ name: "Docker", level: "project", confirmed }] } as never }).flaggedLines;
+  assert.deepEqual(review(false), []);
 });
