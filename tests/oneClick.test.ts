@@ -487,9 +487,9 @@ test("answers and Send are checked on the server against the signed-in user's la
 test("the extension asks for its job boards once, at install", () => {
   const manifest = JSON.parse(readFileSync("extension/manifest.json", "utf8"));
   assert.equal(manifest.optional_host_permissions, undefined);
-  assert.equal(manifest.host_permissions.length, 9);
+  assert.equal(manifest.host_permissions.length, 10);
   assert.ok(manifest.host_permissions.includes("https://*.teamtailor.com/*"));
-  assert.ok(manifest.host_permissions.every((host: string) => host === "https://*.teamtailor.com/*" || !/\*\.|<all_urls>/.test(host)));
+  assert.ok(manifest.host_permissions.every((host: string) => host === "https://*.teamtailor.com/*" || host === "https://*.pinpointhq.com/*" || !/\*\.|<all_urls>/.test(host)));
 });
 
 

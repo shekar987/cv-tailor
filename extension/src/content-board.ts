@@ -42,6 +42,7 @@ async function until(test: () => boolean, ms: number) {
 }
 const text = (node?: Element | null) => (node?.textContent ?? "").replace(/\s+/g, " ").trim();
 const shown = (el?: Element | null) => !!el?.getClientRects().length;
+const pinpoint = () => boardOf(location.href) === "pinpoint";
 const teamtailor = () => boardOf(location.href) === "teamtailor" || !!document.getElementById("job-application-form");
 const folded = (el: Element) => teamtailor() && !!el.closest(".hidden, .max-h-0, [hidden], [aria-hidden=true]");
 
@@ -88,6 +89,13 @@ const holdsForm = (root: Element) => {
 };
 /** Most boards use a <form>. Ashby does not, so take the smallest block with the questions and its Submit button. */
 function application(): Element | null {
+  if (pinpoint()) {
+    const forms = document.querySelectorAll<HTMLFormElement>("form#application-form.external-form");
+    const form = forms[0];
+    const target = location.origin + location.pathname.replace(/\/new\/?$/, "");
+    return forms.length === 1 && form.method === "post" && form.action === target &&
+      /\/applications\/new\/?$/.test(location.pathname) && !form.querySelector("[formaction]") ? form : null;
+  }
   const size = (form: Element) => controls(form).length + (form.querySelector("input[type=file]") ? 50 : 0);
   const teamtailorForm = document.querySelector<HTMLFormElement>("#job-application-form");
   if (teamtailorForm && holdsForm(teamtailorForm)) return teamtailorForm;
@@ -203,7 +211,35 @@ function combobox(el: HTMLInputElement, label: string): Pick<Field, "kind" | "re
   };
 }
 
+// Only the four personal inputs and the profile CV have stable meanings across
+// employers. Never infer a Pinpoint field from a question or an adjacent label.
+function pinpointFields(root: Element): Field[] {
+  const fields: Field[] = [];
+  if (!pinpoint() || root !== application()) return fields;
+  for (const [key,label,type] of [
+    ["first_name","First name","text"], ["last_name","Last name","text"],
+    ["email","Email","email"], ["phone","Phone","tel"], ["cv","CV","file"],
+  ]) {
+    const name = "application_form[application]["+key+"]";
+    const id = key === "cv" ? name : "application_form_application_"+key;
+    const section = key === "cv" ? "profile" : "details";
+    const inputs = root.querySelectorAll<HTMLInputElement>('input[name="'+name+'"]');
+    const el = inputs[0];
+    const visible = {visibilityProperty:true,opacityProperty:true};
+    // Pinpoint overlays its visible CV picker with a transparent native file input.
+    const picker = key === "cv" && el?.matches(".file-field > input.file-field__input") &&
+      el.checkVisibility({visibilityProperty:true}) && el.parentElement?.checkVisibility(visible);
+    if (inputs.length !== 1 || el.form !== root || el.id !== id || el.type !== type ||
+        !el.closest("#application-fieldset-"+section) || el.matches(":disabled,[readonly]") ||
+        el.closest("[hidden],[aria-hidden=true],[inert]") || (!picker && !el.checkVisibility(visible))) continue;
+    fields.push({label,el,required:true,kind:type==="file"?"file":"text",
+      read:()=>type==="file" ? el.files?.[0]?.name ?? "" : el.value.trim()});
+  }
+  return fields;
+}
+
 function fieldsOf(root: Element): Field[] {
+  if (pinpoint()) return pinpointFields(root);
   const all = controls(root);
   const done = new Set<Element>();
   const fields: Field[] = [];
@@ -344,6 +380,11 @@ function documentKind(field: Field) {
 }
 function valueFor(field: Field, job: JobApplyRequest): { value: string; check?: boolean } | null {
   const { label, kind, el } = field;
+  if (pinpoint()) {
+    const values: Record<string,string> = {"First name":job.profile.firstName,"Last name":job.profile.lastName,
+      Email:job.profile.email,Phone:job.profile.phone};
+    return values[label] ? {value:values[label]} : null;
+  }
   // Address only counts after a suggestion is picked. A typed answer, even the user's, is not that pick.
   if (teamtailor() && (el.id === "candidate_location" || el.name === "candidate[location][query]")) return null;
   const own = job.decisions?.find(d => normal(d.question) === normal(label));
@@ -401,6 +442,10 @@ function teamtailorCvInput() {
   });
 }
 function cvAttached(name: string) {
+  if (pinpoint()) {
+    const root = application();
+    return !!root && !!name && pinpointFields(root).some(f=>f.kind==="file" && f.read()===name);
+  }
   if (!teamtailor()) return attached(name);
   const area = document.getElementById("upload_resume_field");
   const input = area?.querySelector<HTMLInputElement>("input[type=file]");
@@ -409,6 +454,12 @@ function cvAttached(name: string) {
   return input?.id !== "candidate_file_remote_url" && (
     input?.files?.[0]?.name === name || preview.includes(name) || (!!remote?.value && attached(name))
   );
+}
+
+async function samePdf(file: File, encoded: string) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  const expected = atob(encoded);
+  return bytes.length === expected.length && bytes.every((byte,i)=>byte===expected.charCodeAt(i));
 }
 
 async function read(root: Element, job: JobApplyRequest, checks: Set<string>, drafts: boolean): Promise<FormReview> {
@@ -435,7 +486,7 @@ async function read(root: Element, job: JobApplyRequest, checks: Set<string>, dr
       options: ask ? await field.options!() : undefined });
   }
   // Some forms swap the upload for the file's name once it is attached.
-  if ((teamtailor() ? cvAttached(job.cvName) : attached(job.cvName)) && !rows.some(row => row.value === job.cvName))
+  if ((teamtailor() || pinpoint() ? cvAttached(job.cvName) : attached(job.cvName)) && !rows.some(row => row.value === job.cvName))
     rows.unshift({ label: "CV", kind: "file", required: true, value: job.cvName });
   if (teamtailor() && !cvAttached(job.cvName)) {
     const cv = rows.find((row) => row.kind === "file" && /upload cv|cv|resume/i.test(row.label));
@@ -443,6 +494,14 @@ async function read(root: Element, job: JobApplyRequest, checks: Set<string>, dr
     else rows.unshift({ label: "Upload CV", kind: "file", required: true, value: "" });
   }
   const review = reviewFields(rows);
+  if (pinpoint()) {
+    const consent = root.querySelector<HTMLInputElement>("#application-fieldset-submit input#application_process_information[type=checkbox]");
+    const cv = pinpointFields(root).find(f=>f.kind==="file")?.el as HTMLInputElement | undefined;
+    if (!cv || !job.files?.cv || !cv.files?.[0] || cv.files[0].name !== job.cvName ||
+        !(await samePdf(cv.files[0],job.files.cv))) review.blocks.push("Attach this job’s CV in the form tab.");
+    if (rows.length !== 5 || !consent?.checked || root.querySelector(":invalid,[aria-invalid=true]"))
+      review.blocks.push("Check the questions and consent in the Pinpoint form tab.");
+  }
   // A typed Jobhuntz answer cannot pick a Teamtailor address suggestion, so this
   // is a block, not a question that would come back after the user answers it.
   if (teamtailor()) {
@@ -471,6 +530,8 @@ function fingerprint(root: Element, consents: { label: string }[]) {
   return JSON.stringify([
     root instanceof HTMLFormElement ? [root.getAttribute("action"), root.method, root.target] : null,
     button?.getAttribute("formaction") ?? null,
+    ...(pinpoint() ? [[...root.querySelectorAll<Control>("input:not([type=hidden]),textarea,select")]
+      .map(el=>[el.name,el.value,el instanceof HTMLInputElement && el.checked])] : []),
     // Which job it is for. Other hidden values (tokens, times) change by themselves.
     [...root.querySelectorAll<HTMLInputElement>("input[type=hidden]")]
       .filter(input => /job|posting|vacancy|requisition|position|opening|role/i.test(input.name || input.id)).map(input => [input.name, input.value]),
@@ -506,6 +567,10 @@ async function fill(job: JobApplyRequest): Promise<{ review?: FormReview; proble
       if (kind === "file") {
         const type = documentKind(field);
         const name = type === "letter" ? job.letterName : type === "cv" ? job.cvName : undefined;
+        if (pinpoint()) {
+          if (!job.send && pass === 0 && type === "cv") await upload(field,job,false);
+          continue;
+        }
         // A different CV left by the form's own autofill is replaced.
         if (type && name && field.read() !== name && !cvAttached(name) && (type === "cv" || !field.read())) {
           if (teamtailor() && type === "cv") {
@@ -564,7 +629,7 @@ async function fill(job: JobApplyRequest): Promise<{ review?: FormReview; proble
       return { review, [problem]: true };
     }
   }
-  if (job.send) await acceptNotices(root, job.consents ?? []);
+  if (job.send && !pinpoint()) await acceptNotices(root, job.consents ?? []);
   const review = await read(root, job, checks, !job.send);
   kept.reviewed = fingerprint(root, job.send ? job.consents ?? [] : review.consents);
   return { review };

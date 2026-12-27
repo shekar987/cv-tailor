@@ -78,8 +78,8 @@ export default function PrivacyPage() {
           the job waits until the next day and no file is stored yet.
         </li>
         <li id="extension">
-          <strong>The Jobhuntz Chrome extension.</strong> It works only on jobhuntz.app and five job sites (Greenhouse, Lever, Ashby,
-          Workable and Teamtailor), and opens a form only when you ask us to apply. It fills the form with your profile, your saved answers and that
+          <strong>The Jobhuntz Chrome extension.</strong> It works only on jobhuntz.app and six job sites (Greenhouse, Lever, Ashby,
+          Workable, Teamtailor and Pinpoint), and opens a form only when you ask us to apply. It fills the form with your profile, your saved answers and that
           job&apos;s CV and letter. The employer&apos;s site may save what is typed or uploaded before you send, under its own privacy terms. We store
           the form&apos;s questions and the answers filled in, so you can check them, the answers you ask us to remember, when you pressed
           Send with any notices you accepted, and the confirmation the employer showed. For equality questions we store only that you

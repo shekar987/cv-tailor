@@ -22,7 +22,9 @@
 // posting from the company's own <company>.teamtailor.com (one DNS label, as
 // BambooHR), with a schema.org JobPosting block in the page.
 
-export type JobSource = "lever" | "ashby" | "greenhouse" | "linkedin" | "workable" | "smartrecruiters" | "bamboohr" | "gem" | "teamtailor";
+import { pinpointHost, pinpointId } from "../pinpointHost.ts";
+
+export type JobSource = "lever" | "ashby" | "greenhouse" | "linkedin" | "workable" | "smartrecruiters" | "bamboohr" | "gem" | "teamtailor" | "pinpoint";
 
 export type JobRef = {
   source: JobSource;
@@ -44,10 +46,11 @@ export const SOURCE_LABELS: Record<JobSource, string> = {
   bamboohr: "BambooHR",
   gem: "Gem",
   teamtailor: "Teamtailor",
+  pinpoint: "Pinpoint",
 };
 
 /** The boards the import reads, for the "we read job links from …" sentence. */
-export const SUPPORTED_SOURCES_TEXT = "Lever, Ashby, Greenhouse, Gem, Workable, SmartRecruiters, Teamtailor, BambooHR and LinkedIn";
+export const SUPPORTED_SOURCES_TEXT = "Lever, Ashby, Greenhouse, Pinpoint, Gem, Workable, SmartRecruiters, Teamtailor, BambooHR and LinkedIn";
 
 // Every host the import route may request — the fixed API hosts behind the
 // four sources. The route refuses any other host, redirects included.
@@ -87,7 +90,7 @@ function isTeamtailorCompanyHost(h: string): boolean {
 /** Whether the import route may request this host (the fixed set, or a BambooHR or Teamtailor company subdomain). */
 export function isImportFetchHost(host: string): boolean {
   const h = host.toLowerCase();
-  return IMPORT_FETCH_HOSTS.has(h) || BAMBOO_HOST_RE.test(h) || isTeamtailorCompanyHost(h);
+  return pinpointHost(h) || IMPORT_FETCH_HOSTS.has(h) || BAMBOO_HOST_RE.test(h) || isTeamtailorCompanyHost(h);
 }
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -142,6 +145,10 @@ export function parseJobUrl(raw: string): JobRef | null {
   const segs = segmentsOf(url);
   if (!segs) return null;
 
+  if (pinpointHost(url.hostname)) {
+    const id = pinpointId(url.pathname);
+    return url.protocol === "https:" && id ? {source:"pinpoint", board:host.split(".")[0], id} : null;
+  }
   if (host === "jobs.lever.co" || host === "jobs.eu.lever.co") {
     const [board, id, rest, ...more] = segs;
     if (!board || !id || more.length || (rest && rest !== "apply")) return null;
@@ -288,6 +295,7 @@ export function sourceApiUrl(ref: JobRef): string {
       return `https://${board}.bamboohr.com/careers/${id}/detail`;
     case "gem":
       return `https://api.gem.com/job_board/v0/${board}/job_posts/${id}`;
+    case "pinpoint": return "https://"+board+".pinpointhq.com/postings.json";
     case "teamtailor":
       return `https://${board}.teamtailor.com/jobs/${id}`;
   }
@@ -343,6 +351,7 @@ export function postingPageUrl(ref: JobRef): string {
       return `https://${board}.bamboohr.com/careers/${id}`;
     case "gem":
       return `https://jobs.gem.com/${board}/${id}`;
+    case "pinpoint": return "https://"+board+".pinpointhq.com/en/postings/"+id;
     case "teamtailor":
       return `https://${board}.teamtailor.com/jobs/${id}`;
   }

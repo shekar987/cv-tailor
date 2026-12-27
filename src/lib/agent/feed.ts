@@ -1,5 +1,6 @@
 import xml from "xml-js";
-import { htmlToPlainText } from "../importJob/text.ts";
+import { pinpoint } from "../importJob/pinpoint.ts";
+import { pinpointHost } from "../pinpointHost.ts";
 import { postingPageUrl } from "../importJob/parse.ts";
 import { fromGreenhouse, fromLever, fromAshby } from "../importJob/sources.ts";
 
@@ -19,7 +20,9 @@ export function boardUrl({ source, slug }: Board) {
       !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(slug)) throw Error("Invalid employer");
   switch (source) {
     case "teamtailor": return "https://" + slug + ".teamtailor.com/jobs.rss";
-    case "pinpoint": return "https://" + slug + ".pinpointhq.com/postings.json";
+    case "pinpoint":
+      if (!pinpointHost(slug+".pinpointhq.com")) throw Error("Invalid Pinpoint employer");
+      return "https://" + slug + ".pinpointhq.com/postings.json";
     case "greenhouse": return "https://boards-api.greenhouse.io/v1/boards/" + slug + "/jobs?content=true";
     case "lever": return "https://api.lever.co/v0/postings/" + slug + "?mode=json";
     case "ashby": return "https://api.ashbyhq.com/posting-api/job-board/" + slug;
@@ -174,21 +177,5 @@ function teamtailor(body: string, origin: string) {
     const location = required((uk.length ? uk : places).map(p=>p.label).sort().join(" / "));
     // Syndicated introductions are not evidence for a CV verdict.
     return {external_id:match[1], title:value(item,"title"), location, url, posted_at, description:""};
-  });
-}
-
-function pinpoint(payload: unknown, origin: string) {
-  // This endpoint returns just data. Fail closed if it starts returning paging or error metadata.
-  const rows = (payload as {data?:unknown})?.data;
-  if (!Array.isArray(rows) || Object.keys(payload as object).length !== 1) throw Error("Incomplete Pinpoint list");
-  return rows.map(row=>{
-    const url = required(row.url);
-    const path = required(row.path);
-    const external_id = required(row.id);
-    if (!/^\d+$/.test(external_id) || url !== origin+path ||
-        !/^\/en\/postings\/[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(path)) throw Error("Invalid Pinpoint posting");
-    const sections = [required(row.description),row.key_responsibilities,row.skills_knowledge_expertise,row.benefits];
-    const description = required(sections.filter(s=>s!=null && s!=="").map(s=>htmlToPlainText(required(s))).join("\n\n"));
-    return {external_id, title:required(row.title), location:required(row.location?.name), description, url, posted_at:null};
   });
 }

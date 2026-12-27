@@ -2,7 +2,7 @@
 
 Draft for the Chrome Web Store. Unpublished.
 
-Pick the jobs you want on Jobhuntz. The extension opens each Greenhouse, Lever, Ashby, Workable or Teamtailor form in your own Chrome and fills it with your details, your saved answers and the CV made for that job. Teamtailor is supported on the employer's *.teamtailor.com address; an employer that uses its own web address is not supported yet. Questions we cannot answer are asked once and remembered. You see every answer, then press Send.
+Pick the jobs you want on Jobhuntz. The extension opens each Greenhouse, Lever, Ashby, Workable, Teamtailor or Pinpoint form in your own Chrome and fills it with your details, your saved answers and the CV made for that job. Teamtailor is supported on the employer's *.teamtailor.com address; an employer that uses its own web address is not supported yet. Questions we cannot answer are asked once and remembered. You see every answer, then press Send.
 
 - Nothing is sent until you press Send on Jobhuntz.
 - Visa and salary answers are always shown to you before sending.
@@ -15,6 +15,6 @@ Free. Needs a Jobhuntz account. Optional drafting runs on your own device where 
 
 ## Permissions
 
-- Job boards (Greenhouse, Lever, Ashby, Workable, Teamtailor): to fill the forms you chose.
+- Job boards (Greenhouse, Lever, Ashby, Workable, Teamtailor, Pinpoint): to fill the forms you chose.
 - jobhuntz.app: to read your chosen jobs and report results.
 - storage, scripting: to keep the connection and to fill the form.

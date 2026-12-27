@@ -8,6 +8,8 @@
 // page, or an ATS we haven't added), and "unknown" when the text isn't even a
 // usable http(s) URL.
 
+import { pinpointHost } from "../pinpointHost.ts";
+
 export type Ats =
   | "greenhouse"
   | "lever"
@@ -89,8 +91,7 @@ export function detectAts(raw: string): Ats {
     return "workday";
   }
 
-  // Pinpoint: <company>.pinpointhq.com (and the app host).
-  if (host === "pinpointhq.com" || host.endsWith(".pinpointhq.com")) return "pinpoint";
+  if (url.protocol === "https:" && !url.port && !url.username && !url.password && pinpointHost(url.hostname)) return "pinpoint";
 
   // Workable: apply.workable.com, jobs.workable.com, <company>.workable.com.
   if (host === "workable.com" || host.endsWith(".workable.com")) return "workable";

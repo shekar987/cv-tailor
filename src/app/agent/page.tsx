@@ -864,7 +864,7 @@ export default function AgentPage() {
           <h3>Add jobs</h3>
           <form onSubmit={handleQueue}>
             <label className="ad-note" htmlFor="agent-urls">
-              Paste one link per line from Greenhouse, Lever, Ashby, Workable or Teamtailor.
+              Paste one link per line from Greenhouse, Lever, Ashby, Workable, Teamtailor or Pinpoint.
             </label>
             <textarea
               id="agent-urls"

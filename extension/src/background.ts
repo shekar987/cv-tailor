@@ -73,11 +73,13 @@ async function evidence(tabId: number, frameId: number, url: string) {
     // "Thank you for applying" above a form that is still open is not proof.
     text: document.querySelector("#job-application-form") || document.querySelector("input[type=file]") || document.querySelectorAll("input:not([type=hidden]),select,textarea").length > 4
       ? "" : document.body?.innerText || "",
+    pinpointForm: location.hostname.endsWith(".pinpointhq.com") && !!document.querySelector("form#application-form"),
     open: !!document.querySelector("#job-application-form") || !!document.querySelector("input[type=file]"),
   }));
   for (const frame of frames) {
     if (frame.frameId !== frameId && frame.frameId !== 0) continue;
     const page = frame.result;
+    if (page && boardOf(url) === "pinpoint" && page.pinpointForm) continue;
     if (page && !page.open && sameJob(page.url, url)) {
       const proof = confirmation(page.url, page.text);
       if (proof) return proof;
@@ -187,7 +189,7 @@ async function run(job: JobApplyRequest, cred: ExtCredential): Promise<ApplyStat
       return { ...uncertain, error: "A security check appeared after Submit. Finish it in the form’s tab." };
     }
   }
-  return boardOf(jobUrl) === "teamtailor"
+  return boardOf(jobUrl) === "teamtailor" || boardOf(jobUrl) === "pinpoint"
     ? { ...uncertain, error: "Check this one yourself." }
     : uncertain;
 }
