@@ -2,7 +2,7 @@
 // JD box, plus its company, title, location and apply link, read server side
 // (31 Oct 2026, Chunk 6; it was /api/import-job). Lever, Ashby, Greenhouse,
 // Workable, SmartRecruiters, BambooHR and LinkedIn. No model call, no credit.
-// A Greenhouse job also brings its form's `questions` (lib/formCheck, JH-86).
+// A Greenhouse or Lever job also brings its form's `questions` (lib/formCheck, JH-86, jh-107).
 // The flow is lib/importJob/fetchJob (tested with a mock per board); this
 // file is the route around it.
 //

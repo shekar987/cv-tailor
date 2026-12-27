@@ -54,6 +54,9 @@ export const SUPPORTED_SOURCES_TEXT = "Lever, Ashby, Greenhouse, Gem, Workable, 
 export const IMPORT_FETCH_HOSTS: ReadonlySet<string> = new Set([
   "api.lever.co",
   "api.eu.lever.co",
+  // The application form page, for its questions (jh-107).
+  "jobs.lever.co",
+  "jobs.eu.lever.co",
   "api.ashbyhq.com",
   "boards-api.greenhouse.io",
   "www.linkedin.com",
@@ -290,9 +293,15 @@ export function sourceApiUrl(ref: JobRef): string {
   }
 }
 
-/** The same posting with its application form's questions beside it (JH-86): Greenhouse only, null for the rest. */
+/** The same posting with its application form's questions beside it (JH-86): Greenhouse only; Lever's are on its form page (formPageUrl). */
 export function formApiUrl(ref: JobRef): string | null {
   return ref.source === "greenhouse" ? `${sourceApiUrl(ref)}?questions=true` : null;
+}
+
+/** Lever keeps its questions on the public form page and nowhere in its API (jh-107). Ashby loads
+ *  its form from an address that is not published, so it is not read here. */
+export function formPageUrl(ref: JobRef): string | null {
+  return ref.source === "lever" && ref.board ? `${postingPageUrl(ref)}/apply` : null;
 }
 
 /** The posting's own public page, for when the source gives no apply link. */

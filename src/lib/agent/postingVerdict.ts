@@ -2,8 +2,17 @@
 // The fit gate alone called a job "strong" that Tailor called a stretch.
 import { payFloor, runFitGate, type FitGateOutput } from "../fitGate.ts";
 import { compareGates, detectGates, normalizeEligibility } from "../knockouts.ts";
+import { checkForm, formGates } from "../formCheck.ts";
 import { skipLabel } from "../todayView.ts";
 import { buildTriageProfile, stretchReason, triageJd, triageLine } from "../triage/jdTriage.ts";
+
+/** The question on the application form that no true answer passes, in one sentence, or null. */
+export function formStop(questions: unknown, eligibility: unknown, place = ""): string | null {
+  const stop = formGates(checkForm(questions, normalizeEligibility(eligibility), place)).find(item => item.state === "stop");
+  if (!stop) return null;
+  const asked = stop.question.length > 140 ? stop.question.slice(0, 139).trimEnd() + "…" : stop.question;
+  return `The form asks “${asked}” ${stop.reason ?? "No choice on the form is true for you."}`;
+}
 
 export function postingVerdict({ title, text, ats, existingApps, eligibility: saved, masterCv }: {
   title: string; text: string; ats: string; existingApps: { company: string; date_applied: string }[]; eligibility: unknown; masterCv: string;

@@ -16,10 +16,11 @@ import { FORMAT_STYLES } from "@/lib/formatStyles";
 import { normalizeFormatStyle } from "@/lib/formatStyles/ids";
 import { isImportFetchHost } from "@/lib/importJob/parse";
 import { readJobFromAnyUrl, type PageFetcher } from "@/lib/importJob/readJob";
-import type { JobFetcher } from "@/lib/importJob/fetchJob";
+import { fetchJobFromUrl, type JobFetcher } from "@/lib/importJob/fetchJob";
+import type { FormQuestion } from "@/lib/formCheck";
 import { recentApplications } from "./recentApplications.ts";
 import type { Posting } from "./feed";
-import { postingVerdict } from "./postingVerdict.ts";
+import { formStop, postingVerdict } from "./postingVerdict.ts";
 import { normalizeEligibility } from "@/lib/knockouts";
 import { CLAUDE_LIFETIME_LIMIT, DAILY_TAILOR_LIMIT } from "@/lib/limits";
 import { loadOwnOpenRouterKey, resolveLlmRoute, sessionIsAdmin, WINDOW_MS } from "@/lib/llmRouting";
@@ -204,10 +205,10 @@ async function setJob(
   return !!data;
 }
 
-async function readPosting(userId: string, url: string): Promise<{ company: string; role: string; text: string; location?: string } | null> {
+async function readPosting(userId: string, url: string): Promise<{ company: string; role: string; text: string; location?: string; questions?: FormQuestion[] } | null> {
   const burst = await checkBurstLimit(userId, "jd-from-url", READ_LIMIT);
   if (!burst.ok) return null;
-  const read = await readJobFromAnyUrl(url, { board: boardFetcher, page: pageFetcher });
+  const read = await readJobFromAnyUrl(url, { board: boardFetcher, page: pageFetcher }, { form: true });
   if (!read.ok) return null;
   const text = read.job.description.trim();
   if (!text) return null;
@@ -216,7 +217,15 @@ async function readPosting(userId: string, url: string): Promise<{ company: stri
     role: read.job.title.trim(),
     text,
     location: read.job.location,
+    questions: read.job.questions,
   };
+}
+
+/** The form of a job from our own list: its advert is known, its questions are not. Never a reason to fail. */
+async function readForm(url: string, board: string): Promise<FormQuestion[] | undefined> {
+  if (board !== "greenhouse" && board !== "lever") return undefined;
+  const read = await fetchJobFromUrl(url, boardFetcher, { form: true }).catch(() => null);
+  return read?.ok ? read.job.questions : undefined;
 }
 
 function waitResult(): PerJobCvResult {
@@ -428,7 +437,7 @@ export async function tailorQueuedJob(
     return;
   }
 
-  const posting = feedJob
+  const posting: Awaited<ReturnType<typeof readPosting>> = feedJob
     ? { company: feedJob.company, role: feedJob.title, text: feedJob.description, location: feedJob.location }
     : await readPosting(userId, job.job_url);
   if (!posting) {
@@ -438,8 +447,14 @@ export async function tailorQueuedJob(
 
   const company = posting.company || job.company || "";
   const role = posting.role || job.role || "";
-  const gate = postingVerdict({ title: role, text: posting.text, ats: job.ats, existingApps: ctx.existingApps,
+  let gate = postingVerdict({ title: role, text: posting.text, ats: job.ats, existingApps: ctx.existingApps,
     eligibility: ctx.eligibility, masterCv: ctx.masterCv });
+  if (gate.verdict !== "skip") {
+    // A form with no true answer for this user is found before a CV is made for it, not after.
+    const questions = feedJob ? await readForm(job.job_url, feedJob.board) : posting.questions;
+    const stop = formStop(questions, ctx.eligibility, posting.location);
+    if (stop) gate = { ...gate, verdict: "skip", reasons: [stop] };
+  }
   await logEvent(
     supabase,
     userId,

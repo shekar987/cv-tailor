@@ -85,13 +85,13 @@ export async function readJobPage(url: string, fetcher: PageFetcher): Promise<Re
  * or a board that couldn't be read, from the page itself. When both fail, the board's own
  * reason is the one given: it says more than the page's.
  */
-export async function readJobFromAnyUrl(rawUrl: unknown, fetchers: { board: JobFetcher; page: PageFetcher }): Promise<ReadJobResult> {
+export async function readJobFromAnyUrl(rawUrl: unknown, fetchers: { board: JobFetcher; page: PageFetcher }, options: { form?: boolean } = {}): Promise<ReadJobResult> {
   const link = readLinkUrl(rawUrl);
   if ("error" in link) return link.error;
   const href = link.url.toString();
   const ref = parseJobUrl(href);
   if (!ref) return readJobPage(href, fetchers.page);
-  const board = await fetchJobFromUrl(href, fetchers.board);
+  const board = await fetchJobFromUrl(href, fetchers.board, options);
   if (board.ok) return { ok: true, job: { ...board.job, via: "board" } };
   // The board says the posting is gone: the page would only say so again.
   if (board.errorType === "not_found" || board.errorType === "missing_url") return board;
