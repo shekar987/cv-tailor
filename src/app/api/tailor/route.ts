@@ -15,7 +15,9 @@ import { isAdminEmail } from "@/lib/admin";
 import { tailorPostWhenNoAiCredit } from "@/lib/smartMatchFallback";
 import { chooseFallback, openRouterLimitMessage, fallbackExhaustedMessage, type FallbackReason } from "@/lib/fallbackRoute";
 import { MAX_CV_CHARS, MAX_JD_CHARS, MAX_POOL_CHARS, MAX_CLAIMS_JSON, MAX_ELIGIBILITY_JSON, CV_TOO_LONG, JD_TOO_LONG, POOL_TOO_LONG, CLAUDE_LIFETIME_LIMIT } from "@/lib/limits";
-import { anchor, recoverLetter, plainLetter, plainLetterPrompt, jobTerms, supported, placeSkills, usage } from "@/lib/tailorSupport";
+import { buildLetterFromEvidence, roleNames, safeLetterEdit } from "@/lib/letterFromEvidence";
+import { finishEvidence } from "@/lib/finishEvidence";
+import { anchor, recoverLetter, plainLetter, jobTerms, supported, placeSkills, usage } from "@/lib/tailorSupport";
 import { normalizeClaims, renderClaimsBlock, checkClaims, isLearningTech, looksLikeRefusal, demoteProjectTools, skillsFromCv, type ClaimsRegistry } from "@/lib/claims";
 import { normalizeVariants, renderVariantBlock, productionLeadSkills, type Variant } from "@/lib/variants";
 import { normalizePreferences, pageTargetFor, type CvLength } from "@/lib/preferences";
@@ -846,7 +848,8 @@ async function runPipeline(opts: {
   // is empty), and "GitHub Actions" never holds a lead slot (31 Oct).
   const registered = (claims?.skills ?? []).filter((s) => s.level !== "learning").map((s) => s.name);
   const skillNames = registered.length > 0 ? registered : skillsFromCv(cv).map((s) => s.name);
-  const factGuard = guardFacts({ summary, skills: skillsFinal }, cv, jd, { skillNames, skillsShape: style.skills });
+  const confirmedTools = claims?.skills.filter(s => s.confirmed && s.level !== "learning").map(s => s.name);
+  const factGuard = guardFacts({ summary, skills: skillsFinal }, cv, jd, { skillNames, confirmedTools, skillsShape: style.skills });
   // The guard's text is the text from here on: until 31 Oct only the score
   // read it, and the response carried the unguarded summary and skills.
   summary = factGuard.summary;
@@ -864,6 +867,9 @@ async function runPipeline(opts: {
     }
   }
   if (typeof skillsFinal === "string") skillsFinal = placeSkills(skillsFinal,supportedTerms,style.skills.grouped,cv);
+  if (typeof skillsFinal === "string") {
+    skillsFinal = finishEvidence({skills: skillsFinal}, cv, claims ?? null, jd).skills;
+  }
   const sections = { summary, skills: skillsFinal, experience: typeof experienceFinal === "string" ? stripBulletIds(experienceFinal) : experienceFinal, projects: projectsFinal };
   const tailoredText = tailoredSectionsText(sections, style.skills);
   const terms = (analysis && typeof analysis === "object" ? analysis : {}) as Record<string, unknown>;
@@ -874,7 +880,19 @@ async function runPipeline(opts: {
   // Wave 2 — cover letter + score annotation
   const letterProjects = (projectsPool ? selectedFinal.map(p=>p.name) : projectNames)
     .filter((_,i) => (projectsFinal as Record<string,string[]> | null)?.[String(i)]?.length);
-  const coverLetterInput = JSON.stringify({ analysis, research });
+  // Start from the same sourced draft as Smart Match. Keep the downstream
+  // support, eligibility, wording and page checks on the complete letter.
+  const coverLetterRaw = buildLetterFromEvidence({
+    profileName: (profile as { name?: string } | null)?.name ?? "",
+    roleTitle: roleTitle || "advertised", companyName: company,
+    cvText: cv, jobDescription: jd, selected: letterProjects,
+    evidence: masterRoles.flatMap(role => {
+      const names = roleNames(role.header);
+      return role.bullets.map(b => ({
+        id: b.id, bulletText: b.text, roleTitle: names.title, employer: names.employer,
+      }));
+    }),
+  }).letter;
   const atsInput = JSON.stringify({
     score: {
       keyword_coverage: `${coverage.matched}/${coverage.total}`,
@@ -888,14 +906,10 @@ async function runPipeline(opts: {
     projects: projectsFinal,
   });
 
-  const [coverLetterRaw, atsAnnotation] = await Promise.all([
-    callLLM({ provider, apiKeyOverride, system: plainLetterPrompt(style.prompts.coverLetter(cv, claimsBlock, omitRightToWork, evidenceBlock, ""),letterProjects), userInput: coverLetterInput, maxTokens: 1200 })
-      .catch(swallowStep("")),
-    coverage.total > 0
-      ? callLLM({ provider, apiKeyOverride, system: atsScoringPrompt(renderBandBlock(coverage, required)), userInput: atsInput, expectJson: true })
-          .catch(swallowStep(null))
-      : Promise.resolve(null),
-  ]);
+  const atsAnnotation = coverage.total > 0
+    ? await callLLM({ provider, apiKeyOverride, system: atsScoringPrompt(renderBandBlock(coverage, required)), userInput: atsInput, expectJson: true })
+        .catch(swallowStep(null))
+    : null;
 
   // Every proper noun in the letter must come from the JD, the research or
   // the CV (lib/properNouns). Offending sentences are rewritten once by the
@@ -957,7 +971,7 @@ async function runPipeline(opts: {
         : dropRefusal(
             await callLLM({ provider, apiKeyOverride, system: coverLetterFixPrompt(unsupported, offending), userInput: letterDraft, maxTokens: 1200 }).catch(swallowStep(""))
           );
-      if (typeof retry === "string" && retry.trim() && unsupportedProperNouns(retry, letterSources).length === 0) {
+      if (typeof retry === "string" && retry.trim() && safeLetterEdit(retry, cv, coverLetterRaw) && unsupportedProperNouns(retry, letterSources).length === 0) {
         coverLetter = retry;
         letterCheck.rewritten = true;
       } else {
@@ -1073,6 +1087,8 @@ async function runPipeline(opts: {
       const ran = verdicts.size > 0;
       const nameSources = (section: string) => (section === "coverLetter" ? letterSources : [cv, projectsPool, jd, JSON.stringify(analysis ?? {})]);
       const decisions = decideSupport(sentences, verdicts, [cv, projectsPool], (s, fix) => {
+        // A support rewrite must not introduce technology or methods from the advert.
+        if (s.section === "coverLetter" && !safeLetterEdit(fix, cv, coverLetterRaw)) return false;
         if (statesDegreeAsHeld(fix, inProgress)) return false;
         if (mergedProjects(fix, facts.projects, facts.paidWork).length > 0) return false;
         // A fix that still claims the posting's absent requirement is no fix.
@@ -1432,7 +1448,7 @@ async function runPipeline(opts: {
   }
 
   // Grounding can restore original CV wording. Apply the user's list last.
-  const finished = recoverLetter({
+  const finished = finishEvidence(recoverLetter({
     headline: generatedText(headline, evidenceText, "headline"),
     summary: typeof summary === "string" ? clean(summary) : "",
     skills: typeof skillsFinal === "string" ? clean(skillsFinal) : "",
@@ -1441,10 +1457,10 @@ async function runPipeline(opts: {
       ? generatedProjects(projectsFinal as Record<string, string[]>, evidenceText) : {},
     coverLetter: typeof coverLetter === "string" ? clean(coverLetter) : "",
   }, {
-    cvText: cv, roleTitle, companyName: company, profileName: (profile as { name?: string } | null)?.name ?? "",
+    cvText: cv, jobDescription: jd, roleTitle, companyName: company, profileName: (profile as { name?: string } | null)?.name ?? "",
     known: [...projectNames, ...projectFacts(cv, projectsPool).projects.map(p => p.name)], selected: letterProjects,
     rules: retiredClaims, rtwStatement: rightToWork.statement,
-  });
+  }), cv, claims ?? null, jd);
   if (projectsPool) selectedFinal = selectedFinal.map((p, i) => ({
     ...p, bullets: finished.projects[String(i)] ?? p.bullets,
   }));
@@ -1456,7 +1472,7 @@ async function runPipeline(opts: {
     // the downloads and the Applied snapshot read it.
     formatStyle: style.id,
     styleCheck,
-    keywordUsage: usage(String(skillsFinal ?? ""), supportedTerms),
+    keywordUsage: usage(finished.skills, supportedTerms),
     ...finished,
     atsScore,
     claimCheck,

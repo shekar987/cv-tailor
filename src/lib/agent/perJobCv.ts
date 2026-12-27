@@ -12,6 +12,7 @@ import { buildCvPdf } from "../buildCvPdf.ts";
 import { parseMasterExperience } from "../bulletIds.ts";
 import { checkClaims, sentencesOf, type ClaimsRegistry } from "../claims.ts";
 import { buildEvidenceMap, graftRules } from "../evidenceMap.ts";
+import { finishEvidence } from "../finishEvidence.ts";
 import { guardFacts } from "../factGuard.ts";
 import { honestyGate, type HonestyDoc } from "../honestyGate.ts";
 import { traceSentence } from "../honestyTrace.ts";
@@ -166,6 +167,7 @@ function letterFromMaster(input: {
   role: string;
   company: string;
   candidateName: string;
+  jdText: string;
   evidenceIds: string[];
 }): string {
   const roles = parseMasterExperience(input.masterCv);
@@ -188,6 +190,7 @@ function letterFromMaster(input: {
     companyName: input.company.trim() || "the company",
     evidence,
     cvText: input.masterCv,
+    jobDescription: input.jdText,
     template: "corporate",
   }).letter;
 }
@@ -200,6 +203,7 @@ function smartSections(input: PerJobCvInput): JobSections {
     company: input.company,
     candidateName: input.candidateName,
     evidenceIds: matched.evidenceIds,
+    jdText: input.jdText,
   });
   return { ...matched.sections, coverLetter };
 }
@@ -232,12 +236,13 @@ export function reviewJobCv(input: {
     { summary: gate.sections.summary, skills: gate.sections.skills },
     input.masterCv,
     input.jdText,
+    { confirmedTools: input.claims?.skills.filter(s => s.confirmed && s.level !== "learning").map(s => s.name) },
   );
-  const sections: JobSections = {
+  const sections: JobSections = finishEvidence({
     ...gate.sections,
     summary: typeof guarded.summary === "string" ? guarded.summary : gate.sections.summary,
     skills: typeof guarded.skills === "string" ? guarded.skills : gate.sections.skills,
-  };
+  }, input.masterCv, input.claims ?? null, input.jdText);
   for (const tool of guarded.report.droppedTools) pushFlag(flags, tool);
   for (const phrase of guarded.report.liftedPhrases) pushFlag(flags, phrase);
 

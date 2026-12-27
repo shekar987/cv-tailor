@@ -291,3 +291,57 @@ test("a named tool found only in work bullets stays with the tools", () => {
   assert.match(skills, /^Other: Kafka$/m);
   assert.doesNotMatch(skills, /Competencies:.*Kafka/);
 });
+
+test("unsupported named alternatives cannot reappear alone in a sentence", async () => {
+  const { finishEvidence } = await import("../src/lib/finishEvidence.ts");
+  const out = finishEvidence({skills:"Cloud: AWS, GCP (Cloud Run)", summary:"I build with AWS. I deploy on GCP.", coverLetter:"I use Azure."},
+    "Skills: AWS", null, "Use AWS, GCP or Azure.");
+  assert.deepEqual(out, {skills:"Cloud: AWS", summary:"I build with AWS.", coverLetter:""});
+});
+
+test("an advert's alternatives are checked individually before and after writing", async () => {
+  const { finishEvidence } = await import("../src/lib/finishEvidence.ts");
+  const source = "Skills: AWS, JavaScript, HTML and CSS, CI/CD, TCP/IP, A/B testing";
+  const saved = support.confirmSkill(seedClaimsFromCv(source), "Azure", "familiar");
+  assert.deepEqual(support.supported(source, saved, ["AWS, GCP or Azure", "JavaScript/TypeScript"]), ["AWS","Azure","JavaScript"]);
+  for (const list of ["AWS/GCP/Azure","AWS, GCP or Azure","AWS and/or GCP","AWS, GCP, Azure"]) {
+    const final = finishEvidence({
+      skills: "Cloud & DevOps: "+list+"\nTools: CI/CD, TCP/IP, A/B testing, HTML/CSS, JavaScript/TypeScript",
+      summary:"I use AWS/GCP/Azure.", experience:"- Built with JavaScript/TypeScript.",
+      projects:{0:["Used AWS/GCP."]}, coverLetter:"I used AWS/GCP."
+    },source,saved,"Familiarity with AWS, GCP or Azure and JavaScript/TypeScript.");
+    assert.doesNotMatch(JSON.stringify(final), /GCP|TypeScript/);
+    assert.match(final.skills,/AWS/);
+    if(list.includes("Azure")) assert.match(final.skills,/Azure/);
+    assert.match(final.skills,/CI\/CD, TCP\/IP, A\/B testing, HTML\/CSS, JavaScript/);
+    assert.equal(final.experience,"- Built with JavaScript.");
+  }
+  assert.equal(finishEvidence({skills:"Tools: HTML/CSS"},"Skills: CSS",null,"").skills,"Tools: CSS");
+  assert.equal(finishEvidence({skills:"Cloud: AWS/GCP/Azure"},"AWS",null,"").skills,"Cloud: AWS");
+});
+
+test("finished skills keep specific capabilities and regroup tools across lines", async () => {
+  const { finishEvidence } = await import("../src/lib/finishEvidence.ts");
+  const skills = [
+    "Functional Competencies: Technical support or triage experience | API design | Database queries | security",
+    "Technical Tools:",
+    "Other: API, REST API Design, Database query optimisation, AWS, Docker, PostgreSQL, Kafka",
+    "Testing: technical support",
+  ].join("\n");
+  const result = finishEvidence({skills},skills,null,"Technical support or triage experience").skills;
+  assert.doesNotMatch(result,/support|triage|security|Database queries|^Technical Tools:|^Testing:/im);
+  assert.deepEqual(result.match(/API/gi), ["API"]);
+  assert.match(result,/REST API Design/);
+  assert.match(result,/Database query optimisation/);
+  assert.match(result,/Cloud & DevOps: AWS, Docker/);
+  assert.match(result,/Databases: PostgreSQL/);
+  assert.match(result,/Other: Kafka/);
+  assert.equal(finishEvidence({skills:"Technical Tools: API | security"},skills,null,"").skills,"");
+});
+
+test("a confirmed alternative survives the tool guard without a warning", async () => {
+  const { guardFacts } = await import("../src/lib/factGuard.ts");
+  const result = guardFacts({summary:"",skills:"Cloud: Azure, GCP"},"AWS","AWS or Azure or GCP", {confirmedTools:["Azure"]});
+  assert.equal(result.skills,"Cloud: Azure");
+  assert.deepEqual(result.report.droppedTools,["GCP"]);
+});
