@@ -847,7 +847,8 @@ async function runPipeline(opts: {
   // is empty), and "GitHub Actions" never holds a lead slot (31 Oct).
   const registered = (claims?.skills ?? []).filter((s) => s.level !== "learning").map((s) => s.name);
   const skillNames = registered.length > 0 ? registered : skillsFromCv(cv).map((s) => s.name);
-  const factGuard = guardFacts({ summary, skills: skillsFinal }, cv, jd, { skillNames, skillsShape: style.skills });
+  const confirmedTools = claims?.skills.filter(s => s.confirmed && s.level !== "learning").map(s => s.name);
+  const factGuard = guardFacts({ summary, skills: skillsFinal }, cv, jd, { skillNames, confirmedTools, skillsShape: style.skills });
   // The guard's text is the text from here on: until 31 Oct only the score
   // read it, and the response carried the unguarded summary and skills.
   summary = factGuard.summary;
@@ -865,6 +866,9 @@ async function runPipeline(opts: {
     }
   }
   if (typeof skillsFinal === "string") skillsFinal = placeSkills(skillsFinal,supportedTerms,style.skills.grouped,cv);
+  if (typeof skillsFinal === "string") {
+    skillsFinal = finishEvidence({skills: skillsFinal}, cv, claims ?? null, jd).skills;
+  }
   const sections = { summary, skills: skillsFinal, experience: typeof experienceFinal === "string" ? stripBulletIds(experienceFinal) : experienceFinal, projects: projectsFinal };
   const tailoredText = tailoredSectionsText(sections, style.skills);
   const terms = (analysis && typeof analysis === "object" ? analysis : {}) as Record<string, unknown>;

@@ -233,6 +233,7 @@ export function reviewJobCv(input: {
     { summary: gate.sections.summary, skills: gate.sections.skills },
     input.masterCv,
     input.jdText,
+    { confirmedTools: input.claims?.skills.filter(s => s.confirmed && s.level !== "learning").map(s => s.name) },
   );
   const sections: JobSections = finishEvidence({
     ...gate.sections,

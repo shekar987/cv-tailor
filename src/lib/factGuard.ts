@@ -433,6 +433,7 @@ export type FactGuardReport = { degrees: string[]; droppedTools: string[]; lifte
 export type GuardOptions = {
   // The user's own skills list (see dropUnbackedTools).
   skillNames?: readonly string[];
+  confirmedTools?: readonly string[];
   // How the skills block is read (lib/formatStyles); flat when absent.
   skillsShape?: SkillsShape;
 };
@@ -454,7 +455,9 @@ export function guardFacts(
     report.liftedPhrases = liftedSummaryPhrases(d.text, master, jd);
   }
   if (typeof skills === "string") {
-    const t = dropUnbackedTools(skills, master, opts.skillNames);
+    // Confirmation supports a skills entry, never a claim about past work.
+    const toolSources = [master, ...(opts.confirmedTools ?? [])].join("\n");
+    const t = dropUnbackedTools(skills, toolSources, opts.skillNames);
     report.droppedTools = t.dropped;
     const lead = keepOutOfLead(t.text, opts.skillsShape);
     skills = lead.text;

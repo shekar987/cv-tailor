@@ -1,5 +1,6 @@
 import { learningText, skillKey, type ClaimsRegistry } from "./claims.ts";
-import { parseLabelLine, splitItems } from "./skillsLines.ts";
+import { CAREERSET_TOOL_GROUPS } from "./formatStyles/ids.ts";
+import { groupFor, parseLabelLine, splitItems } from "./skillsLines.ts";
 import { splitSentences } from "./speechText.ts";
 
 // A match for one branch of a requirement is enough to score the job, but
@@ -64,15 +65,29 @@ export function finishEvidence<T extends Text>(
   jd: string,
 ): T {
   const has = proof(cv, claims);
+  const tool = (part: string) =>
+    (groupFor(part, CAREERSET_TOOL_GROUPS) !== "Other" || /^(?:C[+#]+|Kafka|Scrum|Agile|Excel|Tableau|Power BI|Figma|Jira)$/i.test(part))
+    && !/^(?:Go|Express|Spring|Word|Teams)$/i.test(part);
   const offered = new Set<string>();
+  const unsupported = new Set<string>();
   for (const match of jd.matchAll(lists)) {
     const parts = alternatives(match[0]);
-    if (parts.length > 1) for (const part of parts) offered.add(skillKey(part));
+    if (parts.length < 2) continue;
+    for (const part of parts) {
+      offered.add(skillKey(part));
+      // Ordinary alternatives such as "remote or hybrid" are not tools.
+      if (tool(part) && !has(part)) {
+        unsupported.add(part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+      }
+    }
   }
+  const unclaimed = unsupported.size
+    ? new RegExp("(?<![\\w+#])(?:" + [...unsupported].join("|") + ")(?![\\w+#])", "i")
+    : null;
   const keep = (term: string) => {
     const parts = alternatives(term);
     if (parts.length === 1)
-      return !offered.has(skillKey(term)) || has(term) ? term : "";
+      return unclaimed?.test(term) || (offered.has(skillKey(term)) && !has(term)) ? "" : term;
     const kept = parts.filter(has);
     return kept.length === parts.length && !/\bor\b/i.test(term)
       ? term
@@ -107,7 +122,7 @@ export function finishEvidence<T extends Text>(
       .map((line) => {
         if (
           cv.includes(line.trim()) ||
-          !/\/|\bor\b/i.test(line) ||
+          (!/\/|\bor\b/i.test(line) && !unclaimed?.test(line)) ||
           /https?:|\|.*(?:19|20)\d\d/.test(line)
         )
           return line;
@@ -118,7 +133,7 @@ export function finishEvidence<T extends Text>(
             const cleaned = sentence.replace(lists, (raw) => {
               const parts = alternatives(raw);
               if (
-                parts.length < 2 ||
+                parts.length < 2 || !parts.some(tool) ||
                 !parts.every(
                   (p) => offered.has(skillKey(p)) || /^[A-Z]/.test(p),
                 )
@@ -129,6 +144,10 @@ export function finishEvidence<T extends Text>(
               if (!replacement) omit = true;
               return replacement;
             });
+            if (unclaimed?.test(cleaned)) {
+              changed = true;
+              return "";
+            }
             return omit ? "" : cleaned;
           })
           .filter(Boolean)
@@ -137,7 +156,7 @@ export function finishEvidence<T extends Text>(
       })
       .join("\n");
   }
-  const out = { ...sections, skills };
+  const out = { ...sections, skills: cleanSkills(skills) };
   for (const key of [
     "headline",
     "summary",
@@ -153,4 +172,65 @@ export function finishEvidence<T extends Text>(
       ]),
     );
   return out;
+}
+
+// Compare across lines before writing any of them. Prefer specific evidence
+// already present in the draft, without upgrading a general skill by inference.
+function cleanSkills(text: string) {
+  const rows = text.split("\n").map((line) => {
+    const label = parseLabelLine(line);
+    return {
+      label,
+      items: splitItems(label?.body ?? line, true),
+      separator: line.includes("|") ? " | " : ", ",
+    };
+  });
+  const all = rows.flatMap((row) => row.items);
+  const rest = all.some((t) => /^REST(?:ful)? API design$/i.test(t));
+  const optimised = all.some((t) =>
+    /^database query optimi[sz]ation$/i.test(t),
+  );
+  const seen = new Set<string>();
+  const groups = new Map<
+    string,
+    { prefix: string; separator: string; items: string[] }
+  >();
+  for (const { label, items, separator } of rows) {
+    for (const item of items) {
+      if (
+        /^(?:APIs?|security|technical support\b.*|triage experience|(?:prior|relevant|proven) .+ experience|(?:familiarity with|knowledge of|experience with) .+)$/i.test(
+          item,
+        )
+      )
+        continue;
+      if (rest && /^API design$/i.test(item)) continue;
+      if (optimised && /^database quer(?:y|ies)$/i.test(item)) continue;
+      const key = item.toLowerCase();
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const original = label?.label ?? "";
+      const capability =
+        /^(?:(?:REST(?:ful)? )?API design|database quer(?:y|ies)(?: optimi[sz]ation)?)$/i.test(
+          item,
+        );
+      const target = /^other$/i.test(original)
+        ? capability
+          ? "Functional Competencies"
+          : groupFor(item, CAREERSET_TOOL_GROUPS)
+        : original;
+      const prefix =
+        target === original ? (label?.prefix ?? "") : target + ": ";
+      const group = groups.get(target.toLowerCase()) ?? {
+        prefix,
+        separator,
+        items: [] as string[],
+      };
+      group.items.push(item);
+      groups.set(target.toLowerCase(), group);
+    }
+  }
+  return Array.from(
+    groups.values(),
+    (g) => g.prefix + g.items.join(g.separator),
+  ).join("\n");
 }
