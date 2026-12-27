@@ -307,6 +307,7 @@ test("the pitch box repeats the research verdict in the same words, with no numb
   assert.match(html, /highly positive fit/i);
   assert.doesNotMatch(html, /71|\/100|scored/);
   assert.doesNotMatch(html, /\p{Extended_Pictographic}/u);
+});
 
 test("New job starts a clean run above the result and outside More", () => {
   const page = tailorSource();

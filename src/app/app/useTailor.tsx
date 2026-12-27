@@ -41,7 +41,7 @@ import { normalizePreferences, profileForDocument, pageTargetFor, DEFAULT_PREFER
 import { normalizeFormatStyle, SKILLS_SHAPE, STYLE_RULES, FORMAT_STYLE_LABELS, type FormatStyleId } from "@/lib/formatStyles/ids";
 import { checkStyle, type StyleCheckItem } from "@/lib/styleCheck";
 import type { MasterCvNote } from "@/lib/stylePass";
-import { advertTools } from "@/lib/advertTools";
+import { advertTools, notYetTools, rememberNotYet, toolQuestions } from "@/lib/advertTools";
 import { documentLocation } from "@/lib/documentLocation";
 import { projectOrder } from "@/lib/dutyRank";
 import { attachProjectLinks, linksForProject, projectKey } from "@/lib/projectLinks";
@@ -1035,10 +1035,13 @@ export function useTailor() {
   const gaps = useMemo(() => {
     if (!gateAnalysis) return [];
     const title = (gateAnalysis as Result["analysis"])?.role_title || importedJob?.title || "";
-    const terms = advertTools(jobDescription, title, jobTerms(gateAnalysis));
+    const employer = (gateAnalysis as Result["analysis"])?.company_name || importedJob?.company || "";
+    const terms = advertTools(jobDescription, title, jobTerms(gateAnalysis), employer);
+    const notYet = notYetTools();
     const covered = supported(masterCvText,claims,terms);
-    return terms.filter(t => !covered.includes(t) && !exampleLine(masterCvText, t) && !dismissedSkills.includes(skillKey(t)) &&
-      !claims?.skills.some(s => s.confirmed && skillKey(s.name) === skillKey(t)));
+    const open = terms.filter(t => !covered.includes(t) && !exampleLine(masterCvText, t) && !dismissedSkills.includes(skillKey(t)) &&
+      !notYet.includes(skillKey(t)) && !claims?.skills.some(s => s.confirmed && skillKey(s.name) === skillKey(t)));
+    return toolQuestions(open, dismissedSkills.length);
   },[gateAnalysis,claims,masterCvText,dismissedSkills,jobDescription,importedJob]);
   useEffect(() => setDismissedSkills([]), [jobDescription]);
 
@@ -1054,6 +1057,7 @@ export function useTailor() {
           (gateAnalysis as Result["analysis"])?.top_15_ats_keywords));
       } finally { setSavingGap(false); }
     }
+    else rememberNotYet(name);
     setDismissedSkills(old => [...old,skillKey(name)]);
   }
 

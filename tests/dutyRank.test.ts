@@ -124,3 +124,34 @@ test("ask about named tools once, never a job title or a generic phrase", () => 
   assert.deepEqual(advertTools("Work with Salesforce and Visual Studio Code", "", ["Salesforce", "Visual Studio Code"]),["Salesforce","Visual Studio Code"]);
   assert.deepEqual(advertTools("Go to the office. React to requests.","",[]),[]);
 });
+
+test("tool questions: at most two for a job, never the employer's own product", async () => {
+  const { advertTools, toolQuestions } = await import("../src/lib/advertTools.ts");
+  const jd = "You will use Kubernetes, Azure, dbt and Figma every day.";
+  assert.deepEqual(advertTools(jd, "Engineer", [], "Figma"), ["Kubernetes", "Azure", "dbt"]);
+  assert.ok(advertTools(jd, "Engineer", [], "Oak Ltd").includes("Figma"));
+  const open = ["Kubernetes", "Azure", "dbt"];
+  assert.deepEqual(toolQuestions(open, 0), ["Kubernetes", "Azure"]);
+  assert.deepEqual(toolQuestions(open.slice(1), 1), ["Azure"]);
+  assert.deepEqual(toolQuestions(open.slice(2), 2), []);
+});
+
+test("a customer portal is not work with customers", () => {
+  const jd = "Responsibilities\n- Work with customers and stakeholders\n- Build APIs and integrations";
+  const rows = [{ name: "Tool", bullets: ["Built an API that links two systems."] }, { name: "Rides", bullets: ["Built an app with a customer portal."] }];
+  assert.deepEqual(projectOrder(rows, jd), [0, 1]);
+});
+
+test("two results in one phrase never become one false result, and a summary is never emptied", () => {
+  const cv = "SUMMARY\nImproved API response times by 25% and cut query response times by 30%.\nEXPERIENCE\n- Improved API response times by 25% through service work.\n- Used indexing to improve query response times by 30%.\n- Reduced manual paperwork by 25%.";
+  const finish = (part: object) => finishEvidence({ skills: "", ...part } as never, cv, null, "") as unknown as { summary: string; experience: string };
+  assert.equal(finish({ experience: "- Improved API and query response times by 25% and 30%, respectively." }).experience,
+    "- Improved API response times by 25% through service work. Used indexing to improve query response times by 30%.");
+  // Nothing in the CV to split it by: the line stays as written, and no noun is swapped in it.
+  const odd = "- Cut costs and errors by 11% and 12%, respectively.";
+  assert.equal(finish({ experience: odd }).experience, odd);
+  const four = "Built 20+ modules, cut query response times by 30%, improved API response times by 25% and wrote 150 tests. Works well with others.";
+  assert.equal(finish({ summary: four }).summary, "Built 20+ modules, cut query response times by 30%, improved API response times by 25% and wrote 150 tests.");
+  const team = "Engineer with 2 years' experience. Leads a 3-person team. Improved API response times by 25%. Cut query response times by 30%. Cut load time from 8s to 1s.";
+  assert.equal(finish({ summary: team }).summary, team);
+});

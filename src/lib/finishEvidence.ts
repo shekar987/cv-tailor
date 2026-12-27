@@ -55,15 +55,19 @@ function separateResults(sentence: string, cv: string) {
   if (!/\brespectively\b/i.test(sentence)) return sentence;
   const figures = sentence.match(/\b\d+(?:\.\d+)?%?/g) ?? [];
   const prefix = sentence.match(/^\s*(?:[-•*]\s+)?/)?.[0] ?? "";
-  const lines = cv.split(/\r?\n/).flatMap(splitSentences)
-    .map(s => s.replace(/^[-•*]\s+/, "").trim())
-    .filter(s => !/\brespectively\b/i.test(s));
-  const matches = figures.map(value => lines.filter(line =>
-    line.match(/\b\d+(?:\.\d+)?%?/g)?.includes(value) &&
-    line.toLowerCase().match(/[a-z]{4,}/g)?.some(w => sentence.toLowerCase().includes(w))));
-  if (matches.length >= 2 && matches.every(group => group.length === 1)) {
-    const chosen = lines.filter(line => matches.some(group => group[0] === line));
-    return prefix + chosen.map(s => s.replace(/([^.!?])$/, "$1.")).join(" ");
+  // The CV's own bullets first: its summary often holds both figures in one sentence.
+  const all = cv.split(/\r?\n/);
+  for (const from of [all.filter(l => /^\s*[-•*]\s+/.test(l)), all]) {
+    const lines = from.flatMap(splitSentences)
+      .map(s => s.replace(/^[-•*]\s+/, "").trim())
+      .filter(s => !/\brespectively\b/i.test(s));
+    const matches = figures.map(value => lines.filter(line =>
+      line.match(/\b\d+(?:\.\d+)?%?/g)?.includes(value) &&
+      line.toLowerCase().match(/[a-z]{4,}/g)?.some(w => sentence.toLowerCase().includes(w))));
+    if (matches.length >= 2 && matches.every(group => group.length === 1)) {
+      const chosen = lines.filter(line => matches.some(group => group[0] === line));
+      return prefix + chosen.map(s => s.replace(/([^.!?])$/, "$1.")).join(" ");
+    }
   }
   // Only expand an explicit parallel pair when the source says it that way.
   const body = sentence.slice(prefix.length);
@@ -113,8 +117,11 @@ function limitSummary(text: string) {
   let words = 0, results = 0;
   for (const sentence of splitSentences(text)) {
     words += sentence.split(/\s+/).length;
-    results += sentence.match(/\b\d+(?:[.,]\d+)*/g)?.length ?? 0;
-    if (words > 80 || results > 3) return kept.join(" ");
+    // "2 years' experience", "3-person team" and "2027" are not results; "from 8s to 1s" is one.
+    results += sentence.replace(/\b(?:19|20)\d\d\b|\b\d+\+?(?: |-)?(?:years?|yrs?|person|people|strong)\b/gi, "")
+      .replace(/\bfrom (\S+) to \S+/gi, "$1").match(/\b\d+(?:[.,]\d+)*/g)?.length ?? 0;
+    // Never an empty summary: the opening sentence stays, whatever it holds.
+    if (kept.length && (words > 80 || results > 3)) return kept.join(" ");
     kept.push(sentence);
   }
   return text;
@@ -192,9 +199,11 @@ export function finishEvidence<T extends Text>(
       .split("\n")
       .map((line) => {
         if (/\brespectively\b/i.test(line)) {
-          line = splitSentences(line).map(s => separateResults(s, cv)).filter(Boolean).join(" ");
+          // A line that is nothing but this sentence stays as it is: it must not vanish.
+          line = splitSentences(line).map(s => separateResults(s, cv)).filter(Boolean).join(" ") || line;
         }
-        line = preserve(line);
+        // Two results in one phrase: putting one noun back would make the other false.
+        if (!/\brespectively\b/i.test(line)) line = preserve(line);
         if (
           cv.includes(line.trim()) ||
           (!/\/|\bor\b/i.test(line) && !unclaimed?.test(line)) ||
