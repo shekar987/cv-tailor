@@ -53,6 +53,8 @@ import Icon from "@/components/ui/Icon";
 import { DeadlineRadar, DeadlineEditor } from "./DeadlineRadar";
 import InterviewsPanel from "./InterviewsPanel";
 import NotesHistory from "./NotesHistory";
+import AskForReview from "./AskForReview";
+import { REVIEW_NOTE, canAskForReview } from "@/lib/humanReview";
 import CompanyRulesBlock from "./CompanyRulesBlock";
 import { DUE_WINDOW_HOURS, dueWithin, type DueItem, type DueRow } from "@/lib/deadlines";
 import { PANEL_KINDS, upcomingInterviews, type UpcomingItem } from "@/lib/interviewsPanel";
@@ -273,7 +275,7 @@ const CELL_LABELS: Record<TextField, string> = {
 
 type SortKey = TextField | "status";
 type SortDir = "asc" | "desc";
-type PanelKind = "cv" | "jd" | "notes" | "edit";
+type PanelKind = "cv" | "jd" | "notes" | "edit" | "review";
 
 const COLUMNS: { key: SortKey | PanelKind | "gate"; label: string; sortable: boolean }[] = [
   { key: "company_name", label: "Company Name", sortable: true },
@@ -2215,6 +2217,7 @@ export default function ApplicationsBoard() {
     items.push({ key: "cv", label: row.source === "tailored" || row.sent_cv_name ? "View CV" : "Add CV", onSelect: () => togglePanel(row, "cv") });
     items.push({ key: "jd", label: row.has_job_description ? "View job description" : "Add job description", onSelect: () => togglePanel(row, "jd") });
     items.push({ key: "notes", label: row.notes_preview || row.notes_more ? "Notes" : "Add notes", onSelect: () => togglePanel(row, "notes") });
+    if (canAskForReview(row)) items.push({ key: "ask-review", label: "Ask for a person to review it", onSelect: () => togglePanel(row, "review") });
     items.push({ key: "prep", label: row.prep_generated_at ? "Interview pack ✓" : "Interview pack", href: `/applications/${row.id}/prep` });
     items.push({ key: "mock", label: "Mock interview", href: `/applications/${row.id}/interview` });
     if (check?.kind === "run") items.push({ key: "run-check", label: "Check this job", disabled: checkingId === row.id, onSelect: () => void runCheck(row) });
@@ -2261,9 +2264,14 @@ export default function ApplicationsBoard() {
     );
   }
 
+  // The review request belongs to a rejected row: a new status shuts it.
+  function panelOpen(row: Application) {
+    return panel?.id === row.id && (panel.kind !== "review" || canAskForReview(row));
+  }
+
   // One row of the four-column list. The company and role still edit in place.
   function renderListRow(row: Application) {
-    const open = panel?.id === row.id;
+    const open = panelOpen(row);
     const rowEvents = byApp.get(row.id) ?? [];
     const stage = deriveStage(row.status);
     const step = nextStepFor(rowEvents, clock, tz);
@@ -2370,6 +2378,9 @@ export default function ApplicationsBoard() {
   function renderPanel(row: Application) {
     if (!panel) return null;
     if (panel.kind === "edit") return renderEditPanel(row);
+    if (panel.kind === "review") {
+      return <AskForReview row={row} onNote={() => patchRow(row.id, {}, { append_note: REVIEW_NOTE })} onClose={() => setPanel(null)} />;
+    }
 
     if (panel.kind === "cv") {
       const snap = cvCache[row.id];
@@ -3324,7 +3335,7 @@ export default function ApplicationsBoard() {
                 )}
 
                 {!newRow && pageRows.map((row) => {
-                  const open = panel?.id === row.id;
+                  const open = panelOpen(row);
                   const confirming = confirmDeleteId === row.id;
                   const panelIs = (kind: PanelKind) => open && panel?.kind === kind;
                   const moreOpen = expandedRows.has(row.id);
