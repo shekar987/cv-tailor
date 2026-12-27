@@ -508,3 +508,10 @@ test("a queue row ignores its own logged application even before its link is sav
   assert.deepEqual(previousApplication(row,[own,{...own,id:"older",session:null,date_applied:"2026-11-04"}]),
     {applicationId:"older",date:"4 Nov"});
 });
+
+test("a job that was only saved never counts as an application", async () => {
+  const {recentApplications}=await import("../src/lib/agent/recentApplications.ts");
+  const rows=["saved","Saved","applied","Rejected",null].map((status,i)=>({id:String(i),tailor_session_id:null,company_name:"Oak "+i,date_applied:"2026-12-01",status}));
+  const db={from(){return {select(){return this;},eq(){return this;},gte(){return this;},order(){return this;},range(){return this;},throwOnError(){return {data:rows};}};}};
+  assert.deepEqual((await recentApplications(db as never,"demo",90)).map(row=>row.id),["2","3","4"]);
+});
