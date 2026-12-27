@@ -323,3 +323,47 @@ test("letter: a current employer and a degree class need evidence even alongside
   assert.equal(checkFacts({coverLetter:"I currently work at Oak."}).held,false);
   assert.equal(checkFacts({coverLetter:"I am applying for the Software Engineer position at Elm."}).held,false);
 });
+
+// Ordinary sentences a letter is full of. Holding one of these locks a true document.
+test("a letter about the applicant, the employer and the advert is not held", () => {
+  for (const coverLetter of [
+    "At Elm, engineers own their services end to end, and that is how I like to work.",
+    "At your company I would start with the API layer.",
+    "At scale, small changes in a query matter.",
+    "As a software engineer at Oak, I improved response times.",
+    "I worked as a software engineer at Birch between 2020 and 2022.",
+    "I am a software engineer with two years of production Python.",
+    "I am a full-stack and AI engineer with Python experience.",
+    "I'm a full-stack engineer who likes small teams, and I’m a quick learner.",
+    "I was the lead on a project that cut load time.",
+    "I served as the on-call engineer for the API service.",
+    "I worked as part of an Agile team at Birch.",
+    "I worked for a year with a banking client.",
+    "I would like to work as a Software Engineer at Elm.",
+    "As a Software Engineer at Elm, I would own the booking API.",
+    "Working at Elm would let me do this every day.",
+    "I left India in 2025 to study in London.",
+    "I am keen to earn the AWS Certified Developer certification.",
+    "I achieved a merit-based scholarship.",
+    "Your team includes engineers with a PhD.",
+    "I joined Birch in 2020 and left in June 2022.",
+  ]) assert.deepEqual(checkFacts({coverLetter}).issues,[],coverLetter);
+});
+
+test("a sentence that may be right can be confirmed, an unknown certificate or class cannot", () => {
+  const letter = {coverLetter:"I worked at Oak as a Backend Engineer."};
+  const [issue] = checkFacts(letter).issues;
+  assert.equal(issue.confirm,true);
+  assert.equal(checkFacts(letter).held,true);
+  assert.deepEqual(checkFacts(letter,[],[issue.key]).issues,[]);
+  for (const doc of [{certifications:["AWS Certified Cloud Practitioner"]},{education:[{...degree,note:"Distinction"}]},{coverLetter:"I hold the AWS Certified Cloud Practitioner certification."}]) {
+    const [hard] = checkFacts(doc).issues;
+    assert.equal(hard.confirm,false);
+    assert.equal(checkFacts(doc,[],[hard.key]).held,true);
+  }
+});
+
+test("a line that is word for word in the main CV is never questioned", () => {
+  const main = history.replace("EDUCATION","Freelance Developer | 2018 – 2019\n- Built shops.\nEDUCATION");
+  assert.equal(compareDocumentFacts(main,saved,{experience:"Freelance Developer | 2018 – 2019\n- Built shops."}).held,false);
+});

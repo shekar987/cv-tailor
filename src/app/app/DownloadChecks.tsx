@@ -15,7 +15,7 @@ export default function DownloadChecks({ groups, lines, letter, children, facts,
         <div key={issue.key} style={{overflowWrap:"anywhere"}}>
           <p><strong>{issue.where}</strong> “{issue.line}”</p>
           <p>{issue.source ? <>Your main CV says “{issue.source}”</> : "We couldn't find this in your main CV."}</p>
-          {issue.manual
+          {issue.confirm
             ? <button type="button" className="inlineLink" onClick={() => confirmFact?.(issue.key)}>It is correct</button>
             : <p>Correct this line in the preview before downloading.</p>}
         </div>

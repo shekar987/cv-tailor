@@ -1895,7 +1895,7 @@ export function useTailor() {
       const typed = e.nativeEvent.isTrusted && e.nativeEvent instanceof InputEvent;
       const current = factsFor({...edited,confirmedFacts:[]}).issues;
       edited.manualFacts = current.filter(i => i.manual || (typed && !previous.has(i.key))).map(i => i.key);
-      edited.confirmedFacts = draft.confirmedFacts?.filter(k => edited.manualFacts?.includes(k));
+      edited.confirmedFacts = draft.confirmedFacts?.filter(k => current.some(i => i.key === k));
       rememberPreview(edited);
     }
     if (appliedState !== "saved" && appliedState !== "already") return;
@@ -2412,7 +2412,7 @@ export function useTailor() {
     }
   }
   function confirmFact(key:string) {
-    if (!draft || !facts?.issues.some(i => i.manual && i.key === key)) return;
+    if (!draft || !facts?.issues.some(i => i.confirm && i.key === key)) return;
     rememberPreview({...draft, confirmedFacts:[...(draft.confirmedFacts ?? []),key]});
   }
   const letterBlocked = claimsHeld || !!factsReason || staleRun || !!retiredLetterReason || (letterUnchecked && !letterAttested);

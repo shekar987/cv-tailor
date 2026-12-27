@@ -315,10 +315,10 @@ test("New job starts a clean run above the result and outside More", () => {
   assert.match(top, /onClick=\{flow.choose\}>New job<\/button>/);
 });
 
-test("fact warnings share the download check and only a hand edit can be confirmed", async () => {
+test("fact warnings share the download check and only a line that may be right can be confirmed", async () => {
   const {default: DownloadChecks} = await import("../src/app/app/DownloadChecks.tsx");
   const render = (manual:boolean) => renderToStaticMarkup(createElement(DownloadChecks, {
-    groups:[],lines:[],letter:false,facts:{held:!manual,issues:[{key:"k",line:"Distinction",source:"First Class",where:"CV" as const,manual}]},confirmFact:()=>{},
+    groups:[],lines:[],letter:false,facts:{held:!manual,issues:[{key:"k",line:"Distinction",source:"First Class",where:"CV" as const,manual,confirm:manual}]},confirmFact:()=>{},
   }));
   assert.match(render(true),/Distinction[^]*First Class[^]*It is correct/);
   assert.doesNotMatch(render(false),/It is correct/);
