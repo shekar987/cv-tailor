@@ -7,20 +7,24 @@ import { feedEvidence, savedRoles } from "./feedEvidence.ts";
 import { feedVerdict, ukOnly } from "./feedMatch.ts";
 import { normalizeEligibility } from "../knockouts.ts";
 import { classifySeniority, seniorityFit } from "../seniority.ts";
+import { extraBoards, sourcesEnabled } from "./extraBoards.ts";
+import { annotateReposts, prepareHistory } from "./feedHistory.ts";
 
 const table = "public_job_feed";
 
 // For a trusted scheduler only. No client credentials or public write endpoint.
 export function feedBoards(part: string) {
-  const middle = Math.ceil(employers.length / 2);
-  if (part === "1") return employers.slice(0, middle);
-  if (part === "2") return employers.slice(middle);
+  const boards = sourcesEnabled ? [...employers,...extraBoards] : employers;
+  const middle = Math.ceil(boards.length / 2);
+  if (part === "1") return boards.slice(0, middle);
+  if (part === "2") return boards.slice(middle);
   return [];
 }
 
 // Each group shares a ten-second window for reads and writes, then pauses for one second.
 export async function refreshFeed(server: RouteSupabase, boards: readonly Board[], get = fetch,
   wait: (ms: number) => Promise<void> = ms => new Promise(resolve => setTimeout(resolve, ms))) {
+  if (!sourcesEnabled) boards = boards.filter(b=>b.source!=="teamtailor" && b.source!=="pinpoint");
   const failed: string[] = [];
   let stored = 0;
   for (let index = 0; index < boards.length; index += 5) {
@@ -32,10 +36,12 @@ export async function refreshFeed(server: RouteSupabase, boards: readonly Board[
         // Leave first_seen_at out of the INSERT and the conflict update. Only the DB sets it.
         const rows = ukOnly(await readBoard(board, get, signal))
           .map(({ first_seen_at: _firstSeen, ...row }) => ({ ...row, refreshed_at }));
+        const saveHistory = sourcesEnabled ? await prepareHistory(server,board,rows,refreshed_at,signal) : null;
         for (let i = 0; i < rows.length; i += 50) {
           await server.from(table).upsert(rows.slice(i, i + 50), { onConflict: "board,slug,external_id" })
             .abortSignal(signal).throwOnError();
         }
+        await saveHistory?.();
         // Remove closed roles only after a complete successful read of this employer.
         await server.from(table).delete().eq("board", board.source).eq("slug", board.slug)
           .lt("refreshed_at", refreshed_at).abortSignal(signal).throwOnError();
@@ -52,7 +58,7 @@ export async function refreshFeed(server: RouteSupabase, boards: readonly Board[
   return { stored, failed };
 }
 
-type Rated = Posting & ReturnType<ReturnType<typeof feedVerdict>>;
+type Rated = Posting & {repost?:string} & ReturnType<ReturnType<typeof feedVerdict>>;
 export type Feed = { total?: number; apply: Rated[]; skipped: Rated[]; closest?: boolean; message?: string };
 
 export async function availableFeed(db: RouteSupabase, userId: string, limit: number) {
@@ -61,6 +67,13 @@ export async function availableFeed(db: RouteSupabase, userId: string, limit: nu
 
 export async function readFeed(db: RouteSupabase, userId: string, limit: number,
   board?: {matches:(row: Omit<Posting,"description">) => boolean; includeStretch:boolean}, countAll = false): Promise<Feed> {
+  const result = await collectFeed(db,userId,limit,board,countAll);
+  if (!board && sourcesEnabled) await annotateReposts(db,[...result.apply,...result.skipped]);
+  return result;
+}
+
+async function collectFeed(db:RouteSupabase, userId:string, limit:number,
+  board:Parameters<typeof readFeed>[3], countAll:boolean):Promise<Feed> {
   const ranked: Rated[] = [];
   const apply: Rated[] = [], skipped: Rated[] = [];
   const hidden = {apply: [], skipped: []};
@@ -85,6 +98,7 @@ export async function readFeed(db: RouteSupabase, userId: string, limit: number,
     let guaranteedSkips = 0;
     for (let offset = 0; rows.length; offset += 500) {
       for (const row of rows) {
+        if (row.board === "teamtailor" || (!sourcesEnabled && row.board === "pinpoint")) continue;
         if (board && !board.matches(row)) continue;
         const url = normaliseJobUrl(row.url);
         if (seen.has(url)) continue;
@@ -221,6 +235,7 @@ export async function readExample(db: RouteSupabase, userId: string) {
     for (let offset = 0; ; offset += 500) {
       const rows = (await lightPage(db,fresh,offset)).data as Omit<Posting,"description">[];
       for (const job of rows) {
+        if (job.board === "teamtailor" || (!sourcesEnabled && job.board === "pinpoint")) continue;
         const date = job.posted_at ?? job.first_seen_at;
         if (date && Date.parse(date) < now - 180 * 86400000) continue;
         if (!ukOnly([{...job,description:""}]).length) continue;
