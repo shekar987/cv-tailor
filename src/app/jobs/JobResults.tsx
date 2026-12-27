@@ -16,6 +16,7 @@ export function TodayMatches({page}:{page:BoardPage}) {
 }
 
 const supported=(r:JobCard)=>["greenhouse","ashby","lever"].includes(r.board);
+export const internship=(r:Pick<JobCard,"title">)=>/\b(?:interns?|internships?|industrial placement|placement year)\b/i.test(r.title);
 export function JobResults({page,all,remaining,paused=false,search=""}:{page:BoardPage;all:boolean;remaining:number;paused?:boolean;search?:string}) {
   const [rows,setRows]=useState(page.rows);
   const limit=Math.min(remaining,10);
@@ -23,7 +24,7 @@ export function JobResults({page,all,remaining,paused=false,search=""}:{page:Boa
     const picks:JobCard[]=[];
     if (!all) for (const row of rows) {
       if (picks.length>=Math.min(5,limit)) break;
-      if (!row.older && row.stamp==="Apply" && supported(row) && !picks.some(p=>companyNamesMatch(p.company,row.company))) picks.push(row);
+      if (!internship(row) && !row.older && row.stamp==="Apply" && supported(row) && !picks.some(p=>companyNamesMatch(p.company,row.company))) picks.push(row);
     }
     return picks.map(row=>row.url);
   });
@@ -80,15 +81,19 @@ export function JobResults({page,all,remaining,paused=false,search=""}:{page:Boa
       </li>;
     })}</ul>;
   }
-  const current=all ? rows : rows.filter(row=>!row.older);
-  const older=all ? [] : rows.filter(row=>row.older);
+  const internships=rows.filter(internship);
+  const permanent=rows.filter(row=>!internship(row));
+  const current=all ? permanent : permanent.filter(row=>!row.older);
+  const older=all ? [] : permanent.filter(row=>row.older);
   const capped=selected.length>=remaining && rows.some(row=>supported(row) && !selected.includes(row.url));
   const stretch=current.filter(r=>r.stamp==="Stretch");
   if (!rows.length) return <p role="status">{page.message||"No jobs found. Try a different search or change the filters."}</p>;
   return <>
+    <p className="jobs-phone">Applying needs Chrome on a computer. Save jobs here and finish later.</p>
     {list(current.filter(r=>r.stamp!=="Stretch"))}
     {!!stretch.length && <><h2>Worth a stretch</h2>{list(stretch)}</>}
     {!!older.length && <><h2>Older, still listed</h2>{list(older)}</>}
+    {!!internships.length && <><h2>Internships</h2>{list(internships)}</>}
     {all && rows.length<page.total && <button className="jobs-more" onClick={more} disabled={loading}>{loading?"Loading…":"Show more"}</button>}
     {rows.some(r=>r.sponsor) && <small>Contains public sector information licensed under the Open Government Licence v3.0.</small>}
     <div className="jobs-bar">

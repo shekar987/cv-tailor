@@ -840,3 +840,22 @@ test("For you keeps day 60 in the picks and puts day 61 after stretches, unticke
   assert.match(render(1),/Prepare 1 application</);
   assert.doesNotMatch(render(10,true),/Older, still listed/);
 });
+
+test("JH-82: internships sit under the permanent jobs and start unticked", async()=>{
+  const {readJobs}=await import("../src/lib/agent/jobsBoard.ts");
+  const {JobResults}=await import("../src/app/jobs/JobResults.tsx");
+  const page=await readJobs(jobsFixture().db,"me",new URLSearchParams(),()=>null);
+  const intern={...page.rows[0], title:"Software Engineering Intern", company:"Oak Interns", url:"https://jobs.lever.co/demo/intern"};
+  const html=renderToStaticMarkup(createElement(JobResults,{page:{...page,rows:[intern, ...page.rows.slice(0,6)]},remaining:10,all:false}));
+  const internAt=html.indexOf("Internships");
+  const internJob=html.indexOf("Software Engineering Intern");
+  const perm=html.indexOf("Graduate Software Engineer");
+  assert.ok(internAt>=0 && internJob>internAt);
+  assert.ok(perm>=0 && perm<internAt);
+  const internBox=html.match(/<input[^>]*aria-label="Select Software Engineering Intern at Oak Interns"[^>]*>/);
+  assert.ok(internBox);
+  assert.doesNotMatch(internBox[0], /checked=""/);
+  assert.match(html, /checked=""/);
+  const jobsPage=readFileSync("src/app/jobs/Jobs.tsx","utf8")+readFileSync("src/app/jobs/JobResults.tsx","utf8")+readFileSync("src/app/jobs/jobs.css","utf8");
+  assert.match(jobsPage, /Applying needs Chrome on a computer\. Save jobs here and finish later\./);
+});

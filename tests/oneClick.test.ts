@@ -515,3 +515,57 @@ test("a job that was only saved never counts as an application", async () => {
   const db={from(){return {select(){return this;},eq(){return this;},gte(){return this;},order(){return this;},range(){return this;},throwOnError(){return {data:rows};}};}};
   assert.deepEqual((await recentApplications(db as never,"demo",90)).map(row=>row.id),["2","3","4"]);
 });
+
+test("JH-82: auto-apply lists Check and send, Finish yourself, then Sent", async () => {
+  const { createElement } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { AgentGroups } = await import("../src/app/agent/AgentGroups.tsx");
+  const html = renderToStaticMarkup(createElement(AgentGroups, {
+    check: [], finish: [], sent: [],
+  }));
+  const check = html.indexOf("Check and send");
+  const finish = html.indexOf("Finish yourself");
+  const sent = html.indexOf("Sent");
+  assert.ok(check >= 0 && finish > check && sent > finish);
+  assert.match(html, /Nothing to check and send/);
+  assert.match(html, /Nothing to finish yourself/);
+  assert.match(html, /Nothing sent yet/);
+  const page = readFileSync("src/app/agent/page.tsx", "utf8");
+  assert.match(page, /Check and send|AgentGroups/);
+  assert.match(page, /Setup/);
+  assert.match(readFileSync("src/app/agent/agent.css", "utf8") + page, /Applying needs Chrome on a computer\. Save jobs here and finish later\./);
+});
+
+test("JH-82: Send stays shut until the form answers are opened, and names sponsorship and the register", async () => {
+  const { createElement } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { default: ApplyDesk } = await import("../src/app/agent/ApplyDesk.tsx");
+  const none = () => {};
+  const ready = {
+    ...deskJob("Oak", []) as object, status: "dry_run_done", company: "Oak Ltd",
+    extension: { jobId: "Oak", status: "filled_dry_run",
+      review: { asks: [], consents: [], filled: [{ label: "Need a visa?", value: "Yes", check: true }], blank: [], blocks: [] } },
+  } as never;
+  const html = renderToStaticMarkup(createElement(ApplyDesk, {
+    jobs: [ready], working: {}, disabled: false, left: 10,
+    sponsorship: "I will require visa sponsorship to work in the UK.",
+    register: { "Oak Ltd": "On the UK sponsor register (checked 1 December 2026)" },
+    onAnswer: none, onSend: none, onShow: none, onAgain: none, onDrop: none, onSent: none,
+  }));
+  assert.match(html, /Send application/);
+  assert.match(html, /disabled/);
+  assert.match(html, /I will require visa sponsorship to work in the UK/);
+  assert.match(html, /On the UK sponsor register \(checked 1 December 2026\)/);
+  assert.match(html, /All 1 answers|answers/);
+  assert.doesNotMatch(html, /%/);
+});
+
+test("JH-82: setup, connection and Practice only sit behind Setup, and practice is named beside the heading", () => {
+  const page = readFileSync("src/app/agent/page.tsx", "utf8");
+  const setup = readFileSync("src/app/agent/SetupDrawer.tsx", "utf8");
+  assert.match(page, /Setup/);
+  assert.match(setup, /Practice only/);
+  assert.match(page, /Practice only/);
+  assert.match(page + setup, /Connect|Download the extension/);
+  assert.doesNotMatch(page, /Add Jobhuntz to Chrome/);
+});
