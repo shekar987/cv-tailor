@@ -25,3 +25,10 @@
   background: var(--jh-ink); color: var(--jh-paper); border: 0; min-height: 46px; padding: 12px 24px;
 }
 .paperPage .cta:not(.secondary, .ghost, .danger):hover { background: var(--jh-stamp-text); }
+
+/* /how-we-check: the shared page frame on paper. The date line needs air above the card. */
+.paperPage .legalHead { margin-bottom: var(--space-6); }
+.paperPage .legalBody p, .paperPage .legalBody li { font-size: var(--jh-text-base); }
+.paperPage .legalBody h2 { font-size: var(--jh-text-lg); }
+/* The shared wordmark is drawn for a dark page: on paper its outline is ink. */
+.paperPage .legalHead .wordmarkMark rect[stroke] { stroke: var(--jh-ink); }

@@ -195,6 +195,7 @@ export default function HomePage() {
           <LogoMark size={32} className="hp-mark" decorative />
           jobhuntz · made in London
         </span>
+        <Link href="/how-we-check">How we check</Link>
         <Link href="/privacy">Privacy</Link>
         <Link href="/terms">Terms</Link>
       </footer>

@@ -3,6 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { withServerOnly } from './support/serverOnly.mjs';
 
 const src = readFileSync(
   new URL('../src/app/(home)/page.tsx', import.meta.url),
@@ -63,5 +64,101 @@ describe('homeHonesty (JH-23)', () => {
       !/ \d+% /.test(src),
       'Found a percentage claim — remove it'
     );
+  });
+});
+
+// ── /how-we-check (JH-89) ───────────────────────────────────────────────────
+// The page is rendered, not read as source: the register's date comes from the data file.
+async function methodPage() {
+  const { createElement } = await import('react');
+  const { renderToStaticMarkup } = await import('react-dom/server');
+  const { default: Page } = await withServerOnly(() => import('../src/app/how-we-check/page.tsx'));
+  const html = renderToStaticMarkup(createElement(Page));
+  const article = html.slice(html.indexOf('<article'), html.indexOf('</article>'));
+  const text = article.replace(/<[^>]+>/g, ' ').replace(/&#x27;/g, "'").replace(/\s+/g, ' ').trim();
+  return { html, text };
+}
+
+describe('how we check (JH-89)', () => {
+  it('says plainly why there is no match percentage', async () => {
+    const { text } = await methodPage();
+    assert.ok(text.includes("We do not give a match percentage. Employers' systems do not share one, so any number would be ours, not theirs."));
+    assert.doesNotMatch(text, /%|per cent|\b\d+x\b/i);
+  });
+
+  it('covers the five checks, each with what it reads, cannot tell and never does', async () => {
+    const { html, text } = await methodPage();
+    const checks = [...html.matchAll(/<h2>([^<]+)<\/h2>/g)].map((m) => m[1]);
+    assert.deepEqual(checks, ['Eligibility conditions', 'Sponsor register', 'Claims in your CV and letter', 'Wording you ruled out', 'Search terms']);
+    for (const label of ['Reads:', 'Cannot tell:', 'Never:']) {
+      assert.equal(text.split(label).length - 1, checks.length, label);
+    }
+  });
+
+  it("gives the register's own date, from the file the check reads", async () => {
+    const { gunzipSync } = await import('node:zlib');
+    const file = readFileSync(new URL('../data/sponsors.json.gz', import.meta.url));
+    const { date } = JSON.parse(gunzipSync(file).toString('utf8')) as { date: string };
+    const shown = new Date(date).toLocaleDateString('en-GB', { dateStyle: 'long', timeZone: 'UTC' });
+    const { text } = await methodPage();
+    assert.ok(text.includes(shown), `expected the register date ${shown}`);
+  });
+
+  it('is short, names no other product and quotes no outside research', async () => {
+    const { text } = await methodPage();
+    assert.ok(text.split(' ').length < 350, `${text.split(' ').length} words`);
+    assert.doesNotMatch(text, /teal|jobscan|simplify|careerset|jobright|huntr|rezi|kickresume|enhancv|lazyapply|sonara|loopcv/i);
+    assert.doesNotMatch(text, /research shows|studies|survey|on average|\bATS\b/i);
+    for (const name of REAL_COMPANY_DENYLIST) assert.doesNotMatch(text, new RegExp(`\\b${name}\\b`, 'i'));
+  });
+
+  it('is public, in the sitemap and open to crawlers', async () => {
+    const { default: sitemap } = await import('../src/app/sitemap.ts');
+    const { default: robots } = await import('../src/app/robots.ts');
+    assert.ok(sitemap().some((entry) => entry.url === 'https://www.jobhuntz.app/how-we-check'));
+    const rules = robots().rules as { allow: string[]; disallow: string[] };
+    assert.ok(rules.allow.includes('/how-we-check'));
+    assert.ok(!rules.disallow.some((path) => '/how-we-check'.startsWith(path)));
+    const proxy = readFileSync(new URL('../src/lib/supabase/proxy.ts', import.meta.url), 'utf8');
+    assert.doesNotMatch(proxy, /how-we-check/);
+  });
+});
+
+// Each promise on the page, held against the code that keeps it.
+describe('how we check: the promises hold in the code (JH-89)', () => {
+  it('an answer not given is left for the user, never a pass or a fail', async () => {
+    const { compareGates, detectGates, EMPTY_ELIGIBILITY } = await import('../src/lib/knockouts.ts');
+    const gates = detectGates('You must hold active SC clearance. A 2:1 degree is required. You must have at least 3 years of experience.');
+    assert.ok(gates.length >= 2);
+    for (const { verdict } of compareGates(gates, EMPTY_ELIGIBILITY)) assert.equal(verdict, 'unknown');
+  });
+
+  it('a number the main CV does not show holds the download; one it shows does not', async () => {
+    const { checkClaims } = await import('../src/lib/claims.ts');
+    const { claimsDownloadHeld } = await import('../src/lib/claimsHold.ts');
+    const registry = { version: 1 as const, skills: [{ name: 'Python', level: 'production' as const, confirmed: true }], confirmedAt: '2026-12-01', seededFrom: null };
+    const main = 'Cut API response times by 25% with Python.';
+    const held = (text: string) => claimsDownloadHeld(checkClaims([{ where: 'cv', text }], registry, [main]), false);
+    assert.equal(held('Cut API response times by 60% with Python.'), true);
+    assert.equal(held('Cut API response times by 25% with Python.'), false);
+  });
+
+  it('a tool the advert names and the main CV does not show holds the download', async () => {
+    const { checkClaims } = await import('../src/lib/claims.ts');
+    const registry = { version: 1 as const, skills: [{ name: 'Python', level: 'production' as const, confirmed: true }], confirmedAt: '2026-12-01', seededFrom: null };
+    const check = checkClaims([{ where: 'cv', text: 'Built Kafka pipelines in Python.' }], registry, ['Built pipelines in Python.'], [{ term: 'Kafka', status: 'gap' }]);
+    assert.equal(check.blocking, true);
+  });
+
+  it('a phrase on the list is found as written, not in other words', async () => {
+    const { findRetired } = await import('../src/lib/retiredClaims.ts');
+    const rules = [{ phrase: 'exactly once', replacement: null }];
+    assert.deepEqual(findRetired('Built exactly-once delivery.', rules), ['exactly once']);
+    assert.deepEqual(findRetired('Built delivery without repeats.', rules), []);
+  });
+
+  it('Java is not JavaScript', async () => {
+    const { matchAtsKeywords } = await import('../src/lib/atsMatch.ts');
+    assert.equal(matchAtsKeywords('Built sites in JavaScript.', ['Java']).matched, 0);
   });
 });

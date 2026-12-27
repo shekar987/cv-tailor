@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { TailorView } from "./useTailor";
 
 export function checkOutcome(status: number, body: Record<string, unknown> | null) {
@@ -64,6 +65,8 @@ export default function Checking({ receipt, choose, proceed, busy }: {
           <button className="inlineLink" onClick={proceed}>Make it anyway</button>
         </div>}
         <EvidenceCard items={receipt.items} stamp={receipt.stamp} />
+        {/* A new tab: a run may be going on this page. */}
+        {receipt.stamp && <Link className="inlineLink" href="/how-we-check" target="_blank" rel="noopener noreferrer">How we check</Link>}
       </>}
     </section>
   );
