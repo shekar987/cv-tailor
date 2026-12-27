@@ -55,7 +55,7 @@ export const savedAnswers = (rows: { data: { key: string; value: string; list?: 
   Object.fromEntries([...rows].reverse().filter(({ data }) => typeof data?.key === "string" && typeof data.value === "string" && stillShared(data))
     .map(({ data }) => [data.key, data.value]));
 /** First words that many names share. */
-const COMMON = new Set(["university", "first", "london", "british", "royal", "national", "global", "united", "city", "bank", "data", "digital", "new", "open", "one", "smart"]);
+const COMMON = new Set(["university", "first", "london", "british", "royal", "national", "global", "united", "city", "bank", "data", "digital", "new", "open", "one", "smart", "yes", "graduate"]);
 /** An employer's name, the way people write it: "Oakline" for Oakline Technologies Ltd. */
 export function namesEmployer(value: string, companies: readonly (string | null)[]) {
   const said = ` ${normalizeCompanyName(value)} `;
