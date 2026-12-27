@@ -5,7 +5,7 @@ import { postApplied, type ApplyJob } from "@/lib/applyReturn";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AskFirst } from "./AskFirst";
 import { behind, boardOf, EXTENSION_VERSION, PROTOCOL, readyJobs, UNSUPPORTED_SITE } from "@/lib/agent/oneClick";
-import { onDesk, pool } from "@/lib/agent/applyDesk";
+import { answersByJob, onDesk, pool, questionsFirst } from "@/lib/agent/applyDesk";
 import AppHeader from "@/components/ui/AppHeader";
 import Skeleton from "@/components/ui/Skeleton";
 import StatusText from "@/components/ui/StatusText";
@@ -441,8 +441,9 @@ export default function AgentPage() {
       const rows = await loadJobs();
       if (policy.oneClick && extConnected && rows) {
         const added = new Set((data.queued ?? []).map((row: { id: string }) => row.id));
-        const go = readyJobs(rows.filter(row => added.has(row.id))).filter(job => !asksFirst(job));
-        if (go.length) { setSetupOpen(false); void applyJobs(go, "pressed"); }
+        const made = readyJobs(rows.filter(row => added.has(row.id))), go = made.filter(job => !asksFirst(job));
+        if (made.length) setSetupOpen(false); // What happens next, or what we need to ask, is on the page.
+        if (go.length) void applyJobs(go, "pressed");
       }
     } catch {
       setError("Couldn't reach the server. Try again.");
@@ -585,7 +586,15 @@ export default function AgentPage() {
       });
       if (!response.ok) throw Error("Could not save every answer. Check them and try again.");
     });
-    if (errors.length) setError(errors.join(" "));
+    if (errors.length) { // Nothing is opened or sent, and what was typed stays on the page.
+      setError(errors.join(" "));
+      return;
+    }
+    if (!extConnected || policy.blocked) {
+      await loadJobs();
+      setNotice("Answers saved.");
+      return;
+    }
     // With one-click on, "Save and send" is the press for these jobs.
     await applyJobs(next ?? (jobs ?? []).filter(job => answers.has(job.id)), policy.oneClick ? "press" : "fill");
   }
@@ -638,6 +647,12 @@ export default function AgentPage() {
     if (!response.ok) throw new Error(data.error);
     return data;
   }
+  /** The jobs a press goes on to: one at each employer, as many as today's limit allows. */
+  function plan(batch: Job[], oneClick: boolean) {
+    const open = batch.filter(job => !job.appliedBefore);
+    const { run, later } = oneClick ? onePerEmployer(open, companyNamesMatch) : { run: open, later: [] };
+    return { run, later, list: run.slice(0, Math.max(0, left)) };
+  }
   // "fill": fill and wait for Send. "send": the user pressed Send on the review.
   // "press": the user pressed Apply here, with one-click on. "pressed": they did so on the Jobs page.
   // Three forms at a time is quick and gentle on a slow connection. One click goes one at a time,
@@ -645,9 +660,7 @@ export default function AgentPage() {
   async function applyJobs(batch: Job[], how: "fill" | "send" | "press" | "pressed" = "fill") {
     if (!extId || !extConnected || policy.blocked || applying || !batch.length) return;
     const send = how === "send", oneClick = how === "press" || how === "pressed";
-    const open = batch.filter(job => !job.appliedBefore);
-    const { run, later } = oneClick ? onePerEmployer(open, companyNamesMatch) : { run: open, later: [] };
-    const list = run.slice(0, left);
+    const { run, later, list } = plan(batch, oneClick);
     setWorking(Object.fromEntries(list.map(row => [row.id, send || oneClick ? "sending" : "filling"])));
     setError("");
     setNotice("");
@@ -720,6 +733,12 @@ export default function AgentPage() {
     </article>
   ));
   const first = ready.filter(job => asksFirst(job) && !working[job.id]);
+  const [typed, setTyped] = useState<Record<string, string>>({});
+  /** Goes on with these jobs. Anything typed for them is saved first. */
+  function go(batch: Job[], answers = answersByJob(questionsFirst(first), typed)) {
+    const own = new Map([...answers].filter(([id]) => batch.some(job => job.id === id)));
+    void (own.size ? answerJobs(own, batch) : applyJobs(batch, policy.oneClick ? "press" : "fill"));
+  }
   const heldCv = (j: Job) => <HeldCv jobId={j.id} lines={j.cv_hold?.flaggedLines ?? []} old={!!j.tailored_cv?.old} none={noCv(j)} letter={!!j.tailored_cv?.letterFileName}
     busy={cvBusy === j.id} onAccept={right => void changeCv(j.id, () => patchJob(j.id, "confirm", { right }))}
     onRemake={() => void changeCv(j.id, () => patchJob(j.id, "remake"))} onOwn={file => void changeCv(j.id, () => attachOwnCv(j.id, file))} />;
@@ -731,18 +750,21 @@ export default function AgentPage() {
       {!boardOf(j.job_url) && <div className="ad-links"><a className="ad-quiet" href={`/app?job=${encodeURIComponent(j.job_url)}`}>Open it in Tailor</a>
         <button type="button" className="ad-quiet" onClick={() => void patchJob(j.id, "cancel")}>Take it off this list</button></div>}
       {!!readyJobs([j]).length && <button type="button" className={!policy.oneClick ? "ad-quiet" : ready.length > 1 || first.length ? "ad-setup-btn" : "ad-main"} disabled={!extConnected || policy.blocked || applying}
-        onClick={() => void applyJobs([j], policy.oneClick ? "press" : "fill")}>{policy.oneClick ? "Apply now" : "Fill the form"}</button>}
+        onClick={() => go([j])}>{policy.oneClick ? "Apply now" : "Fill the form"}</button>}
       {(oldCv(j) || noCv(j)) && heldCv(j)}
     </article>
   ));
   // One main button at a time: with questions open, "Save and apply" is the one for every ready job.
-  const next = policy.oneClick ? ready : first;
-  if (first.length) checkExtra.unshift(<AskFirst key="first" jobs={first} run={Math.min(next.length, Math.max(0, left))} oneClick={policy.oneClick}
-    canApply={extConnected && !policy.blocked && left > 0} busy={applying} onSave={answers => void answerJobs(answers, next)}
-    onSkip={() => void applyJobs(next, policy.oneClick ? "press" : "fill")} />);
+  // The jobs just answered go first, so the daily limit never spends the press on another one.
+  const answered = answersByJob(questionsFirst(first), typed);
+  const next = plan([...first.filter(job => answered.has(job.id)), ...first.filter(job => !answered.has(job.id)),
+    ...(policy.oneClick ? ready.filter(job => !first.includes(job)) : [])], policy.oneClick);
+  if (first.length) checkExtra.unshift(<AskFirst key="first" jobs={first} values={typed} onChange={(id, value) => setTyped(all => ({ ...all, [id]: value }))}
+    run={next.list.length} oneClick={policy.oneClick} canApply={extConnected && !policy.blocked && left > 0} busy={applying}
+    onSave={answers => void answerJobs(answers, next.run.concat(next.later))} onSkip={() => go(next.run.concat(next.later))} />);
   else if (policy.oneClick && ready.length > 1) checkExtra.unshift(
     <div key="all" className="ad-job"><button type="button" className="ad-main" disabled={!extConnected || policy.blocked || applying}
-      onClick={() => void applyJobs(ready, "press")}>Apply to all {ready.length}</button></div>);
+      onClick={() => void applyJobs(ready, "press")}>{plan(ready, true).list.length > 1 ? `Apply to all ${plan(ready, true).list.length}` : "Apply"}</button></div>);
   const jobCard = (j: Job) => (
     <article key={j.id} className="ad-job" data-finish-job>
       <a href={j.job_url} target="_blank" rel="noopener noreferrer">{jobTitle(j)}</a>

@@ -68,7 +68,7 @@ test("the page asks once for every employer, with one main button and a way past
   const office = { label: "Can you come in 3 days a week?", options: ["Yes", "No"] };
   const job = (id: string, asks: object[], written = 0) => ({ id, status: "queued", company: id, role: "Dev", job_url: "https://x.test/" + id, ask_first: { asks, written } }) as never;
   const jobs = [job("Oak", [office, { label: "How did you hear about us?" }], 1), job("Elm", [{ label: "Where did you hear about Elm?" }])];
-  const show = (more: object = {}) => renderToStaticMarkup(createElement(AskFirst, { jobs, run: 3, oneClick: true, canApply: true, busy: false, onSave() {}, onSkip() {}, ...more }));
+  const show = (more: object = {}) => renderToStaticMarkup(createElement(AskFirst, { jobs, values: {}, onChange() {}, run: 3, oneClick: true, canApply: true, busy: false, onSave() {}, onSkip() {}, ...more }));
   const html = show();
   assert.match(html, /2 questions before you apply/);
   assert.match(html, /Asked by 2 employers/);
@@ -77,10 +77,33 @@ test("the page asks once for every employer, with one main button and a way past
   assert.match(html, /1 form also wants a written answer/);
   assert.equal(html.match(/ad-main/g)?.length, 1);
   assert.match(show({ oneClick: false, run: 2 }), /Save and fill 2 forms/);
+  const typed = show({ jobs: [job("Oak", [office])], values: { [JSON.stringify(["can you come in 3 days a week?", ["Yes", "No"], ""])]: "Yes" } });
+  assert.match(typed, /checked=""/, "the page keeps what was picked");
+  assert.doesNotMatch(typed, /Skip and/, "nothing typed is skipped by mistake");
   const offline = show({ canApply: false });
   assert.match(offline, /Save answers/);
   assert.doesNotMatch(offline, /Skip and/);
   assert.equal(show({ jobs: [job("Oak", [], 2)] }), "", "a written answer alone does not hold a job");
   const lots = show({ jobs: [job("Oak", Array.from({ length: 9 }, (_, i) => ({ label: `Question ${i}` })))] });
   assert.match(lots, /3 more questions/);
+});
+
+test("words written for one employer never reach another", async () => {
+  const { leverQuestions } = await import("../src/lib/importJob/sources.ts");
+  const { formAsks } = await import("../src/lib/agent/askFirst.ts");
+  const { questionsFirst } = await import("../src/lib/agent/applyDesk.ts");
+  const { remember } = await import("../extension/src/lib/questions.ts");
+  const card = { fields: [{ type: "textarea", text: "Your motivation", required: true }, { type: "something-new", text: "Your approach", required: true },
+    { type: "file-upload", text: "Portfolio file", required: true }, { type: "text", text: "Current notice", required: true },
+    { type: "multiple-choice", text: "Office?", required: true, options: [{ text: "Yes" }, { text: "No" }] }] };
+  const asks = formAsks(leverQuestions(`<input type="hidden" name="cards[1][baseTemplate]" value="${JSON.stringify(card).replaceAll('"', "&quot;")}">`));
+  assert.deepEqual(asks, [{ label: "Your motivation", long: true }, { label: "Your approach", long: true }, { label: "Current notice" }, { label: "Office?", options: ["Yes", "No"] }]);
+  for (const label of ["Please describe your motivation for applying", "Motivation", "Please share an example of a project you led", "Tell us about an AI project you’re proud of.",
+    "Do you have experience in building agentic applications in production? Please give an example", "What are you looking for in your next move?"])
+    assert.equal(remember(label, "Short"), null, label);
+  assert.equal(remember("Anything we should know about your notice?", "x".repeat(121)), null, "too long to be a fact");
+  assert.deepEqual(remember("What's your notice period?", "One month"), { key: "what's your notice period?", value: "One month" });
+  assert.equal(remember("Do you require visa sponsorship to work in the UK?", "No")?.value, "No");
+  const first = (id: string) => ({ id, status: "queued", company: id, role: "Dev", job_url: "https://x.test/" + id, ask_first: { asks: [{ label: "Motivation" }, { label: "Notice period?" }], written: 0 } }) as never;
+  assert.deepEqual(questionsFirst([first("Oak"), first("Elm")]).map(q => [q.label, q.jobs.length]), [["Notice period?", 2], ["Motivation", 1], ["Motivation", 1]]);
 });

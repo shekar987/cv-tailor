@@ -164,7 +164,9 @@ export async function POST(req: NextRequest) {
     const changed = new Set(answers.map(a => normal(a.question)));
     const decisions = [...(await savedDecisions()).filter(d => !changed.has(normal(d.question))), ...answers];
     const uk = await isUkJob();
-    const kept = answers.flatMap(a => remember(a.question, a.value, asks.find(ask => ask.label === a.question)?.long, uk) ?? []);
+    const kept = answers.flatMap(a => remember(a.question, a.value, asks.find(ask => ask.label === a.question)?.long, uk) ?? [])
+      // An answer that names this employer is not true of the next one.
+      .filter(a => !job.company || !normal(a.value).includes(normal(job.company)));
     await db.from("apply_events").insert([
       { job_id: jobId, user_id: userId, step: "form_review", message: "Answers saved for this job", data: { decisions } },
       ...kept.map(data => ({ job_id: jobId, user_id: userId, step: "approved_answer", message: "Answer saved for next time", data })),

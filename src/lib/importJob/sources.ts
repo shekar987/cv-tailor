@@ -93,6 +93,8 @@ export function fromLever(ref: JobRef, data: unknown): ImportedJob | null {
 }
 
 /** What Lever calls each kind of question, in the shape lib/formCheck reads. */
+/** A one-line box, and a file. Any other kind we do not know is a box for a written answer, which belongs to one employer. */
+const LEVER_BOXES: Record<string, string> = { text: "input_text", "file-upload": "input_file", file: "input_file" };
 const LEVER_LISTS: Record<string, string> = { "multiple-choice": "multi_value_single_select", dropdown: "multi_value_single_select", "multiple-select": "multi_value_multi_select" };
 
 /** Lever: each block of extra questions sits on the form page as JSON, in a hidden field of its own. */
@@ -108,7 +110,7 @@ export function leverQuestions(html: string): FormQuestion[] {
         if (!field) continue;
         const list = LEVER_LISTS[str(field.type)];
         questions.push({ label: str(field.text, 2000), required: field.required === true,
-          fields: [{ type: list ?? "input_text", values: list && Array.isArray(field.options) ? field.options.map((o) => ({ label: str(obj(o)?.text) })) : [] }] });
+          fields: [{ type: list ?? LEVER_BOXES[str(field.type)] ?? "textarea", values: list && Array.isArray(field.options) ? field.options.map((o) => ({ label: str(obj(o)?.text) })) : [] }] });
       }
     } catch { /* One block we cannot read says nothing about the others. */ }
   }

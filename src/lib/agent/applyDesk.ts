@@ -1,7 +1,7 @@
 // The apply desk: many filled forms, one set of questions, one press of Send.
 import type { ApplyStatus } from "../../../extension/src/lib/types.ts";
 import type { Ask } from "../../../extension/src/lib/formReview.ts";
-import { heard, normal, oneEmployer } from "../../../extension/src/lib/questions.ts";
+import { heard, normal, oneEmployer, written } from "../../../extension/src/lib/questions.ts";
 
 export type DeskJob = {
   appliedBefore?: {applicationId:string; date:string};
@@ -45,7 +45,7 @@ function once(all: { job: DeskJob; ask: Ask }[]): Question[] {
     if (together && sources.some(source => source.ask === ask))
       add({ id: "heard", label: "How did you hear about these jobs?", ...(common.length ? { options: common } : {}), jobs: from });
     else
-      add({ ...ask, id: JSON.stringify([normal(ask.label), ask.options ?? [], oneEmployer(ask.label) || ask.long ? job.id : ""]), jobs: from });
+      add({ ...ask, id: JSON.stringify([normal(ask.label), ask.options ?? [], oneEmployer(ask.label) || ask.long || (!ask.options && written(ask.label)) ? job.id : ""]), jobs: from });
   }
   return [...groups.values()].sort((a, b) => b.jobs.length - a.jobs.length || Number(!!a.long) - Number(!!b.long));
 }

@@ -2,17 +2,19 @@
 
 // The questions employers will ask, once, above Apply (JH-109). Leaving them blank is fine:
 // the form asks again when it is open.
-import { useState } from "react";
 import { answersByJob, questionsFirst, type DeskJob, type Question } from "@/lib/agent/applyDesk";
 import { AnswerBox } from "./ApplyDesk";
 
 const SHOWN = 6;
 const many = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
-export function AskFirst({ jobs, run, oneClick, canApply, busy, onSave, onSkip }: {
+export function AskFirst({ jobs, values, onChange, run, oneClick, canApply, busy, onSave, onSkip }: {
   /** Jobs whose forms have something to ask. */
   jobs: DeskJob[];
-  /** How many jobs the button goes on to. */
+  /** What was typed so far. The page keeps it, so a reload of the list never empties a box. */
+  values: Record<string, string>;
+  onChange: (id: string, value: string) => void;
+  /** How many jobs the button goes on to, after the daily limit and one job at each employer. */
   run: number;
   oneClick: boolean;
   /** Chrome is connected and today's limit has room. */
@@ -22,7 +24,6 @@ export function AskFirst({ jobs, run, oneClick, canApply, busy, onSave, onSkip }
   onSave: (answers: Map<string, { label: string; value: string }[]>) => void;
   onSkip: () => void;
 }) {
-  const [values, setValues] = useState<Record<string, string>>({});
   const asked = questionsFirst(jobs);
   if (!asked.length) return null;
   const written = jobs.filter(job => job.ask_first?.written).length;
@@ -31,7 +32,7 @@ export function AskFirst({ jobs, run, oneClick, canApply, busy, onSave, onSkip }
     <fieldset key={question.id} className="ad-question">
       <legend>{question.label}</legend>
       <p className="ad-who">{question.jobs.length > 1 ? `Asked by ${question.jobs.length} employers` : question.jobs[0].company}</p>
-      <AnswerBox question={question} value={values[question.id] ?? ""} onChange={value => setValues(all => ({ ...all, [question.id]: value }))} />
+      <AnswerBox question={question} value={values[question.id] ?? ""} onChange={value => onChange(question.id, value)} />
     </fieldset>
   );
   const rest = asked.slice(SHOWN);
@@ -50,7 +51,7 @@ export function AskFirst({ jobs, run, oneClick, canApply, busy, onSave, onSkip }
       <button type="submit" className="ad-main" disabled={busy || !answered}>
         {!canApply ? "Save answers" : oneClick ? (run > 1 ? `Save and apply to all ${run}` : "Save and apply") : `Save and fill ${many(run, "form")}`}
       </button>
-      {canApply && <button type="button" className="ad-quiet" disabled={busy} onClick={onSkip}>Skip and {oneClick ? "apply" : "fill"} now</button>}
+      {canApply && !answered && <button type="button" className="ad-quiet" disabled={busy} onClick={onSkip}>Skip and {oneClick ? "apply" : "fill"} now</button>}
     </form>
   );
 }

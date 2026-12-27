@@ -114,5 +114,9 @@ test("the server sends on a click only when the switch, a fresh click and a clea
     assert.equal((await answer(office, "No")).status, 200);
     assert.deepEqual((await post({ action: "prepare" })).body.decisions, [{ question: office, value: "No" }]);
     assert.ok(!events.some(e => ["one_click", "send_approved"].includes(e.step)), "an answer is not a press");
+    assert.equal((await answer("Notice period?", "One month, then I can join Oakline")).status, 200);
+    assert.ok(!events.some(e => e.step === "approved_answer" && /Oakline/.test(String(e.data?.value))), "an answer that names this employer stays here");
+    assert.equal((await answer("Notice period?", "One month")).status, 200);
+    assert.deepEqual(events.at(-1)?.data, { key: "notice period?", value: "One month" });
   } finally { mocks.forEach(m => m.restore()); }
 });

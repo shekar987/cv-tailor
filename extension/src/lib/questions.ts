@@ -83,13 +83,20 @@ export function oneEmployer(label: string) {
 function answerKey(label: string) {
   return heard(label) ? "@heard" : diversity(label) ? "@diversity" : normal(label);
 }
+/** Asks for the user's own words, which often name the employer. */
+export function written(label: string) {
+  return !heard(label) && /\b(?:why|motivat\w*|tell (?:us|me)|describe|explain|elaborate|outline|share (?!your (?:salary|compensation|expect|notice))|examples?|own words|proud(?:est)?|(?:attracts?|attracted|interests?|excites?|appeals?|draws?) (?:you|to you)|looking for in|(?:most )?interesting project)\b/i.test(label);
+}
+/** Longer than a fact. */
+const LONG_ANSWER = 120;
 /** How to remember an answer for later jobs, or null when it belongs to this job only. */
 export function remember(label: string, value: string, long = false, ukJob = true): { key: string; value: string } | null {
   if (VISA.test(label) && !UK.test(label) && !ukJob) return null;
   // Written answers often name the employer. They are never carried to the next one.
-  if (long || /^(?:why|what (?:motivates|attracts|interests|appeals|excites)|tell us|describe|explain|additional|further|any(?:thing)? (?:else|other)|message|cover)\b/i.test(label.trim())) return null;
+  const about = /\b(sponsor\w*|visa|right to work)\b/i.test(label);
+  if (long || (!about && (written(label) || value.length > LONG_ANSWER)) || /^(?:why|what (?:motivates|attracts|interests|appeals|excites)|tell us|describe|explain|additional|further|any(?:thing)? (?:else|other)|message|cover)\b/i.test(label.trim())) return null;
   if (diversity(label)) return PREFER_NOT.test(value) ? { key: "@diversity", value: "Prefer not to say" } : null;
-  if (oneEmployer(label) && !/\b(sponsor\w*|visa|right to work)\b/i.test(label)) return null;
+  if (oneEmployer(label) && !about) return null;
   return { key: answerKey(label), value };
 }
 
