@@ -17,7 +17,7 @@ import { guardFacts } from "../factGuard.ts";
 import { honestyGate, type HonestyDoc } from "../honestyGate.ts";
 import { traceSentence } from "../honestyTrace.ts";
 import { jdCopyHits, jdCopyTerms } from "../jdCopyGuard.ts";
-import { buildLetterFromEvidence, type EvidenceSource } from "../letterFromEvidence.ts";
+import { buildLetterFromEvidence, roleNames, type EvidenceSource } from "../letterFromEvidence.ts";
 import { DAILY_TAILOR_LIMIT } from "../limits.ts";
 import { normalizeStructuredProfile } from "../profile/schema.ts";
 import { findRetired, type RetiredClaim } from "../retiredClaims.ts";
@@ -173,9 +173,7 @@ function letterFromMaster(input: {
   const roles = parseMasterExperience(input.masterCv);
   const bullets = new Map<string, { text: string; roleTitle: string; employer: string }>();
   for (const role of roles) {
-    const parts = role.header.split(/\s*\|\s*/);
-    const roleTitle = (parts[0] ?? "").trim();
-    const employer = (parts[1] ?? "").trim();
+    const { title: roleTitle, employer } = roleNames(role.header);
     for (const bullet of role.bullets) bullets.set(bullet.id, { text: bullet.text, roleTitle, employer });
   }
   const evidence: EvidenceSource[] = [];
