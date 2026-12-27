@@ -65,9 +65,9 @@ async function evidence(tabId: number, frameId: number, url: string) {
   const frames = await look(tabId, () => ({
     url: location.href,
     // "Thank you for applying" above a form that is still open is not proof.
-    text: document.querySelector("input[type=file]") || document.querySelectorAll("input:not([type=hidden]),select,textarea").length > 4
+    text: document.querySelector("#job-application-form") || document.querySelector("input[type=file]") || document.querySelectorAll("input:not([type=hidden]),select,textarea").length > 4
       ? "" : document.body?.innerText || "",
-    open: !!document.querySelector("input[type=file]"),
+    open: !!document.querySelector("#job-application-form") || !!document.querySelector("input[type=file]"),
   }));
   for (const frame of frames) {
     if (frame.frameId !== frameId && frame.frameId !== 0) continue;
@@ -96,7 +96,7 @@ async function run(job: JobApplyRequest, cred: ExtCredential): Promise<ApplyStat
   const prior = (job.resume || job.send) && ((await chrome.storage.session.get(tabKey))[tabKey] as number);
   const tab = prior ? await chrome.tabs.get(prior).catch(() => null) : null;
   const destination = formUrl(jobUrl);
-  if (!destination) return needs("We cannot fill this employer’s form yet.");
+  if (!destination) return needs("We cannot fill this employer’s form yet. Teamtailor is supported on the employer's teamtailor.com address; an employer that uses its own web address is not supported yet.");
   if (!(await chrome.permissions.contains({ origins: [new URL(destination).origin + "/*"] })))
     return needs("Chrome has switched off this site for Jobhuntz. Allow it in the extension’s settings.");
   // The user may have finished and sent it in the form's own tab. That counts, once.
@@ -175,7 +175,9 @@ async function run(job: JobApplyRequest, cred: ExtCredential): Promise<ApplyStat
       return { ...uncertain, error: "A security check appeared after Submit. Finish it in the form’s tab." };
     }
   }
-  return uncertain;
+  return boardOf(jobUrl) === "teamtailor"
+    ? { ...uncertain, error: "Check this one yourself." }
+    : uncertain;
 }
 
 async function apply(job: JobApplyRequest, origin: string) {
