@@ -33,7 +33,8 @@ export function AskFirst({ jobs, typed, onType, run, oneClick, canApply, busy, o
     <fieldset key={question.id} className="ad-question">
       <legend>{question.label}</legend>
       <p className="ad-who">{question.jobs.length > 1 ? `Asked by ${question.jobs.length} employers` : question.jobs[0].company}</p>
-      <AnswerBox question={question} value={values[question.id] ?? ""} onChange={value => onType(all => typeInto(all, question, value))} />
+      <AnswerBox question={values[question.id] ? question : { ...question, draft: undefined }} value={values[question.id] ?? ""} onChange={value => onType(all => typeInto(all, question, value))} />
+      {question.long && question.draft && !values[question.id] && <button type="button" className="ad-quiet" onClick={() => onType(all => typeInto(all, question, question.draft!))}>Start from my CV</button>}
     </fieldset>
   );
   const rest = short.slice(SHOWN);

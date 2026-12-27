@@ -21,7 +21,7 @@ import type { FormQuestion } from "@/lib/formCheck";
 import { recentApplications } from "./recentApplications.ts";
 import type { Posting } from "./feed";
 import { formStop, postingVerdict } from "./postingVerdict.ts";
-import { formAsks } from "./askFirst.ts";
+import { formAsks, withDrafts } from "./askFirst.ts";
 import type { Ask } from "../../../extension/src/lib/formReview.ts";
 import { normalizeEligibility } from "@/lib/knockouts";
 import { CLAUDE_LIFETIME_LIMIT, DAILY_TAILOR_LIMIT } from "@/lib/limits";
@@ -491,11 +491,10 @@ export async function tailorQueuedJob(
     return;
   }
 
-  // Kept with the job, so Apply can ask before the form is open.
-  if (asks.length) await logEvent(supabase, userId, job.id, "info", "ask_first",
-    `This form has ${asks.length} required ${asks.length === 1 ? "question" : "questions"}`, { asks });
-
   const { result, waitUntil } = await produce(supabase, userId, ctx, { ...posting, company: company || posting.company, role: role || posting.role });
+  // Kept with the job, so Apply can ask before the form is open. Written before the job is ready, so the two show together.
+  if (asks.length) await logEvent(supabase, userId, job.id, "info", "ask_first",
+    `This form has ${asks.length} required ${asks.length === 1 ? "question" : "questions"}`, { asks: withDrafts(asks, result, posting.text) });
   await writeOutcome(supabase, userId, job, company || "Company", role || "Role", withoutChecked(result, ctx.rightLines), waitUntil);
 }
 
