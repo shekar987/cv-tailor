@@ -21,6 +21,8 @@ import type { FormQuestion } from "@/lib/formCheck";
 import { recentApplications } from "./recentApplications.ts";
 import type { Posting } from "./feed";
 import { formStop, postingVerdict } from "./postingVerdict.ts";
+import { formAsks } from "./askFirst.ts";
+import type { Ask } from "../../../extension/src/lib/formReview.ts";
 import { normalizeEligibility } from "@/lib/knockouts";
 import { CLAUDE_LIFETIME_LIMIT, DAILY_TAILOR_LIMIT } from "@/lib/limits";
 import { loadOwnOpenRouterKey, resolveLlmRoute, sessionIsAdmin, WINDOW_MS } from "@/lib/llmRouting";
@@ -462,11 +464,13 @@ export async function tailorQueuedJob(
   const role = posting.role || job.role || "";
   let gate = postingVerdict({ title: role, text: posting.text, ats: job.ats, existingApps: ctx.existingApps,
     eligibility: ctx.eligibility, masterCv: ctx.masterCv });
+  let asks: Ask[] = [];
   if (gate.verdict !== "skip") {
     // A form with no true answer for this user is found before a CV is made for it, not after.
     const questions = feedJob ? await readForm(job.job_url, feedJob.board) : posting.questions;
     const stop = formStop(questions, ctx.eligibility, posting.location);
     if (stop) gate = { ...gate, verdict: "skip", reasons: [stop] };
+    asks = formAsks(questions);
   }
   await logEvent(
     supabase,
@@ -486,6 +490,10 @@ export async function tailorQueuedJob(
     await setJob(supabase, userId, job.id, job.status, { status: "needs_review", ...(company ? { company } : {}), ...(role ? { role } : {}) });
     return;
   }
+
+  // Kept with the job, so Apply can ask before the form is open.
+  if (asks.length) await logEvent(supabase, userId, job.id, "info", "ask_first",
+    `This form has ${asks.length} required ${asks.length === 1 ? "question" : "questions"}`, { asks });
 
   const { result, waitUntil } = await produce(supabase, userId, ctx, { ...posting, company: company || posting.company, role: role || posting.role });
   await writeOutcome(supabase, userId, job, company || "Company", role || "Role", withoutChecked(result, ctx.rightLines), waitUntil);

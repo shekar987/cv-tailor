@@ -59,7 +59,7 @@ const steps: Record<string, string> = {
   extension_start: "Started filling the form", extension: "Form update",
   fit_gate: "Checked job fit", tailored_cv: "Tailored CV ready",
   cv_wait: "Waiting for a CV", honesty_hold: "Check your CV",
-  one_click: "You pressed Apply", one_click_off: "Apply needs a new press", cv_accepted: "CV accepted", approved_answer: "Answer saved", form_review: "Answers for this job", send_approved: "Send pressed", sent_by_user: "You sent it yourself", retry_checked: "Retry approved",
+  one_click: "You pressed Apply", one_click_off: "Apply needs a new press", cv_accepted: "CV accepted", approved_answer: "Answer saved", form_review: "Answers for this job", ask_first: "Form read", send_approved: "Send pressed", sent_by_user: "You sent it yourself", retry_checked: "Retry approved",
   observed: "Checked the form", submit_unconfirmed: "No confirmation received",
   captcha_after_submit: "Check the security challenge",
 };

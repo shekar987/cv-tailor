@@ -1,0 +1,86 @@
+// JH-109: what an employer's form will ask is put to the user before Apply. The questions
+// below are the required ones on real London engineering adverts, read on 27 December 2026.
+import test from "node:test";
+import assert from "node:assert/strict";
+
+const one = (label: string, ...options: string[]) => ({ label, required: true, fields: [{ type: "multi_value_single_select", values: options.map(label => ({ label })) }] });
+const text = (label: string, type = "input_text", required = true) => ({ label, required, fields: [{ type, values: [] }] });
+const capco = [
+  text("First Name"), text("Last Name"), text("Email"), text("Phone"),
+  { label: "Resume/CV", required: true, fields: [{ type: "input_file", values: [] }, { type: "textarea", values: [] }] },
+  one("Are you authorized to work in the country in which you’re applying?", "Yes", "No"),
+  one("Do you require Right to Work sponsorship now, or at any point in the future?", "Yes", "No"),
+  text("Do you know anyone or are you related to anyone who works at Capco?"),
+  one("How did you hear about this role?", "Conference", "Glassdoor", "LinkedIn", "Other"),
+  one("Capco Job Candidate Privacy Notice Acknowledgement", "Acknowledge"),
+  text("Portfolio", "input_text", false),
+];
+const facts = { rightToWork: { status: "time_limited", sponsorshipToStart: false, sponsorshipFuture: true, countries: ["United Kingdom"], permissionEnds: null },
+  availability: { status: "from_date", from: "2027-02-01" }, canWorkFullTime: "yes", salaryExpectation: "£35,000" } as never;
+const me = { profile: { firstName: "Alex", lastName: "Green", email: "alex@example.test", phone: "07000 000000", location: "London" }, answers: {}, decisions: [], facts, uk: true };
+
+test("a real form is cut down to what only the user can say", async () => {
+  const { formQuestions } = await import("../src/lib/formCheck.ts");
+  const { formAsks, unanswered } = await import("../src/lib/agent/askFirst.ts");
+  const asks = formAsks(formQuestions(capco));
+  assert.ok(!asks.some(ask => /Resume|Privacy|Portfolio/.test(ask.label)), "files, notices and optional questions stay with the form");
+  const left = unanswered(asks, me).map(ask => ask.label);
+  assert.ok(left.includes("How did you hear about this role?") && left.includes("Do you know anyone or are you related to anyone who works at Capco?"));
+  assert.ok(!left.some(label => /^(First Name|Last Name|Email|Phone)$/.test(label)), "details we have are never asked again");
+  const saved = unanswered(asks, { ...me, answers: { "@heard": "LinkedIn" } }).map(ask => ask.label);
+  assert.ok(!saved.includes("How did you hear about this role?"), "an answer from an earlier job counts");
+  assert.ok(unanswered(asks, { ...me, answers: { "@heard": "A friend" } }).some(ask => /hear/.test(ask.label)), "unless this form does not offer it");
+  const given = unanswered(asks, { ...me, decisions: [{ question: "Do you know anyone or are you related to anyone who works at Capco?", value: "No" }] });
+  assert.ok(!given.some(ask => /related/.test(ask.label)), "an answer for this job is not asked twice");
+});
+
+test("a question we could not read whole is left to the open form", async () => {
+  const { formQuestions } = await import("../src/lib/formCheck.ts");
+  const { formAsks, savedAsks } = await import("../src/lib/agent/askFirst.ts");
+  const schools = one("Current School Name", ...Array.from({ length: 2514 }, (_, i) => `School ${i}`));
+  const long = text("Please note that ".repeat(60));
+  assert.deepEqual(formAsks(formQuestions([schools, long, one("Pick one", "Same", "Same")])), []);
+  assert.deepEqual(formAsks(undefined), []);
+  const big = Array.from({ length: 20 }, (_, i) => one(`Question ${i}`, ...Array.from({ length: 250 }, (_, n) => `A long enough option ${n}`)));
+  const kept = formAsks(formQuestions([text("Notice period?"), ...big]));
+  assert.ok(JSON.stringify(kept).length <= 40_000 && kept.some(ask => ask.label === "Notice period?"));
+  assert.deepEqual(formAsks(formQuestions([text("Why do you want to join us?", "textarea")])), [{ label: "Why do you want to join us?", long: true }]);
+  assert.deepEqual(savedAsks([{ label: "Fine" }, { label: 4 }, null, { label: "Bad", options: [1] }]), [{ label: "Fine" }]);
+  assert.deepEqual(savedAsks("no"), []);
+});
+
+test("only jobs with something to ask are held, and written answers are counted apart", async () => {
+  const { askBeforeApply, savedAnswers } = await import("../src/lib/agent/askFirst.ts");
+  const jobs = [{ id: "a", job_url: "https://x.test/a" }, { id: "b", job_url: "https://x.test/b" }, { id: "c", job_url: "https://x.test/c" }];
+  const office = { label: "Can you attend our Cannon Street office 3x a week?", options: ["Yes", "No"] };
+  const rows = [{ job_id: "a", data: { asks: [office, { label: "Why us?", long: true }] } }, { job_id: "a", data: { asks: [{ label: "An older reading" }] } }, { job_id: "b", data: { asks: [office] } }];
+  const map = askBeforeApply(jobs, rows, [{ job_id: "b", data: { decisions: [{ question: office.label, value: "Yes" }] } }], me, new Set(["https://x.test/a"]));
+  assert.deepEqual(map.get("a"), { asks: [office], written: 1 });
+  assert.deepEqual(map.get("b"), { asks: [], written: 0 }, "answered, so nothing holds it");
+  assert.equal(map.get("c"), undefined);
+  assert.deepEqual(savedAnswers([{ data: { key: "k", value: "new" } }, { data: { key: "k", value: "old" } }]), { k: "new" });
+});
+
+test("the page asks once for every employer, with one main button and a way past", async () => {
+  const { createElement } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { AskFirst } = await import("../src/app/agent/AskFirst.tsx");
+  const office = { label: "Can you come in 3 days a week?", options: ["Yes", "No"] };
+  const job = (id: string, asks: object[], written = 0) => ({ id, status: "queued", company: id, role: "Dev", job_url: "https://x.test/" + id, ask_first: { asks, written } }) as never;
+  const jobs = [job("Oak", [office, { label: "How did you hear about us?" }], 1), job("Elm", [{ label: "Where did you hear about Elm?" }])];
+  const show = (more: object = {}) => renderToStaticMarkup(createElement(AskFirst, { jobs, run: 3, oneClick: true, canApply: true, busy: false, onSave() {}, onSkip() {}, ...more }));
+  const html = show();
+  assert.match(html, /2 questions before you apply/);
+  assert.match(html, /Asked by 2 employers/);
+  assert.match(html, /Save and apply to all 3/);
+  assert.match(html, /Skip and apply now/);
+  assert.match(html, /1 form also wants a written answer/);
+  assert.equal(html.match(/ad-main/g)?.length, 1);
+  assert.match(show({ oneClick: false, run: 2 }), /Save and fill 2 forms/);
+  const offline = show({ canApply: false });
+  assert.match(offline, /Save answers/);
+  assert.doesNotMatch(offline, /Skip and/);
+  assert.equal(show({ jobs: [job("Oak", [], 2)] }), "", "a written answer alone does not hold a job");
+  const lots = show({ jobs: [job("Oak", Array.from({ length: 9 }, (_, i) => ({ label: `Question ${i}` })))] });
+  assert.match(lots, /3 more questions/);
+});

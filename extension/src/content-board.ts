@@ -1,8 +1,8 @@
 import { checkAvailability, draftFreeTextAnswer } from "./lib/promptApi.ts";
 import { boardOf } from "../../src/lib/agent/oneClick.ts";
-import { buildAnswerMap } from "./lib/answerBank.ts";
+import { known } from "./lib/known.ts";
 import { matchFieldLabel } from "./lib/fieldMatcher.ts";
-import { VISA, acceptOption, answer, choice, diversity, normal, notice, sensitive } from "./lib/questions.ts";
+import { VISA, acceptOption, choice, diversity, normal, notice, sensitive } from "./lib/questions.ts";
 import { reviewFields, sameAnswers, type FormField, type FormReview } from "./lib/formReview.ts";
 import type { JobApplyRequest } from "./lib/types.ts";
 
@@ -372,7 +372,6 @@ function fieldsOf(root: Element): Field[] {
 
 // ── Filling it ──────────────────────────────────────────────────────────────
 
-const OTHERS = /\b(refer\w*|manager|emergency|employer|company|school|university|recruiter|previous|preferred|middle|next of kin)\b/i;
 function documentKind(field: Field) {
   const hint = [field.label, field.el.name, field.el.id, field.el.closest("[data-field-path]")?.getAttribute("data-field-path"), field.el.getAttribute("data-ui")]
     .join(" ").replace(/_systemfield_|[_-]/g, " ");
@@ -387,25 +386,10 @@ function valueFor(field: Field, job: JobApplyRequest): { value: string; check?: 
   }
   // Address only counts after a suggestion is picked. A typed answer, even the user's, is not that pick.
   if (teamtailor() && (el.id === "candidate_location" || el.name === "candidate[location][query]")) return null;
-  const own = job.decisions?.find(d => normal(d.question) === normal(label));
-  if (own) return { value: own.value, ...(diversity(label) ? {} : { check: true }) };
   // Qualifying questions can lock the rest of a Teamtailor form. Only the user answers them.
-  if (el.closest("[data-careersite--form-target=qualifyingAnswers]")) return null;
-  const given = answer(label, job.answers, job.facts, job.uk, !!field.options);
-  if (given) return given;
-  const { profile } = job;
-  if (/^(?:full |your |legal |full legal )*name$/i.test(label))
-    return { value: [profile.firstName, profile.lastName].join(" ").trim() };
-  if (/^(?:country|country code|country of residence|(?:what|which) country (?:do you live in|are you (?:based|located) in)\??)$/i.test(label))
-    return /\b(uk|united kingdom|england|scotland|wales|northern ireland|london)\b/i.test(profile.location) || /^(?:\+44|0044|07)/.test(profile.phone.replace(/[^\d+]/g, ""))
-      ? { value: "United Kingdom" } : null;
-  const lever = boardOf(location.href) === "lever" && el.name === "comments" && /cover letter/i.test(el.getAttribute("placeholder") ?? "");
-  const key = lever ? "cover_letter" : matchFieldLabel(label.normalize("NFD").replace(/[\u0300-\u036f]/g, "")).key;
-  if (key === "cover_letter") return kind === "long" && job.coverLetterText && !/own words/i.test(label) ? { value: job.coverLetterText } : null;
-  if (OTHERS.test(label) || sensitive(label) || label.split(" ").length > 9 ||
-      (/\?|\b(?:why|explain|describe)\b/i.test(label) && !/^(?:what is |what’s |what's )?your [\w ]{4,24}\??$/i.test(label))) return null;
-  const value = buildAnswerMap(profile)[key];
-  return value ? { value } : null;
+  const locks = !!el.closest("[data-careersite--form-target=qualifyingAnswers]");
+  const letterBox = boardOf(location.href) === "lever" && el.name === "comments" && /cover letter/i.test(el.getAttribute("placeholder") ?? "");
+  return known(label, job, { long: kind === "long", list: !!field.options, ownOnly: locks, letterBox });
 }
 
 const uploadFailed = (box?: Element | null) => !!box?.querySelector("[aria-invalid=true],.upload-error,.error-message");

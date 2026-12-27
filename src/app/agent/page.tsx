@@ -3,7 +3,8 @@
 import { useApplyReturn } from "@/components/ApplyReturn";
 import { postApplied, type ApplyJob } from "@/lib/applyReturn";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { behind, EXTENSION_VERSION, PROTOCOL, readyJobs } from "@/lib/agent/oneClick";
+import { AskFirst } from "./AskFirst";
+import { behind, boardOf, EXTENSION_VERSION, PROTOCOL, readyJobs, UNSUPPORTED_SITE } from "@/lib/agent/oneClick";
 import { onDesk, pool } from "@/lib/agent/applyDesk";
 import AppHeader from "@/components/ui/AppHeader";
 import Skeleton from "@/components/ui/Skeleton";
@@ -55,6 +56,9 @@ type TailoredCv = {
   old?: boolean;
 } | null;
 
+/** Its form has a question only the user can answer, and we know it already. */
+const asksFirst = (job: Pick<Job, "ask_first">) => !!job.ask_first?.asks.length;
+
 type Job = {
   appliedBefore?: {applicationId:string; date:string};
   id: string;
@@ -81,6 +85,7 @@ type Job = {
   one_click_at?: string | null;
   /** Why this filled form waits for their look. */
   one_click_stop?: string | null;
+  ask_first?: import("@/lib/agent/applyDesk").DeskJob["ask_first"];
   took?: string | null;
   created_at: string;
   extension?: import("../../../extension/src/lib/types").ApplyStatus;
@@ -436,7 +441,7 @@ export default function AgentPage() {
       const rows = await loadJobs();
       if (policy.oneClick && extConnected && rows) {
         const added = new Set((data.queued ?? []).map((row: { id: string }) => row.id));
-        const go = readyJobs(rows.filter(row => added.has(row.id)));
+        const go = readyJobs(rows.filter(row => added.has(row.id))).filter(job => !asksFirst(job));
         if (go.length) { setSetupOpen(false); void applyJobs(go, "pressed"); }
       }
     } catch {
@@ -571,7 +576,7 @@ export default function AgentPage() {
   }
 
   const loading = jobs === null && !error;
-  async function answerJobs(answers: Map<string, { label: string; value: string }[]>) {
+  async function answerJobs(answers: Map<string, { label: string; value: string }[]>, next?: Job[]) {
     const errors = await pool([...answers], 4, async ([jobId, list]) => {
       const response = await fetch("/api/agent/extension", {
         method: "POST",
@@ -582,7 +587,7 @@ export default function AgentPage() {
     });
     if (errors.length) setError(errors.join(" "));
     // With one-click on, "Save and send" is the press for these jobs.
-    await applyJobs((jobs ?? []).filter(job => answers.has(job.id)), policy.oneClick ? "press" : "fill");
+    await applyJobs(next ?? (jobs ?? []).filter(job => answers.has(job.id)), policy.oneClick ? "press" : "fill");
   }
   async function sentMyself(jobId: string) {
     const response = await fetch("/api/agent/extension", {
@@ -621,7 +626,7 @@ export default function AgentPage() {
   // A CV from before 27 December has to be made again before anything else can happen to its job.
   const oldCv = (j: Job) => !!j.tailored_cv?.old && ["needs_review", "queued", "needs_human", "dry_run_done"].includes(j.status) && j.extension?.status !== "check_needed";
   // Making a CV takes up to a minute or two. After that, a job without one needs a button, not patience.
-  const noCv = (j: Job) => !j.tailored_cv && !j.cv_hold && ["queued", "needs_review"].includes(j.status) && j.fit_gate?.verdict !== "stretch" &&
+  const noCv = (j: Job) => !!boardOf(j.job_url) && !j.tailored_cv && !j.cv_hold && ["queued", "needs_review"].includes(j.status) && j.fit_gate?.verdict !== "stretch" &&
     now - Date.parse(j.created_at) > 3 * 60000;
   const onDeskNow = (j: Job) => !oldCv(j) && onDesk(j);
   
@@ -698,7 +703,8 @@ export default function AgentPage() {
     setAutoRun(false);
     // Opening this page never sends anything by itself: each job needs its own recorded press.
     const go = policy.oneClick ? ready.filter(job => clickCounts(job.one_click_at)) : [];
-    void applyJobs(go.length ? go : ready, go.length ? "pressed" : "fill");
+    // A pressed job with a question waits for the answer above Apply, not for one half way through its form.
+    void applyJobs(go.length ? go.filter(job => !asksFirst(job)) : ready, go.length ? "pressed" : "fill");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoRun, extConnected, extOld, loaded, policy.blocked, applying]);
 
@@ -713,6 +719,7 @@ export default function AgentPage() {
       {j.took && <p className="ad-note">Sent {j.took} after you pressed Apply.</p>}
     </article>
   ));
+  const first = ready.filter(job => asksFirst(job) && !working[job.id]);
   const heldCv = (j: Job) => <HeldCv jobId={j.id} lines={j.cv_hold?.flaggedLines ?? []} old={!!j.tailored_cv?.old} none={noCv(j)} letter={!!j.tailored_cv?.letterFileName}
     busy={cvBusy === j.id} onAccept={right => void changeCv(j.id, () => patchJob(j.id, "confirm", { right }))}
     onRemake={() => void changeCv(j.id, () => patchJob(j.id, "remake"))} onOwn={file => void changeCv(j.id, () => attachOwnCv(j.id, file))} />;
@@ -720,13 +727,20 @@ export default function AgentPage() {
     <article key={j.id} className="ad-job" data-check-job>
       <a href={j.job_url} onClick={() => openedJob({ jobUrl: j.job_url, company: j.company || "this employer", title: j.role || jobTitle(j) })}
         target="_blank" rel="noopener noreferrer">{jobTitle(j)}</a>
-      <p className="ad-note">{working[j.id] ? "Filling" : statusLabel(j)}</p>
-      {!!readyJobs([j]).length && <button type="button" className={!policy.oneClick ? "ad-quiet" : ready.length > 1 ? "ad-setup-btn" : "ad-main"} disabled={!extConnected || policy.blocked || applying}
+      <p className="ad-note">{working[j.id] ? "Filling" : boardOf(j.job_url) ? statusLabel(j) : UNSUPPORTED_SITE}</p>
+      {!boardOf(j.job_url) && <div className="ad-links"><a className="ad-quiet" href={`/app?job=${encodeURIComponent(j.job_url)}`}>Open it in Tailor</a>
+        <button type="button" className="ad-quiet" onClick={() => void patchJob(j.id, "cancel")}>Take it off this list</button></div>}
+      {!!readyJobs([j]).length && <button type="button" className={!policy.oneClick ? "ad-quiet" : ready.length > 1 || first.length ? "ad-setup-btn" : "ad-main"} disabled={!extConnected || policy.blocked || applying}
         onClick={() => void applyJobs([j], policy.oneClick ? "press" : "fill")}>{policy.oneClick ? "Apply now" : "Fill the form"}</button>}
       {(oldCv(j) || noCv(j)) && heldCv(j)}
     </article>
   ));
-  if (policy.oneClick && ready.length > 1) checkExtra.unshift(
+  // One main button at a time: with questions open, "Save and apply" is the one for every ready job.
+  const next = policy.oneClick ? ready : first;
+  if (first.length) checkExtra.unshift(<AskFirst key="first" jobs={first} run={Math.min(next.length, Math.max(0, left))} oneClick={policy.oneClick}
+    canApply={extConnected && !policy.blocked && left > 0} busy={applying} onSave={answers => void answerJobs(answers, next)}
+    onSkip={() => void applyJobs(next, policy.oneClick ? "press" : "fill")} />);
+  else if (policy.oneClick && ready.length > 1) checkExtra.unshift(
     <div key="all" className="ad-job"><button type="button" className="ad-main" disabled={!extConnected || policy.blocked || applying}
       onClick={() => void applyJobs(ready, "press")}>Apply to all {ready.length}</button></div>);
   const jobCard = (j: Job) => (

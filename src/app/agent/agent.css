@@ -74,6 +74,9 @@
 .ad-quiet:disabled { color: var(--jh-skip); text-decoration: none; cursor: not-allowed; }
 .ad-job .ad-main { min-height: 48px; margin: 12px 20px 0 0; padding: 10px 22px; font-size: 16px; }
 .ad-job .ad-setup-btn { margin-top: 12px; }
+.ad-first h3 { margin: 0; font-size: 20px; line-height: 1.3; }
+.ad-first > details { border-bottom: 1px solid var(--jh-line); }
+.ad-first > details > summary { min-height: 48px; padding: 12px 0; font-weight: 700; cursor: pointer; }
 .ad-rule { display: flex; gap: 12px; align-items: flex-start; min-height: 44px; padding: 8px 0; line-height: 1.45; cursor: pointer; }
 .ad-rule input { flex: none; width: 22px; height: 22px; margin: 0; accent-color: var(--jh-ink); }
 .ad-rule span { min-width: 0; overflow-wrap: anywhere; }

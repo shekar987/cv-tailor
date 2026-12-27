@@ -13,15 +13,22 @@ export type DeskJob = {
   extension?: ApplyStatus | null;
   /** Why "Apply in one click" left this filled form for the user. */
   one_click_stop?: string | null;
+  /** What the form will ask, known before it is opened. */
+  ask_first?: { asks: Ask[]; written: number } | null;
 };
 export type Question = Ask & { id: string; jobs: { id: string; label: string; company: string; options?: string[] }[] };
 
 const company = (job: DeskJob) => job.company || "This employer";
 
 /** The same question on five forms is asked once. Questions about one employer stay separate. */
-export function questions(jobs: DeskJob[]): Question[] {
+export const questions = (jobs: DeskJob[]) =>
+  once(waiting(jobs).flatMap(job => job.extension!.review!.asks.map(ask => ({ job, ask }))));
+/** The same, for forms nobody has opened yet. */
+export const questionsFirst = (jobs: DeskJob[]) =>
+  once(jobs.flatMap(job => (job.ask_first?.asks ?? []).map(ask => ({ job, ask }))));
+
+function once(all: { job: DeskJob; ask: Ask }[]): Question[] {
   const groups = new Map<string, Question>();
-  const all = waiting(jobs).flatMap(job => job.extension!.review!.asks.map(ask => ({ job, ask })));
   // "How did you hear about us?" is on most forms. Ask once with the options they share,
   // unless those leave no true answer.
   const sources = all.filter(({ ask }) => heard(ask.label) && !ask.many);
