@@ -67,6 +67,9 @@ export function swapBanned(text: string, word: string, to: string): string | nul
   const re = bannedRe(word);
   const m = re.exec(text);
   if (!m) return null;
+  // "frequently used queries", "I have used Git": only an opening "Used"
+  // reads right as another verb, so elsewhere the word stays.
+  if (word.toLowerCase() === "used" && !/^[\s*•-]*$/.test(text.slice(0, m.index))) return null;
   const capital = /^[A-Z]/.test(m[0]);
   const at = m.index;
   if (to) {

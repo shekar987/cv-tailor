@@ -1,3 +1,4 @@
+import { dutyScore, mainDuties } from "./dutyRank.ts";
 import { generatedText, generatedProjects } from "./generatedText.ts";
 // Smart Match: deterministic CV reordering for a job description.
 // No AI call. No credit spent. Reorders the user's own bullets and skills
@@ -214,18 +215,19 @@ export function reorderSkills(skillsText: string, kw: JdKeywords): string {
 
 type ScoredBullet = { id: string; text: string; score: number };
 
-function rankRoleBullets(role: MasterRole, kw: JdKeywords): ScoredBullet[] {
+function rankRoleBullets(role: MasterRole, kw: JdKeywords, duties: readonly string[]): ScoredBullet[] {
   return role.bullets
     .map((b) => ({ id: b.id, text: b.text, score: scoreText(b.text, kw) }))
-    .sort((a, b) => b.score - a.score);
+    // The advert's main duties first, then its keywords.
+    .sort((a, b) => dutyScore(b.text, duties) - dutyScore(a.text, duties) || b.score - a.score);
 }
 
-function formatExperience(roles: MasterRole[], kw: JdKeywords): { text: string; evidenceIds: string[] } {
+function formatExperience(roles: MasterRole[], kw: JdKeywords, duties: readonly string[]): { text: string; evidenceIds: string[] } {
   const evidenceIds: string[] = [];
   const sections: string[] = [];
 
   for (const role of roles) {
-    const ranked = rankRoleBullets(role, kw);
+    const ranked = rankRoleBullets(role, kw, duties);
     evidenceIds.push(...ranked.map((b) => b.id));
     const bullets = ranked.map((b) => `• ${b.text}`).join("\n");
     sections.push(`${role.header}\n${bullets}`);
@@ -355,7 +357,7 @@ export function smartMatch(
   const skills = reorderSkills(rawSkills, kw);
 
   const roles = parseMasterExperience(cvText);
-  const { text: experience, evidenceIds: rawEvidenceIds } = formatExperience(roles, kw);
+  const { text: experience, evidenceIds: rawEvidenceIds } = formatExperience(roles, kw, mainDuties(jdText));
 
   const projectsOut = formatProjects(projects, kw);
 

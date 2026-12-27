@@ -139,11 +139,10 @@ export function protectedLetterLines(letter: string, furniture: readonly RegExp[
 }
 
 // Safe deterministic cleanup for trivial letter banned words (CareerSet:
-// "used" → "applied", "also" / "kind of" dropped cleanly). Words that would
+// "also" / "kind of" dropped cleanly). Words that would
 // risk overclaiming ("assisted", "contribute", "contributed") are never
 // auto-swapped and stay for the style check to report.
 const LETTER_SAFE_SWAPS: Readonly<Record<string, string>> = {
-  used: "applied",
   also: "",
   "kind of": "",
 };
