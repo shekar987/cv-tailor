@@ -1,6 +1,7 @@
 import type { Board } from "./feed.ts";
 
-// Enable only after the public job history migration has been approved and applied.
+// Off until the database change is approved: it is not in this repo yet, see
+// RTS/waiting-for-shekar/20261227160000_public_job_history.sql.
 export const sourcesEnabled = false;
 
 // UK technology vacancies checked on the public boards on 27 December 2026.
