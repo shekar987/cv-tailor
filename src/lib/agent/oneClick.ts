@@ -76,8 +76,6 @@ export function readyJobs<T extends Candidate>(jobs: T[]) {
 export function confirmation(url: string, text: string) {
   const board = boardOf(url);
   if (!board) return null;
-  // The open Teamtailor form is not a confirmation, even if the page says thanks.
-  if (board === "teamtailor" && /\/applications\/new\/?$/i.test(new URL(url).pathname)) return null;
   const said = /\b(?:thank(?:s| you) for (?:applying|your application)|(?:your )?application (?:has been |was )?(?:successfully )?(?:received|submitted|sent)|we(?:'ve| have) received your application)\b/i;
   const line = text
     .split(/\n/)

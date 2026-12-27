@@ -65,9 +65,9 @@ async function evidence(tabId: number, frameId: number, url: string) {
   const frames = await look(tabId, () => ({
     url: location.href,
     // "Thank you for applying" above a form that is still open is not proof.
-    text: document.querySelector("input[type=file]") || document.querySelectorAll("input:not([type=hidden]),select,textarea").length > 4
+    text: document.querySelector("#job-application-form") || document.querySelector("input[type=file]") || document.querySelectorAll("input:not([type=hidden]),select,textarea").length > 4
       ? "" : document.body?.innerText || "",
-    open: !!document.querySelector("input[type=file]"),
+    open: !!document.querySelector("#job-application-form") || !!document.querySelector("input[type=file]"),
   }));
   for (const frame of frames) {
     if (frame.frameId !== frameId && frame.frameId !== 0) continue;

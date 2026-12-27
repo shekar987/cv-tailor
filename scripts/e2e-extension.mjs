@@ -48,7 +48,35 @@ const site = "https://jobhuntz.app";
 const shots = process.argv[2] && resolve(process.argv[2]);
 const live = process.env.LIVE_FORMS; // a folder with other builds of the same forms
 const forms = Object.fromEntries(["greenhouse", "ashby", "lever"].map((b) => [b, read(join(live || "tests/fixtures", b + "-live.html"))]));
-forms.teamtailor = read("tests/fixtures/teamtailor/form-1.html");
+const teamtailorForms = Object.fromEntries([1, 2, 3, 4].map((n) => [n, read("tests/fixtures/teamtailor/form-" + n + ".html")]));
+const dropzone = `<script>
+  for (const area of document.querySelectorAll("[data-controller='forms--inputs--upload']")) {
+    const label = area.querySelector("label");
+    const trigger = area.querySelector("[data-forms--inputs--upload-target=trigger]");
+    if (!label || !trigger || area.querySelector("input[type=file]")) continue;
+    const input = document.createElement("input");
+    input.type = "file";
+    input.id = label.getAttribute("for");
+    input.hidden = true;
+    trigger.append(input);
+    input.addEventListener("change", () => {
+      const file = input.files && input.files[0];
+      if (!file) return;
+      const preview = area.querySelector("[data-forms--inputs--upload-target=previewsContainer]");
+      if (preview) preview.textContent = file.name;
+      if (area.id === "upload_resume_field") {
+        let remote = document.querySelector("input[name='candidate[resume_remote_url]']");
+        if (!remote) {
+          remote = document.createElement("input");
+          remote.type = "hidden";
+          remote.name = "candidate[resume_remote_url]";
+          area.append(remote);
+        }
+        remote.value = "https://example.test/" + file.name;
+      }
+    });
+  }
+</script>`;
 const page = browser.pages()[0];
 page.setDefaultTimeout(60000);
 page.on("pageerror", (e) => console.error("page", e.message));
@@ -128,6 +156,11 @@ await browser.route("**/*", async (route) => {
     return json({});
   }
   if (row && live && path.endsWith(".js")) return route.fulfill({ contentType: "application/javascript", body: read(join(live, path)) });
+  if (row && row.board === "teamtailor") {
+    const n = Number((/example(\d)/.exec(row.job_url) || [])[1] || 1);
+    const liveDrop = row.id === "tt-cv" ? dropzone : "";
+    return route.fulfill({ contentType: "text/html", body: teamtailorForms[n] + liveDrop + extra });
+  }
   if (row) return route.fulfill({ contentType: "text/html", body: forms[row.board] + extra });
   return route.abort();
 });
@@ -301,23 +334,66 @@ try {
   assert.deepEqual(clicks, {});
 
   console.log("9. Teamtailor fills the known fields and leaves consent, the CV and unknown questions to the user");
-  extra = ""; clicks = {};
+  extra = ""; clicks = {}; decisions = {};
   await closeForms();
-  jobs = [job("tt", "teamtailor", "example1.teamtailor.com", "/jobs/10001-software-engineer", "Example Employer 1", "Software Engineer")];
+  jobs = [1, 2, 3, 4].map((n) => job("tt" + n, "teamtailor", "example" + n + ".teamtailor.com", "/jobs/1000" + n + "-software-engineer", "Example Employer " + n, "Software Engineer"));
   await page.goto(site + "/agent?run=1", { waitUntil: "domcontentloaded" });
   await page.locator("[data-stuck-job], [data-answer-once]").first().waitFor();
   await settled();
-  const tt = byId("tt").extension;
-  assert.ok(tt, JSON.stringify(byId("tt")));
-  assert.equal(byId("tt").status, "needs_human");
-  assert.ok((tt.review?.blocks ?? []).some((b) => /Upload CV|CV/.test(b)), JSON.stringify(tt));
-  assert.ok((tt.review?.consents ?? []).some((c) => /privacy/i.test(c.label)) || (tt.questions ?? []).some((q) => /privacy/i.test(q)));
-  assert.deepEqual(clicks, {});
-  const formTab = browser.pages().find((tab) => tab !== page);
-  if (formTab) {
-    assert.equal(await formTab.locator("#candidate_consent_given").isChecked(), false);
-    assert.equal(await formTab.locator("#candidate_first_name").inputValue(), "Alex");
+  for (const n of [1, 2, 3, 4]) {
+    const row = byId("tt" + n);
+    assert.equal(row.status, "needs_human", JSON.stringify(row.extension));
+    assert.ok((row.extension.review?.blocks ?? []).some((b) => /Upload CV|CV/.test(b)), JSON.stringify(row.extension));
+    assert.ok((row.extension.review?.consents ?? []).some((c) => /privacy/i.test(c.label)), JSON.stringify(row.extension));
+    const tab = browser.pages().find((item) => item !== page && item.url().includes("example" + n + ".teamtailor.com"));
+    assert.ok(tab, "form " + n + " opened");
+    assert.equal(await tab.locator("#candidate_first_name").inputValue(), "Alex");
+    assert.equal(await tab.locator("#candidate_email").inputValue(), "alex@example.test");
+    assert.equal(await tab.locator("#candidate_phone").inputValue(), "+447700900123");
+    assert.equal(await tab.locator("#candidate_job_applications_attributes_0_cover_letter").inputValue(), "Dear team");
+    assert.equal(await tab.locator("#candidate_consent_given").isChecked(), false);
+    if (n !== 3) assert.equal(await tab.locator("#candidate_location").inputValue(), "");
   }
+  assert.ok(byId("tt1").extension.review.asks.some((a) => /currently employed/i.test(a.label)));
+  assert.ok(byId("tt2").extension.review.asks.some((a) => /right to work in the UK/i.test(a.label)));
+  assert.ok(byId("tt3").extension.review.asks.some((a) => /salary expectations/i.test(a.label)));
+  assert.ok(byId("tt4").extension.review.asks.some((a) => /interview adjustments/i.test(a.label)));
+  assert.deepEqual(clicks, {});
+
+  console.log("10. A saved decision fills Teamtailor yes/no, list and long answers");
+  await closeForms();
+  decisions = {};
+  jobs = [
+    job("tt-yes", "teamtailor", "example1.teamtailor.com", "/jobs/10001-software-engineer", "Example Employer 1", "Software Engineer"),
+    job("tt-list", "teamtailor", "example3.teamtailor.com", "/jobs/10003-software-engineer", "Example Employer 3", "Software Engineer"),
+  ];
+  decisions["tt-yes"] = [
+    { question: "Are you currently employed by Example Employer 1?", value: "No" },
+    { question: "Please provide details of your right-to-work status in the UK.", value: "Graduate visa" },
+    { question: "Address", value: "10 Downing Street" },
+  ];
+  decisions["tt-list"] = [{ question: "What are your salary expectations? If you are looking for a part time position, please choose the full time equivalent.", value: "35,000 - 40,000" }];
+  await page.goto(site + "/agent?run=1", { waitUntil: "domcontentloaded" });
+  await page.locator("[data-stuck-job], [data-answer-once], [data-ready-job]").first().waitFor();
+  await settled();
+  const yesTab = browser.pages().find((item) => item !== page && item.url().includes("example1.teamtailor.com"));
+  const listTab = browser.pages().find((item) => item !== page && item.url().includes("example3.teamtailor.com"));
+  assert.equal(await yesTab.locator("input[name='candidate[answers_attributes][0][choice]']:checked").count(), 1);
+  assert.equal(await yesTab.locator("#candidate_answers_attributes_3_text").inputValue(), "Graduate visa");
+  assert.equal(await yesTab.locator("#candidate_location").inputValue(), "", "an address decision is not typed into the autocomplete");
+  assert.equal(await listTab.locator("input[name='candidate[answers_attributes][3][choices][]']:checked").count(), 1);
+
+  console.log("11. A live Teamtailor CV input receives the CV, not the additional-files input");
+  await closeForms();
+  decisions = {};
+  jobs = [job("tt-cv", "teamtailor", "example1.teamtailor.com", "/jobs/10001-software-engineer", "Example Employer 1", "Software Engineer")];
+  await page.goto(site + "/agent?run=1", { waitUntil: "domcontentloaded" });
+  await page.locator("[data-stuck-job], [data-answer-once]").first().waitFor();
+  await settled();
+  const cvTab = browser.pages().find((item) => item !== page && item.url().includes("example1.teamtailor.com"));
+  assert.equal(await cvTab.locator("#candidate_resume_remote_url").evaluate((el) => el.files[0] && el.files[0].name), "Alex_Green_Example Employer 1_CV.pdf");
+  assert.equal(await cvTab.locator("#candidate_file_remote_url").evaluate((el) => el.files.length), 0);
+  assert.ok(!(byId("tt-cv").extension.review?.blocks ?? []).some((b) => /Upload CV/.test(b)), JSON.stringify(byId("tt-cv").extension));
   console.log("PASS");
 } catch (error) {
   console.error(JSON.stringify(jobs.map((j) => ({ id: j.id, status: j.status, extension: j.extension })), null, 1).slice(0, 6000));
