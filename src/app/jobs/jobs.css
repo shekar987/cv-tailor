@@ -1,5 +1,7 @@
 .td-main.jobs {max-width:1024px;padding:42px 24px 180px;font-family:var(--jh-font-body)}
 .jobs-count {font-family:var(--jh-font-stamp);color:var(--jh-stamp);font-weight:900}
+.jobs-phone {display:none;margin:12px 0 0;color:var(--jh-ink-muted);font-size:15px;line-height:1.45}
+.jobs h2 {margin:28px 0 8px;font-size:22px;font-weight:700;letter-spacing:-.03em}
 .jobs .td-h1 {text-wrap:balance}
 .jobs-tabs {display:flex;gap:28px;margin-top:24px;border-bottom:1px solid var(--jh-line)}
 .jobs-tabs a {display:flex;align-items:center;min-height:48px;color:var(--jh-ink-muted);font-weight:600;text-decoration:none;border-bottom:3px solid transparent}
@@ -46,6 +48,7 @@
   .jobs-register {padding:0}
 }
 @media(max-width:600px) {
+  .jobs-phone {display:block}
   .td-main.jobs {padding:26px 16px 180px}
   .jobs .td-h1 {font-size:38px}
   .jobs-tabs {margin-top:12px}

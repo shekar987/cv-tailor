@@ -2,6 +2,9 @@
 
 import { useState } from "react";
 import { answersByJob, questions, onDesk, sendable, stuck, waiting, type DeskJob, type Question } from "@/lib/agent/applyDesk";
+import { formSponsorshipAnswer } from "./sendFacts";
+import { AgentGroups } from "./AgentGroups";
+import type { ReactNode } from "react";
 
 const name = (job: DeskJob) => [job.role, job.company].filter(Boolean).join(" · ") || job.job_url;
 const many = (n: number, one: string, more = one + "s") => `${n} ${n === 1 ? one : more}`;
@@ -59,11 +62,18 @@ type Props = {
   onAgain: (id: string) => void;
   onDrop: (id: string) => void;
   onSent: (id: string) => void;
+  sponsorship?: string;
+  register?: Record<string, string | null>;
+  grouped?: boolean;
+  sentItems?: ReactNode[];
+  checkExtra?: ReactNode[];
+  finishExtra?: ReactNode[];
 };
 
-export default function ApplyDesk({ jobs, onAnyway, working, disabled, left, onAnswer, onSend, onShow, onAgain, onDrop, onSent }: Props) {
+export default function ApplyDesk({ jobs, onAnyway, working, disabled, left, onAnswer, onSend, onShow, onAgain, onDrop, onSent, sponsorship, register, grouped, sentItems = [], checkExtra = [], finishExtra = [] }: Props) {
   const [values, setValues] = useState<Record<string, string>>({});
   const [off, setOff] = useState<ReadonlySet<string>>(new Set());
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
   const busy = jobs.filter(job => working[job.id]);
   const held = jobs.filter(job => !working[job.id] && job.appliedBefore && onDesk(job));
   const idle = jobs.filter(job => !working[job.id] && !job.appliedBefore);
@@ -74,10 +84,10 @@ export default function ApplyDesk({ jobs, onAnyway, working, disabled, left, onA
   const mine = stuck(idle).filter(job => !job.appliedBefore || job.extension?.status === "check_needed");
   const valueOf = (q: Question) => values[q.id] ?? q.draft ?? "";
   const answered = asked.filter(q => valueOf(q).trim()).length;
-  if (!held.length && !busy.length && !asked.length && !ready.length && !mine.length) return null;
+  if (!grouped && !held.length && !busy.length && !asked.length && !ready.length && !mine.length) return null;
 
-  return (
-    <div className="ad-desk" data-apply-desk>
+  const checkDesk = (
+    <>
       {held.map(job => <section key={job.id} className="ad-part">
         <strong>{name(job)}</strong>
         <AppliedBefore job={job} onAnyway={onAnyway} />
@@ -90,36 +100,9 @@ export default function ApplyDesk({ jobs, onAnyway, working, disabled, left, onA
           <ul className="ad-busy">{busy.map(job => <li key={job.id}>{name(job)}</li>)}</ul>
         </section>
       )}
-
-      {!!asked.length && (
-        <section className="ad-part" data-answer-once>
-          <h2>{many(asked.length, "question")} for you</h2>
-          <p className="ad-note">
-            {many(waiting(idle).length, "form")} {waiting(idle).length === 1 ? "is" : "are"} waiting. We remember your answers, so you are not asked again.
-          </p>
-          <form onSubmit={event => {
-            event.preventDefault();
-            onAnswer(answersByJob(asked, Object.fromEntries(asked.map(q => [q.id, valueOf(q)]))));
-          }}>
-            {[...new Set(waiting(idle).flatMap(job => job.extension!.error ? [`${name(job)}: ${job.extension!.error}`] : []))].map(note =>
-              <p key={note} className="ad-note"><strong>{note}</strong></p>)}
-            {asked.map(question => (
-              <fieldset key={question.id} className="ad-question">
-                <legend>{question.label}</legend>
-                <p className="ad-who">{question.jobs.length > 1 ? `Asked by ${question.jobs.length} employers` : question.jobs[0].company}</p>
-                <AnswerBox question={question} value={valueOf(question)} onChange={value => setValues(all => ({ ...all, [question.id]: value }))} />
-              </fieldset>
-            ))}
-            <button type="submit" className="ad-main" disabled={disabled || !answered}>
-              {answered === asked.length || !answered ? "Save and finish the forms" : `Save ${answered} of ${asked.length} answers`}
-            </button>
-          </form>
-        </section>
-      )}
-
       {!!ready.length && (
         <section className="ad-part" data-ready-to-send>
-          <h2>{many(ready.length, "application")} ready to send</h2>
+          {!grouped && <h2>Check and send</h2>}
           <p className="ad-note">Check the answers in bold, then send. Nothing has gone to an employer yet.</p>
           <ul className="ad-ready">
             {ready.map((job, index) => {
@@ -146,7 +129,10 @@ export default function ApplyDesk({ jobs, onAnyway, working, disabled, left, onA
                     ))}</p>
                   )}
                   <div className="ad-links">
-                    <details>
+                    <details onToggle={event => {
+                      if (!event.currentTarget.open) return;
+                      setOpened(all => new Set(all).add(job.id));
+                    }}>
                       <summary>All {review.filled.length} answers</summary>
                       <dl className="ad-all">{review.filled.map((item, i) => (
                         <div key={i}><dt>{item.label}</dt><dd>{item.value}</dd></div>
@@ -162,17 +148,59 @@ export default function ApplyDesk({ jobs, onAnyway, working, disabled, left, onA
             })}
           </ul>
           <div className="ad-send">
-            <button type="button" className="ad-main" disabled={disabled || !batch.length} onClick={() => onSend(batch.map(job => job.id))}>
+            {ready.map(job => {
+              const answer = sponsorship || formSponsorshipAnswer(job.extension?.review?.filled, "Your sponsorship answer is not saved yet.");
+              const line = job.company ? register?.[job.company] : null;
+              return (
+                <p key={job.id} className="ad-facts" data-send-facts={job.id}>
+                  <span>{answer}</span>
+                  {line ? <span>{line}</span> : null}
+                </p>
+              );
+            })}
+            <button type="button" className="ad-main" disabled={disabled || !batch.length || batch.some(job => !opened.has(job.id))}
+              onClick={() => onSend(batch.map(job => job.id))}>
               {batch.length > 1 ? `Send all ${batch.length}` : "Send application"}
             </button>
+            {batch.some(job => !opened.has(job.id)) && <p className="ad-note">Open the form’s answers, then press Send.</p>}
             {batch.length < chosen.length && <p className="ad-note">Your daily limit allows {left} more today. The rest stay here for tomorrow.</p>}
           </div>
+        </section>
+      )}
+    </>
+  );
+
+  const finishDesk = (
+    <>
+      {!!asked.length && (
+        <section className="ad-part" data-answer-once>
+          <h2>{many(asked.length, "question")} for you</h2>
+          <p className="ad-note">
+            {many(waiting(idle).length, "form")} {waiting(idle).length === 1 ? "is" : "are"} waiting. We remember your answers, so you are not asked again.
+          </p>
+          <form onSubmit={event => {
+            event.preventDefault();
+            onAnswer(answersByJob(asked, Object.fromEntries(asked.map(q => [q.id, valueOf(q)]))));
+          }}>
+            {[...new Set(waiting(idle).flatMap(job => job.extension!.error ? [`${name(job)}: ${job.extension!.error}`] : []))].map(note =>
+              <p key={note} className="ad-note"><strong>{note}</strong></p>)}
+            {asked.map(question => (
+              <fieldset key={question.id} className="ad-question">
+                <legend>{question.label}</legend>
+                <p className="ad-who">{question.jobs.length > 1 ? `Asked by ${question.jobs.length} employers` : question.jobs[0].company}</p>
+                <AnswerBox question={question} value={valueOf(question)} onChange={value => setValues(all => ({ ...all, [question.id]: value }))} />
+              </fieldset>
+            ))}
+            <button type="submit" className="ad-main" disabled={disabled || !answered}>
+              {answered === asked.length || !answered ? "Save and finish the forms" : `Save ${answered} of ${asked.length} answers`}
+            </button>
+          </form>
         </section>
       )}
 
       {!!mine.length && (
         <section className="ad-part">
-          <h2>{many(mine.length, "form")} to finish yourself</h2>
+          {!grouped && <h2>Finish yourself</h2>}
           <ul className="ad-ready">
             {mine.map(job => {
               const pressed = job.extension!.status === "check_needed";
@@ -194,6 +222,23 @@ export default function ApplyDesk({ jobs, onAnyway, working, disabled, left, onA
           </ul>
         </section>
       )}
+    </>
+  );
+
+  if (!grouped) return (
+    <div className="ad-desk" data-apply-desk>
+      {checkDesk}
+      {finishDesk}
     </div>
   );
+
+  const check = [
+    ...checkExtra,
+    ...(held.length || busy.length || ready.length ? [checkDesk] : []),
+  ];
+  const finish = [
+    ...finishExtra,
+    ...(asked.length || mine.length ? [finishDesk] : []),
+  ];
+  return <div data-apply-desk><AgentGroups check={check} finish={finish} sent={sentItems} /></div>;
 }
