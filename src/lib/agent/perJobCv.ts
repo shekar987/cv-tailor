@@ -15,7 +15,7 @@ import { fitToRealPages } from "../onePage.ts";
 import { misplacedBullets, placeBullets, printedBullets } from "../placedBullets.ts";
 import { orderJobProjects, type JobDocument } from "./jobDocument.ts";
 import { parseMasterExperience, parseWorkSection } from "../bulletIds.ts";
-import { ownLine, swapLine } from "./ownLine.ts";
+import { figuresIn, ownLine, swapLine, wholeLine } from "./ownLine.ts";
 import { checkClaims, namesRequirement, sentencesOf, skillMentioned, type ClaimsRegistry } from "../claims.ts";
 import { buildEvidenceMap, graftRules } from "../evidenceMap.ts";
 import { finishEvidence } from "../finishEvidence.ts";
@@ -257,12 +257,16 @@ export function reviewJobCv(input: {
       return !traced.traced && (traced.reason.startsWith("unknown proper noun") || traced.reason.startsWith("unknown number"));
     });
   const masterRoles = parseMasterExperience(input.masterCv);
+  const usedAtWork = (skill: string) => masterRoles.some((role) => role.bullets.some((b) => namesRequirement(b.text, skill)));
   const sameRole = (header: string) => masterRoles.filter((role) => {
     const one = roleNames(header), two = roleNames(role.header);
     return fold(one.title) === fold(two.title) && fold(one.employer) === fold(two.employer);
   });
   /** The user's own bullets for the job a printed role stands for. None when it is not plain which job that is. */
-  const ownBullets = (header: string) => { const from = sameRole(header); return from.length === 1 ? from[0].bullets.map((b) => b.text) : []; };
+  const ownBullets = (header: string) => { const from = sameRole(header); return from.length === 1 ? from[0].bullets.flatMap((b) => wholeLine(b.text, input.masterCv) ?? []) : []; };
+  /** A figure in a bullet has to come from that same job or project, however small it is. */
+  const strayFigure = (line: string, source: string) => { const known = figuresIn(source); return !inMaster(line) && [...figuresIn(line)].some((n) => !known.has(n)); };
+  const roleText = (header: string) => sameRole(header).map((role) => [role.header, ...role.bullets.map((b) => b.text)].join("\n")).join("\n");
   /** Two jobs can print the same words. Each one is put right from its own job, never from the other. */
   const ownWork = (work: string, doubt: (line: string) => boolean) => {
     const lines = work.split("\n"), put = new Map<number, string | null>();
@@ -273,7 +277,7 @@ export function reviewJobCv(input: {
         const index = lines.findIndex((raw, i) => i >= at && fold(raw) === fold(line));
         if (index < 0) continue;
         at = index + 1;
-        const own = !inMaster(line) && doubt(line) ? ownLine(line, ownBullets(role.header)) : null;
+        const own = !inMaster(line) && (doubt(line) || strayFigure(line, roleText(role.header))) ? ownLine(line, ownBullets(role.header)) : null;
         if (!own) continue;
         put.set(index, printed.has(fold(own)) ? null : own); // Never printed twice.
         printed.add(fold(own));
@@ -282,9 +286,11 @@ export function reviewJobCv(input: {
     return lines.flatMap((raw, i) => !put.has(i) ? [raw] : put.get(i) === null ? [] : [(/^\s*[•\-*▪–]\s*/.exec(raw)?.[0] ?? "") + put.get(i)]).join("\n");
   };
   const doubt = (line: string) => untraced(line).length > 0;
+  const projectText = (project: { name: string; tech?: string; originalBullets: string[] }) => [project.name, project.tech ?? "", ...project.originalBullets].join("\n");
   const given: JobSections = { ...input.sections, experience: ownWork(input.sections.experience, doubt),
     projects: Object.fromEntries(Object.entries(input.sections.projects).map(([id, bullets]) => [id, bullets.reduce((lines, line) => {
-      const own = !inMaster(line) && doubt(line) ? ownLine(line, input.document?.profile.projects[Number(id)]?.originalBullets ?? []) : null;
+      const project = input.document?.profile.projects[Number(id)];
+      const own = !inMaster(line) && (doubt(line) || (project && strayFigure(line, projectText(project)))) ? ownLine(line, project?.originalBullets ?? []) : null;
       return own ? swapLine(lines, line, own) : lines;
     }, bullets)])) };
   const gate = honestyGate({
@@ -333,21 +339,34 @@ export function reviewJobCv(input: {
         // one: a true line passes, and must not hide a line the main CV does not say.
         const naming = jobLines.filter(({ line }) => names(line));
         // Reworded, and the user's own line says the same skill: still true.
-        if (naming.length) return naming.filter(({ line, own }) => !inMaster(line) && !names(own ?? "")).map(({ line }) => ({ line, text: `${violation.skill} is not in your main CV as work: "${line}"` }));
+        if (naming.length) return naming.filter(({ line, own }) => !inMaster(line) && !namesRequirement(own ?? "", violation.skill)).map(({ line }) => ({ line, text: `${violation.skill} is not in your main CV as work: "${line}"` }));
       }
       // Where a skill stands in the list is our choice. A level the user never confirmed is only our guess,
       // so it does not outweigh what their own CV says: the same sentence, or that skill used at work.
       if (!violation.confirmed) {
         if (violation.rule === "project_lead_tool") return [];
         const said = fold(/"(.*?)(?:…|\.\.\.)?"$/.exec(violation.claim ?? "")?.[1] ?? "");
-        if (violation.rule === "project_as_competency" && ((said.length > 20 && mainCv.includes(said)) || masterRoles.some((role) => role.bullets.some((b) => names(b.text))))) return [];
+        if (violation.rule === "project_as_competency" && ((said.length > 20 && mainCv.includes(said)) || usedAtWork(violation.skill))) return [];
       }
       return [{ line: null, text: violation.claim || violation.skill }];
     });
   };
+  /** A summary or letter that sells a skill as work experience, when the main CV only has it elsewhere. */
+  const soldAsWork = () => (input.claims?.skills ?? []).filter((skill) => skill.level === "project" && !usedAtWork(skill.name)).flatMap((skill) =>
+    [...sentencesOf(sections.summary), ...sentencesOf(sections.coverLetter)]
+      .filter((sentence) => /\b(?:years?|production|commercial(?:ly)?|professional(?:ly)?|at work|in industry)\b/i.test(sentence) && namesRequirement(sentence, skill.name) && !inMaster(sentence))
+      .map((sentence) => `${skill.name} is not in your main CV as work: "${sentence}"`));
   const doubtful = new Set(skillIssues().flatMap((issue) => issue.line ?? []));
   sections.experience = ownWork(sections.experience, (line) => doubtful.has(line));
   for (const issue of skillIssues()) pushFlag(flags, issue.text);
+  for (const text of soldAsWork()) pushFlag(flags, text);
+  // What could not be put right from the job's or project's own lines waits for the user.
+  for (const role of parseWorkSection(sections.experience)) for (const { text: line } of role.bullets)
+    if (sameRole(role.header).length && strayFigure(line, roleText(role.header))) pushFlag(flags, `A figure here is not in your main CV for this job: "${line}"`);
+  for (const [id, bullets] of Object.entries(sections.projects)) {
+    const project = input.document?.profile.projects[Number(id)];
+    for (const line of project?.originalBullets.length ? bullets : []) if (strayFigure(line, projectText(project!))) pushFlag(flags, `A figure here is not in your main CV for this project: "${line}"`);
+  }
 
   const terms = jdCopyTerms(analysis, evidence, [input.masterCv]);
   for (const sentence of sentencesOf(sections.summary)) {

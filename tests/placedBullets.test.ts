@@ -100,12 +100,15 @@ test("the queue passes the whole document, never the name alone", async () => {
 test("true lines are not held: the job's own name, a line that is word for word in the main CV, 1000 for 1,000", async () => {
   const { reviewJobCv } = await import("../src/lib/agent/perJobCv.ts");
   const claims = { skills: [{ name: "FastAPI", level: "project", confirmed: true }] };
-  const review = (experience: string, coverLetter = "I am applying for the Backend Engineer role at Elm.") => reviewJobCv({
-    sections: { summary: "", skills: "", experience, projects: {}, coverLetter }, masterCv: master, jdText: "Backend Engineer at Elm. Python.", role: "Backend Engineer", company: "Elm", claims: claims as never }).flaggedLines;
+  const all = (experience: string, coverLetter = "I am applying for the Backend Engineer role at Elm.") => reviewJobCv({
+    sections: { summary: "", skills: "", experience, projects: {}, coverLetter }, masterCv: master, jdText: "Backend Engineer at Elm. Python.", role: "Backend Engineer", company: "Elm", claims: claims as never });
+  const review = (experience: string) => all(experience).flaggedLines;
   const head = "EXPERIENCE\nBackend Engineer | Oak | Jul 2022 – Present\n- ";
   assert.deepEqual(review(head + "Built 20 booking APIs with Python and FastAPI for 1,000 clinics."), []);
   assert.deepEqual(review(head + "Cut query time by 30% for 1000 clinics."), []);
-  assert.ok(review(head + "Cut query time by 45% with better indexes.").some((line) => /45/.test(line)));
+  const wrong = all(head + "Cut query time by 45% with better indexes.");
+  assert.doesNotMatch(wrong.sections.experience, /45/, "an invented figure is replaced by the user's own line");
+  assert.match(wrong.sections.experience, /Cut query time by 30%/);
   assert.ok(review(head + "Led the FastAPI platform team.").some((line) => /FastAPI/.test(line)), "a new claim is still held");
 });
 

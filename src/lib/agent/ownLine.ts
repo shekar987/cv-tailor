@@ -18,6 +18,23 @@ export function ownLine(line: string, own: readonly string[]): string | null {
   return best && best.shared >= 3 && best.alike >= 0.45 && (!next || best.alike >= next.alike * 1.25) ? best.text : null;
 }
 
+/** Figures as a reader sees them: 1,000 is 1000, 30% is 30. */
+export const figuresIn = (text: string) => new Set((text.match(/\d[\d,]*(?:\.\d+)?/g) ?? []).map((n) => String(Number(n.replace(/,/g, "")))));
+
+/** A bullet that runs on over the next lines of the main CV, joined. Null when it is not plain where it ends. */
+export function wholeLine(text: string, master: string): string | null {
+  const lines = master.split(/\r?\n/), at = lines.findIndex((line) => bare(line) === bare(text));
+  if (at < 0) return text;
+  let whole = text;
+  for (const raw of lines.slice(at + 1)) {
+    const next = raw.trim();
+    if (!next || /^[•\-*▪–]/.test(next) || /[.!?]$/.test(whole)) return whole;
+    if (/^[a-z(£$€\d]/.test(next) && !/\|/.test(next)) whole += " " + next;
+    else return /[|]|\b(?:19|20)\d{2}\b/.test(next) || /^[A-Z][A-Z &/]+:?$/.test(next) ? whole : null;
+  }
+  return whole;
+}
+
 const bare = (line: string) => line.replace(/\*\*/g, "").replace(/^\s*[•\-*▪–]\s*/, "").replace(/\s+/g, " ").trim().toLowerCase();
 /** One line of a project exchanged for another. A line that is already there is not printed twice. */
 export function swapLine(lines: readonly string[], from: string, to: string): string[] {

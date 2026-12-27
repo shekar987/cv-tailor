@@ -233,4 +233,23 @@ test("a project skill is never sold as experience, whoever set its level", () =>
     claims: { version: 1, confirmedAt: null, seededFrom: null, skills: ["Kubernetes", "Python"].map((name) => ({ name, level: "project", confirmed: false })) } as never }).flaggedLines;
   assert.ok(review("Backend engineer with 2 years' experience in Python and Kubernetes.").some((line) => /Kubernetes/.test(line)));
   assert.deepEqual(review("Backend engineer with production experience in Python."), [], "Python is used at work in the main CV");
+  assert.ok(review("Two years building production platforms on Kubernetes.").some((line) => /Kubernetes/.test(line)));
+  assert.ok(review("Engineer with 2 years' experience in Kubernetes and Python.", MASTER.replace("billing API.", "billing API on Docker.")).some((line) => /Kubernetes/.test(line)));
+});
+
+test("a figure must come from the same job, and a wrapped line is put back whole", async () => {
+  const master = MASTER.replace("- Wrote SQL reports for the finance team.", "- Built booking services in Python for clinics across the north, with an audit trail for the online\n  appointments team and 35 partners.").replace("EDUCATION", `Junior Engineer | Oak Health | 2020 - 2022
+- Kept reports running for 20 clinics across the south.
+
+EDUCATION`);
+  const review = (line: string) => reviewJobCv({ sections: { summary: "", skills: "", projects: {}, coverLetter: "", experience: "Software Engineer | Northwind Labs | 2022 - 2024\n• " + line },
+    masterCv: master, jdText: JD, role: "Software Engineer", claims: null });
+  const wrapped = review("Built booking services in Python for 20 clinics across the north, with an audit trail.");
+  assert.match(wrapped.sections.experience, /audit trail for the online appointments team and 35 partners\./, "20 is another job's figure; the whole line comes back");
+  assert.deepEqual(wrapped.flaggedLines, []);
+  assert.ok(review("Trained 50 colleagues to review invoices.").flaggedLines.some((line) => /50 colleagues/.test(line)), "a small invented count waits for the user");
+  const { figuresIn, wholeLine } = await import("../src/lib/agent/ownLine.ts");
+  assert.deepEqual([...figuresIn("1,000 users, 30% and 2.50")], ["1000", "30", "2.5"]);
+  assert.equal(wholeLine("Built one", "- Built one\nTwo things"), null, "not plain where it ends");
+  assert.equal(wholeLine("Built one", "- Built one\n- Built two"), "Built one");
 });
