@@ -17,7 +17,7 @@ import ApplyDesk, { AppliedBefore } from "./ApplyDesk";
 import { AgentGroups } from "./AgentGroups";
 import { SetupDrawer } from "./SetupDrawer";
 import { lookupRegisterNotes } from "./registerNotes";
-import { practiceOnFromJobs, savedSponsorshipAnswer } from "./sendFacts";
+import { chromeLastSeen, chromeLine, noteChromeSeen, savedSponsorshipAnswer } from "./sendFacts";
 import { getUserSettings } from "@/lib/cvStore";
 import JobFeed, { type DailyJobs } from "./JobFeed";
 import { FieldsDrawer, type ObserverData } from "./FieldsDrawer";
@@ -230,6 +230,7 @@ export default function AgentPage() {
   // Chrome extension detection (content-site.ts posts JH_EXT_HELLO on load).
   const [extId, setExtId] = useState<string | null>(null);
   const [extOld, setExtOld] = useState(false);
+  const [practiceOn, setPracticeOn] = useState<boolean>();
   const [extConnecting, setExtConnecting] = useState(false);
   const [pairedId, setPairedId] = useState<string | null>(null);
   const extConnected = !extOld && !!pairedId && !!devices?.some((d) => d.id === pairedId && !d.revoked);
@@ -240,6 +241,15 @@ export default function AgentPage() {
       .then((r) => setPairedId(r?.ok ? r.deviceId : null))
       .catch(() => setPairedId(null));
   }, [extId]);
+
+  // Ask the extension itself, again on every tick: an old job may say "practice" long after
+  // the switch went off. An extension older than 0.4.0 does not answer, and we say nothing.
+  useEffect(() => {
+    if (!extId || extOld) return;
+    void chrome.runtime.sendMessage(extId, { type: "JH_PRACTICE" })
+      .then((r) => setPracticeOn(typeof r?.practice === "boolean" ? r.practice : undefined))
+      .catch(() => setPracticeOn(undefined));
+  }, [extId, extOld, now]);
 
   const loadJobs = useCallback(async () => {
     try {
@@ -351,6 +361,7 @@ export default function AgentPage() {
       ) {
         setExtOld(e.data.v !== PROTOCOL);
         setExtId(e.data.extId as string);
+        noteChromeSeen(() => localStorage, Date.now());
       }
       if (e.data?.type === "JH_STATUS") {
         void loadJobsRef.current();
@@ -615,7 +626,8 @@ export default function AgentPage() {
   }, [autoRun, extConnected, extOld, loaded, policy.blocked, applying]);
 
   const activeDevices = (devices ?? []).filter((d) => !d.revoked);
-  const practiceOn = practiceOnFromJobs(jobs ?? []);
+  const chromeStatus = devices && !needsMigration ? chromeLine({ connected: extConnected, practice: practiceOn,
+    lastSeen: extId ? null : chromeLastSeen(() => localStorage, now) }) : "";
   const sentItems = (jobs ?? []).filter(j => j.status === "submitted").map(j => (
     <article key={j.id} className="ad-job" data-sent-job>
       <a href={j.job_url} target="_blank" rel="noopener noreferrer">{jobTitle(j)}</a>
@@ -664,7 +676,7 @@ export default function AgentPage() {
       <div className="ad-top">
         <div>
           <h1 className="ad-h1">Apply</h1>
-          {practiceOn && <p className="ad-practice" data-practice-on>Practice only is on. Forms fill, nothing is sent.</p>}
+          {chromeStatus && <p className={extConnected && practiceOn ? "ad-practice" : "ad-note"} data-chrome-line role="status">{chromeStatus}</p>}
         </div>
         <button type="button" className="ad-setup-btn" onClick={() => setSetupOpen(true)}>Setup</button>
       </div>
@@ -720,7 +732,7 @@ export default function AgentPage() {
         {outcomes && <p className="ad-note">Last 30 days · {outcomes.summary}</p>}
       </details>
 
-      <SetupDrawer open={setupOpen} onClose={() => setSetupOpen(false)} practiceOn={practiceOn}>
+      <SetupDrawer open={setupOpen} onClose={() => setSetupOpen(false)} practiceOn={!!practiceOn}>
         {jobs && !needsMigration && (
           <div className="ad-bar">
             <span>{policy.sent} of {policy.cap} sent today</span>
@@ -732,7 +744,6 @@ export default function AgentPage() {
               {policy.paused ? "Resume" : "Pause all"}
             </button>
             {policy.paused && <span>Chrome applications paused</span>}
-            {extConnected && <span data-ext-connected>Chrome connected</span>}
             {extConnected && <button type="button" className="ad-quiet" onClick={() => pairedId && revokeDevice(pairedId)}>Disconnect</button>}
           </div>
         )}

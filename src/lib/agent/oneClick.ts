@@ -19,6 +19,9 @@ export function teamtailorHost(hostname: string) {
   return TEAMTAILOR_HOST_RE.test(host) && !TEAMTAILOR_RESERVED.has(host.slice(0, -".teamtailor.com".length));
 }
 
+/** Said when a link is refused, before a CV is made for a form nobody can fill. */
+export const UNSUPPORTED_SITE = "We cannot fill forms on this site yet, only Greenhouse, Lever, Ashby, Workable and Teamtailor. Open the job in Tailor for a CV, then apply on the employer’s site.";
+
 export function boardOf(raw: string) {
   try {
     const u = new URL(raw);

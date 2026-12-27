@@ -1,4 +1,5 @@
 import { SENSITIVE_QUESTIONS } from "@/lib/agent/guardrails";
+import { workerPresence } from "@/lib/agent/deviceStatus";
 import { rightToWorkStatement, type RtwFacts } from "@/lib/rightToWorkText";
 
 const SPONSOR_KEYS = new Set(["sponsorship", "visa", "right_to_work"]);
@@ -22,6 +23,25 @@ export function formSponsorshipAnswer(
   return hit?.value?.trim() ? `Sponsorship: this form will get “${hit.value.trim()}”.` : saved;
 }
 
-export function practiceOnFromJobs(jobs: { extension?: { error?: string | null } | null; last_error?: string | null }[]): boolean {
-  return jobs.some(job => /Practice mode is on/i.test(job.extension?.error || job.last_error || ""));
+const SEEN = "jh-chrome-seen";
+type Store = Pick<Storage, "getItem" | "setItem">;
+/** Remember when this browser last had the extension. Storage may be off; then nothing is said. */
+export function noteChromeSeen(store: () => Store, now: number) {
+  try { store().setItem(SEEN, String(now)); } catch { /* the line is an extra */ }
+}
+export function chromeLastSeen(store: () => Store, now: number): string | null {
+  try {
+    const at = Number(store().getItem(SEEN));
+    if (!at || at > now) return null;
+    const presence = workerPresence(new Date(at).toISOString(), now);
+    return presence.relative ?? "on " + new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "long", timeZone: "Europe/London" });
+  } catch { return null; }
+}
+
+/** One line about Chrome, true now. An extension older than 0.4.0 does not say if practice is on. */
+export function chromeLine({ connected, practice, lastSeen }: { connected: boolean; practice?: boolean; lastSeen?: string | null }): string {
+  if (!connected) return lastSeen ? `Chrome is not connected. Last seen here ${lastSeen}.` : "";
+  if (practice === undefined) return "Chrome is connected.";
+  return practice ? "Chrome is connected. Practice only is on: forms are filled, nothing is sent."
+    : "Chrome is connected. Practice only is off: Send goes to the employer.";
 }

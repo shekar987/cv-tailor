@@ -92,6 +92,7 @@ export interface ApplyStatus {
 export type SiteMessage =
   | { type: "JH_CONNECT" }
   | { type: "JH_PAIRED" }
+  | { type: "JH_PRACTICE" }
   | { type: "JH_APPLY"; job: JobApplyRequest }
   | { type: "JH_SHOW"; jobId: string }
   | { type: "JH_DISCONNECT"; deviceId: string };

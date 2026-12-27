@@ -11,6 +11,7 @@ import { checkBurstLimit } from "@/lib/apiRateLimit";
 import { detectAts, normaliseJobUrl, isLinkedIn, atsForQueue, type Ats } from "@/lib/agent/ats";
 import { LINKEDIN_BLOCKED, LINKEDIN_BLOCKED_MESSAGE } from "@/lib/agent/guardrails";
 import { runFitGate } from "@/lib/fitGate";
+import { boardOf, UNSUPPORTED_SITE } from "@/lib/agent/oneClick";
 import { holdKind } from "@/lib/agent/perJobCv";
 import { slotsLeft, validateBoard } from "@/lib/agent/jobsBoard";
 import { confirmHeldJob, releaseExpiredCvWaits, tailorNewJobs, type QueueJob } from "@/lib/agent/queueTailor";
@@ -90,6 +91,10 @@ export async function POST(req: NextRequest) {
       const ats = detectAts(url);
       if (ats === "unknown") {
         rejected.push({ url, reason: "That doesn't look like a job link — check the address." });
+        continue;
+      }
+      if (!boardOf(url)) {
+        rejected.push({ url, reason: UNSUPPORTED_SITE });
         continue;
       }
       const norm = normaliseJobUrl(url);

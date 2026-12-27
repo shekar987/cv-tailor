@@ -294,6 +294,7 @@ try {
   extra = ""; clicks = {}; sent = [];
   await closeForms();
   await worker.evaluate(() => chrome.storage.local.set({ jh_practice: true }));
+  await page.getByText("Practice only is on: forms are filled, nothing is sent.", { exact: false }).waitFor();
   jobs = [job("lev3", "lever", "jobs.lever.co", "/tidewell/third", "Tidewell", "Platform Engineer")];
   await page.goto(site + "/agent?run=1", { waitUntil: "domcontentloaded" });
   await send("Send application");
@@ -302,6 +303,7 @@ try {
   assert.equal(byId("lev3").status, "dry_run_done");
   assert.deepEqual(clicks, {});
   await worker.evaluate(() => chrome.storage.local.set({ jh_practice: false }));
+  await page.getByText("Practice only is off: Send goes to the employer.", { exact: false }).waitFor();
 
   console.log("6. A form changed after the review goes back to the user");
   const open = browser.pages().find((tab) => tab !== page);
