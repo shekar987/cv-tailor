@@ -182,3 +182,12 @@ test("the Jobs page says before the press that it sends", async () => {
   assert.match(draw(false), /Prepare 1 application</);
   assert.match(draw(false), /You check each one before it is sent/);
 });
+
+test("a form whose questions were answered in its own tab waits for Send, and the notices say what one click does", async () => {
+  const { readFileSync } = await import("node:fs");
+  const form = review([["First name", "Alex"], ["CV", "Alex_Green_Oakline_CV.pdf"]]);
+  form.filled.push({ label: "The other questions", value: "You answered these in the form’s tab. They are not shown here.", found: true } as never);
+  assert.deepEqual(oneClickStops(form, on), ["You answered questions in the form’s tab, so this one waits for your Send."]);
+  for (const file of ["src/app/privacy/page.tsx", "extension/privacy.md", "extension/store-listing.md"])
+    assert.match(readFileSync(file, "utf8"), /Apply in one\s+click/, file);
+});

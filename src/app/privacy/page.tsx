@@ -13,7 +13,7 @@ export const metadata: Metadata = {
 // this page in the same commit.
 export default function PrivacyPage() {
   return (
-    <LegalShell title="Privacy notice" updated="26 December 2026">
+    <LegalShell title="Privacy notice" updated="27 December 2026">
       <h2>Who runs Jobhuntz</h2>
       <p>
         Jobhuntz is built and run by Soma Shekar Keesari. It tailors your CV and cover letter to a job description, checks
@@ -78,11 +78,14 @@ export default function PrivacyPage() {
           the job waits until the next day and no file is stored yet.
         </li>
         <li id="extension">
-          <strong>The Jobhuntz Chrome extension.</strong> It works only on jobhuntz.app and five job sites (Greenhouse, Lever, Ashby,
-          Workable and Teamtailor), and opens a form only when you ask us to apply. It fills the form with your profile, your saved answers and that
+          <strong>The Jobhuntz Chrome extension.</strong> It works only on jobhuntz.app and six job sites (Greenhouse, Lever, Ashby,
+          Workable, Teamtailor and Pinpoint), and opens a form only when you ask us to apply. It fills the form with your profile, your saved answers and that
           job&apos;s CV and letter. The employer&apos;s site may save what is typed or uploaded before you send, under its own privacy terms. We store
           the form&apos;s questions and the answers filled in, so you can check them, the answers you ask us to remember, when you pressed
-          Send with any notices you accepted, and the confirmation the employer showed. For equality questions we store only that you
+          Send with any notices you accepted, and the confirmation the employer showed. If you switch on &ldquo;Apply in one
+          click&rdquo;, your press on Apply counts as Send: a form with nothing new to ask goes to the employer without being shown to you
+          first, and we store when you pressed. It is off until you switch it on. The CV and letter that were sent are kept with that
+          application. For equality questions we store only that you
           answered, never your answer, unless you type it on Jobhuntz for that job, when it is kept with that job until you delete it.
           Chrome keeps a one-day connection key on your computer; Disconnect removes it. Drafting help runs on your own device. We never
           sell this data or use it for advertising.

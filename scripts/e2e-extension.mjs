@@ -175,6 +175,16 @@ await browser.route("**/*", async (route) => {
     return json({});
   }
   if (row && live && path.endsWith(".js")) return route.fulfill({ contentType: "application/javascript", body: read(join(live, path)) });
+  if (row?.board === "pinpoint" && req.method() === "POST") {
+    (clicks[row.id] ??= []).push(path);
+    return route.fulfill({ contentType: "text/html", body: "<h1>Thank you for applying!</h1>" });
+  }
+  if (row?.board === "pinpoint") {
+    const html = '<style>.file-field__input {opacity:0}</style>' + read("tests/fixtures/pinpoint/form-" + row.id.slice(2) + ".html")
+      .replace("<form ", '<form action="' + new URL(row.job_url).pathname + '/applications" ')
+      .replace("</form>", '<input type="hidden" name="trap" value="keep"><label>Email<input name="honeypot"></label></form>');
+    return route.fulfill({ contentType: "text/html", body: html });
+  }
   if (row && row.board === "teamtailor") {
     const n = Number((/example(\d)/.exec(row.job_url) || [])[1] || 1);
     const liveDrop = row.id === "tt-cv" ? dropzone : "";
@@ -308,6 +318,7 @@ try {
   assert.equal(clicks.lev2.length, 1);
   await page.getByText("Check your email before trying again", { exact: false }).waitFor();
 
+  assert.equal(await page.locator("[data-ext-update]").count(), 0, "the newest extension is not told to update");
   console.log("5. Practice only never sends");
   extra = ""; clicks = {}; sent = [];
   await closeForms();
@@ -431,6 +442,58 @@ try {
   assert.equal(await cvTab.locator("#candidate_resume_remote_url").evaluate((el) => el.files[0] && el.files[0].name), "Alex_Green_Example Employer 1_CV.pdf");
   assert.equal(await cvTab.locator("#candidate_file_remote_url").evaluate((el) => el.files.length), 0);
   assert.ok(!(byId("tt-cv").extension.review?.blocks ?? []).some((b) => /Upload CV/.test(b)), JSON.stringify(byId("tt-cv").extension));
+
+  console.log("11b. Four Pinpoint forms keep questions, consent and hidden fields for the user");
+  await closeForms();
+  extra = ""; clicks = {}; decisions = {};
+  jobs = [1,2,3,4].map(n=>job("pp"+n,"pinpoint","example"+n+".pinpointhq.com",
+    "/en/postings/00000000-0000-4000-8000-00000000000"+n,"Example Employer "+n,"Software Engineer"));
+  await page.goto(site+"/agent?run=1",{waitUntil:"domcontentloaded"});
+  await page.locator("[data-stuck-job]").first().waitFor();
+  await settled();
+  for (const n of [1,2,3,4]) {
+    const tab=browser.pages().find(p=>p.url().includes("example"+n+".pinpointhq.com"));
+    assert.ok(tab?.url().endsWith("/applications/new"));
+    assert.equal(await tab.locator("#application_form_application_first_name").inputValue(),"Alex");
+    assert.equal(await tab.locator("#application_form_application_email").inputValue(),"alex@example.test");
+    assert.equal(await tab.locator("#application_form_application_phone").inputValue(),"+447700900123");
+    assert.equal(await tab.locator("input[type=file]").evaluate(el=>el.files[0]?.name),byId("pp"+n).tailored_cv.cvFileName);
+    assert.equal(await tab.locator("#application_process_information").isChecked(),false);
+    assert.equal(await tab.locator("[name=trap]").inputValue(),"keep");
+    assert.equal(await tab.locator("[name=honeypot]").inputValue(),"");
+    // A select starts with its first option selected. Compare with a pristine copy of the same form.
+    const unchanged = await tab.evaluate(html => {
+      const controls = (doc) => [...doc.querySelectorAll("#application-fieldset-questions, #diversity-and-inclusion-form")]
+        .flatMap(section => [...section.querySelectorAll("input,textarea,select")].map(el=>[el.name,el.value,el.checked,el.selectedIndex]));
+      return JSON.stringify(controls(document)) === JSON.stringify(controls(new DOMParser().parseFromString(html,"text/html")));
+    }, read("tests/fixtures/pinpoint/form-"+n+".html"));
+    assert.ok(unchanged,"employer and diversity answers remain unchanged");
+    assert.equal(byId("pp"+n).status,"needs_human");
+  }
+  assert.deepEqual(clicks,{});
+
+  console.log("11c. The user finishes a Pinpoint form in its tab: it still waits for Send, then goes once");
+  const mine = browser.pages().find((p) => p.url().includes("example2.pinpointhq.com"));
+  await mine.evaluate(() => {
+    // Stands for the user's own answers: every other required question is done, and consent is ticked.
+    for (const el of document.querySelectorAll("#application-fieldset-questions [required], #diversity-and-inclusion-form [required]")) el.required = false;
+    for (const el of document.querySelectorAll("#application-form [required]")) if (el.type !== "file" && !el.value && el.type !== "checkbox") el.required = false;
+    document.querySelector("#application_process_information").click();
+  });
+  policy = { oneClick: true, notices: true };
+  jobs = jobs.filter((j) => j.id === "pp2");
+  await page.goto(site+"/agent",{waitUntil:"domcontentloaded"});
+  await page.getByRole("button", { name: "Check it again" }).click();
+  await page.locator("[data-ready-job]").waitFor();
+  await settled();
+  assert.deepEqual(clicks, {}, "one click never sends a form whose questions we have not read");
+  await page.getByText("this one waits for your Send", { exact: false }).waitFor();
+  await send("Send application");
+  await page.locator(".ad-busy li").first().waitFor();
+  await settled();
+  assert.equal(byId("pp2").status, "submitted", JSON.stringify(byId("pp2").extension));
+  assert.deepEqual(clicks.pp2, ["/en/postings/00000000-0000-4000-8000-000000000002/applications"]);
+  policy = { oneClick: false, notices: false };
 
   console.log("12. One click: off at the start, on only after reading the answers");
   await closeForms();

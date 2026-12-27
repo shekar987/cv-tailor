@@ -3,7 +3,7 @@
 import { useApplyReturn } from "@/components/ApplyReturn";
 import { postApplied, type ApplyJob } from "@/lib/applyReturn";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { PROTOCOL, readyJobs } from "@/lib/agent/oneClick";
+import { behind, EXTENSION_VERSION, PROTOCOL, readyJobs } from "@/lib/agent/oneClick";
 import { onDesk, pool } from "@/lib/agent/applyDesk";
 import AppHeader from "@/components/ui/AppHeader";
 import Skeleton from "@/components/ui/Skeleton";
@@ -242,6 +242,8 @@ export default function AgentPage() {
   const [extId, setExtId] = useState<string | null>(null);
   const [extOld, setExtOld] = useState(false);
   const [practiceOn, setPracticeOn] = useState<boolean>();
+  // undefined: not asked yet. "": connected, but too old to say.
+  const [extVersion, setExtVersion] = useState<string>();
   const [extConnecting, setExtConnecting] = useState(false);
   const [pairedId, setPairedId] = useState<string | null>(null);
   const extConnected = !extOld && !!pairedId && !!devices?.some((d) => d.id === pairedId && !d.revoked);
@@ -258,7 +260,10 @@ export default function AgentPage() {
   useEffect(() => {
     if (!extId || extOld) return;
     void chrome.runtime.sendMessage(extId, { type: "JH_PRACTICE" })
-      .then((r) => setPracticeOn(typeof r?.practice === "boolean" ? r.practice : undefined))
+      .then((r) => {
+        setPracticeOn(typeof r?.practice === "boolean" ? r.practice : undefined);
+        setExtVersion(typeof r?.version === "string" ? r.version : "");
+      })
       .catch(() => setPracticeOn(undefined));
   }, [extId, extOld, now]);
 
@@ -773,6 +778,14 @@ export default function AgentPage() {
           </button>
         </section>
       )}
+      {extConnected && extVersion !== undefined && behind(extVersion) && <details className="ad-update" data-ext-update>
+        <summary>A newer Chrome extension is ready ({EXTENSION_VERSION}). Get it before you apply in one click.</summary>
+        <ol className="ad-steps">
+          <li><a className="inlineLink" href="/jobhuntz-extension.zip" download>Download it</a> and unzip it over the old folder.</li>
+          <li>Open <strong>chrome://extensions</strong> and press the reload arrow on Jobhuntz.</li>
+          <li>Reload this page. You stay connected.</li>
+        </ol>
+      </details>}
       {outcomes?.holdStretch && <p className="ad-note">No replies from your last 10 stretch applications, so new ones wait until you confirm them.</p>}
       {policy.oneClick && <p className="ad-oneclick" data-one-click-on role="status"><strong>Apply in one click is on.</strong> When you press Apply, we fill the form and send it, unless something in it needs you.{" "}
         <button type="button" className="ad-quiet" onClick={() => void patchJob("", "controls", { oneClick: false })}>Switch off</button></p>}
@@ -864,7 +877,7 @@ export default function AgentPage() {
           <h3>Add jobs</h3>
           <form onSubmit={handleQueue}>
             <label className="ad-note" htmlFor="agent-urls">
-              Paste one link per line from Greenhouse, Lever, Ashby, Workable or Teamtailor.
+              Paste one link per line from Greenhouse, Lever, Ashby, Workable, Teamtailor or Pinpoint.
             </label>
             <textarea
               id="agent-urls"

@@ -1,5 +1,12 @@
 /** Raised when the site and the extension must change together. Older extensions are asked to update. */
 export const PROTOCOL = 3;
+/** The extension that jobhuntz-extension.zip holds. An older one still fills forms, but cannot apply in one click. */
+export const EXTENSION_VERSION = "0.5.0";
+/** Older than the newest, or too old to say. */
+export const behind = (version: string | undefined) =>
+  !version || version.localeCompare(EXTENSION_VERSION, "en", { numeric: true }) < 0;
+
+import { pinpointHost, pinpointId } from "../pinpointHost.ts";
 
 export const boards = {
   "jobs.lever.co": "lever",
@@ -20,13 +27,14 @@ export function teamtailorHost(hostname: string) {
 }
 
 /** Said when a link is refused, before a CV is made for a form nobody can fill. */
-export const UNSUPPORTED_SITE = "We cannot fill forms on this site yet, only Greenhouse, Lever, Ashby, Workable and Teamtailor. Open the job in Tailor for a CV, then apply on the employer’s site.";
+export const UNSUPPORTED_SITE = "We cannot fill forms on this site yet, only Greenhouse, Lever, Ashby, Workable, Teamtailor and Pinpoint. Open the job in Tailor for a CV, then apply on the employer’s site.";
 
 export function boardOf(raw: string) {
   try {
     const u = new URL(raw);
     if (u.protocol !== "https:" || u.port || u.username || u.password) return null;
     if (Object.hasOwn(boards, u.hostname)) return boards[u.hostname as keyof typeof boards];
+    if (pinpointHost(u.hostname)) return "pinpoint";
     return teamtailorHost(u.hostname) ? "teamtailor" : null;
   } catch {
     return null;
@@ -39,6 +47,10 @@ function advert(raw: string) {
   const board = boardOf(raw);
   if (!board) return null;
   const url = new URL(raw);
+  if (board === "pinpoint") {
+    const id = pinpointId(url.pathname);
+    return id ? { board, employer:url.hostname, id } : null;
+  }
   if (board === "teamtailor") {
     const id = TEAMTAILOR_JOB.exec(url.pathname)?.[1] ?? null;
     return { board, employer: url.hostname.toLowerCase(), id };
@@ -64,6 +76,11 @@ export function formUrl(raw: string) {
   if (!provider) return null;
   const url = new URL(raw);
   const path = url.pathname.replace(/\/+$/, "");
+  if (provider === "pinpoint") {
+    const id = pinpointId(path);
+    if (!id) return null;
+    url.pathname = "/en/postings/"+id+"/applications/new";
+  }
   if (provider === "lever" && /^\/[^/]+\/[^/]+$/.test(path)) url.pathname = path + "/apply";
   if (provider === "ashby" && /^\/[^/]+\/[^/]+$/.test(path)) url.pathname = path + "/application";
   if (provider === "workable" && /^\/[^/]+\/j\/[^/]+$/.test(path)) url.pathname = path + "/apply/";
@@ -87,6 +104,11 @@ export function readyJobs<T extends Candidate>(jobs: T[]) {
 export function confirmation(url: string, text: string) {
   const board = boardOf(url);
   if (!board) return null;
+  if (board === "pinpoint") {
+    const proofText = text.split(/\r?\n/).map(s=>s.trim()).find(s=>
+      /^(?:thank(?:s| you) for (?:applying|your application)|your application (?:has been |was )?(?:successfully )?(?:submitted|received)|we(?:'ve| have) received your application)[.!]?$/i.test(s));
+    return proofText && pinpointId(new URL(url).pathname) ? {proofUrl:url,proofText} : null;
+  }
   const said = /\b(?:thank(?:s| you) for (?:applying|your application)|(?:your )?application (?:has been |was )?(?:successfully )?(?:received|submitted|sent)|we(?:'ve| have) received your application)\b/i;
   const line = text
     .split(/\n/)

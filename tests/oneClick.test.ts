@@ -487,9 +487,9 @@ test("answers and Send are checked on the server against the signed-in user's la
 test("the extension asks for its job boards once, at install", () => {
   const manifest = JSON.parse(readFileSync("extension/manifest.json", "utf8"));
   assert.equal(manifest.optional_host_permissions, undefined);
-  assert.equal(manifest.host_permissions.length, 9);
+  assert.equal(manifest.host_permissions.length, 10);
   assert.ok(manifest.host_permissions.includes("https://*.teamtailor.com/*"));
-  assert.ok(manifest.host_permissions.every((host: string) => host === "https://*.teamtailor.com/*" || !/\*\.|<all_urls>/.test(host)));
+  assert.ok(manifest.host_permissions.every((host: string) => host === "https://*.teamtailor.com/*" || host === "https://*.pinpointhq.com/*" || !/\*\.|<all_urls>/.test(host)));
 });
 
 
@@ -604,10 +604,18 @@ test("one line says what Chrome really does now, from the extension and not from
   const page = readFileSync("src/app/agent/page.tsx", "utf8");
   assert.doesNotMatch(page, /practiceOnFromJobs/);
   assert.match(page, /type: "JH_PRACTICE"/);
-  assert.match(readFileSync("extension/src/background.ts", "utf8"), /JH_PRACTICE"\) return \{ ok: true, practice: await practiceOnly\(\) \}/);
+  assert.match(readFileSync("extension/src/background.ts", "utf8"), /JH_PRACTICE"\) return \{ ok: true, practice: await practiceOnly\(\), version: chrome\.runtime\.getManifest\(\)\.version \}/);
 });
 
 test("a link to a site nobody can fill is refused when it is pasted, before a CV is made", () => {
   const route = readFileSync("src/app/api/agent/jobs/route.ts", "utf8");
   assert.ok(route.indexOf("if (!boardOf(url))") > 0 && route.indexOf("if (!boardOf(url))") < route.indexOf('.from("apply_jobs")'));
+});
+
+test("someone with an older extension is shown where the new one is, and nobody else", async () => {
+  const { behind, EXTENSION_VERSION } = await import("../src/lib/agent/oneClick.ts");
+  assert.equal(EXTENSION_VERSION, JSON.parse(readFileSync("extension/manifest.json", "utf8")).version, "the page names the version in the zip");
+  for (const old of [undefined, "", "0.4.1", "0.4.10"]) assert.equal(behind(old), true, String(old));
+  for (const fine of [EXTENSION_VERSION, "0.5.10", "1.0.0"]) assert.equal(behind(fine), false, fine);
+  assert.match(readFileSync("src/app/agent/page.tsx", "utf8"), /data-ext-update/);
 });

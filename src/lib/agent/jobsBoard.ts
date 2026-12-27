@@ -112,7 +112,7 @@ export async function validateBoard(db:RouteSupabase,userId:string,input:unknown
   const rejected:NonNullable<Checked["rejected"]>=[];
   for(const url of urls) {
     const job=(feed.data as Posting[]).find(row=>row.url===url);
-    if (!job || !["ashby","greenhouse","lever"].includes(job.board)) {
+    if (!job || !(["ashby","greenhouse","lever"].includes(job.board) || (sourcesEnabled && job.board==="pinpoint"))) {
       rejected.push({url,reason:"This advert is no longer listed."});
       continue;
     }

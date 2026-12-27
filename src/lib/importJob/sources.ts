@@ -1,6 +1,7 @@
 // What each job board's public answer holds, read into one shape. Pure
 // functions over the JSON / HTML the route fetched (tests/): no network here.
 
+import { pinpoint } from "./pinpoint.ts";
 import { MAX_JD_CHARS } from "../limits.ts";
 import { boardDisplayName, postingPageUrl, type JobRef, type JobSource } from "./parse.ts";
 import { capText, decodeEntities, htmlToPlainText, tidyPlainText, unescapeHtml } from "./text.ts";
@@ -306,6 +307,15 @@ export function extractJob(ref: JobRef, body: string): ImportedJob | null {
       return fromSmartRecruiters(ref, data);
     case "bamboohr":
       return fromBambooHr(ref, data);
+    case "pinpoint": {
+      const applyUrl = postingPageUrl(ref);
+      try {
+        const rows = pinpoint(data,new URL(applyUrl).origin).filter(row=>row.url===applyUrl);
+        if (rows.length !== 1) return null;
+        const {title,location,description} = rows[0];
+        return finish(ref,{title,location,body:description,company:boardDisplayName(ref.board),applyUrl});
+      } catch { return null; }
+    }
     case "gem":
       return fromGem(ref, data);
   }

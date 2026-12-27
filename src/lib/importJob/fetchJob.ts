@@ -61,7 +61,11 @@ export async function fetchJobFromUrl(rawUrl: unknown, fetcher: JobFetcher, { fo
     if (job) return { ok: true, job };
   }
 
-  const page = await fetcher(sourceApiUrl(ref), { maxBytes: ref.source === "ashby" ? MAX_BOARD_BYTES : MAX_POSTING_BYTES });
+  const endpoint = sourceApiUrl(ref);
+  const page = await fetcher(endpoint, { maxBytes: ref.source === "pinpoint" ? 5_000_000 :
+    ref.source === "ashby" ? MAX_BOARD_BYTES : MAX_POSTING_BYTES });
+  if (ref.source === "pinpoint" && page && page.url !== endpoint)
+    return fail(422, "fetch_failed", "The Pinpoint job list moved. Paste the description instead.");
   if (!page) return fail(422, "fetch_failed", `We couldn't reach ${label} just now. Try again in a minute.`);
   if (page.status === 404 || page.status === 410) return fail(422, "not_found", `${label} has no job at that link. It may have closed.`);
   if (page.status !== 200) {

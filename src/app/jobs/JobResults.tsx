@@ -1,4 +1,5 @@
 "use client";
+import { sourcesEnabled } from "@/lib/agent/extraBoards";
 import { companyNamesMatch } from "@/lib/companyMatch";
 import { useState } from "react";
 import { internship, winnable } from "@/lib/agent/jobGroups";
@@ -17,7 +18,7 @@ export function TodayMatches({page}:{page:BoardPage}) {
   </section>;
 }
 
-const supported=(r:JobCard)=>["greenhouse","ashby","lever"].includes(r.board);
+const supported=(r:JobCard)=>["greenhouse","ashby","lever"].includes(r.board) || (sourcesEnabled && r.board==="pinpoint");
 export function JobResults({page,all,remaining,paused=false,oneClick=false,search=""}:{page:BoardPage;all:boolean;remaining:number;paused?:boolean;oneClick?:boolean;search?:string}) {
   const [rows,setRows]=useState(page.rows);
   const limit=Math.min(remaining,10);
