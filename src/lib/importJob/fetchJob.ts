@@ -9,7 +9,7 @@
 // "We couldn't read that link — paste the description instead."
 //
 // Relative .ts imports only, so it runs under node:test.
-import { parseJobUrl, sourceApiUrl, shortLinkUrl, SOURCE_LABELS, SUPPORTED_SOURCES_TEXT, type JobRef } from "./parse.ts";
+import { parseJobUrl, sourceApiUrl, formApiUrl, shortLinkUrl, SOURCE_LABELS, SUPPORTED_SOURCES_TEXT, type JobRef } from "./parse.ts";
 import { extractJob, type ImportedJob } from "./sources.ts";
 
 export type FetchedJobPage = { status: number; body: string; url: string };
@@ -28,7 +28,8 @@ const MAX_REDIRECT_PAGE_BYTES = 1_000_000;
 
 const fail = (status: 400 | 422, errorType: Extract<FetchJobResult, { ok: false }>["errorType"], error: string): FetchJobResult => ({ ok: false, status, errorType, error });
 
-export async function fetchJobFromUrl(rawUrl: unknown, fetcher: JobFetcher): Promise<FetchJobResult> {
+/** `form`: bring the application form's questions too, where the board gives them (JH-86). */
+export async function fetchJobFromUrl(rawUrl: unknown, fetcher: JobFetcher, { form = false }: { form?: boolean } = {}): Promise<FetchJobResult> {
   const raw = typeof rawUrl === "string" ? rawUrl.trim() : "";
   if (!raw) return fail(400, "missing_url", "Paste a job link first.");
   if (raw.length > MAX_URL_CHARS) return fail(400, "unsupported", "That link is too long to be a job link.");
@@ -49,6 +50,15 @@ export async function fetchJobFromUrl(rawUrl: unknown, fetcher: JobFetcher): Pro
       return fail(422, "no_description", `We found that link on ${label} but couldn't tell which company it belongs to.`);
     }
     ref = resolved;
+  }
+
+  // One request brings the posting and the form. Whatever goes wrong there, the posting is
+  // asked for on its own below, so the form can never cost the import.
+  const formUrl = form ? formApiUrl(ref) : null;
+  if (formUrl) {
+    const both = await fetcher(formUrl, { maxBytes: MAX_POSTING_BYTES }).catch(() => null);
+    const job = both?.status === 200 ? extractJob(ref, both.body) : null;
+    if (job) return { ok: true, job };
   }
 
   const page = await fetcher(sourceApiUrl(ref), { maxBytes: ref.source === "ashby" ? MAX_BOARD_BYTES : MAX_POSTING_BYTES });

@@ -1,3 +1,5 @@
+import Link from "next/link";
+import { formGates } from "@/lib/formCheck";
 import type { TailorView } from "./useTailor";
 
 export function checkOutcome(status: number, body: Record<string, unknown> | null) {
@@ -22,23 +24,39 @@ function validEvidence(value: unknown) {
 
 export const unchecked = { stamp: null, reason: "We couldn't check this job. Making your CV anyway.", items: [] };
 export const localSkip = { stamp: null, reason: "We couldn't check this job. It may not suit you.", items: [], ask: true };
-export type Receipt = ReturnType<typeof jobVerdict> | typeof unchecked | typeof localSkip;
+export type Receipt = ReturnType<typeof jobVerdict> | typeof unchecked | ReturnType<typeof uncheckedReceipt>;
 export function autoContinue(receipt: Receipt) {
   return !!receipt && receipt.stamp !== "Skip" && !("ask" in receipt);
+}
+
+// What the application form adds to the verdict (lib/formCheck): a stop's exact question, or one line for a risk.
+function formNote(view: TailorView) {
+  const gate = formGates(view.formCheck)[0];
+  if (!gate) return undefined;
+  return gate.state === "stop" ? `The form asks: “${gate.question}”` : `The form asks about ${gate.topic}. ${gate.reason}`;
+}
+const formStop = (view: TailorView) => formGates(view.formCheck).find(i => i.state === "stop");
+
+// The check could not run: what the job text and the form already say still counts.
+export function uncheckedReceipt(view: TailorView) {
+  const stop = formStop(view);
+  if (stop?.reason) return { ...localSkip, reason: stop.reason, formNote: formNote(view) };
+  return view.shownTriage?.verdict === "skip" ? localSkip : unchecked;
 }
 
 export function jobVerdict(view: TailorView) {
   const { gateRead, gateVerdicts, gateExtras, shownTriage } = view;
   if (!view.jobDescription.trim() || gateExtras?.companyHits?.jd !== view.jobDescription) return null;
-  const skip = gateRead === "skip" || shownTriage?.verdict === "skip" || view.companyBlocks;
+  const stop = formStop(view);
+  const skip = !!stop || gateRead === "skip" || shownTriage?.verdict === "skip" || view.companyBlocks;
   const stretch = gateRead === "long_shot" || shownTriage?.verdict === "review" || view.seniorityBlocks || view.gapBlocks;
   const stamp = skip ? "Skip" : stretch ? "Stretch" : "Apply";
   const sponsorship = gateVerdicts.find(g => g.gate.category === "sponsorship" && g.verdict === "hard");
   const match = gateExtras.evidence?.items.find(item => item.evidence?.trim());
-  const reason = sponsorship?.reason || gateVerdicts.find(g => g.verdict === (skip ? "hard" : "soft"))?.reason ||
+  const reason = sponsorship?.reason || stop?.reason || gateVerdicts.find(g => g.verdict === (skip ? "hard" : "soft"))?.reason ||
     ((skip || stretch) && shownTriage?.reasons[0]) || (view.seniorityBlocks && gateExtras?.seniority?.reason) ||
     (skip ? "Check the job requirements before applying." : stretch ? "Your CV may not cover every requirement." : match ? `Your CV shows ${match.term}.` : "We found nothing in this advert that rules you out.");
-  return { stamp, sponsorNote: gateExtras.sponsorNote, reason: reason.split(/(?<=[.!?])\s/)[0], items: gateExtras?.evidence?.items ?? [] };
+  return { stamp, formNote: formNote(view), sponsorNote: gateExtras.sponsorNote, reason: reason.split(/(?<=[.!?])\s/)[0], items: gateExtras?.evidence?.items ?? [] };
 }
 
 export default function Checking({ receipt, choose, proceed, busy }: {
@@ -55,6 +73,7 @@ export default function Checking({ receipt, choose, proceed, busy }: {
           {receipt.stamp && <strong data-stamp={receipt.stamp}>{receipt.stamp}</strong>}
           <p>{receipt.reason}</p>
         </div>
+        {"formNote" in receipt && receipt.formNote && <p className="gateNote" data-form-note>{receipt.formNote}</p>}
         {"sponsorNote" in receipt && receipt.sponsorNote && <div className="gateNote">
           <p>{receipt.sponsorNote}</p>
           <small>Contains public sector information licensed under the Open Government Licence v3.0.</small>
@@ -64,6 +83,8 @@ export default function Checking({ receipt, choose, proceed, busy }: {
           <button className="inlineLink" onClick={proceed}>Make it anyway</button>
         </div>}
         <EvidenceCard items={receipt.items} stamp={receipt.stamp} />
+        {/* A new tab: a run may be going on this page. */}
+        {receipt.stamp && <Link className="inlineLink" href="/how-we-check" target="_blank" rel="noopener noreferrer">How we check</Link>}
       </>}
     </section>
   );

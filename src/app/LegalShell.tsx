@@ -1,8 +1,8 @@
 import Link from "next/link";
 import Wordmark from "@/components/ui/Wordmark";
 
-// The frame the two legal pages share: wordmark home, title, the date, the
-// text, and a footer with the other legal page. Server component; the text
+// The frame the two legal pages and /how-we-check share: wordmark home, title,
+// the date, the text, and a footer with the legal pages. Server component; the text
 // is static. Anything a lawyer or the owner has to decide is written in the
 // page as a visible "TODO(owner)" line rather than guessed.
 export default function LegalShell({

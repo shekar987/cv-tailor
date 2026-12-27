@@ -1,6 +1,6 @@
 import { flushSync } from "react-dom";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { autoContinue, jobVerdict, localSkip, unchecked, type Receipt } from "./Checking";
+import { autoContinue, jobVerdict, unchecked, uncheckedReceipt, type Receipt } from "./Checking";
 import type { TailorView } from "./useTailor";
 
 type Screen = "job" | "check" | "ready";
@@ -55,7 +55,7 @@ export function useScreens(view: TailorView) {
     setPhase("checking");
     const ok = await view.handlePreCheck();
     if (id !== request.current) return;
-    if (ok === "continue") setReceipt(view.shownTriage?.verdict === "skip" ? localSkip : unchecked);
+    if (ok === "continue") setReceipt(uncheckedReceipt(view));
     if (ok) setPhase("review");
     else {
       setPhase("idle");

@@ -10,6 +10,16 @@ import {
 import { safeNextPath } from "../src/lib/safeNext.ts";
 import { addDays, clockTime, countdown, dayKey, formatWhen, isValidTimeZone, mondayOf, weekdayOf, zonedTimeToMs } from "../src/lib/planTime.ts";
 
+import { readFileSync } from "node:fs";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import AskForReview from "../src/app/applications/AskForReview.tsx";
+import { confirmationIn } from "../src/lib/autoClose.ts";
+import { readCooldowns } from "../src/lib/companyRules.ts";
+import { REVIEW_NOTE, canAskForReview, reviewRequest, tidyRequest } from "../src/lib/humanReview.ts";
+import { cleanNoteLine } from "../src/lib/notesWrite.ts";
+import { STATUSES } from "../src/lib/tracker.ts";
+
 const LONDON = "Europe/London";
 const at = (date: string, time: string, tz = LONDON) => new Date(zonedTimeToMs(date, time, tz)).toISOString();
 // Tue 3 Nov 2026, 09:00.
@@ -678,4 +688,76 @@ test("they spoke last needs a time; without one it cannot say when", () => {
   const plan = buildPlan({ events: [], applications: [app("x", "screening", { last_contact_from: "them", last_contact_at: null })], now: NOW });
   assert.equal(plan.replyOwed.length, 0);
   assert.equal(plan.waiting[0].basis, "applied");
+});
+
+// ── "Ask for a person to review it" (JH-90) ──────────────────────────────────
+
+const rejectedRow = { company_name: "Acme", role: "Backend Engineer", date_applied: "2026-12-03" };
+
+test("the review request says which application it is, then asks three plain things", () => {
+  const draft = reviewRequest(rejectedRow);
+  assert.match(draft, /^Hello,\n\nI applied for the Backend Engineer role at Acme on 3 Dec 2026/);
+  assert.match(draft, /Was this decision made without a person involved\?/);
+  assert.match(draft, /please could a person review my application/);
+  assert.match(draft, /how the decision was reached/);
+  assert.match(draft, /Kind regards,$/);
+  assert.ok(draft.split(/\s+/).length < 80, "short enough to read in one go");
+});
+
+test("the review request leaves out what the row does not hold, and invents nothing", () => {
+  assert.match(reviewRequest({ ...rejectedRow, role: "" }), /I applied for a role at Acme on 3 Dec 2026,/);
+  assert.match(reviewRequest({ ...rejectedRow, role: null }), /I applied for a role at Acme on 3 Dec 2026,/);
+  assert.match(reviewRequest({ ...rejectedRow, date_applied: null }), /I applied for the Backend Engineer role at Acme, and/);
+  assert.match(reviewRequest({ ...rejectedRow, date_applied: "soon" }), /I applied for the Backend Engineer role at Acme, and/);
+  assert.match(reviewRequest({ company_name: " ", role: null, date_applied: null }), /I applied for a role with you, and/);
+  for (const company_name of ["Acme", ""]) for (const role of ["Engineer", null]) for (const date_applied of ["2026-12-03", null]) {
+    const draft = reviewRequest({ company_name, role, date_applied });
+    assert.doesNotMatch(draft, /undefined|null|\[|\]|@|Dear|hiring manager|recruit| ,|  /i);
+    assert.doesNotMatch(draft, /illegal|unlawful|breach|\bmust\b|\blaw\b|rights?\b|GDPR/i);
+    assert.doesNotMatch(draft, /\w(?:ize|izes|ized|izing|ization)\b|\b(?:favor|color|center|program)\b/i);
+  }
+});
+
+test("one empty line waits for the user's own point, and is closed up if it is not used", () => {
+  const draft = reviewRequest(rejectedRow);
+  assert.equal(draft.match(/\n\n\n\n/g)?.length, 1);
+  assert.doesNotMatch(draft, /\n{5}/);
+  assert.doesNotMatch(tidyRequest(draft), /\n{3}/);
+  const own = draft.replace("\n\n\n\n", "\n\nI have two years of Python work.\n\n");
+  assert.equal(tidyRequest(own), own);
+});
+
+test("only a rejected application can be asked about", () => {
+  for (const status of STATUSES) assert.equal(canAskForReview({ status, role: "Engineer" }), status === "rejected", status);
+  assert.equal(canAskForReview({ status: "Rejected", role: "Engineer" }), true);
+  // A cold email was never an application, so there was no decision on one.
+  assert.equal(canAskForReview({ status: "rejected", role: "Engineer", source: "cold-email" }), false);
+  const board = readFileSync(new URL("../src/app/applications/ApplicationsBoard.tsx", import.meta.url), "utf8");
+  assert.match(board, /if \(canAskForReview\(row\)\) items\.push\(\{ key: "ask-review", label: "Ask for a person to review it"/);
+  // A row moved on from Rejected shuts the panel, in the list and in the sheet.
+  assert.match(board, /panel\.kind !== "review" \|\| canAskForReview\(row\)/);
+  assert.equal(board.match(/const open = panelOpen\(row\);/g)?.length, 2);
+  assert.equal(board.match(/"ask-review"/g)?.length, 1);
+});
+
+test("the note says only that the user asked, and sets nothing else off", () => {
+  assert.equal(REVIEW_NOTE, "Asked for a person to review the decision");
+  assert.equal(confirmationIn(REVIEW_NOTE), null);
+  assert.deepEqual(readCooldowns(REVIEW_NOTE, "2026-12-27"), []);
+  assert.ok(!("error" in cleanNoteLine(REVIEW_NOTE)));
+  const board = readFileSync(new URL("../src/app/applications/ApplicationsBoard.tsx", import.meta.url), "utf8");
+  assert.match(board, /patchRow\(row\.id, \{\}, \{ append_note: REVIEW_NOTE \}\)/);
+});
+
+test("the panel gives the facts first, then the draft, and sends nothing", () => {
+  const html = renderToStaticMarkup(createElement(AskForReview, { row: rejectedRow, onNote: async () => null, onClose: () => {} }));
+  const facts = "This applies when no person was meaningfully involved in the decision. Many rejections are made by people, so the answer may be that it does not apply. This is general information, not legal advice.";
+  assert.ok(html.includes(facts));
+  assert.ok(html.indexOf(facts) < html.indexOf("<textarea"));
+  assert.match(html, /<a [^>]*href="https:\/\/ico\.org\.uk\/for-the-public\/your-rights-relating-to-decisions-being-made-about-you-without-human-involvement\/"[^>]*rel="noopener noreferrer"/);
+  assert.match(html, /<textarea[^>]*>Hello,/);
+  assert.match(html, /Copy email/);
+  assert.match(html, /Note that I asked/);
+  assert.match(html, /We do not send it/);
+  assert.doesNotMatch(html, /mailto:|<form|illegal|unlawful|breach|\bmust\b|remind|broke/i);
 });

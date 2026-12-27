@@ -2,6 +2,7 @@
 // JD box, plus its company, title, location and apply link, read server side
 // (31 Oct 2026, Chunk 6; it was /api/import-job). Lever, Ashby, Greenhouse,
 // Workable, SmartRecruiters, BambooHR and LinkedIn. No model call, no credit.
+// A Greenhouse job also brings its form's `questions` (lib/formCheck, JH-86).
 // The flow is lib/importJob/fetchJob (tested with a mock per board); this
 // file is the route around it.
 //
@@ -62,7 +63,7 @@ export async function POST(req: NextRequest) {
 
     const body = await readJsonBody(req);
     if (!body) return invalidBody();
-    const result = await fetchJobFromUrl(body.url, fetcher);
+    const result = await fetchJobFromUrl(body.url, fetcher, { form: true });
     if (!result.ok) return NextResponse.json({ error: result.error, errorType: result.errorType }, { status: result.status });
     return NextResponse.json(result.job);
   } catch (err) {

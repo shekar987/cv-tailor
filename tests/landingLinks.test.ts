@@ -64,3 +64,8 @@ it("welcome never reads a prior result, ordinary reloads still restore it", asyn
   assert.equal(reads,0);
   assert.equal(initialWorkspace("",read),"previous");
 });
+
+it("the home footer links to how we check", () => {
+  const footer = src.slice(src.indexOf("<footer"), src.indexOf("</footer>"));
+  assert.match(footer, /<Link href="\/how-we-check">How we check<\/Link>/);
+});

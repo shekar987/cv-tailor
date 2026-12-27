@@ -7,15 +7,15 @@
 // Consent and criminal-record questions are never answered.
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { isPersonalAnswer, buildAnswerBank, matchQuestion, answerNote, BLOCKED_MESSAGES, type AnswerFacts } from "@/lib/answerBank";
+import { isPersonalAnswer, buildAnswerBank, answerFor, BLOCKED_MESSAGES, type AnswerFacts } from "@/lib/answerBank";
 
 export default function FormAnswers({ facts }: { facts: AnswerFacts | null }) {
   const bank = useMemo(() => buildAnswerBank(facts), [facts]);
   const [copied, setCopied] = useState<string | null>(null);
   const [question, setQuestion] = useState("");
-  const match = useMemo(() => matchQuestion(question), [question]);
-  const matched = match.key ? bank.find((e) => e.key === match.key) ?? null : null;
-  const note = answerNote(match, facts);
+  const match = useMemo(() => answerFor(question, facts), [question, facts]);
+  const matched = match.key ? { key: match.key, label: bank.find((e) => e.key === match.key)?.label, answer: match.answer } : null;
+  const note = match.note;
 
   async function copy(key: string, text: string) {
     try {

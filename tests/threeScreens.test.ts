@@ -236,3 +236,16 @@ test("setup has no step banner underneath the job box", async()=>{
   const welcome = {...view, showWelcome:true};
   assert.doesNotMatch(renderToStaticMarkup(createElement(Setup,{view:welcome})), /Step 3 of 3|description below|data-welcome-banner/);
 });
+
+test("the advice links to how we check in a new tab, and only once there is advice", () => {
+  const link = /<a [^>]*href="\/how-we-check"[^>]*>How we check<\/a>/;
+  for (const gateRead of ["apply","long_shot","skip"] as const) {
+    const found = link.exec(checking({...checked, gateRead}))?.[0] ?? "";
+    // A check or a run may still be going, so this page stays open.
+    assert.match(found, /target="_blank"/, gateRead);
+    assert.match(found, /rel="noopener noreferrer"/, gateRead);
+  }
+  const render = (receipt: Parameters<typeof Checking>[0]["receipt"]) => renderToStaticMarkup(createElement(Checking, { receipt, choose:()=>{}, proceed:()=>{} }));
+  assert.doesNotMatch(render(null), link);
+  assert.doesNotMatch(render(unchecked), link);
+});

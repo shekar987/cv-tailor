@@ -290,6 +290,11 @@ export function sourceApiUrl(ref: JobRef): string {
   }
 }
 
+/** The same posting with its application form's questions beside it (JH-86): Greenhouse only, null for the rest. */
+export function formApiUrl(ref: JobRef): string | null {
+  return ref.source === "greenhouse" ? `${sourceApiUrl(ref)}?questions=true` : null;
+}
+
 /** The posting's own public page, for when the source gives no apply link. */
 export function postingPageUrl(ref: JobRef): string {
   const board = encodeURIComponent(ref.board);

@@ -185,3 +185,53 @@ test("the hosts: the new boards' links parse; only fixed API hosts and one-label
   assert.equal(isImportFetchHost("bamboohr.com.evil.com"), false);
   assert.equal(isImportFetchHost("acme.workable.com"), false, "the legacy host is parsed, never fetched");
 });
+
+// JH-86: the form's questions come with a Greenhouse posting, on the same fixed host.
+const GH_LINK = "https://job-boards.greenhouse.io/acmelabs/jobs/4012345";
+const GH_API = "https://boards-api.greenhouse.io/v1/boards/acmelabs/jobs/4012345";
+const GH_JOB = { title: "Data Engineer", company_name: "Acme Labs Ltd", location: { name: "Leeds" }, content: BODY, absolute_url: GH_LINK };
+const GH_QUESTION = { label: "Do you require visa sponsorship to work in the UK?", required: true, fields: [{ name: "question_1", type: "multi_value_single_select", values: [{ label: "Yes", value: 1 }, { label: "No", value: 0 }] }] };
+
+test("Greenhouse with the form: one request, the questions beside the posting, nothing else from the payload", async () => {
+  const { fetcher, asked } = mock({
+    [`${GH_API}?questions=true`]: { json: { ...GH_JOB, questions: [GH_QUESTION], location_questions: [], compliance: [{ type: "eeoc", questions: [{ label: "Race" }] }], demographic_questions: { questions: [{ label: "Gender" }] } } },
+  });
+  const job = ok(await fetchJobFromUrl(GH_LINK, fetcher, { form: true }));
+  assert.deepEqual(asked, [`${GH_API}?questions=true`]);
+  assert.equal(isImportFetchHost(new URL(asked[0]).hostname), true);
+  assert.equal(job.title, "Data Engineer");
+  assert.deepEqual(job.questions, [{ label: GH_QUESTION.label, required: true, fields: [{ type: "multi_value_single_select", values: [{ label: "Yes" }, { label: "No" }] }] }]);
+  assert.doesNotMatch(JSON.stringify(job), /Race|Gender/);
+});
+
+test("the form never costs the import: any failure there asks for the posting as before", async () => {
+  const plain = { [GH_API]: { json: GH_JOB } };
+  for (const bad of [{ status: 500 }, { status: 404 }, { body: "<html>busy</html>" }, { json: { error: "x" } }]) {
+    const { fetcher, asked } = mock({ ...plain, [`${GH_API}?questions=true`]: bad });
+    const job = ok(await fetchJobFromUrl(GH_LINK, fetcher, { form: true }));
+    assert.equal(job.questions, undefined);
+    assert.deepEqual(asked, [`${GH_API}?questions=true`, GH_API]);
+  }
+  const { fetcher } = mock(plain);
+  const flaky: JobFetcher = async (url, o) => {
+    if (url.includes("questions")) throw new Error("reset");
+    return fetcher(url, o);
+  };
+  assert.equal(ok(await fetchJobFromUrl(GH_LINK, flaky, { form: true })).title, "Data Engineer");
+  // Malformed or empty questions: the posting alone.
+  for (const questions of ["x", null, [], [{ label: 4 }]]) {
+    const odd = mock({ [`${GH_API}?questions=true`]: { json: { ...GH_JOB, questions } } });
+    assert.equal(ok(await fetchJobFromUrl(GH_LINK, odd.fetcher, { form: true })).questions, undefined);
+  }
+});
+
+test("another board, and a caller that did not ask, get no form questions", async () => {
+  const id = "3f2c1a9e-8b7d-4c6e-9a1b-2d3e4f5a6b7c";
+  const api = `https://api.lever.co/v0/postings/acme/${id}?mode=json`;
+  const lever = mock({ [api]: { json: { text: "Engineer", description: BODY, questions: [GH_QUESTION] } } });
+  assert.equal(ok(await fetchJobFromUrl(`https://jobs.lever.co/acme/${id}`, lever.fetcher, { form: true })).questions, undefined);
+  assert.deepEqual(lever.asked, [api]);
+  const plain = mock({ [GH_API]: { json: GH_JOB } });
+  ok(await fetchJobFromUrl(GH_LINK, plain.fetcher));
+  assert.deepEqual(plain.asked, [GH_API]);
+});
