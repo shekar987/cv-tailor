@@ -314,6 +314,7 @@ try {
   assert.equal(clicks.lev2.length, 1);
   await page.getByText("Check your email before trying again", { exact: false }).waitFor();
 
+  assert.equal(await page.locator("[data-ext-update]").count(), 0, "the newest extension is not told to update");
   console.log("5. Practice only never sends");
   extra = ""; clicks = {}; sent = [];
   await closeForms();

@@ -272,7 +272,7 @@ async function external(msg: SiteMessage, origin: string) {
     await flush(running);
     return { ok: true, deviceId: cred.deviceId };
   }
-  if (msg.type === "JH_PRACTICE") return { ok: true, practice: await practiceOnly() };
+  if (msg.type === "JH_PRACTICE") return { ok: true, practice: await practiceOnly(), version: chrome.runtime.getManifest().version };
   if (msg.type === "JH_DISCONNECT") {
     if ((await loadCredential(true))?.deviceId === msg.deviceId) await clearCredential();
     return { ok: true };

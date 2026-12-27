@@ -67,6 +67,8 @@
 .ad-job { padding: 14px 0; border-top: 1px solid var(--jh-line); overflow-wrap: anywhere; }
 .ad-job a { color: var(--jh-ink); font-weight: 700; }
 .ad-more { margin-top: 24px; }
+.ad-update { margin: 12px 0 0; font-size: 15px; line-height: 1.5; }
+.ad-update summary { min-height: 44px; padding: 10px 0; font-weight: 700; cursor: pointer; }
 .ad-oneclick { margin: 16px 0 0; padding: 10px 14px; max-width: 44rem; border-left: 4px solid var(--jh-stamp); background: var(--jh-paper-2); font-size: 15px; line-height: 1.5; }
 .ad-oneclick .ad-quiet { display: inline; min-height: 0; padding: 6px 0; }
 .ad-quiet:disabled { color: var(--jh-skip); text-decoration: none; cursor: not-allowed; }
