@@ -1,4 +1,5 @@
 "use client";
+import { sourcesEnabled } from "@/lib/agent/extraBoards";
 import { companyNamesMatch } from "@/lib/companyMatch";
 import { useState } from "react";
 import type { BoardPage, JobCard } from "@/lib/agent/jobsBoard";
@@ -8,14 +9,15 @@ export function TodayMatches({page}:{page:BoardPage}) {
     <h1 className="td-h1">{page.total.toLocaleString("en-GB")} {page.total===1?"job":"jobs"} you can win today</h1>
     <ul className="td-list">{page.rows.slice(0,3).map(row=><li key={row.url} className="td-row">
       <div className="td-copy"><a className="td-title" href={row.url} target="_blank" rel="noopener noreferrer">{row.title}</a>
-        <p className="td-where">{row.company} · {row.location}</p></div>
+        <p className="td-where">{row.company} · {row.location}</p>
+        {row.repost && <p className="td-where">{row.repost}</p>}</div>
       <span className="td-stamp td-stamp--apply">APPLY</span>
     </li>)}</ul>
     <a className="td-tailor" href="/jobs">See and apply</a>
   </section>;
 }
 
-const supported=(r:JobCard)=>["greenhouse","ashby","lever"].includes(r.board);
+const supported=(r:JobCard)=>["greenhouse","ashby","lever"].includes(r.board) || (sourcesEnabled && r.board==="pinpoint");
 export const internship=(r:Pick<JobCard,"title">)=>/\b(?:interns?|internships?|industrial placement|placement year)\b/i.test(r.title);
 export function JobResults({page,all,remaining,paused=false,search=""}:{page:BoardPage;all:boolean;remaining:number;paused?:boolean;search?:string}) {
   const [rows,setRows]=useState(page.rows);
@@ -73,6 +75,7 @@ export function JobResults({page,all,remaining,paused=false,search=""}:{page:Boa
         <div className="jobs-detail">
           <a href={row.url} target="_blank" rel="noopener noreferrer">{row.title}</a>
           <p>{row.company} · {row.location} <span>{row.age}</span></p>
+          {row.repost && <p>{row.repost}</p>}
           <p>{row.reason}</p>
           {row.sponsor && <p className="jobs-note">{row.sponsor}</p>}
           {reasons[row.url] && <strong role="alert">{reasons[row.url]}</strong>}

@@ -5,11 +5,13 @@ import { skipLabel } from "../todayView.ts";
 import { normaliseJobUrl } from "./ats.ts";
 import { readControls } from "./controls.ts";
 import type { Posting } from "./feed.ts";
+import { sourcesEnabled } from "./extraBoards.ts";
+import { annotateReposts } from "./feedHistory.ts";
 import { lightPage, readFeed } from "./feedStore.ts";
 
 type Light = Omit<Posting,"description">;
 export type JobCard = Pick<Light,"title"|"url"|"company"|"location"|"board"> & {
-  stamp: "Apply"|"Stretch"|null; reason: string; sponsor: string|null; age: string; older?: boolean;
+  stamp: "Apply"|"Stretch"|null; reason: string; sponsor: string|null; age: string; older?: boolean; repost?: string;
 };
 export type BoardPage = { rows: JobCard[]; total: number; message?: string };
 type Lookup = (company:string) => string|null;
@@ -68,17 +70,20 @@ export async function readJobs(db:RouteSupabase, userId:string, params:URLSearch
     for (let i=0;;i+=500) {
       const {data}=await lightPage(db,cutoff,i);
       for (const row of data as Light[]) {
+        if (!sourcesEnabled && (row.board==="teamtailor" || row.board==="pinpoint")) continue;
         if (!matches(row)) continue;
-        if (total++ >= start && rows.length<30) rows.push(card(row,null,"Not checked against your CV yet."));
+        if (total++ >= start && rows.length<30) rows.push(card(row,null,row.board==="teamtailor" ? "Open the advert to check it" : "Not checked against your CV yet."));
       }
       if (data.length<500) break;
     }
+    await annotateReposts(db,rows);
     return {rows,total};
   }
   const today=params.get("today")==="1";
   const feed=await readFeed(db,userId,Infinity,{matches, includeStretch:!today});
   const rows=(today?feed.apply.slice(0,3):feed.apply).map(r=>card(r,"Apply",r.reason));
   if (!today) for(const r of feed.skipped) rows.push(card(r,"Stretch",r.reason));
+  await annotateReposts(db,rows);
   return {rows,total:feed.apply.length,message:feed.message};
 }
 
@@ -103,7 +108,7 @@ export async function validateBoard(db:RouteSupabase,userId:string,input:unknown
   const rejected:NonNullable<Checked["rejected"]>=[];
   for(const url of urls) {
     const job=(feed.data as Posting[]).find(row=>row.url===url);
-    if (!job || !["ashby","greenhouse","lever"].includes(job.board)) {
+    if (!job || !(["ashby","greenhouse","lever"].includes(job.board) || (sourcesEnabled && job.board==="pinpoint"))) {
       rejected.push({url,reason:"This advert is no longer listed."});
       continue;
     }
