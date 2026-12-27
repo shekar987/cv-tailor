@@ -7,7 +7,7 @@
 // Consent and criminal-record questions are never answered.
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { buildAnswerBank, matchQuestion, answerNote, BLOCKED_MESSAGES, type AnswerFacts } from "@/lib/answerBank";
+import { isPersonalAnswer, buildAnswerBank, matchQuestion, answerNote, BLOCKED_MESSAGES, type AnswerFacts } from "@/lib/answerBank";
 
 export default function FormAnswers({ facts }: { facts: AnswerFacts | null }) {
   const bank = useMemo(() => buildAnswerBank(facts), [facts]);
@@ -39,7 +39,7 @@ export default function FormAnswers({ facts }: { facts: AnswerFacts | null }) {
         <p className="formAnswers__empty">Answer the Eligibility questions on My CV and your form answers appear here.</p>
       ) : null}
       <ul className="formAnswers__list">
-        {bank.filter(e => !unanswered || e.key === "salary_expectation" || e.key === "office_days").map((e) => (
+        {bank.filter(e => !unanswered || isPersonalAnswer(e.key)).map((e) => (
           <li key={e.key} className="formAnswers__item" data-answer-key={e.key}>
             <span className="formAnswers__q">{e.label}</span>
             {e.answer ? (
@@ -50,7 +50,7 @@ export default function FormAnswers({ facts }: { facts: AnswerFacts | null }) {
                 </button>
               </>
             ) : (
-              <span className="formAnswers__a formAnswers__a--unset">{e.key === "salary_expectation" || e.key === "office_days" ? "Not set: add it on My CV" : "Not answered on My CV"}</span>
+              <span className="formAnswers__a formAnswers__a--unset">{isPersonalAnswer(e.key) ? "Not set: add it on My CV" : "Not answered on My CV"}</span>
             )}
           </li>
         ))}
@@ -79,7 +79,7 @@ export default function FormAnswers({ facts }: { facts: AnswerFacts | null }) {
               </p>
               {note && <p className="formAnswers__note">{note}</p>}
             </>
-          ) : matched?.key === "salary_expectation" || matched?.key === "office_days" ? (
+          ) : isPersonalAnswer(matched?.key) ? (
             <p>Not set: add it on My CV</p>
           ) : matched ? (
             <p>That is the “{matched.label}&rdquo; question, which your Eligibility answers on My CV don&apos;t cover yet.</p>

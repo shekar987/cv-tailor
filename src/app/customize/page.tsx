@@ -119,7 +119,7 @@ import {
 // The ten questions the Eligibility card asks. Counted for the section's
 // summary line so an unanswered profile is visible without opening it —
 // collapsing a section must never hide that something still needs doing.
-const ELIGIBILITY_QUESTIONS = 13;
+const ELIGIBILITY_QUESTIONS = 14;
 // How Customize names each right-to-work reading in the disagreement warning.
 const RTW_LABELS: Record<RtwStatus, string> = {
   full: "a permanent right to work",
@@ -143,6 +143,7 @@ function eligibilityAnswered(e: Eligibility): number {
   if (e.availability.status !== "unknown") n++;
   if (e.salaryExpectation?.trim()) n++;
   if (e.officeDays?.trim()) n++;
+  if (e.ownedAtWork?.trim()) n++;
   if (e.canWorkFullTime !== "unknown") n++;
   return n;
 }
@@ -1480,7 +1481,7 @@ export default function CustomizePage() {
                     <option value="no">No</option>
                   </select>
                 </label>
-                <label>
+                <label style={{ gridColumn: "1 / -1" }}>
                   Salary expectation (optional)
                   <input className="textInput" type="text" maxLength={200}
                     placeholder="GBP 35,000 to 40,000" value={eligibility.salaryExpectation ?? ""}
@@ -1496,6 +1497,15 @@ export default function CustomizePage() {
                     onChange={event => {
                       const officeDays = event.target.value;
                       updateElig(x => ({ ...x, officeDays }));
+                    }} />
+                </label>
+                <label>
+                  What you owned at work (optional)
+                  <textarea className="textInput" rows={4} maxLength={1000}
+                    value={eligibility.ownedAtWork ?? ""}
+                    onChange={event => {
+                      const ownedAtWork = event.target.value;
+                      updateElig(x => ({ ...x, ownedAtWork }));
                     }} />
                 </label>
                 <label>

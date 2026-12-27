@@ -15,7 +15,11 @@
 //
 import { rightToWorkStatement } from "./rightToWorkText.ts";
 
-export type AnswerKey = "sponsorship" | "sponsorship_future" | "right_to_work" | "visa_details" | "start_date" | "full_time" | "salary_expectation" | "office_days";
+export type AnswerKey = "sponsorship" | "sponsorship_future" | "right_to_work" | "visa_details" | "start_date" | "full_time" | "salary_expectation" | "office_days" | "owned_at_work";
+
+export function isPersonalAnswer(key?: AnswerKey) {
+  return key === "salary_expectation" || key === "office_days" || key === "owned_at_work";
+}
 export type BlockedKind = "consent" | "convictions";
 
 export type AnswerEntry = {
@@ -32,6 +36,7 @@ export type QuestionMatch = { key: AnswerKey | null; blocked: BlockedKind | null
 export type AnswerFacts = {
   salaryExpectation?: string;
   officeDays?: string;
+  ownedAtWork?: string;
   rightToWork: { status: "full" | "time_limited" | "needs_sponsorship" | "unknown"; countries?: string[]; permissionEnds?: string | null };
   availability: { status: "now" | "from" | "unknown"; from: string | null };
   canWorkFullTime: "yes" | "no" | "unknown";
@@ -45,6 +50,7 @@ export const ANSWER_LABELS: Record<AnswerKey, string> = {
   start_date: "When can you start?",
   salary_expectation: "Salary expectation",
   office_days: "Office days and commute",
+  owned_at_work: "What you owned at work",
   full_time: "Can you work full time? (Yes / No)",
 };
 
@@ -82,6 +88,7 @@ export function buildAnswerBank(f: AnswerFacts | null | undefined): AnswerEntry[
     { key: "full_time", label: ANSWER_LABELS.full_time, kind: "yes_no", answer: !f || f.canWorkFullTime === "unknown" ? null : yesNo(f.canWorkFullTime === "yes") },
     { key: "salary_expectation", label: ANSWER_LABELS.salary_expectation, kind: "text", answer: f?.salaryExpectation?.trim() || null },
     { key: "office_days", label: ANSWER_LABELS.office_days, kind: "text", answer: f?.officeDays?.trim() || null },
+    { key: "owned_at_work", label: ANSWER_LABELS.owned_at_work, kind: "text", answer: f?.ownedAtWork?.trim() || null },
   ];
   return entries;
 }
@@ -131,6 +138,9 @@ export const QUESTION_BANK: Readonly<Record<string, AnswerKey>> = Object.fromEnt
       ["How many days a week can you work from the office?", "office_days"],
       ["Are you able to commute to our office?", "office_days"],
       ["Are you comfortable with hybrid working?", "office_days"],
+      ["Which stages of development did you own?", "owned_at_work"],
+      ["How were scope and change agreed?", "owned_at_work"],
+      ["Which stages of development did you own and how were scope and change agreed?", "owned_at_work"],
       [ANSWER_LABELS.sponsorship, "sponsorship"],
       [ANSWER_LABELS.sponsorship_future, "sponsorship_future"],
       ["Will you now or in the future require sponsorship?", "sponsorship_future"],
@@ -191,13 +201,14 @@ export function matchQuestion(question: string): QuestionMatch {
 
   // 1. The bank, exactly, then fuzzily (the closest bank question).
   const norm = normaliseQuestion(q);
+  if (QUESTION_BANK[norm] === "owned_at_work" && /[()]/.test(q)) return none;
   if (QUESTION_BANK[norm]) return { key: QUESTION_BANK[norm], blocked: null, asksFuture };
   const sponsorship = asksFuture ? "sponsorship_future" : "sponsorship";
   const words = contentTokens(norm);
   let best: { key: AnswerKey; score: number } | null = null;
   for (const [bankQ, key] of Object.entries(QUESTION_BANK)) {
     // "it" only identifies sponsorship in the exact follow-up question.
-    if (key === "salary_expectation" || key === "office_days") continue; // Exact questions only for personal text.
+    if (isPersonalAnswer(key)) continue; // Exact questions only for personal text.
     if (bankQ === normaliseQuestion(ANSWER_LABELS.sponsorship_future)) continue;
     const score = similarity(words, contentTokens(bankQ));
     if (score >= FUZZY_MIN && (!best || score > best.score)) best = { key, score };
