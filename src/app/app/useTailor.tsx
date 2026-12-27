@@ -50,7 +50,7 @@ import PoolRunLine from "./PoolRunLine";
 import { cardsToPoolText, poolCardLinks, resolveCount, type PoolSettings } from "@/lib/projectPool";
 import { parseMasterExperience } from "@/lib/bulletIds";
 import { type ProjectUsed } from "./ProjectsUsed";
-import { editWording, mergeReports, applyRetiredToProfile, findRetired, retiredBlockMessage, type RetiredReport, type RetiredLocation } from "@/lib/retiredClaims";
+import { documentProjects, finishWording, editWording, mergeReports, applyRetiredToProfile, findRetired, retiredBlockMessage, type RetiredReport, type RetiredLocation } from "@/lib/retiredClaims";
 import type { SkillLinesFix } from "@/lib/formatRules";
 import type { SeniorityFit } from "@/lib/seniority";
 import { isGraduateScheme, graduateSectionOrder } from "@/lib/graduateMode";
@@ -853,6 +853,12 @@ export function useTailor() {
         setVariants(normalizeVariants(settings.variants));
         const savedPreferences = normalizePreferences(settings.preferences);
         setPreferences(savedPreferences);
+        // A saved preview may predate changes to the never-say list.
+        setResult(old => {
+          if (!old || !savedPreferences.retiredClaims.length) return old;
+          const clean = finishWording(old, savedPreferences.retiredClaims);
+          return { ...old, ...clean };
+        });
         // Confirmed cards are the pool, whatever text is stored beside them.
         if (savedPreferences.projectCards.length > 0) setProjectsPool(cardsToPoolText(savedPreferences.projectCards));
       }
@@ -2343,7 +2349,7 @@ export function useTailor() {
     // A project keeps the label its own CV gives it (lib/projectLabels), on every run.
     const labels = projectLabels(masterCvText, projectsPool);
     // ... and the user's list holds on what the preview cannot edit (lib/retiredClaims).
-    const withLabels = <T extends Profile | null>(p: T): T => (p ? { ...applyRetiredToProfile(p, preferences.retiredClaims), projects: withProjectLabels(applyRetiredToProfile(p.projects, preferences.retiredClaims), labels) } : p);
+    const withLabels = <T extends Profile | null>(p: T): T => (p ? { ...applyRetiredToProfile(p, preferences.retiredClaims), projects: documentProjects(withProjectLabels(applyRetiredToProfile(p.projects, preferences.retiredClaims), labels), preferences.retiredClaims) } : p);
     if (sel.length === 0) {
       const linked = withProjectLinks(profileForDocument(profile, preferences, eligibility), preferences, linkSources);
       const order = result?.profileOrder;
