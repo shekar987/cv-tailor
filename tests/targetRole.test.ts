@@ -81,6 +81,9 @@ test("nothing is guessed from a tool, an employer's name or another trade", () =
     ["Receptionist | Bright Marketing Agency | Jan 2016 - Present\n• Answered calls", ""],
     ["Recruitment Consultant, Software Engineer desk | Hays | Jan 2016 - Present\n• Filled roles", ""],
     ["Project Manager | Acme | Jan 2016 - Present\n• Delivery", "Project manager seeking a delivery role at a web development company."],
+    ["Restaurant Manager | Bistro | Jan 2020 - Present\n• Ran the floor", "Not looking for software engineer roles."],
+    ["Office Manager | Hays | Jan 2020 - Present\n• Ran the desk", "Looking for a role in software engineer recruitment."],
+    ["Web Developer | Old Co | Jan 2010 - Jan 2012\n• Built sites\nRestaurant Manager | Bistro | Jan 2013 - Present\n• Ran the floor", ""],
   ]) assert.equal(guessRole(cv(work, about)), null, work);
 });
 

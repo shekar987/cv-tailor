@@ -130,9 +130,10 @@ export default function Jobs() {
     </form>
     {!current ? <p role="status">Looking for jobs…</p> : !page ?
       <p role="alert">We could not load jobs. <button onClick={()=>{setResult(undefined);setRetry(n=>n+1);}}>Try again</button></p> :
-      <>{!all && !search && !page.rows.length && !!page.roles?.length && !page.message && <div className="jobs-none">
+      <>{!all && !search && !page.rows.length && !page.message && <div className="jobs-none">
           <p>Nothing new that passes every check for you today. We look again every morning.</p>
-          <a className="td-tailor" href={"/jobs?tab=all&q="+encodeURIComponent(roleSearch(page.roles[0]))}>See all UK {roleSearch(page.roles[0])} jobs</a>
+          {page.roles?.length ? <a className="td-tailor" href={"/jobs?tab=all&q="+encodeURIComponent(roleSearch(page.roles[0]))}>See all UK {roleSearch(page.roles[0])} jobs</a>
+            : <a className="jobs-years" href="/jobs?tab=all">See all UK jobs</a>}
           <a className="jobs-years" href="/customize">Add more skills to my CV</a>
         </div>}
         <JobResults key={search+retry} page={page} all={all} remaining={page.remaining} paused={page.paused} oneClick={page.oneClick} search={search}/></>}

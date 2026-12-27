@@ -62,7 +62,7 @@ const { savedChoices } = await build({ entryPoints: ["src/lib/targetRole.ts"], b
 const choices = (targetRoles) => savedChoices({ targetRoles });
 const store = process.env.PLAYWRIGHT_BROWSERS_PATH;
 const local = store && existsSync(store) && readdirSync(store).map((d) => join(store, d, "chrome-linux64/chrome")).find(existsSync);
-const browser = await chromium.launch(local ? { executablePath: local } : {});
+const browser = await chromium.launch({ ...(local ? { executablePath: local } : {}), args: ["--no-proxy-server", "--host-resolver-rules=MAP * ~NOTFOUND"] });
 const shots = process.argv[2] && resolve(process.argv[2]);
 if (shots) mkdirSync(shots, { recursive: true });
 
@@ -162,6 +162,15 @@ try {
     const kept = await u.tab.evaluate(() => JSON.parse(localStorage.db));
     assert.ok(kept.preferences.targetRoles.includes("Software Engineer") && kept.preferences.targetRoles.includes("QA"));
     assert.equal(kept.eligibility.yearsExperience, 2);
+    // Someone who comes back with both answers saved can change both. Nothing leaves before the button.
+    await u.tab.evaluate(() => { const db = JSON.parse(localStorage.db); delete db.profile.detailsConfirmedAt; localStorage.db = JSON.stringify(db); });
+    await u.tab.goto("https://jobhuntz.app/start?setup=1");
+    await u.click(u.tab.getByRole("button", { name: "4", exact: true }));
+    await u.click(u.tab.getByRole("button", { name: /I need sponsorship/ }));
+    await u.click(u.tab.getByRole("button", { name: "Show my jobs" }));
+    await u.tab.waitForURL(/\/jobs\?welcome=1/);
+    const changed = await u.tab.evaluate(() => JSON.parse(localStorage.db).eligibility);
+    assert.deepEqual([changed.yearsExperience, changed.rightToWork.status], [4, "needs_sponsorship"]);
     await u.close();
   }
   console.log("PASS");

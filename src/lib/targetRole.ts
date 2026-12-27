@@ -92,7 +92,11 @@ const AFTER = /\s*(?:\(.*|\b(?:I{1,3}|IV)$)/;
 const titleOf = (header: string) => header.split(/\s*[|,·•@]\s*|\s+[–—-]\s+|\s+at\s+/i)[0].trim().replace(AFTER, "").replace(GRADE, "").trim();
 const STUDENT = /\b(?:student|graduate|graduating|undergraduate)\b/i;
 const STUDENT_JOB = /\b(?:sales assistant|shop|retail|store assistant|customer (?:service|assistant)|cashier|barista|bar(?:tender| staff)|wait(?:er|ress)|waiting staff|kitchen|crew|team member|warehouse|delivery|driver|tutor|steward|intern(?:ship)?|placement|volunteer)\b/i;
-const WANTS = /\b(?:looking for|seeking|aspiring|aiming (?:for|to)|hoping to|(?:want|would like) to (?:work|become|be|start))\b(.*)$/i;
+const WANTS = /(?<!\bnot |n't |n’t |\bnever |\bno longer )\b(?:looking for|seeking|aspiring|aiming (?:for|to)|hoping to|(?:want|would like) to (?:work|become|be|start))\b(.*)$/i;
+
+// Filling software jobs is not the same as doing one.
+const NOT_THE_JOB = /\b(?:recruit\w*|talent acquisition|sales)\b/i;
+const lastYear = (header: string) => (/\b(?:present|now|current)\b/i.test(header) ? Infinity : Math.max(0, ...(header.match(/\b(?:19|20)\d{2}\b/g) ?? []).map(Number)));
 
 /**
  * The role this CV points to, or null when it does not say. What they say they want comes
@@ -107,12 +111,14 @@ export function guessRole(cvText: string): string | null {
 
   // Only what follows "looking for", and not the employer it is said about.
   const wanted = top.join("\n").split(/\n|(?<=[.!?])\s+/)
-    .map((line) => WANTS.exec(line)?.[1].split(/\s(?:at|with|within|for)\s/i)[0] ?? "").join("\n");
+    .map((line) => (NOT_THE_JOB.test(line) ? "" : WANTS.exec(line)?.[1] ?? "").split(/\s(?:at|with|within|for)\s/i)[0]).join("\n");
   const named = RULES.filter((rule) => count(wanted, rule.says));
   if (named.length) return single(named);
 
   const jobs = parseMasterExperience(text).map((role) => role.header);
-  const held = jobs.length ? RULES.filter((rule) => rule.held.test(titleOf(jobs[0]))) : [];
+  // A CV that starts with the oldest job does not say what they do now.
+  const newestFirst = jobs.every((job) => lastYear(job) <= lastYear(jobs[0]));
+  const held = jobs.length && newestFirst ? RULES.filter((rule) => rule.held.test(titleOf(jobs[0]))) : [];
   if (held.length) return single(held);
   if (!STUDENT.test(top.join("\n")) || !jobs.every((job) => STUDENT_JOB.test(job))) return null;
 

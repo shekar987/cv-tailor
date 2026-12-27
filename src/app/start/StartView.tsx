@@ -130,8 +130,8 @@ export default function StartView({
   const block = startReadyBlock(problems, wanted, yearChip, rightToWork);
   const contactOpen = open || problems.length > 0;
   const rolesOpen = open || picking || !roles.length;
-  /** Whichever question is answered last opens the jobs. No button to find. */
-  function answered(years: YearChipId | null, status: StartRightToWork) {
+  /** Saves and opens the jobs. */
+  function go(years: YearChipId | null, status: StartRightToWork) {
     if (years !== null && status !== "unknown" && !startReadyBlock(problems, wanted, years, status))
       onContinue?.(decisions, { years, status, roles: wanted });
   }
@@ -258,6 +258,8 @@ export default function StartView({
             )}
           </Card>
 
+          {/* The tap that answers the last open question goes on by itself. Changing an answer already
+              given never does: the button below is there for that. */}
           <Card>
             <fieldset className="startGroup">
               <legend className="label">How many full years have you worked in this job?</legend>
@@ -265,7 +267,7 @@ export default function StartView({
                 {YEAR_CHIPS.map((c) => (
                   <button key={c.id} type="button" className="startChip" data-years={c.id} disabled={saving} aria-pressed={yearChip === c.id}
                     data-selected={yearChip === c.id ? "true" : undefined}
-                    onClick={() => { onYearChip?.(c.id); answered(c.id, rightToWork); }}>{c.label}</button>
+                    onClick={() => { onYearChip?.(c.id); if (yearChip === null) go(c.id, rightToWork); }}>{c.label}</button>
                 ))}
               </div>
             </fieldset>
@@ -278,7 +280,7 @@ export default function StartView({
                 {RTW_CHOICES.map((c) => (
                   <button key={c.status} type="button" className="startChoice" data-rtw={c.status} disabled={saving} aria-pressed={rightToWork === c.status}
                     data-selected={rightToWork === c.status ? "true" : undefined}
-                    onClick={() => { onRightToWork?.(c.status); answered(yearChip, c.status); }}>
+                    onClick={() => { onRightToWork?.(c.status); if (rightToWork === "unknown") go(yearChip, c.status); }}>
                     <span className="startChoice__label">{c.label}</span>
                     <span className="startChoice__detail">{c.detail}</span>
                   </button>
@@ -291,7 +293,7 @@ export default function StartView({
           <div className="startActions" aria-live="polite">
             {block ? (rightToWork !== "unknown" || yearChip !== null || problems.length > 0) &&
               <p id="start-reason" className="fitEvidence" data-warn>{block}</p>
-              : <Button type="button" disabled={saving} data-start-continue onClick={() => answered(yearChip, rightToWork)}>{saving ? "Finding your jobs…" : "Show my jobs"}</Button>}
+              : <Button type="button" disabled={saving} data-start-continue onClick={() => go(yearChip, rightToWork)}>{saving ? "Finding your jobs…" : "Show my jobs"}</Button>}
           </div>
 
           {items.length > 0 && (
