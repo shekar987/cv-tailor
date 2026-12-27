@@ -303,3 +303,11 @@ test("parseContactAt: a date or an ISO time, never the future; empty clears", ()
   assert.equal(isLastContactFrom("them"), true);
   assert.equal(isLastContactFrom("recruiter"), false);
 });
+
+import { rowStatusLabel } from "../src/lib/tracker.ts";
+test("moving a row back to saved does not imply a prepared CV", () => {
+  assert.equal(rowStatusLabel("saved"), "Saved");
+  assert.equal(rowStatusLabel("Ready to submit", false), "Saved");
+  assert.equal(rowStatusLabel("saved", true), "Ready to submit");
+  assert.equal(rowStatusLabel("interview"), statusLabel("interview"));
+});

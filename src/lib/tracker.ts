@@ -87,6 +87,11 @@ export function isStatus(value: unknown): value is Status {
   return normalizeStatus(value) !== null;
 }
 
+// The API keeps its legacy label. On screen, readiness requires a document.
+export function rowStatusLabel(value: unknown, prepared = false): string {
+  return normalizeStatus(value) === "saved" && !prepared ? "Saved" : statusLabel(value);
+}
+
 export function statusLabel(value: unknown): string {
   const status = normalizeStatus(value);
   return status ? STATUS_LABELS[status] : typeof value === "string" ? value : "";
