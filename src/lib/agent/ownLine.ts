@@ -18,9 +18,6 @@ export function ownLine(line: string, own: readonly string[]): string | null {
   return best && best.shared >= 3 && best.alike >= 0.45 && (!next || best.alike >= next.alike * 1.25) ? best.text : null;
 }
 
-/** Figures as a reader sees them: 1,000 is 1000, 30% is 30. */
-export const figuresIn = (text: string) => new Set((text.match(/\d[\d,]*(?:\.\d+)?/g) ?? []).map((n) => String(Number(n.replace(/,/g, "")))));
-
 /** A bullet that runs on over the next lines of the main CV, joined. Null when it is not plain where it ends. */
 export function wholeLine(text: string, master: string): string | null {
   const lines = master.split(/\r?\n/), at = lines.findIndex((line) => bare(line) === bare(text));
