@@ -49,11 +49,21 @@ export default function TailorFlow() {
           <Setup view={view} />
           <RunOptions view={view} />
           <RunErrors view={view} />
-          {view.gateError && <JobChecks view={view} />}
+          {view.gateError && <JobChecks view={{ ...view, gaps: [] }} />}
           <Research view={view} />
         </details>
         </div>
         <div hidden={flow.screen !== "check"}>
+          {flow.receipt && !flow.busy && view.gaps?.slice(0,1).map(name => (
+            <section className="gateNote" key={name} aria-live="polite">
+              <p>This advert asks for {name}. Have you used it?</p>
+              <div className="stackChips">
+                {([["Used at work","production"],["Used in a project","project"],["Studied it","familiar"],["Not yet",null]] as const)
+                  .map(([label,level]) => <button key={label} type="button" className="claimChip"
+                    disabled={view.savingGap} onClick={() => view.answerGap(name,level)}>{label}</button>)}
+              </div>
+            </section>
+          ))}
           {flow.idle && !view.loading ? (
             <section className="tailor-sheet">
               <Checking {...flow} busy />
@@ -65,12 +75,15 @@ export default function TailorFlow() {
           <details className="tailor-more">
             <summary>More</summary>
             <Progress view={view} />
-            <JobChecks view={view} />
+            <JobChecks view={{ ...view, gaps: [] }} />
           </details>
         </div>
         {!cvLoading && result && (
           <section hidden={flow.screen !== "ready"} className="tailor-sheet ready" ref={resultsRef}>
-            <h1>Your CV is ready</h1>
+            <div className="tailor-row">
+              <h1>Your CV is ready</h1>
+              <button type="button" className="inlineLink" onClick={flow.choose}>New job</button>
+            </div>
             <p className="ready-status">{letterIsComplete(result.coverLetter) ? "CV and cover letter ready" : result.coverLetter?.trim() ? "The cover letter needs another go." : "No cover letter yet"}</p>
             <RunWarnings view={view} />
             <Review view={view} />

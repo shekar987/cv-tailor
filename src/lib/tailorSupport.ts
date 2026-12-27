@@ -36,7 +36,7 @@ export function supported(cv: string, registry: ClaimsRegistry | null, terms: st
 }
 
 const jobLabel = /\b(?:engineer|developer|programmer|architect|analyst|manager|consultant|designer|specialist|officer|lead|intern|scientist)$|^(?:software|full[ -]?stack|front[ -]?end|back[ -]?end|web|application|mobile) (?:engineering|development)$/i;
-const otherTool = /^(?:C[+#]+|F#|\.NET|Microsoft (?:365|Office|Teams|Excel|Word|PowerPoint)|Visual Studio(?: Code)?|VS Code|Office 365|Excel|Word|PowerPoint|Teams|Outlook|SharePoint|Power BI|Tableau|Figma|Jira|Confluence|Slack|Notion|GitHub|GitLab|Bitbucket|Vim|IntelliJ IDEA|n8n|Zapier|Salesforce|SAP|MATLAB|R|(?:Apache )?(?:Kafka|Spark|Airflow)|RabbitMQ)$/i;
+export const otherTool = /^(?:C[+#]+|F#|\.NET|Microsoft (?:365|Office|Teams|Excel|Word|PowerPoint)|Visual Studio(?: Code)?|VS Code|Office 365|Excel|Word|PowerPoint|Teams|Outlook|SharePoint|Power BI|Tableau|Figma|Jira|Confluence|Slack|Notion|GitHub|GitLab|Bitbucket|Vim|IntelliJ IDEA|n8n|Zapier|Salesforce|SAP|MATLAB|R|(?:Apache )?(?:Kafka|Spark|Airflow)|RabbitMQ)$/i;
 
 function addGroupedTerm(text: string, term: string, masterTools: Set<string>) {
   const block = parseSkillsBlock(text, SKILLS_SHAPE.careerset);

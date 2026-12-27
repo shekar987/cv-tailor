@@ -340,7 +340,7 @@ export function extractSkills(lines: SplitLine[]): {
 // ── Tool extraction ───────────────────────────────────────────────────────────
 
 // Known tools and frameworks — a broad but closed list.
-const TOOLS_LIST = [
+export const TOOLS_LIST = [
   "Python", "JavaScript", "TypeScript", "Java", "C#", "C++", "Go", "Rust",
   "Kotlin", "PHP", "Swift", "Ruby", "Scala", "Haskell",
   "React", "Vue", "Angular", "Next.js", "Svelte", "Nuxt",

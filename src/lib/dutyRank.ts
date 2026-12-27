@@ -73,3 +73,13 @@ export function rankByDuties(experience: string, jd: string): string {
   flush();
   return out.join("\n");
 }
+
+export function projectOrder(rows: readonly {
+  name?: string; tech?: string; bullets?: string[]; pinned?: boolean;
+}[], jd: string): number[] {
+  const duties = mainDuties(jd);
+  return rows.map((row, i) => ({
+    i, pinned: Number(!!row.pinned),
+    score: dutyScore([row.name, row.tech, ...(row.bullets ?? [])].join(" "), duties),
+  })).sort((a,b) => b.pinned - a.pinned || b.score - a.score || a.i - b.i).map(row => row.i);
+}

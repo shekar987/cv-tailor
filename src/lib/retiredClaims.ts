@@ -350,7 +350,7 @@ function omitSentencePart(sentence: string, re: RegExp): string {
 
   // Only a complete availability sentence or a subordinate clause can go.
   if (/^(?:available[ -]+immediately|immediately[ -]+available)$/i.test(hit[0])
-      && /^(?: for (?:hybrid |remote |on-site )?(?:roles?|work|positions?)(?: in [\p{L} -]+)?)?[.!?]?$/iu.test(right)) {
+      && /^(?: for (?:(?:full|part)-time employment|(?:hybrid |remote |on-site )?(?:roles?|work|positions?))(?: in [\p{L} -]+)?)?[.!?]?$/iu.test(right)) {
     if (/^(?:(?:I am|I['’]m) )?$/i.test(left)) return "";
     const clause = /^(.+?)\s+(?:as|because) (?:I am|I['’]m) $/i.exec(left);
     if (clause) return clause[1] + (right.match(/[.!?]$/)?.[0] ?? "");
@@ -416,6 +416,18 @@ export function editWording(where: RetiredWhere, text: string, rules: readonly R
     return value.trim() ? [value] : [];
   });
   return {text: edited.join("\n"), report: mergeReports(report)};
+}
+
+// Apply exclusions only to the printed heading, after labels and links have
+// been resolved with the original name. Keep every index and saved URL.
+export function documentProjects<T extends {name: string}>(projects: T[], rules: readonly RetiredClaim[]): T[] {
+  return projects.map(project => {
+    const [title, ...date] = project.name.split(" | ");
+    if (!findRetired(title, rules).length) return project;
+    const edited = editWording("Headline", title, rules).text;
+    const heading = edited && !findRetired(edited, rules).length ? edited : "Project";
+    return { ...project, name: [heading, ...date].join(" | ") };
+  });
 }
 
 type GeneratedSections = {

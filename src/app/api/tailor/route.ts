@@ -1449,7 +1449,7 @@ async function runPipeline(opts: {
   }
 
   // Grounding can restore original CV wording. Apply the user's list last.
-  const finished = finishEvidence(recoverLetter({
+  const grounded = finishEvidence(recoverLetter({
     headline: generatedText(headline, evidenceText, "headline"),
     summary: typeof summary === "string" ? clean(summary) : "",
     skills: typeof skillsFinal === "string" ? clean(skillsFinal) : "",
@@ -1462,6 +1462,10 @@ async function runPipeline(opts: {
     known: [...projectNames, ...projectFacts(cv, projectsPool).projects.map(p => p.name)], selected: letterProjects,
     rules: retiredClaims, rtwStatement: rightToWork.statement,
   }), cv, claims ?? null, jd);
+  // Restoring measured facts can bring back wording from an older master CV.
+  const finished = finishWording(grounded, retiredClaims);
+  retiredReports.push(grounded.retiredClaims);
+  retiredLocated.push(...grounded.retiredClaims.locations);
   if (projectsPool) selectedFinal = selectedFinal.map((p, i) => ({
     ...p, bullets: finished.projects[String(i)] ?? p.bullets,
   }));
@@ -1638,9 +1642,13 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Claims registry is too large." }, { status: 400 });
     }
     const bodyClaims = normalizeClaims(body.claims);
-    // Document switches (lib/preferences), sent along by the client like the
-    // registry — the server reads no per-user table here. Absent = defaults.
+    // A stale or partial client request must not drop saved exclusions.
     const preferences = normalizePreferences(body.preferences);
+    const saved = await supabase.from("user_settings").select("preferences").eq("user_id", userId).maybeSingle();
+    if (saved.error) return NextResponse.json({ error: "Could not check your saved wording. Please try again." }, { status: 503 });
+    const rules = normalizePreferences(saved.data?.preferences).retiredClaims;
+    const phrases = new Set(rules.map(r => r.phrase.toLowerCase()));
+    preferences.retiredClaims = [...rules, ...preferences.retiredClaims.filter(r => !phrases.has(r.phrase.toLowerCase()))];
     // Confirmed cards are the pool, whatever text is stored beside them; every card is bounded here.
     const projectsPool = preferences.projectCards.length > 0
       ? cardsToPoolText(preferences.projectCards)

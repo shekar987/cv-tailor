@@ -292,3 +292,25 @@ test("Smart Match keeps the other tool and employer in generated evidence", () =
   assert.equal(out.summary,"I build software with Go.");
   assert.equal(out.coverLetter,"At Acme, I built APIs using Go.");
 });
+
+import { availabilityCvSentence } from "../src/lib/rightToWorkText.ts";
+test("the actual eligibility closing sentence honours the saved exclusion", () => {
+  for (const canWorkFullTime of ["yes","no"] as const) {
+    const line = availabilityCvSentence({availability:{status:"now",from:null},canWorkFullTime,
+      rightToWork:{status:"unknown",countries:[],permissionEnds:null}});
+    const rules = parseRetiredClaims("Available immediately");
+    const out = finishWording({summary:"Built APIs.\n"+line},rules);
+    assert.equal(out.summary,"Built APIs.");
+    assert.deepEqual(out.retiredClaims.remaining,[]);
+  }
+});
+test("project headings are checked after attaching labels without editing personal names or links", async () => {
+  const { documentProjects } = await import("../src/lib/retiredClaims.ts");
+  const rows = [{name:"Old Atlas (Team project) | 2024",links:["https://example.org/atlas"]},{name:"Pine"}];
+  const out = documentProjects(rows,parseRetiredClaims("Old Atlas"));
+  assert.equal(out[0].name,"Project | 2024");
+  assert.equal(out[1].name,"Pine");
+  assert.deepEqual(out[0].links,rows[0].links);
+  assert.equal(documentProjects(rows,parseRetiredClaims("Old Atlas => Atlas"))[0].name,"Atlas (Team project) | 2024");
+  assert.equal(rows[0].name,"Old Atlas (Team project) | 2024");
+});
