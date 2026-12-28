@@ -68,6 +68,8 @@ export function isJobLink(job: string): boolean {
 }
 
 export function startDestination(signedIn: boolean, pathname: string, search: string) {
+  // /try is for people without an account. With one, the same list is on Jobs.
+  if (signedIn && pathname === "/try") return "/jobs";
   return signedIn && pathname === "/start" && new URLSearchParams(search).get("setup") !== "1" ? "/today" : null;
 }
 

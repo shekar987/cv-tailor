@@ -282,7 +282,9 @@ function splitSkillItems(line: string): string[] {
   const items: string[] = [];
   // Bracketed lists first, before any comma inside them can split the line:
   // "SQL (PostgreSQL, MySQL)" names SQL and each item inside.
-  const rest = line.replace(/([^()|·•;,]+?)\s*\(([^()]+)\)/g, (_m, outer: string, inner: string) => {
+  // The name starts where a list item starts, and a run of spaces is one space: else a long run is
+  // read again from each of its spaces (28 Dec 2026).
+  const rest = line.replace(/\s+/g, " ").replace(/(?<![^()|·•;,])([^()|·•;,]+)\(([^()]+)\)/g, (_m, outer: string, inner: string) => {
     // The label stays only when it is a skill in its own right ("SQL
     // (PostgreSQL, MySQL)"); a group word ("Auth (JWT, OAuth 2.0)") does not.
     const label = cleanSkill(outer);
@@ -388,14 +390,15 @@ export function seedClaims(cvText: string, guesses: { name: string; level: Claim
 }
 
 // Re-seeding after "Read my CV again": a level already stored is kept, whether
-// the user confirmed it or set it by hand. New skills arrive unconfirmed.
+// the user confirmed it or set it by hand. New skills arrive unconfirmed. Only
+// our own guess "project" gives way, when a job on the CV now names the skill.
 // Skills no longer on the CV drop out. The registry stays confirmed if it was.
 export function mergeClaims(existing: ClaimsRegistry | null, seed: ClaimsRegistry): ClaimsRegistry {
   if (!existing) return seed;
   const byKey = new Map(existing.skills.map((s) => [skillKey(s.name), s]));
   const skills: ClaimSkill[] = seed.skills.map((s) => {
     const prev = byKey.get(skillKey(s.name));
-    if (!prev) return s;
+    if (!prev || (!prev.confirmed && !prev.manual && prev.level === "project" && s.level === "production")) return s;
     return { ...prev };
   });
   for (const s of existing.skills) {

@@ -35,7 +35,7 @@ const PEOPLE = "(?:customers?|clients?|users?|patients?|pupils?|students?|reside
 // "Serve customers", "Lead a team", "Build APIs"; never "Lead times", "Test scripts written in Excel" or "Support tickets closed".
 const PRESENT = new RegExp(`^(?:(?:manage|serve|maintain|write|teach|handle|deliver|coordinate|analy[sz]e|create|prepare|mentor|assist|advise|organi[sz]e|develop) (?:an?|the|my|all|daily|\\d[\\w+%,.-]*|[a-z-]+ (?:and|&) [a-z-]+s|(?:[a-z-]+ )?[A-Za-z/-]{3,}s)\\b`
   + `|(?:lead|support|build|design|run|train|test|own|monitor|review|answer|help) (?:(?:an?|the|my|all|\\d[\\w+%,.-]*) |(?:[a-z-]+ )?${PEOPLE}\\b))`, "i");
-export const LOOSE_END = /(?:\b(?:that|no|not|and|or|the|an?|its|their|our|my|every|between|per|to|of|for|with|in|on|by|using|from|as|is|are|was|were|which|who|into|via|than|including)|[,&(/–-])$/i;
+export const LOOSE_END = /(?:\b(?:that|no|not|and|or|the|an?|its|their|our|my|every|between|per|to|of|for|with|in|on|by|using|from|as|is|are|was|were|which|who|into|via|than|including|across|during|within|without|where|while|because|against|towards?)|[,&(/–-])$/i;
 
 /** "Embedded Software Engineer, Pine Dock Ltd" starts like a verb and is a job title. */
 export const isTitle = (text: string) => {
@@ -66,19 +66,35 @@ export function canTell(text: string): boolean {
   return opensAsWork(text);
 }
 
+// ── Towns ─────────────────────────────────────────────────────────────────────
+
+export const TOWNS = new RegExp(`^(?:${("london|manchester|birmingham|leeds|bristol|liverpool|sheffield|edinburgh|glasgow|cardiff|belfast|newcastle|nottingham|leicester|coventry|reading|oxford|cambridge|southampton|portsmouth|brighton|york|bath|exeter|norwich|derby|"
+  + "milton keynes|luton|slough|croydon|salford|bradford|hull|stoke|wolverhampton|plymouth|aberdeen|dundee|swansea|ipswich|preston|bolton|warrington|chester|lincoln|peterborough|guildford|watford|bedford|swindon|gloucester|cheltenham|uk|united kingdom|england|"
+  + "scotland|wales|ireland|dublin|india|hyderabad|bangalore|bengaluru|mumbai|delhi|new delhi|chennai|pune|kolkata|ahmedabad|noida|gurgaon|gurugram|kochi|visakhapatnam|vijayawada|telangana|karnataka|maharashtra|pakistan|karachi|lahore|islamabad|bangladesh|dhaka|"
+  + "nigeria|lagos|abuja|ghana|accra|kenya|nairobi|south africa|cape town|johannesburg|egypt|cairo|uae|dubai|abu dhabi|qatar|doha|riyadh|saudi arabia|china|beijing|shanghai|hong kong|singapore|malaysia|kuala lumpur|sri lanka|colombo|nepal|kathmandu|vietnam|"
+  + "philippines|manila|indonesia|jakarta|japan|tokyo|germany|berlin|munich|france|paris|spain|madrid|barcelona|italy|rome|milan|portugal|lisbon|netherlands|amsterdam|poland|warsaw|turkey|istanbul|greece|athens|usa|united states|new york|san francisco|canada|toronto|"
+  + "australia|sydney|melbourne|brazil|sao paulo|mexico|mexico city|harrogate|northampton|huddersfield|wigan|blackpool|blackburn|burnley|rochdale|oldham|stockport|doncaster|rotherham|barnsley|wakefield|halifax|middlesbrough|sunderland|darlington|durham|carlisle|lancaster|crewe|shrewsbury|telford|stafford|walsall|dudley|solihull|worcester|hereford|kettering|corby|colchester|chelmsford|southend|basildon|harlow|stevenage|st albans|hemel hempstead|high wycombe|aylesbury|maidstone|canterbury|ashford|dover|hastings|eastbourne|worthing|crawley|horsham|woking|epsom|kingston(?: upon thames)?|richmond|bromley|ilford|romford|barking|stratford|ealing|harrow|wembley|enfield|hounslow|uxbridge|sutton|wimbledon|greenwich|hackney|camden|islington|shoreditch|canary wharf|basingstoke|andover|salisbury|winchester|bournemouth|poole|taunton|torquay|truro|cornwall|devon|kent|essex|surrey|sussex|hertfordshire|berkshire|hampshire|yorkshire|lancashire|cheshire|merseyside|west midlands|greater manchester|greater london|inverness|perth|stirling|paisley|newport|wrexham|bangor|aberystwyth|llandudno|derry|londonderry|lisburn|newry|cork|galway|limerick|waterford|loughborough|grimsby|scunthorpe|great yarmouth|lowestoft|bury|bury st edmunds|kochi|coimbatore|jaipur|lucknow|indore|bhopal|nagpur|surat|vadodara|thiruvananthapuram|mysore|mangalore|warangal|guntur|tirupati|secunderabad")})$`, "i");
+
 // ── Titles and dates ──────────────────────────────────────────────────────────
 
 export const TITLE = /\b(?:engineer|rep|operative|developer|programmer|architect|analyst|manager|consultant|designer|specialist|officer|lead|intern|scientist|assistant|administrator|associate|director|technician|tester|trainee|apprentice|founder|nurse|midwife|carer|teacher|leader|trainer|tutor|lecturer|professor|researcher|accountant|auditor|bookkeeper|cashier|barista|chef|cook|driver|clerk|receptionist|doctor|pharmacist|therapist|dentist|instructor|coach|executive|representative|advis[eo]r|coordinator|co-ordinator|supervisor|operator|merchandiser|buyer|writer|editor|planner|recruiter|volunteer|ambassador|president|secretary|treasurer|partner|owner|head|member|crew|waiter|waitress|server|porter|electrician|mechanic|paralegal|solicitor|surveyor|marketer|copywriter|producer|agent|worker|staff)s?\b/i;
 const MONTH = "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|spring|summer|autumn|winter)\\.?";
 const DATES = new RegExp(`\\(?(?:\\b${MONTH}|\\b\\d{1,2}[/.])?[ ,]*\\b(?:19|20)\\d\\d\\b\\)?|\\b${MONTH}(?=\\s*(?:[-–—]|to\\b|\\d|$))|(?:[-–—]\\s*|\\bto )(?:present|current|now|date|ongoing)\\b|^(?:present|current|now|ongoing|to date)$`, "gi");
 export const hasDate = (line: string) => new RegExp(DATES.source, "i").test(line);
-export const undated = (line: string) => line.replace(DATES, " ").replace(/(?:\s*(?:[-–—]|\bto\b)\s*)+(?=\s*(?:[|,)]|$))/g, "").replace(/\(\s*\)/g, "").replace(/\s+/g, " ").replace(/^[\s|,–—-]+|[\s|,–—-]+$/g, "");
+// "Acme (2019 to present)" loses its dates and one bracket of the two.
+const closed = (line: string) => {
+  let open = 0;
+  return [...line].filter((c) => (c === "(" ? ++open : c === ")" ? open > 0 && open-- : true)).join("");
+};
+// The dashes left behind, in one pass: with a space allowed on both sides of each dash, a row of
+// forty dashes took minutes (28 Dec 2026).
+export const undated = (line: string) => closed(line.replace(DATES, " ")).replace(/\s*(?:(?:[-–—]|\bto\b)\s*)+(?=[|,)]|$)/g, "").replace(/\(\s*\)/g, "").replace(/\s+/g, " ").replace(/^[\s|,–—-]+|[\s|,–—-]+$/g, "");
 
 // ── Lines a page wrapped ──────────────────────────────────────────────────────
 
 export const DATE_RANGE = /\b(?:19|20)\d\d\)?\s*(?:[-–—]|to)\s*(?:[A-Za-z]{3,9}\.?\s+|\d{1,2}[/.])?(?:(?:19|20)\d\d|present|current|now|date)\b/i;
 const YEAR_END = /\b(?:19|20)\d\d\)?$/;
-const STUDY = /\b(?:BSc|BA|BTech|BEng|MSc|MA|MEng|MBA|PhD|PGCE|A-?levels?|GCSEs?|degree|university|college|school|project|volunteer\w*)\b/i;
+export const STUDY = /\b(?:BSc|BA|BTech|BEng|MSc|MA|MEng|MBA|PhD|PGCE|A-?levels?|GCSEs?|degree|university|college|school|project|volunteer\w*)\b/i;
 const datedJob = (lines: readonly string[], i: number) => DATE_RANGE.test(lines[i]) && !STUDY.test(lines[i]) && [0, 1, 2].some((up) => {
   const line = (lines[i - up] ?? "").trim();
   return line.length < 120 && !BULLET.test(line) && TITLE.test(line) && !STUDY.test(line);

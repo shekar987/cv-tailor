@@ -35,10 +35,12 @@ function projectBlocks(master: string, names: readonly string[]): Block[] {
 }
 
 export function misplacedBullets(master: string, projectNames: readonly string[], projects: Record<string, readonly string[]>, experience = ""): Misplaced[] {
-  const jobs: Block[] = parseMasterExperience(master).map((role) => {
+  const named = parseMasterExperience(master).map((role): Block => {
     const { title, employer } = roleNames(role.header);
-    return { name: [title, employer].filter(Boolean).join(", "), key: "job:" + role.header, lines: role.bullets.map((b) => b.text), kind: "job" as const };
+    return { name: [title, employer].filter(Boolean).join(", "), key: "job:" + role.header, lines: role.bullets.map((b) => b.text), kind: "job" };
   });
+  // Two jobs called "Staff Nurse" are told apart by the whole line.
+  const jobs = named.map((job) => (job.name && named.filter((other) => other.name === job.name).length === 1 ? job : { ...job, name: job.key.slice(4) }));
   const blocks = [...projectBlocks(master, projectNames), ...jobs];
   if (blocks.length < 2) return [];
   const bags = blocks.map((b) => words(b.lines.join(" ")));
@@ -66,9 +68,13 @@ export function misplacedBullets(master: string, projectNames: readonly string[]
   for (const role of parseWorkSection(experience)) {
     const { title, employer } = roleNames(role.header);
     const same = (header: string) => { const r = roleNames(header); return key(r.title) === key(title) && key(r.employer) === key(employer); };
-    const own = blocks.findIndex((b) => b.kind === "job" && same(b.key.slice(4)));
-    if (own < 0) continue;
-    for (const bullet of role.bullets) check(bullet.text, own, [title, employer].filter(Boolean).join(", "));
+    const letters = (header: string) => header.normalize("NFKC").toLowerCase().replace(/[^\p{L}\d]+/gu, "");
+    // The same line, or else the only job with that title and employer. With two of those nothing can be said.
+    const alike = blocks.flatMap((b, i) => (b.kind === "job" && same(b.key.slice(4)) ? [i] : []));
+    const own = blocks.findIndex((b) => b.kind === "job" && letters(b.key.slice(4)) === letters(role.header));
+    const at = own < 0 && alike.length === 1 && key(title + employer) ? alike[0] : own;
+    if (at < 0) continue;
+    for (const bullet of role.bullets) check(bullet.text, at, blocks[at].name);
   }
   return out;
 }

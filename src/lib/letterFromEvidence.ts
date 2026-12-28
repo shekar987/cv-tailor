@@ -82,6 +82,8 @@ export function bulletInCv(bulletText: string, cvText: string): boolean {
 
 export const JOB_TITLE = /\b(?:engineer|developer|programmer|architect|analyst|manager|consultant|designer|specialist|officer|lead|intern|scientist|assistant|administrator|associate|director|technician|tester|trainee|apprentice|founder)\b/i;
 const TRAILING_DATES = /[,(]?\s*(?:(?:[A-Z][a-z]{2,8}\.?|\d{1,2}\/)\s*)?(?:19|20)\d\d\s*(?:[–—-]|to)\s*(?:present|current|now|(?:(?:[A-Z][a-z]{2,8}\.?|\d{1,2}\/)\s*)?(?:19|20)\d\d)\)?$/i;
+// "2020 – 2024 Engineer, Pine Dock": a CV with its dates on the left.
+const LEADING_DATES = /^\(?(?:(?:[A-Z][a-z]{2,8}\.?|\d{1,2}\/)\s*)?(?:19|20)\d\d\s*(?:[–—-]|to)\s*(?:present|current|now|(?:(?:[A-Z][a-z]{2,8}\.?|\d{1,2}\/)\s*)?(?:19|20)\d\d)\b\)?[\s|,:–—-]*/i;
 const DATE_PART = /\b(?:19|20)\d\d\b|\bpresent\b/i;
 
 /**
@@ -90,7 +92,7 @@ const DATE_PART = /\b(?:19|20)\d\d\b|\bpresent\b/i;
  * out, and never says "At ,".
  */
 export function roleNames(header: string): { title: string; employer: string } {
-  const parts = header.replace(/\*\*/g, "").trim().replace(TRAILING_DATES, "").replace(/[\s|—–-]+$/, "").split(/\s*[|\t]\s*|\s+[—–-]\s+/)
+  const parts = header.replace(/\*\*/g, "").trim().replace(LEADING_DATES, "").replace(TRAILING_DATES, "").replace(/[\s|—–-]+$/, "").split(/\s*[|\t]\s*|\s+[—–-]\s+/)
     .map((p) => p.trim()).filter((p) => p && !DATE_PART.test(p));
   const titles = parts.filter((p) => JOB_TITLE.test(p));
   if (titles.length !== 1) return { title: parts[0] ?? "", employer: "" };
