@@ -543,6 +543,7 @@ it("reads the employer when the dates and town share its line", () => {
   assert.deepEqual(roleNames("Engineer | Pine Dock, Leeds Jul 2022 – Oct 2024"), {title: "Engineer", employer: "Pine Dock"});
   assert.equal(roleNames("Engineer | Pine Dock, Ltd | 2022 - 2024").employer, "Pine Dock, Ltd");
   assert.equal(roleNames("Developer | Jan 2022 – Jun 2022").employer, "");
+  assert.deepEqual(roleNames("01/2024 – 12/2025 Engineer | Pine Dock, Leeds"), {title: "Engineer", employer: "Pine Dock"});
 });
 
 it("never repeats the employer's mission or slogan", () => {

@@ -57,7 +57,9 @@ describe('homeHonesty (JH-23)', () => {
 
   it('starts with the CV: one main button, a link that works before the page has loaded', () => {
     assert.equal([...src.matchAll(/jh-btn--primary/g)].length, 1);
-    assert.match(src, /<a href=\{signedIn \? "\/jobs" : SIGNUP_URL\} className="jh-btn jh-btn--primary hp-cta">/);
+    // The CV and the jobs come before the account (JH-118).
+    assert.match(src, /<a href=\{signedIn \? "\/jobs" : "\/try"\} className="jh-btn jh-btn--primary hp-cta">/);
+    assert.match(src, /no account needed/);
     assert.match(src, /<details className="hp-paste">\s*<summary>Or paste a job<\/summary>/);
     assert.match(src, /Nothing goes to an employer before you press\./);
   });

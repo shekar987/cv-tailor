@@ -20,12 +20,10 @@ describe('landingLinks (JH-12 / JH-23)', () => {
     );
   });
 
-  it('SIGNUP_URL is referenced at least 3 times (Sign in, Start free, form submit)', () => {
-    const refCount = [...src.matchAll(/SIGNUP_URL/g)].length;
-    assert.ok(
-      refCount >= 3,
-      `Expected SIGNUP_URL to appear at least 3 times, found ${refCount}`
-    );
+  it('the header and the main button lead to the CV first; a pasted job leads to an account (JH-118)', () => {
+    assert.match(src, /<LandingNav signedIn=\{signedIn\} signup="\/try" \/>/);
+    assert.match(src, /href=\{signedIn \? "\/jobs" : "\/try"\}/);
+    assert.match(src, /window\.location\.href = signedIn \? "\/app\?welcome=1" : SIGNUP_URL/);
   });
 
   it('no link points directly to /app', () => {
