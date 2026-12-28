@@ -31,7 +31,17 @@
 .paperPage .legalBody p, .paperPage .legalBody li { font-size: var(--jh-text-base); }
 .paperPage .legalBody h2 { font-size: var(--jh-text-lg); }
 /* The shared wordmark is drawn for a dark page: on paper its outline is ink. */
-.paperPage .legalHead .wordmarkMark rect[stroke] { stroke: var(--jh-ink); }
+.paperPage :is(.legalHead, .authWordmark) .wordmarkMark rect[stroke] { stroke: var(--jh-ink); }
+
+/* Sign in: fields and the Google button are drawn in ink, so they read as things to press. */
+.paperPage .authPage { --danger: var(--jh-stamp-text); --danger-border: var(--jh-stamp-text); }
+.paperPage .authTitle { font: 700 clamp(30px,8vw,40px)/1.05 var(--jh-font-body); letter-spacing: -.035em; }
+.paperPage .authMuted { font-size: var(--jh-text-base); color: var(--jh-ink); }
+.paperPage .authLegal { font-size: var(--text-sm); color: var(--muted); }
+.paperPage .authSocialBtn { min-height: 52px; font-size: var(--jh-text-base); background: var(--jh-paper-2); border: 1.5px solid var(--jh-ink); }
+.paperPage .authSocialBtn:hover:not(:disabled) { background: var(--jh-ink); color: var(--jh-paper); }
+.paperPage .authSubmit { min-height: 52px; }
+.paperPage .authLabel, .paperPage .authDividerText { text-transform: none; letter-spacing: 0; font-size: 0.9375rem; color: var(--jh-ink); }
 
 /* /start (JH-116): the answers are the buttons, so they look like buttons. */
 .paperPage .start button.startChip { background: var(--jh-paper-2); border: 1.5px solid var(--jh-ink); }
