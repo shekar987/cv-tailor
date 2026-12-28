@@ -1574,7 +1574,7 @@ button.claimChip:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 /* Buttons keep their one-line label. The blocked reason sits beside them
    when there is room and drops to its own full-width line on a phone. */
 .cvActions > button,
-.cvActions > .dlWrap { flex-shrink: 0; white-space: nowrap; }
+.cvActions > .dlWrap { flex-shrink: 0; max-width: 100%; white-space: nowrap; }
 .cvActions > [data-download-blocked-reason] { flex: 1 1 18rem; min-width: 0; }
 /* The page estimate at the toolbar's right, a note not a row. */
 .cvReadyNote { font-size: var(--text-xs); color: var(--muted); }
