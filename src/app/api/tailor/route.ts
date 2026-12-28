@@ -15,7 +15,7 @@ import { isAdminEmail } from "@/lib/admin";
 import { tailorPostWhenNoAiCredit } from "@/lib/smartMatchFallback";
 import { chooseFallback, openRouterLimitMessage, fallbackExhaustedMessage, type FallbackReason } from "@/lib/fallbackRoute";
 import { MAX_CV_CHARS, MAX_JD_CHARS, MAX_POOL_CHARS, MAX_CLAIMS_JSON, MAX_ELIGIBILITY_JSON, CV_TOO_LONG, JD_TOO_LONG, POOL_TOO_LONG, CLAUDE_LIFETIME_LIMIT } from "@/lib/limits";
-import { buildLetterFromEvidence, LETTER_FRAME, roleNames, safeLetterEdit } from "@/lib/letterFromEvidence";
+import { buildLetterFromEvidence, letterFrame, roleNames, safeLetterEdit } from "@/lib/letterFromEvidence";
 import { finishEvidence } from "@/lib/finishEvidence";
 import { rankByDuties } from "@/lib/dutyRank";
 import { anchor, recoverLetter, plainLetter, jobTerms, supported, placeSkills, usage } from "@/lib/tailorSupport";
@@ -1046,7 +1046,7 @@ async function runPipeline(opts: {
     ...projectFacts(cv, projectsPool),
     extraLint: (s, section) => jdCopyProblems(s, section, copyTerms),
     // The style's fixed sentences, and the availability sentence the app appended: never claims.
-    furniture: [...style.letter.furniture, ...LETTER_FRAME, ...(availabilityLine ? [new RegExp(`^${availabilityLine.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`)] : [])],
+    furniture: [...style.letter.furniture, ...letterFrame(roleTitle || "advertised", company).map((line) => new RegExp(`^${line.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`)), ...(availabilityLine ? [new RegExp(`^${availabilityLine.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`)] : [])],
   };
   {
     const sentences = supportSentences(typeof summary === "string" ? summary : "", typeof coverLetter === "string" ? coverLetter : "", facts);
@@ -1457,7 +1457,8 @@ async function runPipeline(opts: {
     experience: typeof experienceFinal === "string" ? rankByDuties(generatedText(experienceFinal, evidenceText, "experience"), jd) : "",
     projects: projectsFinal && typeof projectsFinal === "object"
       ? generatedProjects(projectsFinal as Record<string, string[]>, evidenceText) : {},
-    coverLetter: typeof coverLetter === "string" ? clean(coverLetter) : "",
+    // No line of the CV could be told in a letter: no letter, never an empty frame.
+    coverLetter: coverLetterRaw && typeof coverLetter === "string" ? clean(coverLetter) : "",
   }, {
     cvText: cv, jobDescription: jd, roleTitle, companyName: company, profileName: (profile as { name?: string } | null)?.name ?? "",
     known: [...projectNames, ...projectFacts(cv, projectsPool).projects.map(p => p.name)], selected: letterProjects,

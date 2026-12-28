@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { dutyScore, mainDuties, rankByDuties } from "../src/lib/dutyRank.ts";
 import { smartMatch } from "../src/lib/smartMatch.ts";
 import { finishEvidence } from "../src/lib/finishEvidence.ts";
-import { buildLetterFromEvidence, LETTER_FRAME } from "../src/lib/letterFromEvidence.ts";
+import { buildLetterFromEvidence, letterFrame } from "../src/lib/letterFromEvidence.ts";
 import { supportSentences } from "../src/lib/supportCheck.ts";
 
 const cv = `Sam Vale
@@ -50,11 +50,16 @@ test("an LLM role puts the LLM work first, and no duties means no change", () =>
   assert.equal(dutyScore("Drew maps", ["Build LLM agents"]), 0);
 });
 
-test("the letter's own frame is not sent to the user as unverified wording", () => {
-  const { letter } = buildLetterFromEvidence({ profileName: "Sam Vale", roleTitle: "Support Engineer", companyName: "Fen Ferry", cvText: cv, evidence: [],
+test("only the letter's own frame, word for word, is not sent to the user as unverified wording", () => {
+  const bulletText = "Optimised PostgreSQL queries through indexing, making reports 30% faster";
+  const { letter } = buildLetterFromEvidence({ profileName: "Sam Vale", roleTitle: "Support Engineer", companyName: "Fen Ferry", cvText: cv, evidence: [{ id: "R1.1", roleTitle: "Engineer", employer: "Pine Dock", bulletText }],
     jobDescription: "Our mission is to link small islands all year round." });
-  assert.match(letter, /Your advert says your mission is to link small islands all year round\./);
-  assert.deepEqual(supportSentences("", letter, { projects: [], paidWork: "", furniture: LETTER_FRAME }), []);
+  assert.match(letter, /^Dear Fen Ferry team,\n\nI am applying for the Support Engineer role at Fen Ferry\.\n\nAt Pine Dock, I optimised .+\n\nI would be glad to talk any of this through\. Thank you for considering my application\.\n\nKind regards/);
+  const furniture = letterFrame("Support Engineer", "Fen Ferry").map((line) => new RegExp(`^${line.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`));
+  const sent = (text: string) => supportSentences("", text, { projects: [], paidWork: "", furniture }).map((s) => s.sentence);
+  assert.deepEqual(sent(letter), ["At Pine Dock, I optimised PostgreSQL queries through indexing, making reports 30% faster."]);
+  const claim = "I am applying for the Support Engineer role at Fen Ferry where I led 40 people.";
+  assert.deepEqual(sent(claim), [claim]);
 });
 
 test("security stays when the CV's own skills list has it", () => {

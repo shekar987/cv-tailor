@@ -68,6 +68,7 @@ import { describeRouting } from "@/lib/routingText";
 import { salaryFromJd, buildAppliedNotes, localIsoDate, addDays } from "@/lib/applicationSnapshot";
 import { bandFor, parseCoverage, combineWithFit, reconcileAtsScore, type VisibilityBand, type CombinedVerdict } from "@/lib/visibilityVerdict";
 import { MAX_JD_CHARS, JD_TOO_LONG, MAX_APPLIED_NOTES_CHARS } from "@/lib/limits";
+import { withReason } from "@/lib/letterReady";
 import { SOURCE_LABELS, type JobSource } from "@/lib/importJob/parse";
 import { getUsage, type Usage } from "@/lib/usage";
 
@@ -2061,7 +2062,7 @@ export function useTailor() {
           cvText: masterCvText,
           jobDescription: resultJd ?? jobDescription,
           selected: result.selectedProjects?.map(project => project.name),
-          evidenceIds: Array.isArray(result.evidenceIds) ? result.evidenceIds.slice(0, 3) : [],
+          evidenceIds: Array.isArray(result.evidenceIds) ? result.evidenceIds : [],
           roleTitle: realValue(result.analysis?.role_title) || "",
           companyName: realValue(result.analysis?.company_name) || "",
           profileName: displayProfile?.name || "",
@@ -2089,6 +2090,17 @@ export function useTailor() {
     } finally {
       setFreeLetterLoading(false);
     }
+  }
+
+  // The one thing no tool can write for the user: why this employer. Their words, unchanged.
+  const reasonRef = useRef("");
+  function addReason(line: string) {
+    if (!result?.coverLetter) return;
+    const letter = (coverRef.current?.collectText(true) ?? result.coverLetter).replace(/^\s*\d{1,2} [A-Z][a-z]+ \d{4}\s*(?:\n|$)/, "");
+    const coverLetter = withReason(letter, line, reasonRef.current);
+    reasonRef.current = withReason("", line);
+    setResult({ ...result, coverLetter });
+    setPreviewKey((k) => k + 1);
   }
 
   function startFreePractice() {
@@ -2659,6 +2671,7 @@ export function useTailor() {
     polishUndone,
     freeLetterError,
     runFreeLetter,
+    addReason,
     freeLetterLoading,
     startFreePractice,
     freePracticeQuestions,

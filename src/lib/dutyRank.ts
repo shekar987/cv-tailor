@@ -6,10 +6,10 @@ const HEADING = /^\W*[A-Z][^.!?]{1,60}:?\W*$/;
 const ITEM = /^\s*[-*•·▪◦–]\s*/;
 
 // The same work under its different names.
-const TOPICS: readonly RegExp[] = [
+export const TOPICS: readonly RegExp[] = [
   /\b(?:incidents?|outages?|root[ -]causes?|troubleshoot\w*|diagnos\w*|debug\w*|triag\w*|investigat\w*|faults?|bugs?|(?:production|technical) (?:issues?|problems?|support)|health checks?)\b/i,
-  /\b(?:databases?|quer(?:y|ies)|sql|postgres\w*|mysql|index(?:es|ing)|schemas?)\b/i,
-  /\b(?:llms?|gen(?:erative )?ai|rag|prompts?|language models?|agents?|machine learning|ml)\b/i,
+  /\b(?:databases?|(?<!(?:clients?|customers?|users?|guests?|patients?|general|incoming|inbound|first[- ]line)['’]? )quer(?:y|ies)|sql|postgres\w*|mysql|index(?:es|ing)|schemas?)\b/i,
+  /\b(?:llms?|gen(?:erative )?ai|rag|prompts?|language models?|agents?|agentic|ai (?:tools?|tooling|coding|assistants?|models?|features?|systems?)|claude|copilot|codex|machine learning|ml)\b/i,
   /\b(?:apis?|microservices?|back[ -]?end|integrations?|webhooks?)\b/i,
   /\b(?:front[ -]?end|react|ui|user interfaces?|components?|dashboards?)\b/i,
   /\b(?:tests?|testing|tested|quality|qa|pytest|playwright)\b/i,

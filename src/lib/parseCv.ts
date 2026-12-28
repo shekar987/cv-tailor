@@ -10,7 +10,7 @@
 // Relative .ts paths, not "@/": tests/cvRoundTrip runs this module under
 // node:test, which resolves no alias.
 import { MAX_CV_CHARS, MAX_UPLOAD_BYTES, UPLOAD_TOO_LARGE } from "./limits.ts";
-import { needsSpace } from "./textRuns.ts";
+import { pagesToText, type TextItem } from "./pdfLines.ts";
 import { applyLinkTargets, type LinkTarget } from "./linkTargets.ts";
 
 export const MAX_FILE_BYTES = MAX_UPLOAD_BYTES;
@@ -112,64 +112,6 @@ export function detectFileKind(bytes: Uint8Array, filename: string): CvFileKind 
 
 // ── PDF ──────────────────────────────────────────────────────────────────────
 
-type TextItem = {
-  str: string;
-  x: number;
-  y: number;
-  width: number;
-  height: number;
-  fontSize: number;
-  hasEOL: boolean;
-};
-
-// PDF text arrives as positioned fragments with no inherent line structure, so
-// unpdf's extractText() would hand back run-together prose. Instead we group
-// fragments into visual lines by their Y position (PDF origin is bottom-left,
-// so higher Y is higher on the page) and rebuild the layout ourselves. This is
-// what keeps "EXPERIENCE" on its own line for the section detector.
-function itemsToLines(items: TextItem[]): string[] {
-  const visible = items.filter((item) => item.str && item.str.trim() !== "");
-  if (visible.length === 0) return [];
-
-  const rows: { y: number; items: TextItem[] }[] = [];
-  for (const item of visible) {
-    // Tolerance scales with the type size so tight CV layouts and large headings
-    // both group correctly; superscripts stay on their parent line.
-    const tolerance = Math.max(2, (item.height || item.fontSize || 10) * 0.5);
-    const row = rows.find((candidate) => Math.abs(candidate.y - item.y) <= tolerance);
-    if (row) {
-      row.items.push(item);
-      // Track the row's baseline as the mean, so drift doesn't accumulate.
-      row.y = (row.y * (row.items.length - 1) + item.y) / row.items.length;
-    } else {
-      rows.push({ y: item.y, items: [item] });
-    }
-  }
-
-  rows.sort((a, b) => b.y - a.y); // top of page first
-
-  return rows
-    .map((row) => {
-      row.items.sort((a, b) => a.x - b.x);
-      let line = "";
-      let previousEnd: number | null = null;
-      for (const item of row.items) {
-        if (previousEnd !== null) {
-          // A gap wider than a fraction of the type size is a real space; PDFs
-          // frequently omit space glyphs between separately positioned runs.
-          // A narrower gap across a word seam ("APIs" then "LlamaIndex") is
-          // one too (lib/textRuns).
-          const gap = item.x - previousEnd;
-          if (needsSpace(line, item.str, gap / (item.fontSize || 10))) line += " ";
-        }
-        line += item.str;
-        previousEnd = item.x + (item.width || 0);
-      }
-      return line.replace(/\s+/g, " ").trim();
-    })
-    .filter((line) => line !== "");
-}
-
 type PdfLinkAnnotation = { subtype?: string; url?: string; rect?: number[] };
 
 // A link's visible label: the words drawn inside its rectangle, left to
@@ -197,12 +139,15 @@ async function parsePdf(bytes: Uint8Array): Promise<{ text: string; links: LinkT
   const { extractTextItems, getDocumentProxy } = await import("unpdf");
   let pages: TextItem[][];
   const links: LinkTarget[] = [];
+  let splitsWords = false;
   try {
     // pdf.js detaches the buffer it reads: parse a copy (CLAUDE.md, "pdf.js
     // empties the buffer it reads").
     const doc = await getDocumentProxy(bytes.slice());
     const result = await extractTextItems(doc);
     pages = result.items as unknown as TextItem[][];
+    const { info } = (await doc.getMetadata().catch(() => ({ info: null }))) as { info: { Producer?: string; Creator?: string } | null };
+    splitsWords = /tex\b|typst/i.test(`${info?.Producer ?? ""} ${info?.Creator ?? ""}`);
     // The link targets (lib/linkTargets): a mailto: behind "Gmail" is the
     // email, and the page text alone never carries it.
     for (let i = 0; i < pages.length; i++) {
@@ -220,8 +165,9 @@ async function parsePdf(bytes: Uint8Array): Promise<{ text: string; links: LinkT
     );
   }
 
-  const pageTexts = pages.map((items) => itemsToLines(items).join("\n"));
-  return { text: pageTexts.filter((page) => page.trim() !== "").join("\n\n"), links };
+  // Fragments come with no line structure, so lib/pdfLines rebuilds it from their
+  // positions: that keeps "EXPERIENCE" on its own line and a long bullet in one piece.
+  return { text: pagesToText(pages, splitsWords), links };
 }
 
 // ── DOCX ─────────────────────────────────────────────────────────────────────
@@ -287,6 +233,8 @@ async function parseDocx(bytes: Uint8Array): Promise<string> {
 function tidy(text: string): string {
   return text
     .replace(/\r\n?/g, "\n")
+    // A glyph the PDF cannot name comes back as a control character, and the database refuses a zero byte.
+    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "")
     .replace(/ /g, " ") // non-breaking spaces confuse keyword matching
     // Mammoth emits a blank line after every paragraph; collapse the resulting
     // runs so the text reads normally without losing paragraph separation.

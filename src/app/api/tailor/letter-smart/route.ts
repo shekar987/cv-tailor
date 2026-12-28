@@ -59,7 +59,7 @@ export async function POST(req: NextRequest) {
   const rawIds = Array.isArray(body.evidenceIds) ? body.evidenceIds : [];
   const evidenceIds = rawIds
     .filter((id: unknown): id is string => typeof id === "string")
-    .slice(0, 5);
+    .slice(0, 80);
 
   // Parse the CV to find the actual bullet texts for the given IDs
   const roles = parseMasterExperience(cvText);
@@ -72,9 +72,8 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  // Build evidence sources from the requested IDs (top 3 max)
+  // Every line the CV keeps is a candidate; the letter chooses the ones that answer the advert.
   const evidence: EvidenceSource[] = (evidenceIds.length ? evidenceIds : Array.from(bulletMap.keys()))
-    .slice(0, 3)
     .map((id) => {
       const found = bulletMap.get(id);
       if (!found) return null;
@@ -99,6 +98,9 @@ export async function POST(req: NextRequest) {
     rtwStatement: rtwStatement || null,
     template,
   });
+
+  if (!result.letter)
+    return NextResponse.json({ error: "We found no line in your main CV that we can use in a letter. Say what you did in each job on My CV, then try again." }, { status: 422 });
 
   const { rules } = await documentRules(caller);
   const finished = finishWording({ coverLetter: result.letter }, rules);
