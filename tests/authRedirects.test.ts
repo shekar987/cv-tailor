@@ -5,11 +5,11 @@ import "next/dist/server/node-environment-baseline.js";
 import { unstable_getResponseFromNextConfig } from "next/experimental/testing/server.js";
 import nextConfig from "../next.config.ts";
 
-test("signup aliases redirect to /auth/login?mode=signup, permanent: false", () => {
+test("signup aliases redirect to /auth/signup, permanent: false", () => {
   for (const src of ["/signup", "/sign-up", "/register"]) {
     const r = authRedirects.find((x) => x.source === src);
     assert.ok(r, `missing redirect for ${src}`);
-    assert.equal(r!.destination, "/auth/login?mode=signup");
+    assert.equal(r!.destination, "/auth/signup");
     assert.equal(r!.permanent, false);
   }
 });

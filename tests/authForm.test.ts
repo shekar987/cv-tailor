@@ -7,7 +7,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 
 const src = readFileSync(
-  new URL('../src/app/auth/login/page.tsx', import.meta.url),
+  new URL('../src/app/auth/login/LoginForm.tsx', import.meta.url),
   'utf8'
 );
 
@@ -66,5 +66,17 @@ describe('authForm — signed-in redirect (JH-12)', () => {
 
   it('calls router.replace to redirect a signed-in user', () => {
     assert.match(src, /router\.replace/, 'router.replace not found — add signed-in redirect useEffect');
+  });
+});
+
+describe('sign up: the first page after the home page (JH-122)', () => {
+  const read = (file: string) => readFileSync(new URL(`../src/app/auth/${file}`, import.meta.url), 'utf8');
+  it('starts as sign up, on the same paper as the home page', () => {
+    assert.match(read('signup/page.tsx'), /<LoginForm initial="signup" \/>/);
+    assert.match(src, /useState<Mode>\(initial\)/);
+    assert.match(read('layout.tsx'), /<Paper>\{children\}<\/Paper>/);
+  });
+  it('offers Google before any typing', () => {
+    assert.ok(src.indexOf('Continue with Google') > 0 && src.indexOf('Continue with Google') < src.indexOf('<form onSubmit'));
   });
 });

@@ -50,28 +50,6 @@ export const SAMPLE_CARDS: BoardCard[] = [
   },
   {
     id: "s3",
-    title: "Junior Full Stack Developer",
-    company: "Larch Labs",
-    location: "Hybrid",
-    tags: ["React", "FastAPI"],
-    verdict: "APPLY",
-    reason: "React and FastAPI both in your CV",
-    evidence: [
-      "Built dashboard UI in React with TypeScript, Fernhill Labs, 2024",
-      "Served ML predictions via FastAPI, Larch Labs, 2023",
-    ],
-  },
-  {
-    id: "s4",
-    title: "Software Engineer",
-    company: "Halden Systems",
-    location: "London",
-    tags: ["SC clearance"],
-    verdict: "SKIP",
-    reason: "Needs SC clearance",
-  },
-  {
-    id: "s5",
     title: "Data Engineer, Graduate",
     company: "Fernhill Labs",
     location: "London",
@@ -80,7 +58,7 @@ export const SAMPLE_CARDS: BoardCard[] = [
     reason: "No visa sponsorship, now or later",
   },
   {
-    id: "s6",
+    id: "s4",
     title: "Frontend Engineer",
     company: "Meridian Stack",
     location: "London",

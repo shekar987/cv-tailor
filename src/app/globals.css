@@ -213,8 +213,8 @@
 html {
   background: var(--bg);
 }
-/* The desk under the sign-in sheet: the lamp from the corner, as on the landing. */
-html:has(main.authPage) { background: var(--bg-gradient); background-attachment: fixed; }
+/* The sign-in pages are on paper, like the home page before them. */
+html:has(main.authPage) { background: #F2EFE8; }
 body {
   background: transparent;
   color: var(--text);
@@ -1797,9 +1797,6 @@ button.claimChip:focus-visible { outline: none; box-shadow: var(--focus-ring); }
   justify-content: center;
   padding: var(--space-10) var(--space-6);
 }
-/* The card is a sheet on the desk: no box, one rule across the top, the
-   lamp from the html background at the corner. Fields fill --bg on the --bg
-   canvas — exactly the plane --border-strong's 3:1 was measured on. */
 .authCard {
   width: 100%;
   max-width: 440px;
@@ -1914,6 +1911,7 @@ button.claimChip:focus-visible { outline: none; box-shadow: var(--focus-ring); }
   border-radius: var(--radius-md);
   color: var(--text);
 }
+.authSocialBtn.wide { flex: 2.2; }
 .authSocialBtn:hover:not(:disabled) { background: var(--surface-3); border-color: var(--muted); }
 .authSocialBtn:disabled { cursor: wait; }
 
@@ -5365,14 +5363,6 @@ button.startChoice[data-selected="true"]:disabled { opacity: 1; }
   max-width: 100%;
 }
 
-.hp-eyebrow {
-  margin: 0;
-  font-size: 0.75rem;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--jh-ink-muted);
-}
-
 .hp-h1 {
   margin: 0;
   text-wrap: balance;
@@ -5428,6 +5418,33 @@ button.startChoice[data-selected="true"]:disabled { opacity: 1; }
   max-width: 46ch;
 }
 
+/* Links that look like buttons are buttons to the eye: centred, no underline. */
+[data-look="verdict"] a.jh-btn.hp-cta,
+[data-look="verdict"] a.jh-btn.hp-btn-start {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}
+[data-look="verdict"] a.jh-btn.hp-cta {
+  align-self: flex-start;
+  min-height: 52px;
+  padding-inline: var(--space-6);
+  font-size: 1.0625rem;
+}
+
+.hp-paste > summary {
+  width: fit-content;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  color: var(--jh-ink-muted);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.hp-paste > summary:hover { color: var(--jh-ink); }
+
 .hp-form {
   display: flex;
   flex-direction: column;
@@ -5459,59 +5476,10 @@ button.startChoice[data-selected="true"]:disabled { opacity: 1; }
   max-width: 100%;
 }
 
-.hp-free-note {
-  margin: 0;
-  font-size: 0.8125rem;
-  color: var(--jh-ink-muted);
-}
-
 .hp-board-col {
   /* sits below pitch on mobile, beside it on desktop */
   min-width: 0;
   max-width: 100%;
-}
-
-/* Stats strip */
-.hp-strip {
-  border-top: 1px solid var(--jh-line);
-  padding: var(--space-6) var(--space-6);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-3);
-  min-width: 0;
-  max-width: 100%;
-}
-
-.hp-strip-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: var(--space-6) var(--space-10);
-}
-
-.hp-strip-item {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-1);
-}
-
-.hp-strip-label {
-  font-family: var(--font-familjen-grotesk), sans-serif;
-  font-size: 0.8125rem;
-  color: var(--jh-ink-muted);
-  text-align: center;
-}
-
-.hp-strip-note {
-  margin: 0;
-  font-size: 0.75rem;
-  color: var(--jh-skip-line);
-  text-align: center;
 }
 
 /* Three steps */
@@ -5616,15 +5584,6 @@ button.startChoice[data-selected="true"]:disabled { opacity: 1; }
   align-items: baseline;
   gap: var(--space-2);
   max-width: 100%;
-}
-
-.hp-soon-tag {
-  font-family: var(--font-jetbrains-mono, monospace);
-  font-size: 0.75rem;
-  font-weight: 500;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--jh-ink-muted);
 }
 
 .hp-footer {
@@ -5852,7 +5811,6 @@ button.startChoice[data-selected="true"]:disabled { opacity: 1; }
 @media (max-width: 960px) {
   .hp-header,
   .hp-main,
-  .hp-strip,
   .hp-steps,
   .hp-soon,
   .hp-footer {
@@ -5881,13 +5839,8 @@ button.startChoice[data-selected="true"]:disabled { opacity: 1; }
     width: 100%;
   }
 
+  [data-look="verdict"] a.jh-btn.hp-cta,
   [data-look="verdict"] .hp-form .jh-btn {
-    width: 100%;
-  }
-
-  .hp-strip-list {
-    flex-direction: column;
-    align-items: flex-start;
     width: 100%;
   }
 

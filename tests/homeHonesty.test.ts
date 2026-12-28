@@ -21,7 +21,7 @@ describe('homeHonesty (JH-23)', () => {
   it('no "%" character appears in the page source', () => {
     // Allow %2F etc. in the signup URL only (URL-encoded slash).
     // Strip the signup URL constant before checking for literal %.
-    const withoutSignup = src.replace(/\/auth\/login[^"']*/g, '');
+    const withoutSignup = src.replace(/\/auth\/signup[^"']*/g, '');
     assert.ok(
       !withoutSignup.includes('%'),
       'Found "%" in the home page — no percentage claims allowed'
@@ -47,11 +47,19 @@ describe('homeHonesty (JH-23)', () => {
     }
   });
 
-  it('the stats strip is labelled as example numbers', () => {
-    assert.ok(
-      src.includes('Example numbers, not results'),
-      'Stats strip must carry the "Example numbers, not results." disclaimer'
-    );
+  it('shows no example numbers, and says before sign-up what the site cannot do yet', () => {
+    assert.doesNotMatch(src, /Example numbers|jh-count/);
+    const notYet = src.slice(src.indexOf('Not yet'));
+    assert.match(notYet, /needs Chrome on a computer\. You add our extension by hand/);
+    assert.match(notYet, /Workday and some other forms you fill yourself/);
+    assert.match(notYet, /Most jobs in the list are software jobs/);
+  });
+
+  it('starts with the CV: one main button, a link that works before the page has loaded', () => {
+    assert.equal([...src.matchAll(/jh-btn--primary/g)].length, 1);
+    assert.match(src, /<a href=\{signedIn \? "\/jobs" : SIGNUP_URL\} className="jh-btn jh-btn--primary hp-cta">/);
+    assert.match(src, /<details className="hp-paste">\s*<summary>Or paste a job<\/summary>/);
+    assert.match(src, /Nothing goes to an employer before you press\./);
   });
 
   it('no user-count or interview-rate claims appear', () => {

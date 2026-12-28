@@ -56,7 +56,7 @@ describe("homeLayout (JH-23B)", () => {
     assert.match(body, /\.hp-form\s*\{[^}]*flex-direction:\s*column/);
     assert.match(body, /\.hp-job-input\s*\{[^}]*width:\s*100%/);
     assert.match(body, /\.hp-form \.jh-btn\s*\{[^}]*width:\s*100%/);
-    assert.match(body, /\.hp-strip-list\s*\{[^}]*flex-direction:\s*column/);
+    assert.match(body, /\.hp-cta,\s*\[data-look="verdict"\] \.hp-form \.jh-btn\s*\{[^}]*width:\s*100%/);
   });
 
   it("the hero has no fixed width over 343px", () => {
@@ -116,11 +116,10 @@ describe("homeLayout (JH-23B)", () => {
     assert.doesNotMatch(fonts, /next\/font\/google[\s\S]*Big_Shoulders/);
   });
 
-  it("the daily job feed and Chrome form filling are marked coming soon", () => {
-    assert.match(page, /Daily job feed/);
-    assert.match(page, /Chrome form filling/);
-    const labels = page.match(/Coming soon/g) ?? [];
-    assert.ok(labels.length >= 2, "each unreleased feature is labelled Coming soon");
+  it("the daily job list and form filling are live, so nothing says Coming soon", () => {
+    assert.doesNotMatch(page, /Coming soon/i);
+    assert.match(page, /UK jobs, refreshed every night/);
+    assert.match(page, /Our Chrome extension fills the form/);
   });
 });
 
