@@ -172,10 +172,12 @@ async function parsePdf(bytes: Uint8Array): Promise<{ text: string; links: LinkT
 
 // ── DOCX ─────────────────────────────────────────────────────────────────────
 
-type DocxElement = { type?: string; value?: string; href?: string; children?: DocxElement[] };
+type DocxElement = { type?: string; value?: string; href?: string; numbering?: unknown; children?: DocxElement[] };
 
 function docxText(el: DocxElement): string {
   if (el.type === "text") return el.value ?? "";
+  if (el.type === "tab") return "\t";
+  if (el.type === "break") return "\n";
   return (el.children ?? []).map(docxText).join("");
 }
 
@@ -188,38 +190,48 @@ function docxHyperlinks(el: DocxElement, out: LinkTarget[]): void {
   for (const child of el.children ?? []) docxHyperlinks(child, out);
 }
 
-// The document's hyperlinks (label + target) in reading order. extractRawText
-// drops every target and ignores transformDocument, so the HTML conversion
-// runs once only to walk the document model; its HTML is discarded.
-async function docxLinks(bytes: Uint8Array): Promise<LinkTarget[]> {
-  const mammoth = (await import("mammoth")).default;
-  const links: LinkTarget[] = [];
-  try {
-    await mammoth.convertToHtml(
-      { buffer: Buffer.from(bytes.buffer, bytes.byteOffset, bytes.length) },
-      { transformDocument: (doc: DocxElement) => { docxHyperlinks(doc, links); return doc; } }
-    );
-  } catch {
-    // The text is what matters: a document whose links cannot be read keeps
-    // its labels as written.
-    return [];
+// The document's lines. Word keeps a list's marks outside the text, so mammoth's own
+// raw text drops them and a job's employer looked like its first bullet: here a list
+// item starts with "• ", a tab to the right edge is " | ", and a table row whose first
+// cell is only the dates is one line with the job beside it.
+function docxLines(el: DocxElement): string[] {
+  if (el.type === "paragraph") {
+    const text = docxText(el);
+    if (el.numbering && text.trim()) return [`• ${text.replace(/\s+/g, " ").trim()}`];
+    return text.split("\n").map((line) => {
+      const cells = line.split(/\t+/).map((cell) => cell.trim()).filter(Boolean);
+      return cells.length > 1 && cells.length <= 3 && line.length < 140 && !/^[-•*]/.test(cells[0]) ? cells.join(" | ") : line;
+    });
   }
-  return links;
+  if (el.type === "tableRow") {
+    const cells = (el.children ?? []).map((cell) => docxLines(cell).filter((line) => line.trim())).filter((lines) => lines.length);
+    if (cells.length > 1 && cells.slice(0, -1).every((lines) => lines.length === 1)) {
+      return [cells.map(([first]) => first.replace(/^• /, "")).join(" | "), ...cells[cells.length - 1].slice(1)];
+    }
+    return cells.flat();
+  }
+  return (el.children ?? []).flatMap(docxLines);
 }
 
-async function parseDocx(bytes: Uint8Array): Promise<string> {
+async function parseDocx(bytes: Uint8Array): Promise<{ text: string; links: LinkTarget[] }> {
   const mammoth = (await import("mammoth")).default;
+  const links: LinkTarget[] = [];
+  let lines: string[] = [];
+  const buffer = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.length);
   try {
-    // extractRawText emits "\n\n" after every paragraph, which preserves the
-    // heading/bullet structure the tailoring chain looks for.
-    const result = await mammoth.extractRawText({
-      buffer: Buffer.from(bytes.buffer, bytes.byteOffset, bytes.length),
-    });
-    // That separator is uniform, not meaningful — every line, heading included,
-    // arrives double-spaced, which is tiring to review in the textarea. Halving
-    // runs of newlines restores normal spacing while keeping a genuinely empty
-    // paragraph (which mammoth emits as "\n\n\n\n") as a single blank line.
-    return result.value.replace(/\n{2}/g, "\n");
+    // The HTML conversion runs only to walk the document model; its HTML is discarded.
+    await mammoth.convertToHtml({ buffer }, { transformDocument: (doc: DocxElement) => {
+      docxHyperlinks(doc, links);
+      lines = docxLines(doc);
+      return doc;
+    } });
+  } catch {
+    lines = [];
+  }
+  if (lines.some((line) => line.trim())) return { text: lines.join("\n"), links };
+  try {
+    // extractRawText emits "\n\n" after every paragraph; halving it restores normal spacing.
+    return { text: (await mammoth.extractRawText({ buffer })).value.replace(/\n{2}/g, "\n"), links };
   } catch {
     throw new CvParseError(
       "That Word file couldn't be read. Try re-saving it as .docx, or paste the text instead.",
@@ -276,8 +288,7 @@ export async function parseCvFile(
   if (kind === "pdf") {
     ({ text: raw, links } = await parsePdf(bytes));
   } else if (kind === "docx") {
-    raw = await parseDocx(bytes);
-    links = await docxLinks(bytes);
+    ({ text: raw, links } = await parseDocx(bytes));
   } else {
     raw = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.length).toString("utf8");
   }
