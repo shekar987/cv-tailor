@@ -90,16 +90,37 @@ that was sent and its A/B letter:
 Alex_Morgan_CV.pdf | AB:A
 ```
 
-Without that tag the call is **422**:
+Send `none` (any case) when no CV was sent, such as an application by email.
+It is stored as `none`, with no warning. `none` together with a `cv` file is
+refused, because the two disagree.
+
+An empty or missing value, or one without the tag, is **422**:
 
 ```json
-{ "error": "cv_ab_tag_required", "hint": "cv_reference must look like '<file>.pdf | AB:A'" }
+{ "error": "cv_ab_tag_required", "hint": "cv_reference must look like '<file>.pdf | AB:A', or 'none' when no CV was sent" }
 ```
 
 Nothing is saved. `allow_untagged=1` saves the row anyway and the response
 includes `"warning": "untagged_cv"`. The value is stored on
 `applications.cv_reference` (200 characters). Cold-email rows are not checked.
 The in-app "+ Add application" form does not use this route.
+
+## Which form brings answers: `GET /api/applications/reply-rates?by=form`
+
+Counts every sent application, whatever its date. Cold emails are left out.
+
+```json
+{ "byForm": [{ "source": "Greenhouse", "sent": 41, "replies": 6, "interviews": 2 }], "notKnown": 12 }
+```
+
+`source` is read from the host of the job link: the one the application was
+queued with, else a link in its notes. Values: `Greenhouse`, `Lever`, `Ashby`,
+`Workable`, `Workday`, `SmartRecruiters`, `Teamtailor`, `Pinpoint`, `LinkedIn`,
+`Indeed`, `Employer's own site`. `notKnown` counts sent applications with no
+job link, or with links that disagree. To have a row counted, put the job link
+in `append_note`. A link to an employer's own site must be on a line by itself.
+
+Without `by=form` the answer is the same array as before (the last 30 days).
 
 ---
 

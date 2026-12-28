@@ -18,13 +18,13 @@ function checks(registerCopy: string | null): Check[] {
     {
       name: "Eligibility conditions",
       reads:
-        "what the advert says about right to work, security clearance, years of experience, location, degree, graduation date, licences and contract type. We compare it with your answers on My CV.",
+        "what the advert says about right to work, security clearance, years of experience, location, degree, graduation date, licences, languages and contract type. We compare it with what you gave us on My CV.",
       cannotTell: "what the advert leaves out, or how strict the employer will be.",
       never: "guesses an answer you have not given. We leave that one for you to check.",
     },
     {
       name: "Sponsor register",
-      reads: `the company name, if you need a visa sponsor now or may need one later. We look for it in our copy of the UK sponsor register${registerCopy ? `, dated ${registerCopy}` : ""}.`,
+      reads: `the company name, if you need a visa sponsor now or may need one later. We look for it or its legal name in our copy of the UK sponsor register${registerCopy ? `, dated ${registerCopy}` : ""}.`,
       cannotTell: "whether this job comes with sponsorship. The company may also be listed under another legal name.",
       never: "changes the verdict.",
     },
@@ -57,7 +57,7 @@ function checks(registerCopy: string | null): Check[] {
 
 export default function HowWeCheckPage() {
   return (
-    <LegalShell title="How we check" updated="27 December 2026">
+    <LegalShell title="How we check" updated="28 December 2026">
       <p>We do not give a match percentage. Employers&apos; systems do not share one, so any number would be ours, not theirs.</p>
       <p>You get a verdict and the reason for it. AI helps to read the advert. Fixed rules do these six checks.</p>
       {checks(registerDate()).map((check) => (

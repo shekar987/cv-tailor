@@ -20,7 +20,7 @@ import { fetchJobFromUrl, type JobFetcher } from "@/lib/importJob/fetchJob";
 import type { FormQuestion } from "@/lib/formCheck";
 import { recentApplications } from "./recentApplications.ts";
 import type { Posting } from "./feed";
-import { formStop, postingVerdict } from "./postingVerdict.ts";
+import { formStop, postingVerdict, tapAnswers, waitsForUser } from "./postingVerdict.ts";
 import { formAsks, withDrafts } from "./askFirst.ts";
 import type { Ask } from "../../../extension/src/lib/formReview.ts";
 import { normalizeEligibility } from "@/lib/knockouts";
@@ -437,14 +437,15 @@ async function produce(
 /**
  * Read the posting, run the fit gate again now that there is text, and when
  * the job is strong (or the user has tapped a stretch) write its CV.
- * `force` is that tap: a stretch is tailored; a hard skip still is not.
+ * `force` is that tap: a stretch is tailored; a hard skip still is not. "ticked" is a tick on
+ * the Jobs page, which can be on a job nobody has checked yet: a language or a qualification the advert needs is still asked about.
  */
 export async function tailorQueuedJob(
   supabase: Supabase,
   userId: string,
   job: QueueJob,
   ctx: TailorContext,
-  force = false,
+  force: boolean | "ticked" = false,
   feedJob?: Posting,
 ): Promise<void> {
   if (!ctx.masterCv.trim()) {
@@ -486,7 +487,7 @@ export async function tailorQueuedJob(
     await setJob(supabase, userId, job.id, job.status, { status: "cancelled", ...(company ? { company } : {}), ...(role ? { role } : {}) });
     return;
   }
-  if (gate.verdict === "stretch" && !force) {
+  if (waitsForUser(gate, force)) {
     await setJob(supabase, userId, job.id, job.status, { status: "needs_review", ...(company ? { company } : {}), ...(role ? { role } : {}) });
     return;
   }
@@ -507,7 +508,7 @@ export async function tailorNewJobs(supabase: Supabase, userId: string, jobs: Qu
   const ctx = await loadContext(supabase, userId, !!feed);
   for (const job of queued) {
     try {
-      await tailorQueuedJob(supabase, userId, job, ctx, acceptedStretch, feed?.find(item => item.url === job.job_url));
+      await tailorQueuedJob(supabase, userId, job, ctx, acceptedStretch && "ticked", feed?.find(item => item.url === job.job_url));
     } catch (err) {
       console.error("agent tailor failed:", err instanceof Error ? err.message : "unknown");
     }
@@ -541,13 +542,15 @@ export async function confirmHeldJob(supabase: Supabase, userId: string, job: Qu
     return null;
   }
   const ctx = await loadContext(supabase, userId);
-  await tailorQueuedJob(supabase, userId, job, ctx, kind === "stretch" || kind === "waiting");
+  await tailorQueuedJob(supabase, userId, job, ctx, (kind === "stretch" || kind === "waiting") && tapAnswers(events ?? []));
   return null;
 }
 
 /** Write this job's CV again from today's main CV. The user chose the job, so a stretch is fine. */
 export async function remakeCv(supabase: Supabase, userId: string, job: QueueJob): Promise<void> {
-  await tailorQueuedJob(supabase, userId, job, await loadContext(supabase, userId), true);
+  const { data: checks } = await supabase.from("apply_events").select("step, data").eq("user_id", userId).eq("job_id", job.id)
+    .eq("step", "fit_gate").order("ts", { ascending: false }).limit(1);
+  await tailorQueuedJob(supabase, userId, job, await loadContext(supabase, userId), tapAnswers(checks ?? []));
 }
 
 /** Jobs held for tomorrow's free CVs, released once that time has passed. */

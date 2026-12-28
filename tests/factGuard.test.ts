@@ -367,3 +367,16 @@ test("a line that is word for word in the main CV is never questioned", () => {
   const main = history.replace("EDUCATION","Freelance Developer | 2018 – 2019\n- Built shops.\nEDUCATION");
   assert.equal(compareDocumentFacts(main,saved,{experience:"Freelance Developer | 2018 – 2019\n- Built shops."}).held,false);
 });
+
+test("the same certificate or job in another layout is not a mistake; every changed one is still held", () => {
+  const main = "EXPERIENCE\nFull Stack Engineer | Acme Labs, Leeds Jul 2022 – Oct 2024\n- Built 3 booking tools for shops.\nCERTIFICATIONS\nAWS Certified AI Practitioner | NPTEL: Machine Learning | NPTEL: Deep Learning\nJava for C Developers - Oakline Academy";
+  const held = (doc: FinishedFacts) => compareDocumentFacts(main, null, doc).held;
+  for (const name of ["Deep Learning (NPTEL)", "Deep Learning – NPTEL", "Deep Learning - NPTEL", "Deep Learning -NPTEL", "NPTEL: Deep Learning", "NPTEL — Machine Learning", "Java for C Developers (Oakline Academy)"])
+    assert.equal(held({ certifications: [name] }), false, name);
+  for (const name of ["Advanced Deep Learning (NPTEL)", "Deep Learning (Coursera)", "Deep Learning (NPTEL, Elite)", "Reinforcement Learning – NPTEL", "AWS Certified Cloud Practitioner", "C for Java Developers (Oakline Academy)", "Machine Learning, Deep Learning"])
+    assert.equal(held({ certifications: [name] }), true, name);
+  for (const head of ["Full Stack Engineer — Acme Labs | Jul 2022 – Oct 2024", "Full Stack Engineer | Acme Labs | 07/2022 to 10/2024", "Full Stack Engineer — Acme Labs  Jul 2022 – Oct 2024", "Full Stack Engineer | Acme Labs, Leeds | Jul 2022 – Oct 2024"])
+    assert.equal(held({ experience: head }), false, head);
+  for (const head of ["Full Stack Engineer — Acme Labs | Jul 2022 – Sep 2024", "Lead Full Stack Engineer — Acme Labs | Jul 2022 – Oct 2024", "Full Stack Engineer — Elm Labs | Jul 2022 – Oct 2024", "Full Stack Engineer (Full-Time, 2 years) — Acme Labs | Jul 2022 – Oct 2024"])
+    assert.equal(held({ experience: head }), true, head);
+});

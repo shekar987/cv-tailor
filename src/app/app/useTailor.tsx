@@ -19,11 +19,12 @@ import { type TailorGameStatus } from "../TailorGamePopup";
 
 import { gameForTailorCount, nextTailorCount } from "@/lib/games/pick";
 import type { GameKind } from "@/lib/games/core";
-import { exampleLine, matchAtsKeywords, tailoredSectionsText, type AtsMatchResult } from "@/lib/atsMatch";
+import { exampleLine, tailoredSectionsText, type AtsMatchResult } from "@/lib/atsMatch";
+import { coveredByTool, matchCoverage } from "@/lib/coverage";
 import { checkContact, contactBlockMessage } from "@/lib/contactCheck";
 import { factGuardNotices, normalizeFactGuard, type FactGuardReport } from "@/lib/factGuard";
 import { confirmSkill, jobTerms, supported } from "@/lib/tailorSupport";
-import { skillKey, normalizeClaims, checkClaims, seedClaimsFromCv, type ClaimsRegistry, type ClaimCheck } from "@/lib/claims";
+import { cvFingerprint, skillKey, normalizeClaims, checkClaims, seedClaimsFromCv, type ClaimsRegistry, type ClaimCheck } from "@/lib/claims";
 import { qualityReport, type QualityReport } from "@/lib/quality";
 import { type RepairChange, type LeftOutClaim } from "@/lib/claimRepair";
 import { CLAIMS_CHECK_FAILED, claimsDownloadHeld } from "@/lib/claimsHold";
@@ -59,8 +60,8 @@ import type { BulletChanges, RoleChanges } from "@/lib/bulletIds";
 import { practiceQuestionsForResult, type FreeQuestion } from "@/lib/freePractice";
 
 import { postingAgeDays } from "@/lib/postingAge";
-import { compareDocumentFacts } from "@/lib/documentFacts";
-import { placeOriginals, printedBullets } from "@/lib/placedBullets";
+import { checkDraft } from "@/lib/savedDraft";
+import { placeOriginals } from "@/lib/placedBullets";
 import { loadWorkspace, saveWorkspace } from "@/lib/workspace";
 import { writeJustSaved } from "@/lib/justSaved";
 import { scoreChange, scoreCardCopy, splitMisses } from "@/lib/scoreChange";
@@ -111,6 +112,8 @@ type Result = {
   previewStudies?: Pick<Profile,"education"|"certifications">;
   manualFacts?: string[];
   confirmedFacts?: string[];
+  /** The main CV this was made from (lib/claims cvFingerprint), to know later whether it was edited. */
+  madeFrom?: string;
   provider?: string; // echoed back for unlimited accounts only
   summary?: string;
   keywordUsage?: string;
@@ -1045,7 +1048,7 @@ export function useTailor() {
     const terms = advertTools(jobDescription, title, jobTerms(gateAnalysis), employer);
     const notYet = notYetTools();
     const covered = supported(masterCvText,claims,terms);
-    const open = terms.filter(t => !covered.includes(t) && !exampleLine(masterCvText, t) && !dismissedSkills.includes(skillKey(t)) &&
+    const open = terms.filter(t => !covered.includes(t) && !exampleLine(masterCvText, t) && !coveredByTool(masterCvText, t) && !dismissedSkills.includes(skillKey(t)) &&
       !notYet.includes(skillKey(t)) && !claims?.skills.some(s => s.confirmed && skillKey(s.name) === skillKey(t)));
     return toolQuestions(open, dismissedSkills.length);
   },[gateAnalysis,claims,masterCvText,dismissedSkills,jobDescription,importedJob]);
@@ -1059,7 +1062,7 @@ export function useTailor() {
       try {
         if (!(await saveClaims(next)).ok) return setError("Could not save this skill. Try again.");
         setClaims(next);
-        setPreCheck(matchAtsKeywords(masterCvText+"\n"+supported(masterCvText,next,jobTerms(gateAnalysis)).join("\n"),
+        setPreCheck(matchCoverage(masterCvText+"\n"+supported(masterCvText,next,jobTerms(gateAnalysis)).join("\n"),
           (gateAnalysis as Result["analysis"])?.top_15_ats_keywords));
       } finally { setSavingGap(false); }
     }
@@ -1450,6 +1453,7 @@ export function useTailor() {
           : undefined;
       const fresh: Result = {
         ...(data as Result),
+        madeFrom: cvFingerprint(masterCvText),
         ...(gatesSummary ? { gatesSummary } : {}),
         ...(variantPick.variant ? { variantName: variantPick.variant.name, variantReason: variantPick.reason } : {}),
         ...(source === "jd" && gateExtras?.gapCheck ? { gapCheck: gateExtras.gapCheck } : {}),
@@ -1564,7 +1568,7 @@ export function useTailor() {
         typeof crypto !== "undefined" && "randomUUID" in crypto
           ? crypto.randomUUID()
           : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-      const fresh: Result = { ...(data as Result) };
+      const fresh: Result = { ...(data as Result), madeFrom: cvFingerprint(masterCvText) };
       if (importedJob?.description.trim() === jdText.trim()) fresh.workplace = importedJob.location;
       orderProjects(fresh, jdText, profile);
       setResult(fresh);
@@ -1844,8 +1848,8 @@ export function useTailor() {
       // The search-visibility figure reads the new text; the model's notes on it stay.
       const terms = (result.analysis ?? {}) as { top_15_ats_keywords?: unknown; required_skills?: unknown };
       const text = tailoredSectionsText(next, SKILLS_SHAPE[normalizeFormatStyle(result.formatStyle)]);
-      const coverage = matchAtsKeywords(text, terms.top_15_ats_keywords);
-      const required = matchAtsKeywords(text, terms.required_skills);
+      const coverage = matchCoverage(text, terms.top_15_ats_keywords);
+      const required = matchCoverage(text, terms.required_skills);
       const atsScore = coverage.total > 0 ? reconcileAtsScore(result.atsScore, coverage, required.total > 0 ? required : null) : result.atsScore;
       setResult({ ...result, ...next, coverLetter: result.coverLetter ? next.coverLetter : result.coverLetter, selectedProjects: selected, projectsUsed: used, atsScore, claimCheck: claimCheckOf(next) });
       setLiveCheck(null);
@@ -2410,15 +2414,16 @@ export function useTailor() {
   const [liveDraft, setLiveDraft] = useState<{base: Result; edited: Result} | null>(null);
   const draft = result && liveDraft?.base === result ? liveDraft.edited : result;
   function factsFor(value: Result) {
-    return compareDocumentFacts(masterCvText, profile, {
+    const recorded = value.bulletChanges?.experience?.roles;
+    return checkDraft({ master: masterCvText, pool: projectsPool, evidence: value.madeFrom ? { edited: value.madeFrom !== cvFingerprint(masterCvText) } : Array.isArray(recorded) ? { then: recorded } : null,
+      projectList: [...(profile?.projects ?? []), ...preferences.projectCards].map(p => p.name), projects: displayProfile?.projects ?? [],
+      manual: value.manualFacts, confirmed: value.confirmedFacts, doc: {
       ...value, headline: value.headline ?? displayProfile?.tagline,
       education: value.previewStudies?.education ?? displayProfile?.education,
       certifications: value.previewStudies?.certifications ?? displayProfile?.certifications,
-      ...(displayProfile ? { printed: { names: displayProfile.projects.map(p => p.name), bullets: printedBullets(displayProfile.projects, value.projects),
-        source: [masterCvText, projectsPool].join("\n") } } : {}),
-    }, value.manualFacts, value.confirmedFacts);
+    } });
   }
-  const facts = useMemo(() => draft ? factsFor(draft) : undefined, [draft, masterCvText, projectsPool, profile, displayProfile]);
+  const facts = useMemo(() => draft ? factsFor(draft) : undefined, [draft, masterCvText, projectsPool, profile, displayProfile, preferences.projectCards]);
   const factsReason = facts?.held ? "Check the details above against your main CV before downloading." : undefined;
   function rememberPreview(edited: Result) {
     if (!result) return;

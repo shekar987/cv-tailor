@@ -1,6 +1,6 @@
 // Before and after tailoring, on one card (12 Nov 2026, Chunk 24). The pre-check's
 // "Rough keyword match, before tailoring" and the result's "Recruiter search
-// visibility" are the SAME measure: lib/atsMatch over the posting's
+// visibility" are the SAME measure: lib/coverage over the posting's
 // top_15_ats_keywords. They read different text: the pre-check reads the
 // master CV as saved (every section), the score reads the tailored summary,
 // skills, experience and projects (lib/atsMatch tailoredSectionsText). Shown
@@ -9,7 +9,8 @@
 //
 // Relative imports only, so it runs under node:test.
 
-import { matchAtsKeywords, type AtsMatchResult } from "./atsMatch.ts";
+import type { AtsMatchResult } from "./atsMatch.ts";
+import { matchCoverage } from "./coverage.ts";
 import { BAND_LABELS, type VisibilityBand } from "./visibilityVerdict.ts";
 
 export type ScoreChange = {
@@ -29,8 +30,8 @@ export type ScoreChange = {
  * a line that contradicts the score beside it would be worse than none.
  */
 export function scoreChange(masterCvText: string, tailoredText: string, terms: unknown, shownMatched?: number | null): ScoreChange | null {
-  const before = matchAtsKeywords(masterCvText || "", terms);
-  const after = matchAtsKeywords(tailoredText || "", terms);
+  const before = matchCoverage(masterCvText || "", terms);
+  const after = matchCoverage(tailoredText || "", terms);
   if (before.total === 0 || after.total !== before.total) return null;
   if (typeof shownMatched === "number" && shownMatched !== after.matched) return null;
   const had = new Set(before.matchedKeywords);

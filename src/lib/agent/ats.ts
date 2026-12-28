@@ -74,7 +74,7 @@ export function detectAts(raw: string): Ats {
   // Greenhouse: boards / job-boards / embed, the EU hosts, and the grnh.se short link.
   if (
     host === "grnh.se" ||
-    host.endsWith("greenhouse.io") ||
+    host === "greenhouse.io" ||
     host.endsWith(".greenhouse.io")
   ) {
     return "greenhouse";

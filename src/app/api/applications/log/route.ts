@@ -43,7 +43,7 @@ import {
 // them. Answers { ok, id, sentCv, sentCoverLetter }.
 //
 // A row that is not a cold email must send cv_reference with an A/B letter
-// ("<file>.pdf | AB:A", lib/applicationLog checkCvAbTag). Missing it is a 422
+// ("<file>.pdf | AB:A", lib/applicationLog checkCvAbTag), or "none" when no CV was sent. Missing it is a 422
 // cv_ab_tag_required. allow_untagged=1 saves the row and answers warning "untagged_cv".
 // Cold email (source "cold-email", or a role that starts "Cold email") is not checked.
 // The in-app "+ Add application" form posts to /api/applications and is not part of this.
@@ -193,6 +193,7 @@ async function logApplication(req: NextRequest) {
       role: fields.role ?? null,
       cvReference: body.cv_reference,
       allowUntagged: body.allow_untagged,
+      cvAttached: uploads.some((u) => u.field === "cv"),
     });
     if (!cvTag.ok) return NextResponse.json({ error: cvTag.error, hint: cvTag.hint }, { status: 422 });
 

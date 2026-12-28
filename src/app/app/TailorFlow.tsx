@@ -81,10 +81,10 @@ export default function TailorFlow() {
         {!cvLoading && result && (
           <section hidden={flow.screen !== "ready"} className="tailor-sheet ready" ref={resultsRef}>
             <div className="tailor-row">
-              <h1>Your CV is ready</h1>
+              <h1>{view.facts?.held ? "Check this CV first" : "Your CV is ready"}</h1>
               <button type="button" className="inlineLink" onClick={flow.choose}>New job</button>
             </div>
-            <p className="ready-status">{letterIsComplete(result.coverLetter) ? "CV and cover letter ready" : result.coverLetter?.trim() ? "The cover letter needs another go." : "No cover letter yet"}</p>
+            <p className="ready-status">{view.facts?.held ? "Some lines do not match your main CV." : letterIsComplete(result.coverLetter) ? "CV and cover letter ready" : result.coverLetter?.trim() ? "The cover letter needs another go." : "No cover letter yet"}</p>
             <RunWarnings view={view} />
             <Review view={view} />
             <div onBlur={onPreviewBlur} onClick={onPreviewClick} onInput={onPreviewInput}>

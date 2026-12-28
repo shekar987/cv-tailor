@@ -1,3 +1,4 @@
+import { NO_CV_SENT } from "@/lib/applicationLog";
 import { NextRequest, NextResponse } from "next/server";
 import { signedIn, unauthorized, declaresMoreThan, type RouteSupabase } from "@/lib/routeAuth";
 import { checkBurstLimit } from "@/lib/apiRateLimit";
@@ -182,6 +183,12 @@ export async function POST(req: NextRequest) {
       if (!updateError) return notFound();
       console.error("sent CV record error:", updateError.message);
       return NextResponse.json({ error: "Could not store that file. Try again." }, { status: 500 });
+    }
+
+    // The row may have been logged as sent without a CV ("none"). It has one now.
+    if (doc === "cv") {
+      const { error: clearError } = await supabase.from("applications").update({ cv_reference: null }).eq("id", id).eq("user_id", userId).eq("cv_reference", NO_CV_SENT);
+      if (clearError) console.warn("sent CV: old reference not cleared:", clearError.message);
     }
 
     // The file this one replaces. Best effort: a leftover sits in the user's

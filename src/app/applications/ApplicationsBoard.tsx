@@ -1,5 +1,6 @@
 "use client";
 
+import { cvReferenceName } from "@/lib/applicationLog";
 import { useState, useEffect, useMemo, useRef } from "react";
 import ApplicationTools from "./ApplicationTools";
 import AllApplications, { useApplicationList } from "./AllApplications";
@@ -14,6 +15,8 @@ import Link from "next/link";
 import CvPreview from "../CvPreview";
 import CoverLetterPreview from "../CoverLetterPreview";
 import SentCvLink from "./SentCvLink";
+import SavedDraft from "./SavedDraft";
+import { wasSent } from "@/lib/savedDraft";
 import SentCvBlock from "./SentCvBlock";
 import { ReferralEditor } from "./ReferralAsks";
 import { REFERRAL_STATUS_LABELS, nextReferralAction, nextReferralStatus, referralAsks, isReferralStatus, type ReferralFields, type ReferralStatus } from "@/lib/referrals";
@@ -255,7 +258,7 @@ function readStoredAts(value: unknown): StoredAts | null {
 // The CV reference is "First_Last_Company_Role_CV"; the letter downloads
 // under the same stem.
 function letterFileName(cvReference: string | null): string {
-  const stem = (cvReference ?? "").replace(/_?CV$/, "");
+  const stem = (cvReferenceName(cvReference) ?? "").replace(/_?CV$/, "");
   return stem ? `${stem}_CoverLetter` : "CoverLetter";
 }
 
@@ -2390,6 +2393,9 @@ export default function ApplicationsBoard() {
       const reqTotal = storedAts ? storedAts.required.hits.length + storedAts.required.misses.length : 0;
       const hasSnapshot = !!snap && !!panelCvData;
       const cvError = cvErrors[row.id] ?? "";
+      const sent = wasSent(row);
+      const sentLine = sentCache[row.id] ? "You uploaded the CV you sent. This is the draft we made."
+        : row.status === "submitted_unconfirmed" ? "This is the CV for this application. It is not confirmed that it was sent." : "This is the CV you sent.";
       return (
         <div className="appsPanel" data-panel-row={row.id} data-panel-cv>
           <div className="appsPanelHead">
@@ -2399,7 +2405,7 @@ export default function ApplicationsBoard() {
             <button type="button" className="appsActionBtn" onClick={() => setPanel(null)}>Close</button>
           </div>
           {!cvError && snap !== undefined && (
-            <SentCvLink id={row.id} fileName={sentCache[row.id]?.fileName ?? null} snapshot={hasSnapshot ? row.cv_reference ?? "CV" : null} />
+            <SentCvLink id={row.id} fileName={sentCache[row.id]?.fileName ?? null} snapshot={hasSnapshot && sent ? cvReferenceName(row.cv_reference) ?? "CV" : null} />
           )}
           {!cvError && snap !== undefined && (
             <SentCvBlock
@@ -2408,7 +2414,7 @@ export default function ApplicationsBoard() {
               company={row.company_name}
               sentCv={sentCache[row.id] ?? null}
               compact={hasSnapshot}
-              label={row.source === "tailored"}
+              label={row.source === "tailored" && (sent || !!sentCache[row.id])}
               onChange={(next) => sentCvChanged(row, next)}
               onSessionExpired={() => {
                 setSessionExpired(true);
@@ -2453,14 +2459,20 @@ export default function ApplicationsBoard() {
               </p>
             ) : null
           ) : (
-            <>
+            <SavedDraft key={row.id} snap={snap} savedAt={row.created_at} sent={sent} sentLine={sentLine} readJob={async () => {
+              const { ok, data } = await api("GET", undefined, `?id=${encodeURIComponent(row.id)}`);
+              if (!ok) throw new Error("job read failed");
+              return (data.application as { job_description?: string | null } | undefined)?.job_description ?? null;
+            }}>{(hold) => <>
               <div id={`cv-${row.id}`} tabIndex={-1}>
                 <CvPreview
                   data={panelCvData}
                   profile={snap.profile ?? profile}
                   sectionOrder={snap.sectionOrder ?? sectionOrder}
-                  fileBaseName={row.cv_reference ?? "CV"}
+                  fileBaseName={cvReferenceName(row.cv_reference) ?? "CV"}
                   formatStyle={normalizeFormatStyle(snap.formatStyle)}
+                  downloadsDisabled={hold.disabled}
+                  downloadsDisabledReason={hold.reason}
                 />
               </div>
               {isOwner && (() => {
@@ -2516,15 +2528,17 @@ export default function ApplicationsBoard() {
               )}
               {snap.coverLetter && (
                 <div className="atsGroup" data-panel-doc="letter">
-                  <div className="atsGroupLabel recs">Cover letter · as sent</div>
+                  <div className="atsGroupLabel recs">Cover letter{sent ? " · as sent" : ""}</div>
                   <CoverLetterPreview
                     coverLetter={snap.coverLetter}
                     withDateLine={false}
                     fileBaseName={letterFileName(row.cv_reference)}
+                    downloadsDisabled={hold.disabled}
+                    downloadsDisabledReason={hold.reason}
                   />
                 </div>
               )}
-            </>
+            </>}</SavedDraft>
           )}
         </div>
       );
@@ -2623,7 +2637,7 @@ export default function ApplicationsBoard() {
           <button type="button" className="appsActionBtn" onClick={() => setPanel(null)}>Close</button>
         </div>
         <SentCvLink id={row.id} fileName={sentCache[row.id]?.fileName ?? null}
-          snapshot={known?.hasSavedCv ? row.cv_reference ?? "CV" : null} openPreview={() => openDoc(row.id, "cv")} />
+          snapshot={known?.hasSavedCv ? cvReferenceName(row.cv_reference) ?? "CV" : null} openPreview={() => openDoc(row.id, "cv")} />
         {/* Locked until the full notes are here: the row only holds a preview. */}
         {(Object.keys(flagLabels) as (keyof ApplicationFlags)[]).map(key =>
           <label key={key} style={{display:"block",paddingBlock:6}}>
@@ -3384,7 +3398,7 @@ export default function ApplicationsBoard() {
                               (row.source === "tailored" || row.sent_cv_name ? "" : " muted")
                             }
                             onClick={() => togglePanel(row, "cv")}
-                            title={row.sent_cv_name ?? row.cv_reference ?? undefined}
+                            title={row.sent_cv_name ?? cvReferenceName(row.cv_reference) ?? undefined}
                             data-cv-cell={row.source === "tailored" || row.sent_cv_name ? "view" : "add"}
                             aria-busy={cvLoading[row.id] ? true : undefined}
                           >

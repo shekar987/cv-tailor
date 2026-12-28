@@ -43,6 +43,7 @@
 // Review (never guessed), and with no CV experience the language rule stays off.
 // The sponsorship rule alone stays a Skip when unanswered, as first specified.
 import { parseMasterExperience } from "../bulletIds.ts";
+import { flippedMinimum, yearsLimit } from "../yearsLimit.ts";
 
 
 export type TriageVerdict = "apply" | "review" | "skip";
@@ -390,7 +391,9 @@ function yearsHits(ctx: Ctx, profile: TriageProfile | undefined, add: (h: Triage
     const at = m.index ?? 0;
     const before = s.slice(Math.max(0, at - 30), at);
     const after = s.slice(at + m[0].length);
-    if (YEARS_BEFORE_SKIP.test(before) || YEARS_AFTER_SKIP.test(after)) continue;
+    // "No more than 3 years" is the most they take, so it holds nobody back.
+    const limit = yearsLimit(s.slice(0, at), after, m[0].includes("+"));
+    if (limit === "most" || (!flippedMinimum(limit, before) && YEARS_BEFORE_SKIP.test(before)) || YEARS_AFTER_SKIP.test(after)) continue;
     const min = numberOf(m[1]);
     if (!Number.isFinite(min) || min < 2 || min > 19) continue;
     // A softener counts in the years phrase's own clause only: "3+ years'

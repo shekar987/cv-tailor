@@ -34,6 +34,15 @@ function projectBlocks(master: string, names: readonly string[]): Block[] {
   return blocks.filter((b) => b.lines.length);
 }
 
+/** The project still has its heading in this text. False when it was renamed or taken out. */
+export function headedIn(source: string, name: string): boolean {
+  const wanted = key(name.split(" | ")[0].trim());
+  return !!wanted && source.split(/\r?\n/).some((raw) => {
+    const plain = raw.trim().replace(/\*\*/g, "");
+    return !!plain && plain.length <= 140 && !BULLET.test(plain) && key(plain).startsWith(wanted);
+  });
+}
+
 export function misplacedBullets(master: string, projectNames: readonly string[], projects: Record<string, readonly string[]>, experience = ""): Misplaced[] {
   const named = parseMasterExperience(master).map((role): Block => {
     const { title, employer } = roleNames(role.header);

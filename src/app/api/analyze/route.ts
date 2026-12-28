@@ -13,7 +13,8 @@ import { applyModelRenames, classifyByRules, gapRenameInput, type GapCheck } fro
 import { supported, jobTerms } from "@/lib/tailorSupport";
 import { normalizeClaims } from "@/lib/claims";
 import { GAP_RENAME_PROMPT, JD_ANALYZER_PROMPT } from "@/prompts/steps";
-import { matchAtsKeywords, withoutCompanyOnlyTerms } from "@/lib/atsMatch";
+import { withoutCompanyOnlyTerms } from "@/lib/atsMatch";
+import { matchCoverage, shownEvidence } from "@/lib/coverage";
 import {
   detectGates,
   mergeModelGates,
@@ -210,7 +211,7 @@ export async function POST(req: NextRequest) {
     // Knockout gates: deterministic detection is the source of truth; the
     // model's hard_gates only add coverage and only when quoted verbatim.
     const gates = mergeModelGates(detectGates(jobDescription), analysis.hard_gates, jobDescription);
-    const verdicts = compareGates(gates, eligibility);
+    const verdicts = compareGates(gates, eligibility, undefined, cvText);
     const duplicateOf = await duplicatesPromise;
     const windowRead = await windowPromise;
     const companyName = typeof analysis.company_name === "string" ? analysis.company_name.trim() : "";
@@ -230,12 +231,12 @@ export async function POST(req: NextRequest) {
 
     if (cvText.trim()) {
       const checked = cvText+"\n"+supported(cvText,claims,jobTerms(analysis)).join("\n");
-      const atsPreCheck = matchAtsKeywords(checked, analysis.top_15_ats_keywords);
-      const requiredPreCheck = matchAtsKeywords(checked, analysis.required_skills);
+      const atsPreCheck = matchCoverage(checked, analysis.top_15_ats_keywords);
+      const requiredPreCheck = matchCoverage(checked, analysis.required_skills);
       const read = readVerdict(verdicts, requiredPreCheck.total > 0 ? requiredPreCheck : null, atsPreCheck.total > 0 ? atsPreCheck : null);
       // For every requirement: where the master CV shows it — paid work, a
       // project only, a list only, or nowhere (lib/evidenceMap).
-      const evidence = buildEvidenceMap(result, cvText, projectsPool, claims);
+      const evidence = shownEvidence(buildEvidenceMap(result, cvText, projectsPool, claims), cvText, projectsPool, claims);
       // Each gap sorted before a credit is spent (lib/gapCheck): shown under
       // another word in the CV (a rename), or no evidence (a core gap). The free
       // rules first, then one small call on the same path as the analysis for

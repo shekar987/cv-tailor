@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { formGates } from "@/lib/formCheck";
+import { openLanguage } from "@/lib/knockouts";
 import { stretchReason } from "@/lib/triage/jdTriage";
 import type { TailorView } from "./useTailor";
 
@@ -51,14 +52,17 @@ export function jobVerdict(view: TailorView) {
   const stop = formStop(view);
   const skip = !!stop || gateRead === "skip" || shownTriage?.verdict === "skip" || view.companyBlocks;
   const against = stretchReason(shownTriage, view.eligibility?.yearsExperience);
-  const stretch = gateRead === "long_shot" || !!against || view.seniorityBlocks || view.gapBlocks;
+  // Only the user knows if they speak it, or hold the qualification, so this waits for them: no CV is made by itself.
+  const language = skip ? undefined : openLanguage(gateVerdicts);
+  const stretch = !!language || gateRead === "long_shot" || !!against || view.seniorityBlocks || view.gapBlocks;
   const stamp = skip ? "Skip" : stretch ? "Stretch" : "Apply";
   const sponsorship = gateVerdicts.find(g => g.gate.category === "sponsorship" && g.verdict === "hard");
   const match = gateExtras.evidence?.items.find(item => item.evidence?.trim());
-  const reason = sponsorship?.reason || stop?.reason || gateVerdicts.find(g => g.verdict === (skip ? "hard" : "soft"))?.reason ||
+  const reason = sponsorship?.reason || stop?.reason || language || gateVerdicts.find(g => g.verdict === (skip ? "hard" : "soft"))?.reason ||
     (skip && shownTriage?.reasons[0]) || (stretch && against) || (view.seniorityBlocks && gateExtras?.seniority?.reason) ||
     (skip ? "Check the job requirements before applying." : stretch ? "Your CV may not cover every requirement." : match ? `Your CV shows ${match.term}.` : "We found nothing in this advert that rules you out.");
-  return { stamp, formNote: formNote(view), sponsorNote: gateExtras.sponsorNote, reason: reason.split(/(?<=[.!?])\s/)[0], items: gateExtras?.evidence?.items ?? [] };
+  const asked = language ? { ask: true } : {};
+  return { ...asked, stamp, formNote: formNote(view), sponsorNote: gateExtras.sponsorNote, reason: language ?? reason.split(/(?<=[.!?])\s/)[0], items: gateExtras?.evidence?.items ?? [] };
 }
 
 export default function Checking({ receipt, choose, proceed, busy }: {

@@ -1,9 +1,11 @@
 // POST /api/applications/log's rules (Chunk 22, 12 Nov 2026): the form, the strict
 // 90-day duplicate, source, force, the fingerprint; and the cover letter's place in the
 // bucket. The route itself on the real database is scripts/smoke-fast-tracker.mjs.
-import { test } from "node:test";
+import { mock, test } from "node:test";
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import {
+  cvReferenceName,
   CV_AB_TAG_HINT, LOG_DUPLICATE_DAYS, checkCvAbTag, duplicateMessage, findRecentDuplicate, logFormFingerprint, readForce, readLogForm, readLogSource, windowRowsFilter, windowStart, type FormEntry, type LoggedRow,
 } from "../src/lib/applicationLog.ts";
 import { displayFileName, ownsPath, readSentDoc, sentCvPath } from "../src/lib/sentCv.ts";
@@ -57,7 +59,68 @@ test("cv_reference: missing or with no A/B letter is refused", () => {
     const result = checkCvAbTag({ ...manual, cvReference });
     assert.deepEqual(result, { ok: false, error: "cv_ab_tag_required", hint: CV_AB_TAG_HINT });
   }
-  assert.equal(CV_AB_TAG_HINT, "cv_reference must look like '<file>.pdf | AB:A'");
+  assert.equal(CV_AB_TAG_HINT, "cv_reference must look like '<file>.pdf | AB:A', or 'none' when no CV was sent");
+});
+
+test("cv_reference: 'none' says no CV was sent, in any case, with no warning", () => {
+  for (const cvReference of ["none", "None", "NONE", "  none  ", "\tNoNe\n"]) {
+    assert.deepEqual(checkCvAbTag({ ...manual, cvReference }), { ok: true, cvReference: "none" }, JSON.stringify(cvReference));
+    assert.deepEqual(checkCvAbTag({ ...manual, cvReference, allowUntagged: "1" }), { ok: true, cvReference: "none" });
+  }
+  for (const cvReference of ["", "  ", undefined, null, "non", "none.pdf", "none sent", "n/a", "null"]) {
+    assert.deepEqual(checkCvAbTag({ ...manual, cvReference }), { ok: false, error: "cv_ab_tag_required", hint: CV_AB_TAG_HINT }, String(cvReference));
+  }
+});
+
+test("cv_reference: 'none' with a CV file attached is still refused", () => {
+  assert.equal(checkCvAbTag({ ...manual, cvReference: "none", cvAttached: true }).ok, false);
+  assert.deepEqual(checkCvAbTag({ ...manual, cvReference: "none", cvAttached: true, allowUntagged: "1" }), { ok: true, cvReference: null, warning: "untagged_cv" });
+  assert.deepEqual(checkCvAbTag({ ...manual, cvReference: TAG, cvAttached: true }), { ok: true, cvReference: TAG });
+});
+
+test("cv_reference: 'none' is never a document's name", () => {
+  for (const ref of ["none", "None", " none ", "", null, undefined]) assert.equal(cvReferenceName(ref), null, String(ref));
+  for (const ref of [TAG, "Alex_Morgan_Acme_CV", "Nonesuch_CV"]) assert.equal(cvReferenceName(ref), ref);
+  // The tracker names a tooltip and two downloads after it.
+  const board = readFileSync("src/app/applications/ApplicationsBoard.tsx", "utf8");
+  assert.doesNotMatch(board, /row\.cv_reference \?\?/);
+});
+
+test("uploading the CV later removes a stored 'none' from that row only", async () => {
+  const updates: { values: Record<string, unknown>; filters: Record<string, unknown> }[] = [];
+  const from = () => {
+    const filters: Record<string, unknown> = {};
+    const query = {
+      select: () => query,
+      update: (values: Record<string, unknown>) => { updates.push({ values, filters }); return query; },
+      eq: (column: string, value: unknown) => { filters[column] = value; return query; },
+      maybeSingle: async () => ({ data: { id: "x", sent_cv: null }, error: null }),
+      then: (done: (r: object) => void) => done({ data: [{ id: "x" }], error: null }),
+    };
+    return query;
+  };
+  const storage = { from: () => ({ upload: async () => ({ error: null }), remove: async () => ({ error: null }) }) };
+  const url = (path: string) => new URL(`../src/lib/${path}`, import.meta.url).href;
+  const parse = await import("../src/lib/parseCv.ts");
+  const mocks = [
+    mock.module(url("routeAuth.ts"), { namedExports: { signedIn: async () => ({ userId: "me", supabase: { from, storage } }), unauthorized: () => new Response(null, { status: 401 }), declaresMoreThan: () => false } }),
+    mock.module(url("apiRateLimit.ts"), { namedExports: { checkBurstLimit: async () => ({ ok: true }) } }),
+    mock.module(url("parseCv.ts"), { namedExports: { ...parse, detectFileKind: () => "pdf", parseCvFile: async () => ({ text: "CV" }) } }),
+  ];
+  try {
+    const { POST } = await import("../src/app/api/applications/cv/route.ts");
+    const id = "aaaaaaaa-0000-4000-8000-000000000001";
+    for (const doc of ["cv", "cover_letter"]) {
+      const form = new FormData();
+      form.set("id", id); form.set("doc", doc); form.set("file", new File(["%PDF-1.4"], "a.pdf"));
+      const res = await POST(new Request("http://localhost/api/applications/cv", { method: "POST", body: form }) as never);
+      assert.equal(res.status, 200);
+    }
+    const cleared = updates.filter((u) => "cv_reference" in u.values);
+    assert.deepEqual(cleared, [{ values: { cv_reference: null }, filters: { id, user_id: "me", cv_reference: "none" } }]);
+  } finally {
+    mocks.forEach((m) => m.restore());
+  }
 });
 
 test("cv_reference: a cold email is exempt", () => {
