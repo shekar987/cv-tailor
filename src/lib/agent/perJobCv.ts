@@ -23,8 +23,9 @@ import { finishEvidence } from "../finishEvidence.ts";
 import { guardFacts } from "../factGuard.ts";
 import { honestyGate, type HonestyDoc } from "../honestyGate.ts";
 import { traceSentence } from "../honestyTrace.ts";
+import { showsAJob } from "../cvLines.ts";
 import { jdCopyHits, jdCopyTerms } from "../jdCopyGuard.ts";
-import { buildLetterFromEvidence, roleNames, type EvidenceSource } from "../letterFromEvidence.ts";
+import { buildLetterFromEvidence, letterFrame, roleNames, type EvidenceSource } from "../letterFromEvidence.ts";
 import { DAILY_TAILOR_LIMIT } from "../limits.ts";
 import { normalizeStructuredProfile } from "../profile/schema.ts";
 import { findRetired, type RetiredClaim } from "../retiredClaims.ts";
@@ -198,7 +199,7 @@ function letterFromMaster(input: {
   const evidence: EvidenceSource[] = [];
   for (const id of input.evidenceIds) {
     const found = bullets.get(id);
-    if (!found || evidence.length >= 3) continue;
+    if (!found) continue;
     evidence.push({ id, bulletText: found.text, roleTitle: found.roleTitle, employer: found.employer });
   }
   return buildLetterFromEvidence({
@@ -361,6 +362,9 @@ export function reviewJobCv(input: {
   sections.experience = ownWork(sections.experience, (line) => doubtful.has(line));
   for (const issue of skillIssues()) pushFlag(flags, issue.text);
   for (const text of soldAsWork()) pushFlag(flags, text);
+  // The letter's own opening and close name the role and the employer: "Palantir" there is never a skill the user claims.
+  const frame = new Set(letterFrame(input.role, input.company ?? ""));
+  const letterClaims = sentencesOf(sections.coverLetter).filter((sentence) => !frame.has(sentence.trim()));
   // The summary is all about the user. In a letter, only what they say they did or have done for years.
   const IN_LETTER = /\bI(?:'ve|’ve| have)?(?: also| then| successfully| personally)? (?:led|managed|headed|mentored|coached|supervised|directed)\b/;
   const claimsOf = (sentence: string, letter: boolean) => {
@@ -371,7 +375,7 @@ export function reviewJobCv(input: {
     else if (inCharge(letter ? IN_LETTER.exec(sentence)?.[0] ?? "" : sentence, input.masterCv)) pushFlag(flags, `Not in your main CV: "${sentence}"`);
   };
   for (const sentence of sentencesOf(sections.summary)) claimsOf(sentence, false);
-  for (const sentence of sentencesOf(sections.coverLetter)) claimsOf(sentence, true);
+  for (const sentence of letterClaims) claimsOf(sentence, true);
   // What could not be put right from the job's or project's own lines waits for the user.
   for (const role of parseWorkSection(sections.experience)) for (const { text: line } of role.bullets)
     if (sameRole(role.header).length && !flags.some((flag) => flag.includes(line)) && stray(line, roleText(role.header))) pushFlag(flags, `Not in your main CV for this job: "${line}"`);
@@ -384,11 +388,11 @@ export function reviewJobCv(input: {
   for (const sentence of sentencesOf(sections.summary)) {
     if (jdCopyHits(sentence, "summary", terms).length > 0) pushFlag(flags, sentence);
   }
-  for (const sentence of sentencesOf(sections.coverLetter)) {
+  for (const sentence of letterClaims) {
     if (jdCopyHits(sentence, "coverLetter", terms).length > 0) pushFlag(flags, sentence);
   }
 
-  for (const line of [...sentencesOf(sections.summary), ...sentencesOf(sections.experience), ...Object.values(sections.projects).flat(), ...sentencesOf(sections.coverLetter)])
+  for (const line of [...sentencesOf(sections.summary), ...sentencesOf(sections.experience), ...Object.values(sections.projects).flat(), ...letterClaims])
     for (const sentence of untraced(line)) pushFlag(flags, sentence);
 
   // The never-say list also runs inside the honesty gate. A phrase it could
@@ -510,6 +514,8 @@ export async function preparePerJobCv(input: PerJobCvInput): Promise<PerJobCvRes
     const problems = checkContact(placed.document.profile);
     if (problems.length) reviewed.flaggedLines.unshift(FIX_FIRST + contactBlockMessage(problems));
   }
+  if (!reviewed.sections.experience.trim() && showsAJob(input.masterCv)) reviewed.flaggedLines.unshift(FIX_FIRST + "We could not find your jobs in your main CV. Put them under the heading Experience on My CV.");
+  if (!reviewed.sections.coverLetter.trim()) reviewed.flaggedLines.unshift(FIX_FIRST + "We found no line in your main CV that we can use in a cover letter. Say what you did in each job on My CV.");
   const files = attachPdfs(reviewed.sections, input.candidateName, input.company, placed.document);
   if (reviewed.flaggedLines.length > 0) {
     return {
