@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/client";
 import { clearAllWorkspaces } from "@/lib/workspace";
 import { clearAllPrepProgress } from "@/lib/prepProgress";
 import { clearAllGameCounts } from "@/lib/games/pick";
+import { forgetVisitors } from "@/lib/visitor";
 import Wordmark from "./Wordmark";
 import FirstRunBanner from "@/components/FirstRunBanner";
 
@@ -127,6 +128,7 @@ export default function AppHeader({
     clearAllWorkspaces();
     clearAllPrepProgress();
     clearAllGameCounts();
+    forgetVisitors();
     const supabase = createClient();
     await supabase.auth.signOut({ scope: "local" });
     setOpen(false);
