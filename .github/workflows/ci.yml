@@ -1,12 +1,17 @@
-# Every push and pull request: the unit suites (tests/, node:test — including
+# Every pull request, and every push to main: the unit suites (tests/, node:test — including
 # the CV round-trip that reads the contact line back out of a built PDF and
 # .docx) and the type check. `next build` is left to Vercel, which runs the
 # round-trip again first (package.json prebuild); building here would need the
 # Supabase environment.
+#
+# Not on a push to another branch. A branch that is put up one folder at a time
+# is not whole until its pull request, and each part failed and sent the owner
+# an email (28 Dec 2026).
 name: CI
 
 on:
   push:
+    branches: [main]
   pull_request:
 
 jobs:
