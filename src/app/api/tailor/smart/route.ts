@@ -12,7 +12,7 @@ import { signedIn, unauthorized, readJsonBody, invalidBody, declaresMoreThan, pa
 import { checkBurstLimit } from "@/lib/apiRateLimit";
 import { placeBullets } from "@/lib/placedBullets";
 import { smartMatch, type Project } from "@/lib/smartMatch";
-import { matchAtsKeywords } from "@/lib/atsMatch";
+import { matchCoverage } from "@/lib/coverage";
 
 export const runtime = "nodejs";
 export const maxDuration = 30;
@@ -80,7 +80,7 @@ export async function POST(req: NextRequest) {
             finished.experience,
             ...Object.values(finished.projects).flat(),
           ].join("\n");
-          const r = matchAtsKeywords(textToScore, keywords);
+          const r = matchCoverage(textToScore, keywords);
           return { matched: r.matched, total: r.total, matchedKeywords: r.matchedKeywords, missedKeywords: r.missedKeywords };
         })()
       : null;
