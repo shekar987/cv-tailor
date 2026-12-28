@@ -1,7 +1,7 @@
 import { feedEvidence } from "./feedEvidence.ts";
 import { skipLabel } from "../todayView.ts";
 import { payFloor, runFitGate } from "../fitGate.ts";
-import { compareGates, detectGates, normalizeEligibility } from "../knockouts.ts";
+import { compareGates, detectGates, normalizeEligibility, openLanguage } from "../knockouts.ts";
 import { classifySeniority, seniorityFit } from "../seniority.ts";
 import { companyNamesMatch } from "../companyMatch.ts";
 import { normaliseJobUrl } from "./ats.ts";
@@ -67,7 +67,7 @@ export function feedVerdict(cvText: string, targets: readonly string[], settings
     return {
       gate: () => known.gate ??= runFitGate({ jobText, ats: job.board, existingApps, salaryFloor }),
       triage: () => known.triage ??= triageJd(jobText, triageProfile),
-      gates: () => known.gates ??= compareGates(detectGates(jobText), eligibility),
+      gates: () => known.gates ??= compareGates(detectGates(jobText), eligibility, undefined, cvText),
     };
   };
   const screen = (job: Posting) => {
@@ -91,15 +91,17 @@ export function feedVerdict(cvText: string, targets: readonly string[], settings
     if (fit.fits === false) return skip(fit.reason.split(". ")[0] + ".", "seniority");
     const about = advert(job);
     const gate = about.gate();
+    if (gate.verdict === "stretch" && openLanguage(about.gates())) return skip(openLanguage(about.gates())!, "review");
     if (gate.verdict !== "strong") return skip(skipLabel(gate.reasons[0]).replace(/^Salary below floor$/, "The pay is below what you asked for."), gate.verdict === "stretch" ? "review" : "excluded");
     const gates = about.gates();
+    const language = openLanguage(gates);
     const hard = gates.find(item => item.verdict === "hard");
     if (hard) return skip(skipLabel(hard.reason));
     // Tailor calls these a stretch: a contract type the user did not ask for, a year short.
     const soft = gates.find(item => item.verdict === "soft");
     const triage = about.triage();
     if (triage.verdict === "skip") return skip(triageLine(triage.hits[0]));
-    const stretch = soft?.reason ?? stretchReason(triage, eligibility.yearsExperience);
+    const stretch = language ?? soft?.reason ?? stretchReason(triage, eligibility.yearsExperience);
     if (stretch) return skip(stretch, "review");
     if (fit.fits === null && fit.level !== "unknown") return skip("Set your years of experience on My CV to check this level.", "review");
     return { verdict: "Apply" as const, score, reason: `The role and ${score} skills match your CV.` };
