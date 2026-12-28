@@ -1,9 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import {
+  charcoal,
   cssVariables,
   reducedMotionVariables,
+  verdict,
   verdictReducedMotionVariables,
   VIEW_TRANSITION_MS,
 } from "../src/lib/design/tokens.ts";
@@ -161,4 +163,43 @@ test("the stylesheet is imported once, and the preview is not in the nav", () =>
     "utf8",
   );
   assert.equal(header.includes("/design"), false);
+});
+
+// ── A page on paper is paper to every edge of the window (JH-140) ───────────
+const app = new URL("../src/app/", import.meta.url);
+const source = (path: string) => readFileSync(new URL(path, app), "utf8");
+const light = (hex: string) => [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255)
+  .map((part) => (part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4)).reduce((sum, part, i) => sum + part * [0.2126, 0.7152, 0.0722][i]!, 0);
+const contrast = (one: string, other: string) => { const [low, high] = [light(one), light(other)].sort((a, b) => a - b); return (high! + 0.05) / (low! + 0.05); };
+
+test("the window behind a page on paper is paper, and what stands under the page is drawn for it", () => {
+  const globals = stripComments(source("globals.css"));
+  const onPaper = 'html:has([data-look="verdict"] main)';
+  // Paper past the end of the page and behind its corners, and a light scroll bar.
+  assert.deepEqual(blocksFor(globals, onPaper).map(declarations), [{ background: verdict.paper, "color-scheme": "light" }]);
+  // The feedback line is outside the page, so it does not get the page's colours. It has its own.
+  const [foot] = blocksFor(globals, onPaper + " .appFooter").map(declarations);
+  assert.equal(foot!["--bg"], verdict.paper);
+  for (const name of ["--text", "--text-subtle", "--muted", "--amber", "--amber-bright", "--danger", "--success"])
+    for (const ground of ["--bg", "--surface"]) assert.ok(contrast(foot![name]!, foot![ground]!) >= 4.5, `${name} on ${ground}`);
+  // No page is named here. A rule for "main.authPage" once caught the 404 page as well: light words on paper.
+  assert.equal(globals.match(/html:has\(/g)?.length, 2);
+  assert.match(globals, new RegExp(`:root\\s*\\{[^}]*--bg:\\s*${charcoal};`), "the pages that are still dark");
+});
+
+test("the browser's own bar has the colour of the page, on every page", () => {
+  const pages = readdirSync(app, { recursive: true }).map((path) => String(path).replaceAll("\\", "/")).filter((path) => /(?:^|\/)page\.tsx$/.test(path) && !path.startsWith("dev/"));
+  const seen = { paper: 0, dark: 0 };
+  for (const page of pages) {
+    const folders = page.split("/").slice(0, -1);
+    const chain = [page, ...folders.map((_, i) => folders.slice(0, folders.length - i).join("/") + "/layout.tsx"), "layout.tsx"].filter((path) => existsSync(new URL(path, app))).map(source);
+    const paper = chain.some((code) => /<Paper>|<div\s[^>]*data-look="verdict"/.test(code));
+    const bar = chain.map((code) => /export const viewport: Viewport = \{ themeColor: ([\w.]+) \};/.exec(code)?.[1]).find(Boolean);
+    assert.equal(bar, paper ? "verdict.paper" : "charcoal", page);
+    seen[paper ? "paper" : "dark"]++;
+  }
+  assert.ok(seen.paper >= 18 && seen.dark >= 7, JSON.stringify(seen));
+  // The 404 page is on paper since JH-129, so it keeps the bar of the root layout.
+  assert.match(source("not-found.tsx"), /<Paper>/);
+  assert.doesNotMatch(source("not-found.tsx"), /themeColor/);
 });

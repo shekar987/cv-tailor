@@ -418,6 +418,7 @@ function toUnits(jd: string): Unit[] {
       else if (HEADING_OTHER.test(h)) { sectionMust = false; sectionPreferred = false; }
       offer = HEADING_OFFER.test(h);
       // Anything else: keep the previous context (sub-headings, company names).
+      // "We cannot sponsor visas for this role" without a full stop has the shape of a heading too.
       units.push({ text: line, sectionMust, sectionPreferred, heading: true, languageList, offer });
       continue;
     }
@@ -443,91 +444,204 @@ function contextOf(u: Unit): { must: boolean; preferred: boolean } {
 // ── Category detectors ───────────────────────────────────────────────────────
 
 // Sponsorship / right to work
-const NO_SPONSOR_RE =
-  /\b(?:no|not|cannot|can't|unable to|will not|won't|does not|doesn't|do not|don't|isn't|is not|aren't|are not|without|never)\b[^.;\n]{0,45}?\bsponsor(?:ship|ed|ing)?\b|\bsponsorship\b[^.;\n]{0,25}?\bunavailable\b|\bsponsorship\b[^.;\n]{0,25}?\b(?:not|cannot|can't|isn't)\s[^.;,\n]{0,15}?\b(?:available|offered|provided|possible|considered)\b/i;
-const SPONSOR_OK_RE =
-  /\bsponsorship\b[^.;\n]{0,25}?\b(?:is\s+)?(?:available|offered|provided|possible|considered)\b|\b(?:can|will|able to|happy to|willing to|open to)\s+(?:offer\s+|provide\s+|consider\s+)?(?:visa\s+)?sponsor(?:ship|ing)?\b/i;
+//
+// Adverts are full of other sponsors (executives, events, exam fees), and "sponsorship is not available" has the
+// same words as "sponsorship is available". So one sentence is read in three steps: take out the sponsors that have
+// nothing to do with a visa, look for a no, then look for a yes. Measured on 2,518 real adverts (JH-138, 28 Dec 2026).
 const RTW_REQ_RE =
   /\b(?:must|need to|needs to|required to|should|will need to)\s+(?:already\s+)?(?:have|hold|possess)\b[^.;\n]{0,30}?\b(?:right to work|work authori[sz]ation|eligib\w+ to work)\b|\b(?:right to work|eligib\w+ to work|authori[sz]ed to work|work authori[sz]ation|legally (?:able|entitled) to work)\b[^.;\n]{0,50}?\b(?:required|essential|is a must|is mandatory|without (?:the need for )?(?:visa )?sponsorship|is necessary)\b/i;
 // Permanent status: citizenship, ILR / settled status, or a "permanent /
 // indefinite right to work" — a time-limited visa never satisfies these.
 const CITIZEN_RE =
-  /\b(?:british|uk|u\.?s\.?|american|irish|eu|australian|canadian)\s+citizen(?:s|ship)?\b|\bindefinite leave to remain\b|\bILR\b|\bsettled status\b|\bgreen card\b|\bpermanent residen(?:t|cy)\b|\bcitizenship\s+(?:is\s+)?required\b|\b(?:permanent|indefinite|unrestricted)\s+(?:right to (?:live and )?work|work authori[sz]ation)\b/i;
+  /\b(?:british|uk|u\.?s\.?|american|irish|eu|australian|canadian)\s+citizen(?:s|ship)?\b|\bindefinite leave to remain\b|\bILR\b|\bsettled status\b|\bgreen card\b|\bpermanent residen(?:t|cy)\b|\bcitizenship\s+(?:is\s+)?required\b|\b(?:permanent|indefinite|unrestricted)\s+(?:right to (?:live and )?work|work authori[sz]ation)\b|\bsole\s+(?:british|uk)\s+nationals?\b/i;
+// The same words where nothing is asked: "protect British citizens", "citizenship is not required", "Not a UK
+// citizen?", "green card sponsorship", and export rules that turn on where a passport is from.
+const CITIZEN_NOT_ASKED_RE =
+  /\?\W*$|\b(?:protect|serv|help|support|assist|advis|benefit|represent)\w*\b[^.;]{0,30}\bcitizens\b|\bcitizens\b[^.;]{0,30}\bwelcome\b|\bno\s+(?:requirement|need)\s+(?:to|for)\b[^.;,]{0,30}\b(?:citizen\w*|status|remain|ILR|residen\w+)\b|\bnon-(?:british|uk|us|eu)\s+citizen|\bnot\s+(?:an?\s+)?(?:british|uk|us|eu|irish)\s+citizen|\b(?:citizen\w*|status|remain|ILR|residen\w+)\b[^.;,]{0,30}\bnot\s+(?:be\s+)?(?:required|needed|necessary|essential)\b|(?:\bnot|n't)\s+(?:need|require|have\s+to)\b[^.;]{0,30}\b(?:citizen\w*|status|remain|ILR|residen\w+|permanent)\b|\bdepends?\s+on\b[^.;]{0,60}\b(?:citizenship|residen\w+)\b|\bresiden\w+\s+in\s+another\s+country\b|\b(?:settled\s+status|green\s+card)\s+(?:and\s+visa\s+)?(?:applications?|cases|sponsor\w*|support)\b/i;
+// "British citizens abroad use our service": the plural counts only where people are chosen.
+const CITIZENS_CHOSEN_RE = /\b(?:must|only|open|restricted|limited|need|requir\w+|applicants?|candidates?|appl(?:y|ications?))\b/i;
+// Export rules: "eligibility depends on your most recent citizenship". They stop some passports only, so the user checks.
+const PASSPORT_RE = /\beligib\w+\b[^.;]{0,60}\bdepends?\s+on\b[^.;]{0,60}\bcitizenship\b|\bcitizenship\b[^.;]{0,80}\brestricted\s+countries\b/i;
+// "A British citizen or anyone with a valid visa": the right to work, not a passport.
+const OR_VISA_RE =
+  /\bor(?:\s+(?!(?:not?|cannot|unable)\b)[\w-]+){0,5}\s+(?:visas?|permits?)\b(?!\s+sponsor)|\band\s+(?:people|those|anyone|candidates|applicants)\s+(?:with|on|who)\b[^.;]{0,30}\bvisas?\b/i;
 const RTW_COUNTRY_RE =
   /\b(?:right|rights|eligib\w+|entitle\w+|authori[sz]\w+|able|permitted|allowed)\s+to\s+(?:live\s+and\s+)?work\s+in\s+(?:the\s+)?([a-z][a-z .]{1,30}?)(?=\s+(?:now|without|and|is|are|with|at|from|on|for|who)\b|[,.;:)!?]|$)/i;
 
 // The right to work, or no sponsorship, "now and in the future": a time-limited
 // visa meets the first half only. "At this time" says nothing about later.
-const FUTURE_RTW_RE = /\b(?:right|authori[sz]ed|eligible|entitled)\s+to\s+(?:live\s+and\s+)?work\b[^.;\n]*?\bnow\s+and\s+(?:in\s+)?(?:the\s+)?future\b/i;
+const FUTURE_RTW_RE = /\b(?:right|authori[sz]ed|eligible|entitled)\s+to\s+(?:live\s+and\s+)?work\b[^.;\n]{0,200}?\bnow\s+and\s+(?:in\s+)?(?:the\s+)?future\b/i;
 const FUTURE_NO_SPONSOR_RE = /\b(?:now\s+(?:or|and)\s+in\s+(?:the\s+)?future|at\s+any\s+(?:point|time))\b/i;
 
-// "We cannot sponsor clearance" is about vetting, not visas.
-const CLEARANCE_SPONSOR_RE = /\bsponsor\w*\s+(?:(?:the|your|an?|for)\s+)?(?:sc|dv|ctc|bpss|security|clearance|vetting)\b/i;
-
-// The same "no" in other words: "Visa sponsorship: No", "no visa support", "candidates who need sponsorship cannot be progressed".
-const NO_SPONSOR_MORE: RegExp[] = [
-  /\bsponsorship\b[^.;\n]{0,60}?\bno longer\b/i,
-  /\bsponsorship\b[^.;\n]{0,40}?\b(?:not|cannot|can't|don't) apply\b/i,
-  /\bsponsorship(?: (?:is )?(?:available|offered|provided))? ?[:=–-] ?(?:(?:no|none|not|n\/a)\b(?! problem)|❌|✗|✘)/i,
-  /\b(?:requir\w{1,4}|need(?:s|ing)?)\b[^.;\n]{0,25}?\bsponsorship\b[^.;\n]{0,40}?\b(?:(?:not|cannot|can't|won't|unable)\b[^.;\n]{0,15}?\b(?:consider|progress|accept|process|proceed|shortlist|eligible)|(?:be|are) (?:rejected|declined|unsuccessful))/i,
-  /\b(?:no|not|cannot|can't|unable to|won't|don't|doesn't)\b(?: \w+){0,4}? visas? (?:support|assistance|applications?|transfers?)\b/i,
+// Words that make a sentence with "sponsor" a sentence about a visa.
+const VISA_RE =
+  /\bvisas?\b|\bwork\s+permits?\b|\bgreen\s+cards?\b|\bimmigration\b|\bskilled[- ]workers?\b|\b(?:right|eligible|able|authori[sz]ed)\s+to\s+(?:live\s+and\s+)?work\b|\bwork\s+authori[sz]ation\b|\bcertificates?\s+of\s+sponsorship\b|\b(?:licen[cs]ed|registered|approved)\s+(?:\w+\s+)?sponsor\b|\bsponsor(?:ship)?\s+licen[cs]e\b/i;
+// What a visa sponsor sponsors.
+const PEOPLE_AND_VISAS =
+  "visas?|work|employment|skilled|tier|h-?1b|certificates?|immigration|applications?|candidates?|applicants?|individuals?|people|persons?|anyone|it|you|those|them|employees?|workers?|staff|talent|hires?|graduates?|students?|overseas|international|foreign|migrants?|non|uk|us|eu|right|best|successful|exceptional|strong|suitable|eligible|qualified|roles?|positions?|jobs?|posts?|vacanc\\w+|internships?|placements?|training\\s+contracts?|relocat\\w+|ones|one(?=\\W*$)|some (?:roles?|positions?|jobs?|posts?|visas?|candidates|applicants|people)|no";
+// What an employer pays for that is not a visa.
+const STUDY =
+  "qualifications?|exams?|stud(?:y|ies|ying)|courses?|training|degrees?|tuition|certificat(?:es?|ions?)(?! of sponsorship)|accreditations?|memberships?|events?|conferences?|charit(?:y|ies)|clearance|vetting|ACC?A|CIMA|CFA|AAT|CIPD|MBA|MSc|PhD|master'?s";
+const STUDY_RE = new RegExp(String.raw`\b(?:${STUDY})\b`, "i");
+const OTHER_SPONSORS: RegExp[] = [
+  // "executive sponsor", "exec-level sponsorship", "strong sponsorship from the business", "exam sponsorship"
+  new RegExp(String.raw`\b(?:exec(?:utive)?|suite|senior|leadership|business|commercial|technical|corporate|project|programme|program|client|customer|account|internal|active|strong|level|party|brand|sports?|media|marketing|newsletter|podcast|listicle|creator|community|clinical|trial|change|equity|academic|gym|${STUDY})[- ](?:(?!visa|work|employ|(?:can|cannot|could|will|would|do|does|may|might|to|not|also|and|or) )[\w-]+ )?sponsor(?:s|ship|ships)?\b`, "gi"),
+  // "sponsored events", "company-sponsored pension", "sponsor-backed"; not "be sponsored" or "a sponsored visa"
+  /(?<!\b(?:be|been|being|get) (?:\w+ )?)\bsponsored\b(?! (?:visas?|candidates?|workers?|employment|employees?|roles?)\b)|\bsponsor-\w+/gi,
+  // "borrowers, sponsors and lenders"; not "the company sponsors visas"
+  new RegExp(String.raw`\bsponsors\b(?! (?:the |your )?(?:${PEOPLE_AND_VISAS})\b)`, "gi"),
+  // "the sponsor", "act as sponsor"; not "we are not (registered as) a sponsor"
+  /(?<!\b(?:not|registered as|licen[cs]ed as|approved as) )\b(?:a|the|our|your|their|its|each|every|as|new)\s+sponsor\b(?! licen)/gi,
+  // "sponsor change", "sponsor or lead programmes", "sponsor your ACA"; not "sponsor clearance or visas"
+  new RegExp(String.raw`(?<!\b(?:licen[cs]ed|registered|approved|visa)\s)\bsponsor(?:ing)? (?![^.;]{0,60}\bvisas?\b)(?:(?:this|these|the|a|an|any|your|our|their|new|existing|and|or) )*(?!(?:${PEOPLE_AND_VISAS}|this|these|that|the|a|an|any|your|our|their|new|existing|and|or|nor|either|further|support|offer|provide|take|transfer|licen[cs]\w+|we|they|is|are|will|can|may|please|for|of|at|in|on|as|so|now|if|unless|until|but|however|because|since|due|under|via|where|when|to|from|with|outside)\b)\w[\w-]*`, "gi"),
+  // "sponsorship deals", "sponsorship for professional exams", "sponsor candidates for DV clearance"
+  /\bsponsorships? (?:deals?|agreements?|strateg\w+|opportunit\w+|packages?|portfolios?|budgets?|activat\w+|revenues?|leads?|managers?|executives?|partners?)\b/gi,
+  new RegExp(String.raw`\bsponsor(?:ships?|ing)? (?:(?:is |are )?(?:available|offered|provided) |candidates |you )?(?:for|of|through|towards|to) (?:(?!this |our |these |the |visa)[\w-]+ ){0,4}?(?:${STUDY}|initiatives?|deployments?)\b`, "gi"),
 ];
-const strongNo = (t: string) => NO_SPONSOR_RE.test(t) || NO_SPONSOR_MORE.some((re) => re.test(t));
-// "If you do not have the right to work, we can sponsor you": the "not" is about the applicant.
-const CAN_SPONSOR_RE = /\bwe(?:'re| are| do| can| will|'ll| offer| provide| sponsor)\b(?! not\b)[^.;,\n]{0,30}?\bsponsor/i;
-// Words with a "no" in them that refuse nobody.
-const HARMLESS_NO_RE = /\bno (?:recruitment )?agencies\b|\bwhether or not you (?:need|require)\b|^you (?:do not|don't) (?:need|require)\b|\b(?:state|say|tell us|let us know|confirm) (?:if|whether) you (?:do not|don't) (?:need|require)\b|\b(?:do not|don't|will not|won't|never) (?:discriminate|disadvantage|penalise|affect)\b/gi;
-function saysNo(text: string): boolean {
-  // "We aren't able to sponsor visas for every role": for some they do, so it is not a no.
-  if (!strongNo(text) || /\bsponsor\w*\b[^.;\n]{0,30}? for (?:every|all|each) (?:roles?|positions?|candidates?|applicants?|jobs?|vacanc(?:y|ies))\b/i.test(text)) return false;
-  const t = text.replace(HARMLESS_NO_RE, " ");
-  if (!strongNo(t)) return false;
-  const yes = /\b(?:if|where|when) you\b|\b(?:as|because|since|so|and|but) we\b/i.test(t) ? CAN_SPONSOR_RE.exec(t) : null;
-  return !yes || strongNo(t.slice(yes.index));
-}
-const SPONSOR_OK_MORE = /\bwe (?:(?:do|can|will|are able to|are happy to|also) )?(?:offer|provide|sponsor)\b[^.;\n]{0,40}?\b(?:visas?|visa sponsorship|worker sponsorship)\b|\bvisa sponsorship ?: ?yes\b|\b(?:can|will) offer (?:\w+ ){0,3}sponsorship\b/i;
-// A yes with a condition is not a yes: "only for current staff", "rarely", "in exceptional cases".
-const SPONSOR_DOUBT_RE =
-  /\b(?:only|internal|already|current (?:staff|employees|colleagues)|consider(?:ed|ing)?|unlikely|rarely|seldom|nobody|no one|not|never|cannot|can't|unfortunately|expired|previous(?:ly)?|exceptional(?:ly)?|may|might|could|case[- ]by[- ]case|role[- ]by[- ]role|where (?:applicable|possible|appropriate)|(?:some|certain|selected|other) (?:roles|cases|positions|posts|circumstances)|future (?:roles|opportunities)|opportunities where|subject to|depending|limited|unless|except|if (?:eligible|possible|you (?:meet|qualify|are eligible)))\b|\?/i;
-// "Available in our Dublin office": for work somewhere else.
-const SPONSOR_ABROAD_RE = /\b[Ss]ponsor\w*\b[^.;\n]{0,40}? in (?:the |our )?(?!UK\b|United|England|Scotland|Wales|Northern|London|Britain|Great)[A-Z]/;
-// Paying for events, exams or a charity's children, and visa work done for others, say nothing about the applicant.
-const VISA_WORD_RE = /\bvisas?\b(?! card)|\bright to work\b|\bwork (?:authori|permit)|\bimmigration\b|\bskilled worker\b|\bcertificates? of sponsorship\b|\bsponsor(?:ship)? licen[cs]e|\blicen[cs]ed sponsor|\brelocat|\bcitizen/i;
-const OTHER_SPONSOR_RE = /\b(?:events?|brands?|sports?|marketing|partner(?:s|ships?)?|exams?|study|studies|tuition|apprenticeships?|PhD|courses?|qualifications?|memberships?|training|charity|children|executives?|sales|deals|newsletters?|influencers?|trials?|lunches|dinners|co-sponsor\w*|sponsorships)\b|\b(?:company|industry|privately|executive)[- ]sponsor/i;
-const VISA_DUTY_RE = /^(?:you(?:'ll| will) )?(?:(?:co-?ordinate|manag(?:e|ing)|support|oversee|own|lead|prepare|process|handle|administer|advise|submit|carry out|serve|experience|knowledge|in-depth knowledge|understanding)) /i;
+// A list of what an employer does not look at says nothing about a visa.
+const EQUAL_RE = /\b(?:regardless of|irrespective of|without regard (?:to|for)|no matter|whatever your|discriminat\w+)\b(?:(?!\b(?:we|but|however|please)\b)[^.;]){0,400}/gi;
+
 // "We cannot consider candidates on a Student visa": only the user knows which visa they have.
 const VISA_TURNED_AWAY_RE = /\b(?:not|cannot|can't|unable to|won't)\b[^.;\n]{0,40}?\b(?:on|with|hold(?:ing)?) an? ((?:student|graduate|dependant|tier 4|psw)(?:(?:,| or| and|\/) ?(?:an? )?(?:student|graduate|dependant|skilled worker))*) (?:route )?visas?\b|\b((?:student|graduate|dependant)(?: or (?:student|graduate|dependant))?) visas?(?: holders?)?\b[^.;\n]{0,20}?\b(?:not|cannot|can't)\b[^.;\n]{0,15}?\b(?:consider|accept|eligible|progress|apply)/i;
+// "No visa support is offered", "we cannot support visa applications": a no without the word sponsor.
+const NO_VISA_HELP_RE = /\b(?:no|not|cannot|can't|unable to|won't|don't|doesn't)\b(?: \w+){0,4}? visas? (?:support|assistance|applications?|transfers?)\b/i;
+// Up to n characters of the same part of a sentence. "We can't do remote, but we sponsor visas" has two parts, and so
+// has "Not a contract role and visa sponsorship is available". "You will support staff with visas" is not the employer.
+const part = (n: number, stop = "") =>
+  String.raw`(?:(?!,\s*(?:(?:and|so|as)\s+)?(?:we|you|they|it|this|our|the\s+(?:company|team|firm))\b|\b(?:but|however|although|whereas)\b|\b(?:and|as|so|because|since)\s+(?:we|they|our|the\s+(?:company|team|firm))\b${stop && "|" + stop})[^.;!?]){0,${n}}?`;
+const NEW_STATEMENT = String.raw`(?:,|\band)\s+(?:[\w-]+\s+){0,3}sponsorships?\s+(?:is|are|can|will)\b`;
+const NOT = String.raw`(?:(?<!\bor\s)\b(?:not|cannot|unable|never|nor|neither)\b|n't\b)(?!\s+(?:need\s+to\s+)?(?:only|just|hesitate|worry|care|mind)\b)`;
+const VISA_NO_RE = new RegExp(
+  [
+    // "cannot offer visa sponsorship", "not a role we can sponsor", "not eligible for sponsorship"
+    String.raw`${NOT}${part(90, NEW_STATEMENT)}\bsponsor`,
+    // "no visa sponsorship", "without the need for sponsorship"
+    String.raw`\b(?:no|without)(?:\s+(?:visa|work|employer|employment|immigration|relocation|skilled|worker|support|any|the|a|need|needing|requir\w+|for|of|to|or|and|option|possibility|licen[cs]e|plans?|scope|current|future|now|in|us|you|our|having|further|additional)){0,10}\s+sponsor(?:ship|ing|ed\s+visas?)?\b(?!\s+(?:restrictions?|limits?|issues?))`,
+    // "sponsorship is not available", "sponsorship cannot be provided", "we sponsor visas, but not for this role"
+    String.raw`\bsponsorships?\b${part(60)}(?:\bunavailable\b|\bnot\s*(?:$|[.,;()\u2013\u2014-]|\b(?:as|and|but|because)\b)|${NOT}${part(20)}\b(?:available|offer\w*|provid\w+|possible|consider\w*|support\w*|given|granted|an\s+option|something|eligible|accept\w*)\b)`,
+    String.raw`\bsponsor[^.;]{0,80}?\bnot\s+(?:\w+\s+)?(?:for|on|in)\s+this\s+(?:role|position|job|post|vacancy)\b|\bsponsor\s+no\b`,
+    // "Sponsorship was offered in previous years, it is no longer available"
+    String.raw`\bsponsorships?\b[^.;!?]{0,80}?\bno\s+longer\b|\bno\s+longer\b[^.;!?]{0,40}?\bsponsor`,
+    // "Visa sponsorship: no", "Sponsorship available: not at this time", "Visa sponsorship - N/A"
+    String.raw`\bsponsorships?(?:\s+(?:available|offered|provided|possible))?\s*(?::|\s[-\u2013\u2014]|\()\s*(?:no\b(?!\s+(?:restrictions?|limits?))|none\b|not\b(?!\s+(?:required|needed))|n\/a|unavailable|unfortunately)`,
+  ].join("|"),
+  "i"
+);
+// "Candidates who need sponsorship will not be considered", "If you need sponsorship, we cannot take you forward".
+const NEEDS_IT_NO_RE = new RegExp(
+  String.raw`(?:(?<!\b(?:not|n't)\s)\b(?:need(?:s|ing)?|requir(?:e|es|ing))\b${part(40)}\b(?:sponsorship|be\s+sponsored|sponsored\s+visas?)\b|\bsponsorship\s+(?:is|will\s+be)\s+(?:needed|required)\b)[^.;!?]{0,80}?(?:${NOT}${part(25)}\b(?:consider\w*|accept\w*|progress\w*|proceed\w*|process\w*|tak(?:e|en|ing)|move|help|assist|support|offer\w*|provide\w*|employ|hire|apply|eligible|suitable|possible|able|right|shortlisted|successful|invited|sponsor)\b|\b(?:reject|declin|unsuccessful)\w*)`,
+  "i"
+);
 
-function detectSponsorship(u: Unit): Gate | null {
+const EMPLOYER = String.raw`\b(?:we|company|employer|client|firm|business|team|trust|university|school|council|charity|organi[sz]ation|role|position|job|post|vacancy|package|benefits)\b`;
+const WILLING = String.raw`\b(?:able|happy|willing|open|pleased|glad|keen|proud|ready|prepared)\s+to\s+(?:\w+\s+)?`;
+const VISA_YES_RE = new RegExp(
+  [
+    // "visa sponsorship is available", "visa sponsorship & relocation available"
+    String.raw`\bsponsorships?\b${part(40)}\b(?:available|offered|provided|possible|considered)\b`,
+    // "Visa sponsorship: yes", "visa sponsorship where applicable", "eligible for visa sponsorship"
+    String.raw`\bsponsorships?\s*(?::|\s[-\u2013\u2014]|\()\s*yes\b`,
+    String.raw`\bvisa\s+sponsorship\s+(?:where|if|when|as)\s+(?:applicable|needed|required|necessary|appropriate)\b`,
+    String.raw`\b(?:(?:eligible|open|suitable|qualif(?:y|ies))\s+(?:for|to)|meets?\s+the\s+(?:\w+\s+){1,3}(?:for|of))\s+(?:\w+\s+){0,4}sponsorship\b`,
+    // "we offer sponsorship", "we're proud to support visa sponsorship", "offers visa sponsorship"
+    String.raw`(?:(?:${EMPLOYER}${part(60, String.raw`\byou\b`)}|${WILLING})\b(?:offer|provide|support|consider|include|arrange|cover|comes?\s+with)s?|\b(?:offers|provides|includes))\b(?:\s+(?:any|full|employer|employment)|${part(60)}\b(?:visa|worker|permit|immigration|certificates?\s+of))?\s+sponsorship\b(?!\s+(?:advice|guidance|support|services?|applications?|process\w*|cases?|quer\w+|compliance|admin\w*|documentation))`,
+    String.raw`\byou(?:'ll|\s+will)?\s+(?:get|receive)\b${part(60)}\bvisa\s+sponsorship\b`,
+    // "we can sponsor visas", "we will sponsor the right person", "We sponsor."
+    String.raw`(?:${EMPLOYER}(?:'(?:ll|re))?(?:\s+(?:will|can|do|does|may|might|could|would|consider|also|are|is|currently|now|still|even|happily|gladly|regularly))*|${WILLING})\s*\bsponsor(?:ing)?(?:\s*$|\s*[.!,)]|\s+(?:(?:[\w'-]+\s+){0,4}visas?|you|(?:(?:the|right|best|strong|exceptional|successful|suitable|eligible|overseas|international)\s+)*(?:candidates?|applicants?|people|person|individuals?|talent|graduates?))\b(?!\s+(?:through|for\s+your|to\s+(?:stud|complete|train))))`,
+    String.raw`(?:\bsponsors|(?<!\byou\s)\b(?:can|will)\s+(?:also\s+|\w+ly\s+)?sponsor)\s+(?:[\w'-]+\s+){0,3}visas?\b`,
+    String.raw`\b(?:role|position|job|post|vacancy|candidates?|applicants?|you|visas?)\b${part(20)}\bcan\s+(?:also\s+)?be\s+sponsored\b(?!\s+(?:through|to|by))`,
+  ].join("|"),
+  "i"
+);
+// "May", "case by case", "some roles", "not every role": no answer for this job. "Not for this role" is one.
+const MAYBE_RE = /\b(?:may|might|could|possibly|potentially|unlikely|guarantee\w*|promise\w*|depend(?:s|ing|ent)|case[- ]by[- ]case|discretion\w*|only|where\s+possible|limited\s+(?:number|visa|sponsorship)|consider(?:ed|ing)?|rarely|seldom|hardly|internal|(?:current|existing)\s+(?:staff|employees|colleagues)|exceptional\s+(?:cases?|circumstances)|role[- ]by[- ]role|subject\s+to|unless|information|guidance|details|advice|training\s+(?:on|in|about)|requests?\s+for|(?:if|whether)\b[^.;]{0,60}\bsponsor\w*)\b/i;
+const NOT_ALWAYS_RE = /\bguarantee|\bpromise|\balways\b|\bfor\s+(?:all|every|each)\s+(?:of\s+our\s+)?(?:\w+\s+){0,2}(?:roles?|positions?|jobs?|hires?|cases?|candidates?|applicants?)\b/i;
+const SOME_ROLES_RE = new RegExp(
+  String.raw`\bnot\s+(?:all|every)\b|(?:\bsponsor${part(80)}|^\W*(?:for\s+)?)\b(?:some|certain|most|many|other|specific|selected|senior|experienced)\s+(?:of\s+our\s+)?(?:\w+\s+){0,2}(?:roles?|positions?|jobs?|hires?|cases?|candidates?|applicants?|countries)\b|\bcitizenship\s+from\b`,
+  "i"
+);
+const THIS_ROLE_RE = /\bthis\s+(?:\w+\s+)?(?:role|position|job|post|vacancy|one)\b/i;
+// "For our US office we do not sponsor", "visas in Germany", "US candidates": another country's rule. Upper case,
+// because "us" is also a pronoun.
+const PLACE = "(?:US|USA|United States|America|EU|EEA|Europe|Ireland|Canada|Australia|New Zealand|Germany|Netherlands|France|Spain|Italy|India|Singapore|Switzerland|Sweden|Denmark|Norway|Finland|Poland|Portugal|Belgium|Austria|Japan|UAE|New York|San Francisco|Berlin|Amsterdam|Dublin|Paris)";
+const ABROAD_RE = new RegExp(
+  String.raw`\b[Ss]ponsor[^.;,]{0,60}\b(?:in|for|at)\s+(?:our\s+|the\s+)?${PLACE}\b|^\W*(?:[Ff]or|[Ii]n|[Aa]t)\s+(?:[\w-]+\s+){0,4}?${PLACE}\b|^\W*(?:(?:[Oo]ur|[Tt]he)\s+)?${PLACE}(?:-based)?\s+(?:candidates|applicants|roles|positions|employees|office|team)\b`
+);
+const HOME_RE = /\b(?:UK|United Kingdom|Britain|British|England|Scotland|Wales|Northern Ireland|London)\b/i;
+// "Manage right to work checks and visa sponsorship", "You will draft sponsor licence applications": the job itself.
+const DUTY_RE =
+  /^\W*(?:(?:in\s+this\s+(?:role|position|job),?\s+)?you(?:'(?:ll|ve|re))?\b|(?:manag|coordinat|administ|overse|process|handl|advis|maintain|support|assist|draft|prepar|review|monitor|ensur|lead|own|run)\w*\b|(?:\w+\s+){0,2}(?:experience|knowledge|understanding)\b)|\badvis\w+\s+(?:\w+\s+){0,2}(?:employers|clients|companies)\b/i;
+// "If you need sponsorship, please tell us": what follows a condition may answer, the condition does not.
+const CONDITION_RE =
+  /^\W*(?:if|whether|unless|should\s+(?:you|candidates|applicants))\b.{8,}?(?:,\s*(?=(?:we|please|you|this|it|our|unfortunately|then|sponsorship|visa|no|there)\b)|\s(?=(?:we|please|unfortunately)\b)|$)/i;
+
+const mainPart = (t: string) => t.replace(CONDITION_RE, "").replace(/\bif\s+(?:you|they|candidates|applicants)\s+(?:do\s+not|don't|will\s+not|won't)\s[^.;,]*\W*$/i, "");
+const plainText = (text: string) => text.replace(/[’‘]/g, "'").replace(/\*+/g, "").replace(/\b([UE])\.([KS])\b\.?/g, "$1$2").replace(/\s+/g, " ");
+const asksPermanent = (sentence: string) => {
+  const t = mainPart(sentence);
+  const found = CITIZEN_RE.exec(t)?.[0];
+  return !!found && !CITIZEN_NOT_ASKED_RE.test(t) && !OR_VISA_RE.test(t) && (!/citizens$/i.test(found) || CITIZENS_CHOSEN_RE.test(t));
+};
+// "Must have the right to work in the UK", or the same as a list: citizenship, settled status or a visa.
+const asksToWork = (t: string) => RTW_REQ_RE.test(t) || (CITIZEN_RE.test(t) && OR_VISA_RE.test(t) && /\b(?:must|need|require[ds]?|only|essential)\b/i.test(t));
+
+/**
+ * What one sentence says about sponsoring a visa: "no" (also when it asks for citizenship or a permanent right to
+ * work), "yes", or "asks" when it is about sponsorship and gives no answer: a question, "if you need it", some roles,
+ * another country. Null when it is about something else.
+ */
+export function sponsorAnswer(sentence: string): "no" | "yes" | "asks" | null {
+  if (asksPermanent(sentence)) return "no";
+  if (!/\bsponsor/i.test(sentence)) return /\bvisas? /i.test(sentence) && NO_VISA_HELP_RE.test(plainText(sentence)) ? "no" : null;
+  let t = plainText(sentence).replace(EQUAL_RE, " ").replace(/^\W*you (?:do not|don't) (?:need|require) (?:any |visa )*sponsorship to apply\b/i, "sponsorship is asked");
+  const visa = VISA_RE.test(t);
+  for (const other of OTHER_SPONSORS) t = t.replace(other, " ");
+  if (!/\bsponsor/i.test(t)) return null;
+  // Both cost time on a long text, so they wait until they are needed.
+  const asks = () => ((visa && !DUTY_RE.test(t)) || /\b(?:need|requir)\w*\b[^.;]{0,40}\bsponsorship\b|^\W*sponsorship (?:is|will|can|may|might|for this)\b/i.test(t) || VISA_YES_RE.test(t) ? "asks" : null);
+  const partly = () => SOME_ROLES_RE.test(t) && !THIS_ROLE_RE.test(t);
+  if (/\?\W*$/.test(t) || (ABROAD_RE.test(t) && !HOME_RE.test(t) && !RTW_COUNTRY_RE.test(t))) return asks();
+  const main = mainPart(t);
+  if (VISA_NO_RE.test(main) || NEEDS_IT_NO_RE.test(t)) return NOT_ALWAYS_RE.test(t) || partly() ? "asks" : "no";
+  if (VISA_YES_RE.test(main)) return !visa && STUDY_RE.test(t) ? null : MAYBE_RE.test(main) || partly() ? "asks" : "yes";
+  return asks();
+}
+
+/** `asking` collects the gates that only ask for the right to work: an offer elsewhere in the advert answers them. */
+function detectSponsorship(u: Unit, asking?: Set<Gate>): Gate | null {
   const t = u.text;
   const turnedAway = VISA_TURNED_AWAY_RE.exec(t);
   const relevant =
-    /\bvisa (?:support|assistance|applications?|transfers?)\b|\bsponsor|\bright to work|\bwork authori|\beligib\w+ to work|\bauthori[sz]ed to work|\bentitled to work|\bcitizen|\bILR\b|\bindefinite leave|\bsettled status|\bgreen card|\bpermanent residen|\b(?:permanent|indefinite) right/i.test(t);
+    /\bvisa (?:support|assistance|applications?|transfers?)\b|\bsponsor|\bright to work|\bwork authori|\beligib\w+ to work|\bauthori[sz]ed to work|\bentitled to work|\bcitizen|\bILR\b|\bindefinite leave|\bsettled status|\bgreen card|\bpermanent residen|\b(?:permanent|indefinite) right|\bsole (?:british|uk) national/i.test(t);
   if (!relevant && !turnedAway) return null;
-  if (CLEARANCE_SPONSOR_RE.test(t) && !/\bvisa\b|\bright to work\b|\bwork authori|\bcitizen/i.test(t)) return null;
   if (/\bcountry of (?:your )?choice\b/i.test(t)) return null; // working abroad for a while, a benefit
+  if (/^\W*(?:visa )?sponsorship\W*$/i.test(t)) return null; // the name of a topic, in a list of topics
+  const answer = sponsorAnswer(t);
+  // A short line without a full stop may be a heading ("Sponsorship", "Right to work in the UK"): only a clear answer counts.
+  if (u.heading && answer !== "no" && answer !== "yes" && !turnedAway) return null;
   const countryMatch = RTW_COUNTRY_RE.exec(t);
   const country = countryMatch ? normalizeCountry(countryMatch[1]) : null;
-  const citizenship = CITIZEN_RE.test(t);
+  const citizenship = asksPermanent(t);
+  const future = FUTURE_RTW_RE.test(t) || (answer === "no" && FUTURE_NO_SPONSOR_RE.test(t));
   let sponsorship: "unavailable" | "available" | "unstated" = "unstated";
-  const noSponsor = saysNo(t);
-  if (!noSponsor && !turnedAway && !RTW_REQ_RE.test(t) && !citizenship && /\bsponsor|\bvisa/i.test(t) &&
-    (VISA_DUTY_RE.test(t) || (OTHER_SPONSOR_RE.test(t) && !VISA_WORD_RE.test(t)))) return null;
-  const future = FUTURE_RTW_RE.test(t) || (noSponsor && FUTURE_NO_SPONSOR_RE.test(t));
-  if (noSponsor || RTW_REQ_RE.test(t) || citizenship || future) sponsorship = "unavailable";
-  else if ((SPONSOR_OK_RE.test(t) || SPONSOR_OK_MORE.test(t)) && !SPONSOR_DOUBT_RE.test(t.replace(/\bif you\b[^.;,\n]{0,80},/i, "")) && !SPONSOR_ABROAD_RE.test(t)) sponsorship = "available";
-  else if (!/\bsponsor/i.test(t) && !countryMatch && !turnedAway) return null; // a stray "citizen"-ish word with nothing to say
-  // A plain "we do not sponsor" is a fact wherever it stands, also at the end of a list of hopes.
-  const preferred = noSponsor ? PREFERRED_RE.test(t) : contextOf(u).preferred;
-  const check = citizenship && /\b(?:depends? on|may still be eligible)\b/i.test(t) ? "export" : noSponsor ? undefined : (turnedAway?.[1] ?? turnedAway?.[2])?.replace(/\b[a-z]/g, (c) => c.toUpperCase()).replace(/\b(?:Or|And|An?)\b/g, (w) => w.toLowerCase());
-  return {
+  if (answer === "no" || future || (answer !== "yes" && asksToWork(mainPart(t)))) sponsorship = "unavailable";
+  else if (answer === "yes") sponsorship = "available";
+  // Export rules turn on where you were last a citizen: that is not a demand for citizenship here. And some employers
+  // do not take one kind of visa. Only the user knows whether that is them, so they are asked.
+  const check = answer === "no" ? undefined : answer === null && sponsorship === "unstated" && PASSPORT_RE.test(t) ? "export"
+    : (turnedAway?.[1] ?? turnedAway?.[2])?.replace(/\b[a-z]/g, (c) => c.toUpperCase()).replace(/\b(?:Or|And|An?)\b/g, (w) => w.toLowerCase());
+  if (answer === null && sponsorship === "unstated" && !countryMatch && !check) return null; // a stray "citizen"-ish word with nothing to say
+  // "We cannot sponsor" below a "Nice to have" heading is no wish. What is asked of the applicant there stays one.
+  const refusal = answer === "no" && !citizenship && !/\b(?:without|need|requir)/i.test(t);
+  const gate: Gate = {
     category: "sponsorship",
     requirement: snippet(t),
-    strictness: preferred ? "preferred" : "must",
+    strictness: (refusal ? PREFERRED_RE.test(t) : contextOf(u).preferred) ? "preferred" : "must",
     source: "detector",
-    // Export rules turn on where you were last a citizen. That is not a demand for citizenship here.
     value: check ? { kind: "sponsorship", sponsorship: "unstated", citizenship: false, country: null, check } : { kind: "sponsorship", sponsorship, citizenship, country, ...(future ? { future } : {}) },
   };
+  if (answer !== "no" && answer !== "yes" && !future && !check && (!country || country === "uk")) asking?.add(gate);
+  return gate;
 }
 
 // Security clearance
@@ -900,13 +1014,19 @@ export function detectGates(jd: string): Gate[] {
   const seen = new Set<string>();
   const perCategory = new Map<GateCategory, number>();
   const languages = namesALanguage(jd || "");
+  const read = new Set<string>();
+  // An advert that offers to sponsor has answered the lines that only ask for the right to work.
+  const asking = new Set<Gate>();
+  const answered = () => (out.some((g) => g.value.kind === "sponsorship" && g.value.sponsorship === "available") ? out.filter((g) => !asking.has(g)) : out);
   for (const u of toUnits(jd || "")) {
+    // The same line again, in the same kind of section, says nothing new.
+    const line = [u.text, u.sectionMust, u.sectionPreferred].join("|");
+    if (read.has(line)) continue;
+    read.add(line);
     for (const category of GATE_CATEGORIES) {
       if (category === "language" ? !languages : u.heading && category !== "licence" && category !== "sponsorship") continue;
-      const g = DETECTORS[category](u);
+      const g = category === "sponsorship" ? detectSponsorship(u, asking) : DETECTORS[category](u);
       if (!g) continue;
-      // "We cannot sponsor visas" with no full stop has the shape of a heading. Only a plain no counts there.
-      if (u.heading && category === "sponsorship" && !saysNo(u.text)) continue;
       const k = gateKey(g);
       if (seen.has(k)) continue;
       // The same category rarely needs more than a few distinct sentences.
@@ -915,10 +1035,16 @@ export function detectGates(jd: string): Gate[] {
       seen.add(k);
       perCategory.set(g.category, n + 1);
       out.push(g);
-      if (out.length >= MAX_GATES) return out;
+      if (out.length >= MAX_GATES) return answered();
     }
   }
-  return out;
+  return answered();
+}
+
+/** The same reading for a whole advert, for the public list: "silent" when it only asks for the right to work. A no wins. */
+export function sponsorshipIn(jd: string): "no" | "yes" | "silent" {
+  const answers = new Set(toUnits(jd).map((u) => sponsorAnswer(u.text)));
+  return answers.has("no") ? "no" : answers.has("yes") ? "yes" : "silent";
 }
 
 // Re-parse a snippet as one category, for gates proposed by the model.

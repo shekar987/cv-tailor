@@ -276,3 +276,15 @@ test("a line that is not in the main CV is shown first, never hidden", () => {
   assert.match(JSON.stringify(groups[0].items), /forty people/);
   assert.deepEqual((whatChangedGroups(sourceFromMaster()) ?? []).map((g) => g.id), ["leftOut", "reworded", "kept"]);
 });
+
+// JH-127: React keeps the old one when two neighbours share a key, so each new CV left one more copy of the line.
+test("a finished CV says what changed once, also after another CV is made on the same page", async () => {
+  const { default: Document } = await import("../src/app/app/Document.tsx");
+  const src = sourceFromMaster();
+  const view = (previewKey: number) => ({ previewKey, previewRef: { current: null }, onePageTarget: 2, displayProfile: { name: "Alex Tester" }, cvData: { summary: "", skills: "", experience: tailoredExperience, projects: tailoredProjects },
+    result: { bulletChanges: { protocol: true, ...src } } }) as unknown as TailorView;
+  const keys = (n: number) => (Document({ view: view(n) })!.props.children as { key?: string | null }[]).flatMap(child => child?.key ?? []);
+  assert.equal(keys(1).length, 2, "what changed, and the CV itself");
+  assert.equal(new Set([...keys(1), ...keys(2)]).size, 4, "no key twice, and a new CV draws both again");
+  assert.equal(renderToStaticMarkup(createElement(Document, { view: view(1) })).match(/See what changed/g)?.length, 1);
+});

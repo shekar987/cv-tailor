@@ -1,4 +1,5 @@
 import type { RouteSupabase } from "../routeAuth";
+import { lastNews, type Claim } from "./stoppedRun.ts";
 
 export function needsCheck(step?: string | null, status?: string) {
   return status === "check_needed" || step === "submit_unconfirmed" || step === "captcha_after_submit";
@@ -19,15 +20,7 @@ export function capacity<P extends { paused: boolean; cap: number }>(policy: P, 
   };
 }
 
-type Claim = { status: string; heartbeat_at?: string | null; claimed_at?: string | null };
-
-export function claimExpiry(job: Claim) {
-  if (job.status !== "claimed" && job.status !== "processing") return null;
-  // A resumed claim may still carry the previous attempt's heartbeat.
-  const last = Math.max(...[job.heartbeat_at, job.claimed_at]
-    .map(value => Date.parse(value ?? "")).filter(Number.isFinite));
-  return Number.isFinite(last) ? last + 2 * 3600000 : null;
-}
+export const claimExpiry = (job: Claim) => { const last = lastNews(job); return last === null ? null : last + 2 * 3600000; };
 
 export function claimRetry(job: Claim, checked: boolean, now = Date.now()) {
   const expiry = claimExpiry(job);
@@ -59,7 +52,7 @@ const steps: Record<string, string> = {
   extension_start: "Started filling the form", extension: "Form update",
   fit_gate: "Checked job fit", tailored_cv: "Tailored CV ready",
   cv_wait: "Waiting for a CV", honesty_hold: "Check your CV",
-  one_click: "You pressed Apply", one_click_off: "Apply needs a new press", cv_accepted: "CV accepted", approved_answer: "Answer saved", form_review: "Answers for this job", ask_first: "Form read", send_approved: "Send pressed", sent_by_user: "You sent it yourself", retry_checked: "Retry approved",
+  one_click: "You pressed Apply", one_click_off: "Apply needs a new press", cv_accepted: "CV accepted", approved_answer: "Answer saved", form_review: "Answers for this job", ask_first: "Form read", send_approved: "Send pressed", sent_by_user: "You sent it yourself", retry_checked: "Retry approved", run_stopped: "Chrome stopped",
   observed: "Checked the form", submit_unconfirmed: "No confirmation received",
   captcha_after_submit: "Check the security challenge",
 };

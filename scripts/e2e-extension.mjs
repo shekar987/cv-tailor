@@ -121,6 +121,11 @@ await browser.route("**/*", async (route) => {
       if (req.method() === "PATCH") {
         const patch = req.postDataJSON();
         if (patch.action === "cancel") jobs.find((j) => j.id === patch.id).status = "cancelled";
+        if (patch.action === "retry") {
+          const row = jobs.find((j) => j.id === patch.id);
+          if (row.stopped === "sending" && patch.checked !== true) return json({ error: "Check your email before retrying" }, 409);
+          Object.assign(row, { status: "queued", stopped: null, claimed_at: null });
+        }
         if (patch.action === "controls" && typeof patch.oneClick === "boolean") {
           if (patch.oneClick) assert.equal(patch.read, true);
           policy = { oneClick: patch.oneClick, notices: patch.notices === true };
@@ -394,7 +399,7 @@ try {
   assert.equal(byId("lev3").status, "dry_run_done");
   assert.deepEqual(clicks, {});
   await worker.evaluate(() => chrome.storage.local.set({ jh_practice: false }));
-  await page.getByText("Practice only is off: Send goes to the employer.", { exact: false }).waitFor();
+  await page.locator("[data-chrome-line]").getByText("Chrome is connected.", { exact: true }).waitFor();
 
   console.log("6. A form changed after the review goes back to the user");
   const open = browser.pages().find((tab) => tab !== page);
@@ -552,6 +557,7 @@ try {
   policy = { oneClick: true, notices: true };
   jobs = jobs.filter((j) => j.id === "pp2");
   await page.goto(site+"/agent",{waitUntil:"domcontentloaded"});
+  await page.locator("[data-stuck-job] .ad-rest > summary").click(); // Opening the form is the one button. The rest is behind "More".
   await page.getByRole("button", { name: "Check it again" }).click();
   await page.locator("[data-ready-job]").waitFor();
   await settled();
@@ -645,6 +651,48 @@ try {
   assert.equal(byId("lost").status, "submitted", JSON.stringify(byId("lost").extension));
   assert.equal(clicks.lost.length, 1);
 
+  console.log("13d. A run that stopped: where nothing was sent one press goes on, where it may have been the email comes first");
+  await closeForms();
+  clicks = {}; sent = [];
+  const stopped = (id, company, how) => ({ ...job(id, "lever", "jobs.lever.co", "/" + company.toLowerCase() + "/" + id, company, "Junior Engineer"),
+    status: "processing", claimed_at: new Date(Date.now() - 45 * 60000).toISOString(), heartbeat_at: null, stopped: how });
+  jobs = [stopped("quiet", "Tidewell", "filling"), stopped("maybe", "Larch", "sending")];
+  await page.goto(site + "/agent", { waitUntil: "domcontentloaded" });
+  const card = (company) => page.locator(".ad-job", { hasText: company });
+  await card("Tidewell").getByText("We sent nothing.", { exact: false }).waitFor();
+  await page.waitForFunction(() => !document.querySelector("[data-check-job] .ad-main")?.disabled);
+  await shot("8c-stopped");
+  assert.deepEqual([byId("quiet").status, byId("maybe").status, clicks], ["processing", "processing", {}], "opening the page starts nothing again");
+  await card("Larch").getByRole("button", { name: "Retry" }).click();
+  await page.getByText("Check your email before retrying").waitFor();
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  assert.equal(byId("maybe").status, "processing", "without the check it stays as it is");
+  await card("Larch").getByRole("button", { name: "Retry" }).click();
+  await page.getByRole("button", { name: "I checked, retry" }).click();
+  await card("Larch").getByRole("button", { name: "Apply now" }).waitFor();
+  await card("Tidewell").getByRole("button", { name: "Apply now" }).click();
+  await page.locator(".ad-busy li").first().waitFor();
+  await settled();
+  assert.deepEqual([byId("quiet").status, clicks.quiet?.length], ["submitted", 1], JSON.stringify(byId("quiet").extension));
+  assert.deepEqual([byId("maybe").status, clicks.maybe], ["queued", undefined], "trying again waits for its own press");
+
+  console.log("13e. Chrome ends the extension in the middle of a form: connecting again brings the job back");
+  await closeForms();
+  clicks = {}; sent = [];
+  jobs = [job("cut", "lever", "jobs.lever.co", "/tidewell/cut", "Tidewell", "Junior Engineer")];
+  await page.goto(site + "/agent", { waitUntil: "domcontentloaded" });
+  await page.waitForFunction(() => document.querySelector("[data-check-job] .ad-main")?.disabled === false);
+  await page.getByRole("button", { name: "Apply now" }).click();
+  await browser.waitForEvent("page");
+  const debug = await browser.newCDPSession(page);
+  const { targetInfos } = await debug.send("Target.getTargets");
+  await debug.send("Target.closeTarget", { targetId: targetInfos.find((t) => t.type === "service_worker" && t.url.startsWith("chrome-extension://")).targetId });
+  await page.getByText("Chrome stopped answering.", { exact: false }).waitFor();
+  assert.equal(byId("cut").status, "processing", "the site has heard nothing");
+  await page.getByRole("button", { name: "Connect Chrome", exact: true }).click();
+  await page.waitForFunction(() => !document.querySelector("[data-connect-first]"));
+  assert.deepEqual([byId("cut").status, byId("cut").extension.status, clicks], ["needs_human", "needs_you", {}], JSON.stringify(byId("cut")));
+
   console.log("14. A legal question or a declaration waits for the user, and practice still sends nothing");
   await closeForms();
   clicks = {}; sent = [];
@@ -737,8 +785,9 @@ try {
   await page.bringToFront();
   await page.getByRole("button",{name:"Open the form",exact:true}).first().click();
   await panel.getByText("Four weeks").waitFor({timeout:15000});
-  const form = browser.pages().find(p=>p!==panel && p!==page);
-  assert.ok(form);
+  // On a busy computer the panel can be ready before we are told of the new tab.
+  const isForm = p => p!==panel && p!==page;
+  const form = browser.pages().find(isForm) ?? await browser.waitForEvent("page",{predicate:isForm,timeout:15000});
   await form.waitForURL("https://example.myworkdayjobs.com/careers/job/engineer");
   assert.equal(await form.locator("input").inputValue(),"");
   assert.equal(await panel.getByText("empty answer").count(),0);

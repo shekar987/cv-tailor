@@ -521,20 +521,22 @@ test("JH-82: auto-apply lists Check and send, Finish yourself, then Sent", async
   const { createElement } = await import("react");
   const { renderToStaticMarkup } = await import("react-dom/server");
   const { AgentGroups } = await import("../src/app/agent/AgentGroups.tsx");
-  const html = renderToStaticMarkup(createElement(AgentGroups, {
-    check: [], finish: [], sent: [],
-  }));
-  const check = html.indexOf("Check and send");
-  const finish = html.indexOf("Finish yourself");
-  const sent = html.indexOf("Sent");
-  assert.ok(check >= 0 && finish > check && sent > finish);
-  assert.match(html, /Nothing to check and send/);
-  assert.match(html, /Nothing to finish yourself/);
-  assert.match(html, /Nothing sent yet/);
+  // JH-133: a list with nothing in it takes no room. With nothing at all, one line says so.
+  const titles = (check: string[], finish: string[], sent: string[]) => {
+    const html = renderToStaticMarkup(createElement(AgentGroups, { check, finish, sent }));
+    return [...html.matchAll(/<h2>([^<]+)/g)].map(match => match[1]).concat(/Nothing here yet\./.test(html) ? ["Nothing"] : []);
+  };
+  assert.deepEqual(titles(["a"], ["b"], ["c"]), ["Check and send", "Finish yourself", "Sent"]);
+  assert.deepEqual(titles([], ["b"], []), ["Finish yourself"]);
+  assert.deepEqual(titles(["a"], [], ["c"]), ["Check and send", "Sent"]);
+  assert.deepEqual(titles([], [], []), ["Check and send", "Nothing"]);
   const page = readFileSync("src/app/agent/page.tsx", "utf8");
-  assert.match(page, /Check and send|AgentGroups/);
+  assert.match(page, /<ApplyDesk\s+grouped/);
+  assert.match(readFileSync("src/app/agent/ApplyDesk.tsx", "utf8"), /if \(!grouped\)[\s\S]*<AgentGroups check=\{check\} finish=\{finish\} sent=\{sentItems\} \/>/);
   assert.match(page, /Setup/);
-  assert.match(readFileSync("src/app/agent/agent.css", "utf8") + page, /Applying needs Chrome on a computer\. Save jobs here and finish later\./);
+  // JH-128 gives a phone its own view, so in a narrow window this is Chrome on a computer, which can be connected.
+  assert.doesNotMatch(page, /Applying needs Chrome/);
+  assert.doesNotMatch(readFileSync("src/app/agent/agent.css", "utf8"), /\.ad-connect \{ display: none/);
 });
 
 test("JH-82: Send stays shut until the form answers are opened, and names sponsorship and the register", async () => {
@@ -577,17 +579,28 @@ test("JH-82: setup, connection and Practice only sit behind Setup, and practice 
   assert.doesNotMatch(page, /Add Jobhuntz to Chrome/);
 });
 
-test("JH-82: connecting Chrome is on the page itself, and a cancelled job is nobody's to finish", () => {
+test("JH-82: connecting Chrome is on the page itself, and a cancelled job is nobody's to finish", async () => {
   const page = readFileSync("src/app/agent/page.tsx", "utf8");
   assert.ok(page.indexOf("data-connect-first") > 0 && page.indexOf("data-connect-first") < page.indexOf("<ApplyDesk"));
-  assert.match(page, /finishExtra = offDesk\.filter\(j => \["needs_human", "needs_review", "failed"\]/);
+  const { groupOf } = await import("../src/lib/agent/applyDesk.ts");
+  const group = (status: string) => groupOf({ ...job, id: "a", company: "Oak", role: "Dev", created_at: "", status });
+  assert.deepEqual(["needs_human", "needs_review", "failed", "cancelled"].map(group), ["finish", "finish", "finish", "cancelled"]);
   assert.match(page, /holdStretch &&/);
 });
 
 test("one line says what Chrome really does now, from the extension and not from an old job", async () => {
   const { chromeLine, chromeLastSeen, noteChromeSeen } = await import("../src/app/agent/sendFacts.ts");
   assert.equal(chromeLine({ connected: true, practice: true }), "Chrome is connected. Practice only is on: forms are filled, nothing is sent.");
-  assert.equal(chromeLine({ connected: true, practice: false }), "Chrome is connected. Practice only is off: Send goes to the employer.");
+  // JH-133: what "off" means is in Setup, beside the way to change it.
+  assert.equal(chromeLine({ connected: true, practice: false }), "Chrome is connected.");
+  const { SetupDrawer } = await import("../src/app/agent/SetupDrawer.tsx");
+  const { createElement } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const setup = (practice?: boolean | null) => renderToStaticMarkup(createElement(SetupDrawer, { open: true, onClose() {}, practice, children: null }));
+  assert.match(setup(false), /Practice only is off: Send goes to the employer\./);
+  assert.match(setup(true), /Practice only is on\. Forms are filled and nothing is sent\./);
+  assert.doesNotMatch(setup(null), /is off|is on\./, "an older extension does not say");
+  assert.doesNotMatch(setup(), /Practice/, "no extension can run here");
   assert.equal(chromeLine({ connected: true }), "Chrome is connected.", "an older extension does not say");
   assert.equal(chromeLine({ connected: false }), "");
   const kept = new Map<string, string>();
@@ -628,8 +641,11 @@ test("JH-112: the link box is on the page, Setup keeps only what a user needs, a
   assert.match(page, /For testers: PC worker and devices/);
   const { createElement } = await import("react");
   const { renderToStaticMarkup } = await import("react-dom/server");
-  const { CvLinks } = await import("../src/app/agent/HeldCv.tsx");
-  const links = (cv: string | null) => renderToStaticMarkup(createElement(CvLinks, { jobId: "a b", cv, letter: true, busy: false, onOwn() {}, onDrop() {} }));
-  assert.match(links("Alex_CV.pdf"), /Your own CV goes with this one: Alex_CV\.pdf.*Read the CV.*Read the letter.*Change the CV.*Don’t apply/);
-  assert.match(links(null), /job=a%20b&amp;doc=cv.*Use my own CV/);
+  const { JobCard } = await import("../src/app/agent/JobCard.tsx");
+  const card = (source: string) => renderToStaticMarkup(createElement(JobCard, { step: "send", main: true, now: 0, oneClick: true, off: false, busy: false, held: false, fieldsOpen: false, on: {} as never,
+    job: { ...job, id: "a b", company: "Oak", role: "Dev", created_at: "", tailored_cv: { stored: true, source, cvFileName: "Alex_CV.pdf", letterFileName: "Letter.pdf" } } as never }));
+  // Which CV goes out is said on the card. What can be done about it is behind its "More" (JH-127).
+  assert.match(card("own"), /Your own CV goes with this one: Alex_CV\.pdf.*<details.*Read the CV.*Read the letter.*Change the CV.*Take it off this list/);
+  assert.match(card("smart"), /<details.*job=a%20b&amp;doc=cv.*Use my own CV/);
+  assert.doesNotMatch(card("smart"), /Your own CV goes/);
 });

@@ -556,13 +556,13 @@ function jobsFixture(){
   const settings={eligibility:{rightToWork:{status:"needs_sponsorship"},clearance:{held:"none"}},preferences:{agentDailySubmitCap:10}};
   const queue=[{user_id:"other",job_url_norm:rows[0].url}];
   const db={from(table:string){
-    let values:any[]=table==="public_job_feed"?rows:table==="apply_jobs"?queue:[];
+    let values:Record<string,unknown>[]=table==="public_job_feed"?rows:table==="apply_jobs"?queue:[];
     let single=false;
     return {
       select(fields:string){if(table==="public_job_feed")queries.push(fields);return this;},
       eq(key:string,v:string){values=values.filter(row=>row[key]===v);return this;},
-      gte(key:string,v:string){values=values.filter(row=>row[key]>=v);return this;},
-      in(key:string,v:string[]){values=values.filter(row=>v.includes(row[key]));return this;},
+      gte(key:string,v:string){values=values.filter(row=>(row[key] as string)>=v);return this;},
+      in(key:string,v:string[]){values=values.filter(row=>v.includes(row[key] as string));return this;},
       or(){return this;},order(){return this;},range(a:number,b:number){values=values.slice(a,b+1);return this;},
       maybeSingle(){single=true;return this;},
       get data(){return values;},
@@ -591,6 +591,21 @@ test("For you returns every match and 20 stretches, All uses light columns, serv
   assert.ok(mine.rows.slice(40).every(r=>r.stamp==="Stretch"&&r.reason.includes("Rust")));
   assert.ok(!JSON.stringify(mine).includes("description"));
   assert.equal((await read("place=Leeds")).total,1);
+});
+
+test("a search for two letters, as in See all UK HR jobs, finds words that start with them",async()=>{
+  const {readJobs}=await import("../src/lib/agent/jobsBoard.ts");
+  const {db,rows}=jobsFixture();
+  const adverts=[["HR Advisor","Oak"],["Senior HR Officer","Elm"],["Office Lead (HR)","Ash"],["Threat Analyst","Fir"],["Cook","Anthropic"],["Cook","Three"],["Retail Assistant","Schroders"],["AI Engineer","Bay"],["C# Developer","Yew"]];
+  rows.splice(adverts.length);
+  rows.forEach((row,i)=>{[row.title,row.company]=adverts[i];});
+  const find=async(q:string)=>(await readJobs(db,"me",new URLSearchParams({tab:"all",q}),()=>null)).rows.map(row=>row.title+", "+row.company);
+  assert.deepEqual(await find("HR"),["HR Advisor, Oak","Senior HR Officer, Elm","Office Lead (HR), Ash"]);
+  assert.deepEqual(await find("ai"),["AI Engineer, Bay"]);
+  assert.deepEqual(await find("c#"),["C# Developer, Yew"]);
+  // A word that is still being typed, and a longer part of a word, work as they did.
+  assert.deepEqual(await find("th"),["Threat Analyst, Fir","Cook, Three"]);
+  assert.deepEqual(await find("throp"),["Cook, Anthropic"]);
 });
 
 test("board validation honours daily and batch limits, fresh membership, hard gates and queue ownership",async()=>{
@@ -862,7 +877,8 @@ test("JH-82: internships sit under the permanent jobs and start unticked", async
   assert.doesNotMatch(internBox[0], /checked=""/);
   assert.match(html, /checked=""/);
   const jobsPage=readFileSync("src/app/jobs/Jobs.tsx","utf8")+readFileSync("src/app/jobs/JobResults.tsx","utf8")+readFileSync("src/app/jobs/jobs.css","utf8");
-  assert.match(jobsPage, /Applying needs Chrome on a computer\. Save jobs here and finish later\./);
+  // It was shown by the width of the window, so Chrome on a computer said it needs Chrome on a computer (JH-140).
+  assert.doesNotMatch(jobsPage, /Applying needs Chrome|jobs-phone/);
 });
 
 test("one advert with no text never hides the employer's other jobs, many mean a changed format", async () => {

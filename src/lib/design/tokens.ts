@@ -19,6 +19,9 @@ export const verdict = {
   skipLine: "#A39C90",
 } as const;
 
+/** The canvas of the pages that keep the old look: --bg in globals.css. */
+export const charcoal = "#0E0E10";
+
 // Deprecated. Kept so existing Trace screens do not change.
 export const trace = {
   paper: "#F6F5F1",

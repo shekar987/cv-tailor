@@ -83,6 +83,20 @@ test("a visitor sees the jobs that pass, newest first among equals, each with it
   assert.deepEqual([...new Set(asked)], ["public_job_feed"]);
 });
 
+test("a visitor who looks for a job outside software sees that kind only (JH-119)", async () => {
+  const text = "You keep employee records and run onboarding and payroll in Excel and BambooHR. This is a permanent role.";
+  const cv = CV.replace(/SKILLS\n.*/, "SKILLS\nExcel, Payroll, Onboarding, BambooHR, SQL");
+  const list = ["Graduate HR Administrator", "People Operations Associate, UK", "Human Resources Assistant", "HR Manager", "HR Business Partner", "Head of People", "HR Systems Developer", "Operations Associate", "Sales Assistant", "Junior Software Engineer"];
+  const see = (roles: string[]) => jobsForVisitor(server(list.map((title, i) => advert(i + 1, title, text))).db, { ...visitor, cv, roles }, register);
+  const hr = await see(["hr"]);
+  assert.equal(hr.total, 3);
+  assert.deepEqual(hr.jobs.map((job) => job.title).sort(), list.slice(0, 3).sort());
+  // The same list for someone who typed it, and another list for another choice. The shop job on the CV decides nothing.
+  assert.deepEqual(await see(["own:HR"]), hr);
+  assert.deepEqual((await see(["operations"])).jobs.map((job) => job.title), ["Operations Associate"]);
+  assert.equal((await see(["sales"])).total, 0);
+});
+
 test("the list is the one they get after signing up", async () => {
   const signedUp = { from: (table: string) => table === "public_job_feed" ? (server().db as { from: (t: string) => unknown }).from(table)
     : (visitorDb(server().db, visitor) as { from: (t: string) => unknown }).from(table) } as never;

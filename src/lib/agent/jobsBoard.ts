@@ -51,8 +51,11 @@ export async function readJobs(db:RouteSupabase, userId:string, params:URLSearch
     if (!notes.has(company)) notes.set(company,lookup(company));
     return notes.get(company) ?? null;
   }
+  // "HR" is looked for at the start of a word. Those two letters are also inside Anthropic and Three.
+  const short = /^[a-z]{1,2}$/.test(q) ? new RegExp("\\b"+q) : null;
+  const named = (text:string) => short ? short.test(text.toLowerCase()) : text.toLowerCase().includes(q);
   function matches(row:Light) {
-    if (q && ![row.title,row.company].some(s=>s.toLowerCase().includes(q))) return false;
+    if (q && ![row.title,row.company].some(named)) return false;
     if (!row.location.toLowerCase().includes(place)) return false;
     if (level==="intern" && !/\b(?:interns?|internships?|industrial placement|placement year)\b/i.test(row.title)) return false;
     if (level==="junior" && !/\b(?:graduates?|junior|jr|entry[ -]level|trainee|apprentice)\b/i.test(row.title)) return false;
@@ -97,7 +100,7 @@ export async function validateBoard(db:RouteSupabase,userId:string,input:unknown
   if (!Array.isArray(input) || !input.length || input.length>10 ||
       input.some(url=>typeof url!=="string" || !url.trim() || url.length>2000) ||
       new Set(input.map(normaliseJobUrl)).size!==input.length) return {error:"Choose between 1 and 10 different jobs."};
-  if (input.length>left) return {error:left ? "You can apply to "+left+" more today." : "Check your daily limit or pause setting in Auto-apply."};
+  if (input.length>left) return {error:left ? "You can apply to "+left+" more today." : "Check your daily limit or pause setting under Setup on Apply."};
   const urls:string[]=input;
   const [feed,settings,queue,cv]=await Promise.all([
     db.from("public_job_feed").select("board,slug,external_id,title,company,url,location,description,posted_at")

@@ -12,7 +12,7 @@ import { jsPDF } from "jspdf";
 const read = (p) => readFileSync(p, "utf8");
 const page = (name, path) => build({
   bundle: true, write: false, platform: "browser", jsx: "automatic", define: { "process.env.NODE_ENV": '"production"' },
-  stdin: { resolveDir: process.cwd(), loader: "tsx", contents: `import {createRoot} from 'react-dom/client';import Page from '${path}';createRoot(document.getElementById('app')).render(<Page/>);` },
+  stdin: { resolveDir: process.cwd(), loader: "tsx", contents: `import {createRoot} from 'react-dom/client';import Page from '${path}';import SkipLink from './src/components/ui/SkipLink';createRoot(document.getElementById('app')).render(<><SkipLink/><Page/></>);` },
   plugins: [{ name: "offline", setup(b) {
     b.onResolve({ filter: /^(next\/(link|navigation)|@\/lib\/supabase\/client|@\/lib\/cvStore|\.\/registerNotes)$/ }, (a) => ({ path: a.path, namespace: "mock" }));
     b.onLoad({ filter: /.*/, namespace: "mock" }, () => ({ contents: `
@@ -55,6 +55,7 @@ Ride Share | React, Node.js | 2026
 EXPERIENCE
 Sales Assistant, Corner Shop, London, Oct 2025 - Present
 • Serve customers in a busy store.`;
+const LETTER = "Dear hiring team,\n\nI built a ride booking web app with React and Node.js.\n\nAlex Green";
 const PLAIN = CV.replace(/MSc Computer[^\n]+/, "I am friendly and reliable.").replace(/SKILLS[\s\S]*?EXPERIENCE/, "EXPERIENCE");
 const profile = { name: "Alex Green", email: "alex.green@example.test", phone: "07700 900123", location: "London",
   projects: [{ name: "Ride Share", tech: "React, Node.js", originalBullets: ["Built a ride booking web app."] }],
@@ -72,8 +73,9 @@ const browser = await chromium.launch({ ...(local ? { executablePath: local } : 
 const shots = process.argv[2] && resolve(process.argv[2]);
 if (shots) mkdirSync(shots, { recursive: true });
 
-async function visit(width, height, cv, matching) {
-  const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 2 });
+/** state.queue: what is on Apply. device: another browser than Chrome on a computer. */
+async function visit(width, height, cv, matching, device = {}) {
+  const context = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 2, ...device });
   const tab = await context.newPage();
   tab.setDefaultTimeout(15000);
   const state = { clicks: 0, applied: null };
@@ -82,6 +84,7 @@ async function visit(width, height, cv, matching) {
   await context.route("**/*", async (route) => {
     const url = new URL(route.request().url()), path = url.pathname;
     const json = (data) => route.fulfill({ json: data });
+    if (url.hostname !== "jobhuntz.app") return route.fulfill({ contentType: "text/html", body: "<h1>The form of an employer</h1>" });
     if (path === "/start") return route.fulfill({ contentType: "text/html", body: startHtml });
     if (path === "/try") return route.fulfill({ contentType: "text/html", body: startHtml.replace("/start.js", "/try.js") });
     if (path === "/auth/signup") return route.fulfill({ contentType: "text/html", body: startHtml.replace("/start.js", "/signup.js") });
@@ -97,18 +100,58 @@ async function visit(width, height, cv, matching) {
     if (path === "/api/jobs") {
       const saved = await route.request().frame().evaluate(() => JSON.parse(localStorage.db || "{}").preferences?.targetRoles ?? []);
       const found = matching(saved, url.searchParams);
-      return json({ rows: found, total: found.length, roles: choices(saved), remaining: 5, oneClick: false });
+      return json({ rows: found, total: found.length, roles: choices(saved), remaining: 5, oneClick: !!state.queue });
     }
-    if (path === "/api/agent/jobs" && route.request().method() === "GET") return json({ jobs: [], events: [] });
+    if (path === "/api/agent/jobs" && url.searchParams.has("rules")) return json({ lines: [], missing: [], saved: [] });
+    if (path === "/api/agent/jobs" && route.request().method() === "GET") return json(state.queue
+      ? { jobs: state.queue, controls: { paused: false, blocked: false, cap: 10, sent: 0, oneClick: true, notices: false } } : { jobs: [], events: [] });
+    if (path === "/api/agent/extension") {
+      state.kept = route.request().postDataJSON();
+      state.queue = state.queue.map((job) => job.id === state.kept.jobId ? { ...job, status: "submitted", stopped: null, sent_on: "4 Nov" } : job);
+      return json({ ok: true });
+    }
+    if (path === "/api/agent/cv") return route.fulfill({ contentType: "text/plain; charset=utf-8", body: LETTER });
     if (path === "/api/agent/devices") return json({ devices: [] });
-    if (path === "/api/agent/jobs") { state.applied = route.request().postDataJSON(); return json({ queuedCount: state.applied.urls.length }); }
+    if (path === "/api/agent/jobs") {
+      state.applied = route.request().postDataJSON();
+      // Pasted on Apply: a site we cannot fill.
+      if (typeof state.applied.urls === "string") return json({ queuedCount: 0, duplicates: [], rejected: [{ url: state.applied.urls, reason: "We cannot fill forms on this site yet." }] });
+      return json({ queuedCount: state.applied.urls?.length });
+    }
     if (path === "/agent") return route.fulfill({ contentType: "text/html", body: agentHtml });
     return path.startsWith("/api/") ? json({}) : route.fulfill({ status: 404, body: "" });
   });
   await tab.goto("https://jobhuntz.app/start?setup=1");
   const click = async (target) => { state.clicks++; await target.click(); };
   const shot = (name) => shots && tab.screenshot({ path: join(shots, `${name}-${width}.png`) });
-  const narrow = async () => assert.ok(await tab.evaluate(() => document.documentElement.scrollWidth <= innerWidth), "sideways scroll at " + width);
+  // Nothing to the side, and the window behind the page is paper too: at its corners, and past its end on a phone.
+  const narrow = async () => {
+    const [fits, behind] = await tab.evaluate(() => [document.documentElement.scrollWidth <= innerWidth, getComputedStyle(document.documentElement).backgroundColor]);
+    assert.ok(fits, "sideways scroll at " + tab.viewportSize().width);
+    assert.equal(behind, "rgb(242, 239, 232)", "dark behind " + tab.url());
+  };
+  // The one main button can be seen and pressed without scrolling, and nothing lies over it.
+  const inReach = async (name) => assert.ok(await tab.getByRole("button", { name, exact: true }).evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    return r.top >= 0 && r.bottom <= innerHeight && el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+  }), `"${name}" is out of reach at ${tab.viewportSize().width}`);
+  // With the keyboard only: the first stop is the way past the menu, and the next one is in the page itself.
+  const skip = async () => {
+    await tab.keyboard.press("Tab");
+    assert.ok(await tab.getByRole("link", { name: "Skip to the content" }).evaluate((el) => el === document.activeElement && el.getBoundingClientRect().top >= 0), "the first stop is not the way to the content");
+    await tab.keyboard.press("Enter"); await tab.keyboard.press("Tab");
+    assert.ok(await tab.evaluate(() => document.activeElement.closest("#content") && !document.activeElement.closest("header")), "the content was not reached");
+  };
+  // Down the page with the Tab key: nothing that it reaches lies under a bar that stays on the screen.
+  const tabDown = async (times) => {
+    for (let i = 0; i < times; i++) {
+      await tab.keyboard.press("Tab");
+      assert.equal(await tab.evaluate(() => {
+        const el = document.activeElement, r = el.getBoundingClientRect();
+        return el === document.body || el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)) ? "" : el.ariaLabel || el.textContent;
+      }), "", "covered at " + tab.viewportSize().width);
+    }
+  };
   // Every link in the header can be seen and pressed: a narrow page once cut half of them off.
   const header = async () => {
     const [seen, hidden] = await tab.evaluate(() => {
@@ -116,10 +159,21 @@ async function visit(width, height, cv, matching) {
       const name = (el) => el.textContent.trim() || el.ariaLabel;
       return [all.length, all.filter((el) => { const r = el.getBoundingClientRect(); return !el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)); }).map(name)];
     });
-    assert.ok(seen >= 2, "no header at " + width);
-    assert.deepEqual(hidden, [], "cut off in the header at " + width);
+    assert.ok(seen >= 2, "no header at " + tab.viewportSize().width);
+    assert.deepEqual(hidden, [], "cut off in the header at " + tab.viewportSize().width);
   };
-  return { tab, state, click, shot, narrow, header, close: () => context.close() };
+  // Seen before scrolling, without the menu, the names of jobs and what was sent already. The rule for every screen: under 40.
+  const words = () => tab.evaluate(() => {
+    const walk = document.createTreeWalker(document.querySelector("main"), NodeFilter.SHOW_TEXT), range = document.createRange();
+    let count = 0;
+    while (walk.nextNode()) {
+      const text = walk.currentNode, box = (range.selectNodeContents(text), range.getBoundingClientRect());
+      if (text.parentElement.checkVisibility() && !text.parentElement.closest(".srOnly, header, .ad-job > a, [data-sent-job]") && box.width > 1 && box.top < innerHeight)
+        count += text.textContent.split(/\s+/).filter((word) => /\w/.test(word)).length;
+    }
+    return count;
+  });
+  return { tab, state, click, shot, narrow, inReach, header, skip, tabDown, words, close: () => context.close() };
 }
 // Real files. On /try they are opened by the page itself, in this browser.
 const pdf = new jsPDF();
@@ -136,7 +190,7 @@ try {
     console.log(`${width}px`);
     const v = await visit(width, height, CV, (saved) => saved.length ? rows : []);
     await v.tab.getByRole("heading", { name: "Add your CV" }).waitFor();
-    await v.shot("1-add"); await v.narrow(); await v.header();
+    await v.shot("1-add"); await v.narrow(); await v.header(); await v.skip();
     v.state.clicks++; // choosing the file
     await upload(v.tab);
     await v.tab.getByRole("heading", { name: "Two taps, then your jobs" }).waitFor();
@@ -153,13 +207,33 @@ try {
     assert.equal(saved.eligibility.yearsExperience, 0);
     assert.ok(saved.profile.detailsConfirmedAt);
     await v.tab.getByText("We left out 1 thing we could not find in your CV.").waitFor();
-    await v.shot("3-jobs"); await v.narrow();
+    await v.shot("3-jobs"); await v.narrow(); await v.tabDown(24);
+    // This is Chrome on a computer, however narrow its window is.
+    assert.equal(await v.tab.getByText("needs Chrome").count(), 0);
+    // While another job is chosen, the button for these jobs waits: one main button at a time.
+    await v.tab.getByRole("button", { name: "Change" }).click();
+    await v.inReach("Show me these jobs");
+    // "Change" is gone now: the keyboard goes on at the first choice, and back to "Change" after "Cancel".
+    assert.ok(await v.tab.evaluate(() => document.activeElement.matches(".jobs-pick input")), "the keyboard lost its place");
+    assert.equal(await v.tab.getByRole("button", { name: "Prepare 5 applications" }).isVisible(), false);
+    await v.shot("17-change-with-jobs");
+    await v.tab.getByRole("button", { name: "More kinds of jobs" }).click();
+    await v.inReach("Show me these jobs");
+    await v.shot("18-more-kinds"); await v.narrow();
+    await v.tab.getByRole("button", { name: "Cancel" }).click();
+    assert.equal(await v.tab.evaluate(() => document.activeElement.textContent), "Change");
     await v.click(v.tab.getByRole("button", { name: "Prepare 5 applications" }));
     await v.tab.waitForURL(/\/agent\?run=1/);
     assert.equal(v.state.applied.urls.length, 5);
     assert.equal(v.state.clicks, 4);
     await v.tab.getByRole("heading", { name: "Apply", exact: true }).waitFor();
     await v.shot("7-apply"); await v.narrow(); await v.header();
+    // The whole menu, Apply too, still fits on a small laptop and on a tablet.
+    if (width > 640) for (const less of [1024, 768, 641]) {
+      await v.tab.setViewportSize({ width: less, height });
+      await v.tab.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Apply", exact: true }).waitFor();
+      await v.narrow(); await v.header();
+    }
     console.log("  CV to 5 jobs ready to check: " + v.state.clicks + " clicks");
     await v.close();
 
@@ -180,10 +254,13 @@ try {
     await all.waitFor();
     await u.shot("5-none"); await u.narrow();
     assert.match(await all.getAttribute("href"), /tab=all&q=marketing$/);
-    // Change, think again, and nothing is lost.
+    // Change, think again, and nothing is lost. One main button at a time here too.
     await u.click(u.tab.getByRole("button", { name: "Change" }));
+    await u.inReach("Show me these jobs");
+    assert.equal(await all.isVisible(), false);
     await u.click(u.tab.getByText("Data analyst", { exact: true }));
     await u.click(u.tab.getByRole("button", { name: "Cancel" }));
+    assert.equal(await all.isVisible(), true);
     await u.tab.getByText("Looking for: Marketing").waitFor();
     await u.click(u.tab.getByRole("button", { name: "Change" }));
     await u.click(u.tab.getByText("Software engineer", { exact: true }));
@@ -191,12 +268,15 @@ try {
     await u.tab.getByRole("searchbox", { name: "Place" }).fill("Leeds");
     await u.tab.waitForURL(/place=Leeds/);
     assert.ok(await u.tab.getByLabel("Software engineer", { exact: true }).isChecked());
+    await u.tab.getByRole("button", { name: "More kinds of jobs" }).click();
     await u.tab.getByLabel("Another job title").fill("QA");
     await u.shot("6-change"); await u.narrow();
     await u.click(u.tab.getByRole("button", { name: "Show me these jobs" }));
-    await u.tab.getByText("Looking for: Marketing, Software engineer, QA").waitFor();
+    // "QA" is no advert's title. It is saved as the choice it stands for (JH-119).
+    await u.tab.getByText("Looking for: Marketing, Software engineer, QA or test engineer").waitFor();
     const kept = await u.tab.evaluate(() => JSON.parse(localStorage.db));
-    assert.ok(kept.preferences.targetRoles.includes("Software Engineer") && kept.preferences.targetRoles.includes("QA"));
+    for (const title of ["Software Engineer", "QA Engineer", "Test Engineer"]) assert.ok(kept.preferences.targetRoles.includes(title), "not saved: " + title);
+    assert.ok(!kept.preferences.targetRoles.includes("QA"));
     assert.equal(kept.eligibility.yearsExperience, 2);
     // Someone who comes back with both answers saved can change both. Nothing leaves before the button.
     await u.tab.evaluate(() => { const db = JSON.parse(localStorage.db); delete db.profile.detailsConfirmedAt; localStorage.db = JSON.stringify(db); });
@@ -207,6 +287,15 @@ try {
     await u.tab.waitForURL(/\/jobs\?welcome=1/);
     const changed = await u.tab.evaluate(() => JSON.parse(localStorage.db).eligibility);
     assert.deepEqual([changed.yearsExperience, changed.rightToWork.status], [4, "needs_sponsorship"]);
+    // JH-140: only AI is chosen, and no AI job fits today. There is a list to look at, and another job to choose.
+    await u.tab.evaluate(() => { const db = JSON.parse(localStorage.db); db.preferences.targetRoles = ["Machine Learning Engineer", "AI Engineer"]; localStorage.db = JSON.stringify(db); });
+    await u.tab.goto("https://jobhuntz.app/jobs");
+    await u.tab.getByText("Looking for: AI or machine learning engineer").waitFor();
+    await u.tab.getByText("Nothing new that passes every check for you today.").waitFor();
+    assert.match(await u.tab.getByRole("link", { name: "See all UK machine learning jobs" }).getAttribute("href"), /tab=all&q=machine%20learning$/);
+    await u.shot("22-ai-none"); await u.narrow();
+    await u.tab.getByRole("button", { name: "Change" }).click();
+    assert.ok(await u.tab.getByLabel("AI or machine learning engineer", { exact: true }).isChecked());
     await u.close();
   }
   // JH-118: no account. From a file to jobs, to an account, to the same jobs, with nothing asked twice.
@@ -226,7 +315,7 @@ try {
     v.tab.on("request", (request) => { if (request.method() !== "GET") sent.push(new URL(request.url()).pathname); });
     await v.tab.goto("https://jobhuntz.app/try");
     await v.tab.getByRole("heading", { name: "Add your CV" }).waitFor();
-    await v.shot("8-try"); await v.narrow();
+    await v.shot("8-try"); await v.narrow(); await v.skip();
     v.state.clicks++; // choosing the file
     await v.tab.locator("input[type=file]").setInputFiles({ name: "photo.png", mimeType: "image/png", buffer: Buffer.from("x") });
     await v.tab.getByText("Upload a PDF, Word (.docx) or .txt file.").waitFor();
@@ -291,6 +380,50 @@ try {
     assert.equal(v.state.clicks, 4);
     console.log("  " + width + "px, no account: file to jobs in 3 clicks, and one more after sign-up");
     await v.close();
+
+    // JH-119: a job outside software. The guess is shown, and every other kind is one press away.
+    const h = await visit(width, height, "", () => rows);
+    await h.tab.goto("https://jobhuntz.app/try");
+    await h.tab.getByRole("button", { name: "Paste CV text instead" }).click();
+    await h.tab.getByLabel("CV text").fill(CV.replace(/MSc Computer[^\n]+/, "MSc Human Resource Management student.").replace(/SKILLS[\s\S]*?EXPERIENCE/, "EXPERIENCE"));
+    await h.tab.getByRole("button", { name: "Continue", exact: true }).click();
+    await h.tab.locator(".startContactLine").getByText("HR", { exact: true }).waitFor();
+    await h.tab.getByRole("button", { name: "Change" }).click();
+    const choices = h.tab.locator(".rolePick [data-role]");
+    assert.equal(await choices.count(), 8);
+    assert.equal(await choices.first().getAttribute("data-role"), "hr");
+    assert.ok(await h.tab.getByLabel("HR", { exact: true }).isChecked());
+    await h.shot("19-hr"); await h.narrow();
+    // By keyboard: the button goes, and the next stop is the first new choice.
+    await h.tab.getByRole("button", { name: "More kinds of jobs" }).press("Enter");
+    assert.equal(await choices.count(), 17);
+    assert.equal(await h.tab.evaluate(() => document.activeElement.closest("[data-role]")?.dataset.role), await choices.nth(8).getAttribute("data-role"));
+    await h.tab.keyboard.press("Space");
+    assert.ok(await choices.nth(8).locator("input").isChecked());
+    await choices.nth(8).click();
+    await h.tab.getByText("Customer support", { exact: true }).click();
+    // Typed and added, a short word ticks the choice it stands for. Three is the most.
+    await h.tab.getByLabel("Another job title").fill("sdr");
+    await h.tab.getByRole("button", { name: "Add", exact: true }).click();
+    assert.ok(await h.tab.getByLabel("Sales", { exact: true }).isChecked());
+    await h.tab.getByText("Three is the most.").waitFor();
+    assert.ok(await h.tab.getByLabel("Finance", { exact: true }).isDisabled());
+    await h.shot("20-three"); await h.narrow();
+    await h.tab.getByRole("button", { name: "None yet" }).click();
+    await h.tab.getByRole("button", { name: /Time-limited visa/ }).click();
+    await h.tab.getByRole("heading", { name: "6 jobs you can win" }).waitFor();
+    assert.deepEqual(h.state.tried.roles, ["hr", "customer-support", "sales"]);
+    // With everything answered, a change of job at the top has its button in reach.
+    await h.tab.getByRole("button", { name: "Change my answers" }).click();
+    await h.tab.getByRole("button", { name: "Change", exact: true }).click();
+    await h.tab.getByText("Customer support", { exact: true }).click();
+    await h.tab.evaluate(() => scrollTo(0, 0));
+    await h.inReach("Show my jobs");
+    await h.shot("21-in-reach");
+    await h.tab.getByRole("button", { name: "Show my jobs" }).click();
+    await h.tab.getByRole("heading", { name: "6 jobs you can win" }).waitFor();
+    assert.deepEqual(h.state.tried.roles, ["hr", "sales"]);
+    await h.close();
 
     // Errors and second thoughts. An account that has a CV keeps it, and nobody gets another person's.
     const u = await visit(width, height, "", () => rows);
@@ -365,6 +498,103 @@ try {
     assert.equal(await kept(u.tab), null);
     await u.shot("16-kept-old"); await u.narrow();
     await u.close();
+  }
+  // JH-128: no extension can run on a phone, or in Firefox and Safari. The user sends the form, with our CV and letter.
+  // "Apply in one click" is on in this account, for Chrome at home.
+  const SAFARI = "AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1";
+  const PHONE = { userAgent: `Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) ${SAFARI} Mobile/15E148 Safari/604.1`, hasTouch: true, isMobile: true };
+  const MAC = { userAgent: `Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) ${SAFARI} Safari/605.1.15` };
+  const waits = (id, company, more = {}) => ({ id, company, role: "Software Engineer", ats: "lever", job_url: `https://jobs.lever.co/${id}/1`, status: "queued", mode: "dry_run", attempts: 0,
+    created_at: new Date().toISOString(), tailored_cv: { stored: true, source: "smart", cvFileName: "Alex_Green_Oakline_CV.pdf", letterFileName: "Alex_Green_Oakline_Letter.pdf" }, ...more });
+  for (const [width, height, device, line] of [
+    [375, 667, PHONE, "On a phone you send each form yourself. Your CV and letter are ready for it."],
+    [1280, 860, MAC, "We fill forms only in Chrome or Edge."],
+  ]) {
+    const v = await visit(width, height, CV, () => rows, device);
+    await v.tab.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: "https://jobhuntz.app" });
+    v.state.queue = [waits("oakline", "Oakline")];
+    await v.tab.goto("https://jobhuntz.app/agent");
+    await v.tab.getByRole("link", { name: "Open the form" }).waitFor();
+    assert.ok(await v.words() < 40, "words before scrolling: " + await v.words());
+    v.state.queue = [waits("oakline", "Oakline"), waits("cedar", "Cedar Health", { status: "processing", stopped: "sending" }),
+      waits("birch", "Birch Labs", { status: "needs_review", cv_hold: { kind: "needs_check", message: null, flaggedLines: ["Cut query time for the claims service"], waitUntil: null } }),
+      waits("larch", "Larch", { tailored_cv: { stored: false, old: true, source: "smart", cvFileName: "old.pdf", letterFileName: null } })];
+    const words = () => v.tab.locator("body").innerText();
+    const chrome = /one click|Connect|Setup|add Jobhuntz to Chrome|needs Chrome/i;
+    await v.tab.goto("https://jobhuntz.app/jobs");
+    const prepare = v.tab.getByRole("button", { name: "Prepare 5 applications" });
+    await prepare.waitFor();
+    await v.tab.getByText("You send each form yourself.").waitFor();
+    assert.doesNotMatch(await words(), chrome);
+    await v.shot("17-jobs-by-hand"); await v.narrow();
+    await prepare.click();
+    await v.tab.waitForURL(/\/agent\?run=1/);
+    assert.equal(v.state.applied.oneClick, false, "a press here is not a press to send");
+    await v.tab.getByText(line, { exact: true }).waitFor();
+    assert.doesNotMatch(await words(), chrome);
+    await v.shot("18-apply-by-hand"); await v.narrow(); await v.header();
+    // Two taps from a ready job to its form with the files, and a third to say it is sent.
+    const card = v.tab.locator("article", { hasText: "Oakline" });
+    const [form] = await Promise.all([v.tab.waitForEvent("popup"), card.getByRole("link", { name: "Open the form" }).click()]);
+    await form.waitForURL("https://jobs.lever.co/oakline/1/apply");
+    await form.close();
+    const [saved] = await Promise.all([v.tab.waitForEvent("download"), card.getByRole("link", { name: "Download CV" }).click()]);
+    // The browser fetches a download past our stand-ins, so only its name and address are checked.
+    assert.deepEqual([saved.suggestedFilename(), saved.url()], ["Alex_Green_Oakline_CV.pdf", "https://jobhuntz.app/api/agent/cv?job=oakline&doc=cv"]);
+    await card.getByRole("button", { name: "Copy letter" }).click();
+    await card.getByRole("button", { name: "Letter copied" }).waitFor();
+    assert.equal(await v.tab.evaluate(() => navigator.clipboard.readText()), LETTER);
+    // A CV that waits for a check, or is not complete, is not a file to send.
+    for (const [company, button] of [["Birch Labs", "Use this CV (1 to tick)"], ["Larch", "Make a new CV"]]) {
+      const held = v.tab.locator("article", { hasText: company });
+      await held.getByRole("button", { name: button }).waitFor();
+      assert.equal(await held.getByText(/Download CV|Copy letter|I applied/).count(), 0, company);
+    }
+    await card.getByRole("button", { name: "I applied" }).click();
+    await v.tab.locator("[data-agent-group=sent]").getByText("Oakline").waitFor();
+    assert.deepEqual(v.state.kept, { action: "sent", jobId: "oakline" });
+    assert.equal(await v.tab.getByText("Download CV").count(), 0);
+    // Chrome at home stopped while it sent one: the email comes first, and its owner can say that it arrived.
+    const cedar = v.tab.locator("article", { hasText: "Cedar Health" });
+    v.state.applied = null;
+    await cedar.getByRole("button", { name: "Retry" }).click();
+    await v.tab.getByText("Check your email before retrying").waitFor();
+    await v.tab.getByRole("button", { name: "Cancel", exact: true }).click();
+    assert.equal(v.state.applied, null, "nothing starts again without the check");
+    await cedar.locator("summary").click();
+    await cedar.getByRole("button", { name: "It was sent" }).click();
+    await v.tab.locator("[data-agent-group=sent] article", { hasText: "Cedar Health" }).getByText("Sent on 4 Nov.").waitFor();
+    assert.deepEqual(v.state.kept, { action: "sent", jobId: "cedar" });
+    // A link we cannot use: the reason is on its own line, and a long link stays inside the page.
+    await v.tab.getByLabel("Paste a job link").fill("https://careers.example.com/vacancies/" + "graduate-software-engineer-".repeat(8) + "2026?source=newsletter");
+    await v.tab.getByRole("button", { name: "Prepare" }).click();
+    const refused = v.tab.locator("[data-refused] li");
+    await refused.waitFor();
+    const [from, why, page] = await refused.evaluate((li) => [...li.children, li.closest("section")].map((el) => { const { left, right, top, bottom } = el.getBoundingClientRect(); return { left, right, top, bottom }; }));
+    assert.ok(why.top >= from.bottom && from.right <= page.right + 1 && why.left === from.left, JSON.stringify([from, why, page]));
+    await v.shot("19-applied"); await v.narrow();
+    await v.close();
+  }
+  // JH-133: Chrome on a computer that is not connected yet, with one click on. Still short, and it can be switched off.
+  for (const [width, height] of [[375, 740], [1280, 900]]) {
+    const v = await visit(width, height, CV, () => rows);
+    v.state.queue = [waits("oakline", "Oakline"), waits("birch", "Birch Labs")];
+    await v.tab.goto("https://jobhuntz.app/agent");
+    await v.tab.getByText("First: add Jobhuntz to Chrome.").waitFor();
+    await v.tab.getByText("Apply in one click is on.").waitFor();
+    await v.tab.getByRole("button", { name: "Switch off" }).waitFor();
+    assert.ok(await v.words() < 40, "words before scrolling: " + await v.words());
+    await v.shot("20-chrome-first"); await v.narrow();
+    // Setup covers the page: the keyboard goes round inside it, and Escape gives it back to the button.
+    const setup = v.tab.getByRole("button", { name: "Setup", exact: true }).first(), drawer = v.tab.locator("[data-setup-drawer]");
+    const at = () => v.tab.evaluate(() => (document.activeElement.closest("[data-setup-drawer]") ? "in Setup: " : "outside: ") + document.activeElement.textContent.trim());
+    await setup.press("Enter"); await drawer.waitFor();
+    assert.equal(await at(), "in Setup: Close");
+    await v.tab.keyboard.press("Shift+Tab"); assert.match(await at(), /^in Setup: (?!Close)/);
+    await v.tab.keyboard.press("Tab"); assert.equal(await at(), "in Setup: Close");
+    await v.tab.keyboard.press("Escape"); await drawer.waitFor({ state: "detached" });
+    assert.equal(await at(), "outside: Setup");
+    await v.close();
   }
   console.log("PASS");
 } finally { await browser.close(); }

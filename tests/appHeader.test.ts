@@ -12,18 +12,19 @@ const src = readFileSync(
 );
 
 describe("AppHeader nav (JH-29)", () => {
-  it("NAV_PRIMARY has exactly Today, Jobs, Tailor, Applications in that order", () => {
+  it("NAV_PRIMARY has exactly Today, Jobs, Tailor, Apply, Applications in that order", () => {
     const m = /const NAV_PRIMARY\s*=\s*\[([\s\S]*?)\];/.exec(src);
     assert.ok(m, "NAV_PRIMARY not found in source");
     const labels = [...m[1].matchAll(/label:\s*["']([^"']+)["']/g)].map((x) => x[1]);
-    assert.deepEqual(labels, ["Today", "Jobs", "Tailor", "Applications"]);
+    assert.deepEqual(labels, ["Today", "Jobs", "Tailor", "Apply", "Applications"]);
+    assert.match(m[1], /href: "\/agent", label: "Apply"/);
   });
 
-  it("NAV_MORE has Interviews, To do, Schedule, Auto-apply", () => {
+  it("NAV_MORE has Interviews, To do, Schedule", () => {
     const m = /const NAV_MORE\s*=\s*\[([\s\S]*?)\];/.exec(src);
     assert.ok(m, "NAV_MORE not found in source");
     const labels = [...m[1].matchAll(/label:\s*["']([^"']+)["']/g)].map((x) => x[1]);
-    assert.deepEqual(labels, ["Interviews", "To do", "Schedule", "Auto-apply"]);
+    assert.deepEqual(labels, ["Interviews", "To do", "Schedule"]);
   });
 
   it("phone and desktop use the same More and account groups", () => {
@@ -58,4 +59,11 @@ it("Today uses the same menu and keeps existing signed-in addresses", () => {
     assert.ok(src.includes('href: "' + route + '"'));
     assert.ok(existsSync(new URL("../src/app" + route + "/page.tsx",import.meta.url)),route);
   }
+});
+
+it("Apply has one name on every page: no screen calls it Auto-apply (JH-127)", () => {
+  const read = (path: string) => readFileSync(new URL("../src/" + path, import.meta.url), "utf8");
+  for (const path of ["components/ui/AppHeader.tsx", "app/agent/layout.tsx", "app/agent/page.tsx", "app/today/TodayBoard.tsx", "app/jobs/JobResults.tsx",
+    "app/settings/page.tsx", "app/LocalSummaryCompare.tsx", "app/privacy/page.tsx", "lib/agent/jobsBoard.ts"]) assert.doesNotMatch(read(path), /auto-apply/i, path);
+  assert.match(read("app/agent/layout.tsx"), /title: "Apply"/);
 });

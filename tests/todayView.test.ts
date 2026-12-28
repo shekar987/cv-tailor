@@ -361,7 +361,7 @@ for (const hasCv of [false, true, null]) {
     const empty = html.split('class="td-empty"')[1].split("</div>")[0];
     assert.equal(empty.match(/<a /g)?.length,1);
     assert.match(empty, hasCv === false ? /Start with your CV.*href="\/start\?setup=1">Add my CV/ : /Check your first job.*href="\/app">Check a job/);
-    assert.match(html, /<summary>More<\/summary>.*href="\/agent">Auto-apply/);
+    assert.match(html, /<summary>More<\/summary>.*href="\/agent">Apply</);
   });
 }
 
