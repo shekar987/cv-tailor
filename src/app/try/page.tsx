@@ -1,0 +1,152 @@
+"use client";
+
+// /try (JH-118): what the site does, before it asks for an account. The CV is read in this
+// browser, two taps say what the visitor wants, and real jobs follow with their reasons.
+// Four in ten people who made an account stopped at "Add your CV", so now the CV comes first.
+
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
+import Wordmark from "@/components/ui/Wordmark";
+import CvUpload from "../CvUpload";
+import StartView, { EMPTY_START_FIELDS } from "../start/StartView";
+import TryJobs, { said, type Found } from "./TryJobs";
+import { MAX_CV_CHARS } from "@/lib/limits";
+import { stripMarkdown } from "@/lib/markdownText";
+import { getReadyToRead, readCvHere } from "@/lib/readCvHere";
+import { guessRole } from "@/lib/targetRole";
+import type { StartRightToWork, YearChipId } from "@/lib/startStep";
+import { forgetVisitor, keepVisitor, keptVisitor, lockedCopy, offerVisitor, signInLink, signUpLink, type Visitor } from "@/lib/visitor";
+
+const FAILED = "We could not load jobs. Check your connection and try again.";
+
+export default function TryPage() {
+  const [step, setStep] = useState<1 | 2 | 3>(1);
+  const [cv, setCv] = useState("");
+  const [draft, setDraft] = useState("");
+  const [pasting, setPasting] = useState(false);
+  const [reading, setReading] = useState(false);
+  const [error, setError] = useState("");
+  const [roles, setRoles] = useState<string[]>([]);
+  const [years, setYears] = useState<YearChipId | null>(null);
+  const [status, setStatus] = useState<StartRightToWork>("unknown");
+  const [found, setFound] = useState<Found>({ state: "looking" });
+  const [id, setId] = useState<string>();
+  const main = useRef<HTMLElement>(null);
+  const asked = useRef<AbortController | null>(null);
+
+  // A new screen starts at its top, for the eye and for a screen reader.
+  const moved = useRef(false);
+  useEffect(() => {
+    if (!moved.current) { moved.current = true; return; }
+    window.scrollTo(0, 0);
+    main.current?.focus({ preventScroll: true });
+  }, [step]);
+  // "Try again" goes away when it is pressed, and with it the place the keyboard was at.
+  useEffect(() => {
+    if (moved.current && document.activeElement === document.body) main.current?.focus({ preventScroll: true });
+  }, [found.state]);
+
+  useEffect(() => {
+    if (step !== 1) return;
+    const soon = setTimeout(getReadyToRead, 1200);
+    return () => clearTimeout(soon);
+  }, [step]);
+
+  async function find(visitor: Visitor) {
+    asked.current?.abort();
+    const asking = new AbortController();
+    asked.current = asking;
+    const mine = keepVisitor(visitor, undefined, id);
+    setId(mine);
+    setFound({ state: "looking" });
+    setStep(3);
+    try {
+      const res = await fetch("/api/try", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(visitor), signal: asking.signal });
+      const data = await res.json().catch(() => null);
+      if (asking.signal.aborted) return;
+      if (!res.ok || !Array.isArray(data?.jobs)) return setFound({ state: "failed", message: data?.error || FAILED });
+      keepVisitor(visitor, data, mine);
+      setFound({ state: "found", ...data });
+    } catch {
+      if (!asking.signal.aborted) setFound({ state: "failed", message: FAILED });
+    }
+  }
+
+  // Back from the sign-up page, or a reload: the same jobs, without asking for them again.
+  useEffect(() => {
+    let here = true;
+    lockedCopy(); // an old one goes
+    void Promise.resolve().then(() => {
+      const kept = here ? keptVisitor() : null;
+      if (!kept) return;
+      const { visitor } = kept;
+      setId(kept.id); setCv(visitor.cv); setRoles(visitor.roles); setYears(visitor.years); setStatus(visitor.status);
+      setFound(kept.found ? { state: "found", ...kept.found } : { state: "failed", message: FAILED });
+      setStep(3);
+    });
+    return () => { here = false; asked.current?.abort(); };
+  }, []);
+  // The sign-up page may be opened in a new tab. While this one is open, it hands the CV over.
+  useEffect(() => offerVisitor(), []);
+
+  function takeText(raw: string) {
+    const text = stripMarkdown(raw).trim();
+    if (!text) return setError("Paste your CV first.");
+    if (text.length > MAX_CV_CHARS) return setError("That CV is too long. Keep the parts that matter for the job you want.");
+    const guess = guessRole(text);
+    setError("");
+    setCv(text);
+    setRoles(guess ? [guess] : []);
+    setStep(2);
+  }
+
+  function restart() {
+    asked.current?.abort();
+    forgetVisitor();
+    setId(undefined);
+    setCv(""); setDraft(""); setPasting(false); setRoles([]); setYears(null); setStatus("unknown"); setError("");
+    setStep(1);
+  }
+
+  return (
+    <main className="page tryPage" ref={main} tabIndex={-1}>
+      <div className="container container--narrow">
+        <header className="tryHead">
+          <Wordmark href="/" className="authWordmark authWordmarkLink" />
+          <Link href={signInLink(id)}>Sign in</Link>
+        </header>
+        <p className="srOnly" role="status">{step === 3 ? said(found) : ""}</p>
+        {step === 3 ? (
+          <TryJobs
+            found={found}
+            signUp={id ? signUpLink(id) : "/auth/signup"}
+            onRetry={() => { if (years !== null && status !== "unknown") void find({ cv, roles, years, status }); }}
+            onChange={() => setStep(2)}
+            onRestart={restart}
+          />
+        ) : (
+          <StartView
+            visitor
+            step={step}
+            uploadBusy={reading}
+            pasting={pasting}
+            cvDraft={draft}
+            error={error}
+            upload={<CvUpload read={readCvHere} onBusyChange={setReading} onExtracted={takeText} />}
+            fields={EMPTY_START_FIELDS}
+            roles={roles}
+            onRoles={setRoles}
+            rightToWork={status}
+            yearChip={years}
+            onPaste={() => { setPasting(true); setError(""); }}
+            onCvDraft={setDraft}
+            onSaveText={() => takeText(draft)}
+            onYearChip={setYears}
+            onRightToWork={setStatus}
+            onContinue={(_, answers) => { setRoles(answers.roles); void find({ cv, ...answers }); }}
+          />
+        )}
+      </div>
+    </main>
+  );
+}
