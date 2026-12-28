@@ -270,7 +270,7 @@ export default function PrepPackView({ pack, ratings, onRewrite, rewriting }: { 
               {copied ? "Copied ✓" : "Copy opener"}
             </button>
             {openerFlagged && <RewriteButton target={{ target: "opener" }} onRewrite={onRewrite} rewriting={rewriting} />}
-            {copyError && <span className="error">{copyError}</span>}
+            {copyError && <span className="error" role="alert">{copyError}</span>}
           </div>
         </section>
       )}

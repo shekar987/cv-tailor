@@ -1,12 +1,12 @@
-import type { Metadata } from "next";
 import LegalShell from "../LegalShell";
+import { publicMeta } from "@/lib/publicMeta";
 import { registerDate } from "@/lib/sponsorRegister";
 
-export const metadata: Metadata = {
+export const metadata = publicMeta({
   title: "How we check",
   description: "What each Jobhuntz check reads, what it cannot tell, and what it never does.",
-  alternates: { canonical: "/how-we-check" },
-};
+  path: "/how-we-check",
+});
 
 type Check = { name: string; reads: string; cannotTell: string; never: string };
 

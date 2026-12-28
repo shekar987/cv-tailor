@@ -38,10 +38,8 @@ export function chromeLastSeen(store: () => Store, now: number): string | null {
   } catch { return null; }
 }
 
-/** One line about Chrome, true now. An extension older than 0.4.0 does not say if practice is on. */
+/** One line about Chrome, true now. Practice is named only when it is on; Setup says what off means. */
 export function chromeLine({ connected, practice, lastSeen }: { connected: boolean; practice?: boolean; lastSeen?: string | null }): string {
   if (!connected) return lastSeen ? `Chrome is not connected. Last seen here ${lastSeen}.` : "";
-  if (practice === undefined) return "Chrome is connected.";
-  return practice ? "Chrome is connected. Practice only is on: forms are filled, nothing is sent."
-    : "Chrome is connected. Practice only is off: Send goes to the employer.";
+  return practice ? "Chrome is connected. Practice only is on: forms are filled, nothing is sent." : "Chrome is connected.";
 }

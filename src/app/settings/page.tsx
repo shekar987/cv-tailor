@@ -14,6 +14,7 @@ import { forgetVisitors } from "@/lib/visitor";
 import { clearAllGameCounts } from "@/lib/games/pick";
 import Link from "next/link";
 import AppHeader from "@/components/ui/AppHeader";
+import PageHead from "@/components/ui/PageHead";
 import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
 import Input from "@/components/ui/Input";
@@ -382,14 +383,17 @@ export default function SettingsPage() {
 
   if (!loaded) {
     return (
-      <main className="page">
+      <div className="page">
         <div className="container container--narrow">
-          <AppHeader title="Settings" tagline={settingsTagline(false)} />
+          <AppHeader />
+          <main id="content">
+          <PageHead title="Settings" tagline={settingsTagline(false)} />
           <div className="keyList">
             <Card variant="ruled"><Skeleton lines={2} label="Loading your account" /></Card>
           </div>
+          </main>
         </div>
-      </main>
+      </div>
     );
   }
 
@@ -401,9 +405,11 @@ export default function SettingsPage() {
   const routing = describeRouting(usage ?? null, hasOpenRouter);
 
   return (
-    <main className="page">
+    <div className="page">
       <div className="container container--narrow">
-        <AppHeader title="Settings" tagline={settingsTagline(showKeys)} />
+        <AppHeader />
+        <main id="content">
+        <PageHead title="Settings" tagline={settingsTagline(showKeys)} />
 
         {pageError && <p role="alert" className="keyError">{pageError}</p>}
 
@@ -444,7 +450,7 @@ export default function SettingsPage() {
             <p className="keyRole">
               Choose what writes your tailored CVs. Premium uses the 3 included AI CVs. After that, every CV is free
               with Smart Match. Local runs a free open-weight model on your own PC for £0 per CV — it needs the worker
-              set up on the Auto-apply page.
+              set up on the Apply page.
             </p>
             {prefsReadFailed ? (
               <StatusText role="alert">Couldn&apos;t load your settings. Refresh to change the engine.</StatusText>
@@ -647,7 +653,7 @@ export default function SettingsPage() {
             ) : calFeedActive ? (
               <p className="keyCaveat">Feed active. Regenerate to get a new URL (the old one stops working immediately).</p>
             ) : calFeedActive === null ? (
-              <p className="keyCaveat">Checking…</p>
+              <p className="keyCaveat" role="status">Checking…</p>
             ) : null}
             <div className="actions">
               <Button
@@ -757,7 +763,8 @@ export default function SettingsPage() {
             )}
           </Card>
         </div>
+        </main>
       </div>
-    </main>
+    </div>
   );
 }

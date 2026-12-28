@@ -1,16 +1,4 @@
 [data-look="verdict"].tailor {
-  --bg: var(--jh-paper);
-  --surface: var(--jh-paper-2);
-  --surface-2: #ebe6dc;
-  --surface-3: #e3ddcf;
-  --text: var(--jh-ink);
-  --muted: var(--jh-skip);
-  --text-subtle: #514b43;
-  --border: var(--jh-line);
-  --border-card: var(--jh-line);
-  --border-strong: #928a7e;
-  --amber: var(--jh-stamp-text);
-  --amber-bright: #962909;
   --font-sans: var(--jh-font-body);
   color-scheme: light;
   min-height: 100svh;
@@ -66,7 +54,7 @@
 .whatChanged__groups { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; margin-top: 12px; }
 .whatChanged__group { min-width: 0; }
 .whatChanged__title { margin: 0 0 8px; font-size: 1rem; }
-.whatChanged__title--stamp { color: var(--jh-stamp); }
+.whatChanged__title--stamp { color: var(--jh-stamp-text); }
 .whatChanged__list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
 .whatChanged__list li { overflow-wrap: anywhere; }
 .whatChanged__role { margin: 0 0 4px; color: var(--muted); font-size: 0.85rem; }

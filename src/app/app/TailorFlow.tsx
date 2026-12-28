@@ -35,12 +35,15 @@ export default function TailorFlow() {
   const read = result?.gatesSummary?.read;
   const stamp = receipt?.stamp ?? (read === "skip" ? "Skip" : read === "long_shot" ? "Stretch" : read === "apply" ? "Apply" : null);
   return (
-    <main className="page">
+    <div className="page">
       <div className="container container--ruled">
         <Suspense fallback={null}>
           <JobQueryPrefill ready={workspaceReady && !cvLoading && !setupReadFailed} onJob={(url) => { void handleImport(url); }} />
         </Suspense>
         <AppHeader />
+        <main id="content">
+        {/* Outside the three screens: a status that appears together with its screen is not always read. */}
+        <p className="srOnly" role="status">{flow.screen === "ready" && result ? (view.facts?.held ? "Check this CV first" : "Your CV is ready") : ""}</p>
         <div hidden={flow.screen !== "job"}>
           <JobFields view={view} check={flow.check} />
         <details className="tailor-more" data-job-options>
@@ -116,6 +119,7 @@ export default function TailorFlow() {
             </div>
           </section>
         )}
+        </main>
       </div>
       {gameRun?.open && (
         <TailorGamePopup
@@ -129,6 +133,6 @@ export default function TailorFlow() {
         />
       )}
       {confirmDialog}
-    </main>
+    </div>
   );
 }

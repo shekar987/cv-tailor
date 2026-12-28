@@ -1,9 +1,10 @@
+import Paper from "./Paper";
 import Wordmark from "@/components/ui/Wordmark";
 import Button from "@/components/ui/Button";
 
 export default function NotFound() {
   return (
-    <main className="authPage">
+    <Paper><main className="authPage" id="content">
       <div className="authCard">
         <Wordmark href="/" className="authWordmark authWordmarkLink" />
         <p className="authEyebrow">404</p>
@@ -17,6 +18,6 @@ export default function NotFound() {
           <Button variant="secondary" href="/auth/login">Sign in</Button>
         </div>
       </div>
-    </main>
+    </main></Paper>
   );
 }

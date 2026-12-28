@@ -48,6 +48,28 @@
   --jh-space-64: 64px;
 }
 
+/* The older screens are drawn with the names of globals.css. On paper those names mean these colours. One list
+   since JH-129: of its three copies, two had no colour for an error and none had one for "saved". Each pair of
+   a text, an edge and a surface is measured in tests/paperContrast.test.ts. */
+[data-look="verdict"] {
+  --bg: var(--jh-paper);
+  --surface: var(--jh-paper-2);
+  --surface-2: #ebe6dc;
+  --surface-3: #e9e3d5;
+  --text: var(--jh-ink);
+  --text-subtle: #514b43;
+  --muted: var(--jh-skip);
+  --border: var(--jh-line);
+  --border-card: var(--jh-line);
+  --border-strong: #898175;
+  --amber: var(--jh-stamp-text);
+  --amber-bright: #962909;
+  --amber-ink: var(--jh-paper);
+  --success: #2d6e46;
+  --danger: var(--jh-stamp-text);
+  --focus-ring: 0 0 0 2px var(--amber);
+}
+
 [data-look="trace"] {
   --jh-leading-body: 1.5;
   --jh-leading-display: 1.1;

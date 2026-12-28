@@ -20,7 +20,7 @@ export default function JobChecks({ view }: { view: TailorView }) {
                 them proceed straight to the full run (which re-runs Step 1 fresh). */}
             {gateError && !preCheck && (
               <Card variant="dashed">
-                <p className="gateNote" style={{ marginBottom: 'var(--space-3)' }}>{gateError}</p>
+                <p className="gateNote" role="alert" style={{ marginBottom: 'var(--space-3)' }}>{gateError}</p>
                 {jdInfo.partial && (
                   <p className="gateNote" style={{ marginBottom: 'var(--space-3)' }}>{JD_PARTIAL_NOTICE}</p>
                 )}

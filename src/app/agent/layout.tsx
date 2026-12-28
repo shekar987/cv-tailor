@@ -5,7 +5,7 @@ import "./agent.css";
 // The page itself is a client component, so its title lives here. Behind
 // sign-in, so never indexed.
 export const metadata: Metadata = {
-  title: "Auto-apply",
+  title: "Apply",
   robots: { index: false, follow: false },
   alternates: { canonical: "/agent" },
 };

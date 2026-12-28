@@ -6,6 +6,7 @@
 // employer's date, and auto-closed items stay visible for a week with an undo.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import AppHeader from "@/components/ui/AppHeader";
+import PageHead from "@/components/ui/PageHead";
 import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
 import EmptyState from "@/components/ui/EmptyState";
@@ -233,9 +234,11 @@ export default function ActionCentrePage() {
   const nothing = data && data.events.length === 0;
 
   return (
-    <main className="page">
+    <div className="page">
       <div className="container">
-        <AppHeader title="To do" tagline="Every assessment, interview and deadline still to do, soonest first." />
+        <AppHeader />
+        <main id="content">
+        <PageHead title="To do" tagline="Every assessment, interview and deadline still to do, soonest first." />
 
         {load === "loading" && <Card><Skeleton lines={5} label="Loading your to-do list" /></Card>}
         {load === "expired" && (
@@ -306,6 +309,7 @@ export default function ActionCentrePage() {
             )}
           </>
         )}
+        </main>
       </div>
 
       {form && (
@@ -343,6 +347,6 @@ export default function ActionCentrePage() {
           <button type="button" className="planToastClose" aria-label="Dismiss" onClick={() => setToast(null)}><Icon name="close" /></button>
         </div>
       )}
-    </main>
+    </div>
   );
 }

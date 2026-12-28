@@ -3,6 +3,9 @@ import { Geist } from "next/font/google";
 import "./globals.css";
 import "./design.css";
 import FeedbackWidget from "./FeedbackWidget";
+import ButtonStatus from "@/components/ButtonStatus";
+import SkipLink from "@/components/ui/SkipLink";
+import { verdict } from "@/lib/design/tokens";
 
 // Exposed as --font-geist-sans and consumed by --font-sans in globals.css.
 // (Geist Mono was loaded too but nothing in the app uses a monospace face.)
@@ -35,9 +38,8 @@ export const metadata: Metadata = {
   },
 };
 
-export const viewport: Viewport = {
-  themeColor: "#0E0E10",
-};
+// The browser's own bar is paper, like the pages. A page that is still dark says so itself (tests/designCss).
+export const viewport: Viewport = { themeColor: verdict.paper };
 
 export default function RootLayout({
   children,
@@ -47,8 +49,10 @@ export default function RootLayout({
   return (
     <html lang="en-GB" className={geistSans.variable}>
       <body>
+        <SkipLink />
         {children}
         <FeedbackWidget />
+        <ButtonStatus />
       </body>
     </html>
   );

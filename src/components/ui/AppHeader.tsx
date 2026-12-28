@@ -11,16 +11,18 @@ import { forgetVisitors } from "@/lib/visitor";
 import Wordmark from "./Wordmark";
 import FirstRunBanner from "@/components/FirstRunBanner";
 
-// The one header for every signed-in page. Previously each page hand-wrote
+// The one menu bar for every signed-in page. Previously each page hand-wrote
 // its own bar and they drifted: Sign out existed only on /app, Applications
 // was linked only from /app, and three pages had no <h1>.
 //
-// The same destinations and grouping on desktop and behind Menu.
+// The same destinations and grouping on desktop and behind Menu. It stands before
+// <main id="content">; the page's title is PageHead, inside it.
 
 const NAV_PRIMARY = [
   { href: "/today", label: "Today" },
   { href: "/jobs", label: "Jobs" },
   { href: "/app", label: "Tailor" },
+  { href: "/agent", label: "Apply" },
   { href: "/applications", label: "Applications" },
 ];
 
@@ -33,22 +35,12 @@ const NAV_MORE = [
   { href: "/interviews", label: "Interviews" },
   { href: "/app/actions", label: "To do" },
   { href: "/app/next", label: "Schedule" },
-  { href: "/agent", label: "Auto-apply" },
 ];
 
-export default function AppHeader({
-  title,
-  tagline,
-  actions,
-  currentHref,
-}: {
-  title?: string;
-  tagline?: React.ReactNode;
+export default function AppHeader({ currentHref }: {
   // Which nav link is the current page: by default the address's own; null marks none
   // (Schedule while it is a new account's "Get started" page, Chunk 29).
   currentHref?: string | null;
-  // The page's own buttons, right of the title (Applications).
-  actions?: React.ReactNode;
 }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -243,17 +235,8 @@ export default function AppHeader({
           </nav>
         </div>
       </div>
-      {(title || tagline) && (
-        <div className={actions ? "pageHeadRow" : undefined}>
-          <div className="pageHead">
-            {title && <h1 className="pageTitle">{title}</h1>}
-            {tagline && <p className="tagline">{tagline}</p>}
-          </div>
-          {actions && <div className="pageHeadActions">{actions}</div>}
-        </div>
-      )}
-      {/* An account with no master CV: the first step, on every page that has no first-run state of its own. */}
-      {pathname !== "/app" && pathname !== "/today" && pathname !== "/jobs" && <FirstRunBanner />}
+      {/* An account with no main CV: the first step. The other pages show it under their title (PageHead). */}
+      {pathname === "/agent" && <FirstRunBanner />}
     </header>
   );
 }

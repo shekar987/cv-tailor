@@ -155,6 +155,7 @@ export default function CvUpload({
             if (file) handleFile(file);
           }}
         />
+        <span className="srOnly" role="status">{busy ? busyTitle : ""}</span>
         <div className="dropInner">
           {busy ? (
             <>

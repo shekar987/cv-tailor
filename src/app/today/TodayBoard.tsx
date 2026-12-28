@@ -3,6 +3,8 @@
 import { TodayMatches } from "../jobs/JobResults";
 import type { BoardPage } from "@/lib/agent/jobsBoard";
 import { useApplyReturn } from "@/components/ApplyReturn";
+import { useBrowser } from "@/components/useBrowser";
+import { byHandLine } from "@/lib/agent/canUseExtension";
 import { postApplied } from "@/lib/applyReturn";
 import ApplicationLabels from "@/components/ApplicationLabels";
 import type { ApplicationFlags } from "@/lib/applicationFlags";
@@ -71,6 +73,21 @@ function JobRow({
   onLog: () => void;
   onToggleGap: () => void;
 }) {
+  // Nothing to win here and nothing to press but the advert: the same rule as on Apply.
+  if (row.appliedOn && !applied) return (
+    <li className="td-row" style={{ "--td-i": index } as React.CSSProperties}>
+      <div className="td-copy">
+        <h2 className="td-title">{row.title}</h2>
+        <p className="td-where">{whereLine(row)}{row.age && ` · ${row.age}`}</p>
+        <ApplicationLabels flags={row.applicationFlags} />
+        <p className="td-before">You applied to {row.company} on {row.appliedOn}.</p>
+        {/^https?:\/\//i.test(row.jobUrl) && <a className="td-quiet" href={row.jobUrl} target="_blank" rel="noopener noreferrer">Open<span className="srOnly"> {row.title} at {row.company}</span></a>}
+      </div>
+      <div className="td-meta">
+        {row.board ? <span>{row.board}</span> : null}
+      </div>
+    </li>
+  );
   const mode = applied ? "applied" : row.applicationFlags?.referralPending ? "stretch" : kind;
   const label = applied ? "APPLIED" : row.applicationFlags?.referralPending ? "WAIT" : kind === "apply" ? "APPLY" : "STRETCH";
   return (
@@ -136,6 +153,7 @@ type Props = {
 };
 
 export default function TodayBoard({ jobs, returning: initialReturning = false, hasCv: initialCv = null }: Props) {
+  const browser = useBrowser();
   const seeded = jobs ? groupToday(jobs) : EMPTY;
   const [returning, setReturning] = useState(initialReturning);
   const [hasCv, setHasCv] = useState<boolean | null>(initialCv);
@@ -182,7 +200,7 @@ export default function TodayBoard({ jobs, returning: initialReturning = false, 
         const flagged = data.flaggedApplications ?? [];
         setMarked(flagged);
         setRecent((data.outcomes?.recent ?? []).filter(item => !flagged.some(row => row.id === item.id && row.applicationFlags.referralPending)));
-        const grouped = groupToday(data.jobs.filter(job => job?.status !== "submitted"));
+        const grouped = groupToday(data.jobs);
         setView(grouped);
         if (data.hasCv !== false) {
           fetch("/api/jobs?today=1", {cache:"no-store"}).then(async response => {
@@ -250,16 +268,16 @@ export default function TodayBoard({ jobs, returning: initialReturning = false, 
   const more = (
     <details className="td-more" onToggle={loadRates}>
       <summary>More</summary>
-      <Link className="td-quiet" href="/agent">Auto-apply</Link>
+      <Link className="td-quiet" href="/agent">Apply</Link>
       <section className="td-card">
         <h2>Recorded replies · last 30 days</h2>
         <p>Answered means any reply, even a rejection or a test. Interviews have their own count.</p>
         {rates ? rates.map(rate => <p key={rate.source}>{rateLine(rate)}</p>)
-          : <p>{ratesFailed || jobs ? "Could not load reply rates." : "Loading…"}</p>}
+          : <p role="status">{ratesFailed || jobs ? "Could not load reply rates." : "Loading…"}</p>}
       </section>
       <section className="td-card">
         <h2>Before anything is sent</h2>
-        <p>We fill the forms in your own Chrome. Nothing goes without your press.</p>
+        <p>{browser === "phone" || browser === "computer" ? byHandLine(browser === "phone", false) : "We fill the forms in your own Chrome. Nothing goes without your press."}</p>
       </section>
       <p className="td-soon"><Link href="/agent">See your applications</Link></p>
     </details>
@@ -269,13 +287,13 @@ export default function TodayBoard({ jobs, returning: initialReturning = false, 
     <div className="td-root-inner">
       <AppHeader />
 
-      <main className="td-main">
+      <main className="td-main" id="content">
         {applicationReturn.prompt}
         {suggestions && <TodayMatches page={suggestions} />}
         {invites.map(invite => <p key={invite.id} style={{ overflowWrap: "anywhere" }}>
           <a href="/applications">{invite.company} · Assessment invite unread for over 48 hours.</a>
         </p>)}
-        {phase === "loading" ? <p className="td-status">Checking your jobs…</p> : null}
+        {phase === "loading" ? <p className="td-status" role="status">Checking your jobs…</p> : null}
         {phase === "error" ? (
           <p className="td-status" role="alert">We could not load your jobs. Refresh the page to try again.</p>
         ) : null}

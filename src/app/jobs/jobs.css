@@ -1,6 +1,5 @@
 .td-main.jobs {max-width:1024px;padding:42px 24px 180px;font-family:var(--jh-font-body)}
 .jobs-count {font-family:var(--jh-font-stamp);color:var(--jh-stamp);font-weight:900}
-.jobs-phone {display:none;margin:12px 0 0;color:var(--jh-ink-muted);font-size:15px;line-height:1.45}
 .jobs h2 {margin:28px 0 8px;font-size:22px;font-weight:700;letter-spacing:-.03em}
 .jobs .td-h1 {text-wrap:balance}
 .jobs-role {margin:14px 0 0;font-size:16px;line-height:1.5;color:var(--jh-ink-muted)}
@@ -9,23 +8,30 @@
 .jobs-pick {margin:18px 0 0;padding:20px;border:1px solid var(--jh-skip-line);border-radius:6px;background:var(--jh-paper-2)}
 .jobs-pick h2 {margin:0 0 14px}
 .jobs-pick .td-tailor,.jobs-none .td-tailor {margin-top:18px;border:0;cursor:pointer}
+/* JH-119: the button stays on the screen however long the choices are, and it is the only one: what
+   goes with the old choice waits until the new one is made. */
+.jobs-pick__go {position:sticky;bottom:0;z-index:1;margin-top:14px;padding:6px 0 12px;background:var(--jh-paper-2);box-shadow:0 -6px 8px var(--jh-paper-2)}
+.jobs-pick .jobs-pick__go .td-tailor {margin-top:0}
+.jobs-pick > .jobs-years {margin-left:0}
+.jobs:has(.jobs-pick) :is(.jobs-bar,.jobs-none .td-tailor) {display:none}
 .jobs-pick .td-tailor:disabled {background:var(--jh-line);cursor:default}
 .jobs-none {padding:24px 0;font-size:18px}
 .jobs-years {border:0;background:none;font:inherit;text-decoration:underline;cursor:pointer;display:inline-flex;align-items:center;min-height:44px;margin-left:14px;font-size:16px;color:var(--jh-ink-muted);text-underline-offset:4px}
+.jobs-none > a {margin-left:0;margin-right:14px}
 .rolePick .startChips {display:flex;flex-wrap:wrap;gap:8px}
-.rolePick .startChip {display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border:1px solid var(--jh-skip-line);border-radius:6px;background:var(--jh-paper);color:var(--jh-ink);font-weight:600;cursor:pointer}
+.rolePick .startChip {display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border:1px solid var(--border-strong);border-radius:6px;background:var(--jh-paper);color:var(--jh-ink);font-weight:600;cursor:pointer}
 .rolePick .startChip[data-selected],.rolePick .startChip:has(:checked) {background:var(--jh-ink);border-color:var(--jh-ink);color:var(--jh-paper)}
-.rolePick .startChip:focus-within {outline:3px solid var(--jh-stamp-text);outline-offset:2px;box-shadow:none}
+.rolePick .startChip:has(:focus-visible) {outline:3px solid var(--jh-stamp-text);outline-offset:2px;box-shadow:none}
 .rolePick__own {display:flex;gap:8px;margin-top:12px;max-width:380px}
-.rolePick__own input {flex:1;min-width:0;min-height:44px;padding:0 12px;border:1px solid var(--jh-skip-line);border-radius:5px;font:inherit;font-size:16px;color:var(--jh-ink);background:var(--jh-paper)}
-.rolePick__own button {min-height:44px;padding:0 16px;border:1px solid var(--jh-skip-line);border-radius:5px;background:none;font:inherit;font-weight:600;color:var(--jh-ink);cursor:pointer}
+.rolePick__own input {flex:1;min-width:0;min-height:44px;padding:0 12px;border:1px solid var(--border-strong);border-radius:5px;font:inherit;font-size:16px;color:var(--jh-ink);background:var(--jh-paper)}
+.rolePick__own button {min-height:44px;padding:0 16px;border:1px solid var(--border-strong);border-radius:5px;background:none;font:inherit;font-weight:600;color:var(--jh-ink);cursor:pointer}
 .rolePick__own button:disabled {color:var(--jh-ink-muted);cursor:default}
 .jobs-tabs {display:flex;gap:28px;margin-top:24px;border-bottom:1px solid var(--jh-line)}
 .jobs-tabs a {display:flex;align-items:center;min-height:48px;color:var(--jh-ink-muted);font-weight:600;text-decoration:none;border-bottom:3px solid transparent}
 .jobs-tabs a[aria-current] {color:var(--jh-ink);border-color:var(--jh-stamp)}
 .jobs-filter {display:grid;grid-template-columns:2fr 1fr 1.25fr auto;gap:10px;margin:20px 0}
 .jobs-filter input[type=search],.jobs-filter select,.jobs-more {
-  min-height:46px;width:100%;min-width:0;border:1px solid var(--jh-skip-line);border-radius:5px;
+  min-height:46px;width:100%;min-width:0;border:1px solid var(--border-strong);border-radius:5px;
   font:inherit;font-size:16px;color:var(--jh-ink);background:var(--jh-paper-2);padding:0 12px;
 }
 .jobs-filter input::placeholder {color:var(--jh-ink-muted)}
@@ -65,13 +71,13 @@
   .jobs-register {padding:0}
 }
 @media(max-width:600px) {
-  .jobs-phone {display:block}
   .td-main.jobs {padding:26px 16px 180px}
   .jobs .td-h1 {font-size:38px}
   .jobs-tabs {margin-top:12px}
   .jobs-filter {margin:14px 0 6px;gap:8px}
   .jobs-list li {grid-template-columns:44px minmax(0,1fr);gap:4px 0;padding:14px 12px 18px 0}
   .jobs-list .td-stamp {grid-area:1/2;justify-self:start;font-size:16px;padding:4px 7px;margin:0;transform:rotate(-3deg)}
+  .jobs-list .td-stamp--apply {color:var(--jh-stamp-text)}
   .jobs-detail p span {display:block;margin:3px 0 0}
   .jobs-detail a {font-size:20px}
   .jobs-detail p {font-size:15px}

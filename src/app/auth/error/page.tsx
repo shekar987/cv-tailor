@@ -25,7 +25,7 @@ export default async function AuthErrorPage({
     : 'Something went wrong during sign-in. Please try again.'
 
   return (
-    <main className="authPage">
+    <main className="authPage" id="content">
       <div className="authStack">
         <Wordmark href="/" className="authWordmark authWordmarkLink" />
 

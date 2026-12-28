@@ -2735,12 +2735,15 @@ export default function ApplicationsBoard() {
 
   if (!loaded || !eventsSettled) {
     return (
-      <main className="page">
+      <div className="page">
         <div className="container appsContainer">
-          <AppHeader title="Applications" />
+          <AppHeader />
+          <main id="content">
+          <ApplicationsHeading>{null}</ApplicationsHeading>
           <Card><Skeleton lines={4} label="Loading your applications" /></Card>
+          </main>
         </div>
-      </main>
+      </div>
     );
   }
 
@@ -2867,7 +2870,7 @@ export default function ApplicationsBoard() {
           Filters{activeFilters > 0 ? ` (${activeFilters})` : ""}
         </button>
         {filtersOpen && (
-          <div className="appsFiltersPanel" role="dialog" aria-label="Filters" onKeyDown={(e) => { if (e.key === "Escape") setFiltersOpen(false); }} data-apps-filters-panel>
+          <div className="appsFiltersPanel" role="dialog" aria-label="Filters" onKeyDown={(e) => { if (e.key === "Escape") { setFiltersOpen(false); filtersRef.current?.querySelector("button")?.focus(); } }} data-apps-filters-panel>
             <label className="appsFilterField">
               <span className="label">Period</span>
                 <select className="appsToolSelect" aria-label="Period applied in" value={periodFilter} onChange={(e) => setPeriodFilter(e.target.value as Period)} data-apps-period>
@@ -2947,8 +2950,10 @@ export default function ApplicationsBoard() {
   );
 
   return (
-    <main className="page">
+    <div className="page">
       <div className="container appsContainer">
+        <AppHeader />
+        <main id="content">
         <ApplicationsHeading>{hasRows && addBtn}</ApplicationsHeading>
 
         {/* Right under the title, so it is on screen on a phone too. Matching needs every row. */}
@@ -3706,6 +3711,7 @@ export default function ApplicationsBoard() {
         <ApplicationInsights {...{insights, scoreOutcome, insightsNote, lanes, withoutCv, withoutJd, isOwner}} />
           </details>
         </ApplicationTools>}
+        </main>
       </div>
 
       {eventForm && (
@@ -3759,7 +3765,7 @@ export default function ApplicationsBoard() {
         />
       )}
       {confirmDialog}
-    </main>
+    </div>
   );
 }
 

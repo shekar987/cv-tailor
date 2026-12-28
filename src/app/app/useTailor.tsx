@@ -981,7 +981,7 @@ export function useTailor() {
     setGateAnalysis(null);
     setGateError("");
     const el = document.getElementById("jd");
-    el?.scrollIntoView({ behavior: "smooth", block: "center" });
+    el?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "center" });
   }
 
   // Research-powered extras: one model call each, built from the research +
@@ -1663,8 +1663,9 @@ export function useTailor() {
   }
   function recheckClaims(inputs?: {masterCvText:string;claims:ClaimsRegistry;projectsPool:string}) {
     if (!result) return;
-    const payload = previewRef.current?.collectPayload();
-    const letter = coverRef.current?.collectText();
+    // Only a look: with the Tab key the focus goes from part to part of the preview, and must stay where it has come to.
+    const payload = previewRef.current?.collectPayload(true);
+    const letter = coverRef.current?.collectText(true);
     // The run's style (lib/formatStyles): how the skills block is read.
     const rules = STYLE_RULES[normalizeFormatStyle(result.formatStyle)];
     const cvText = payload

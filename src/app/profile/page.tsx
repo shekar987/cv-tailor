@@ -17,6 +17,7 @@ import { buildStructuredProfile } from "@/lib/profile/import";
 import { validateStructuredProfile } from "@/lib/profile/validate";
 import { type StructuredProfile } from "@/lib/profile/schema";
 import AppHeader from "@/components/ui/AppHeader";
+import PageHead from "@/components/ui/PageHead";
 import Card from "@/components/ui/Card";
 import Button from "@/components/ui/Button";
 import Skeleton from "@/components/ui/Skeleton";
@@ -84,9 +85,11 @@ export default function ProfilePage() {
   }
 
   return (
-    <main className="page">
+    <div className="page">
       <div className="container container--narrow">
-        <AppHeader
+        <AppHeader />
+        <main id="content">
+        <PageHead
           title="Your profile facts"
           tagline="The facts behind every tailored CV. Each number traces back to a line of your main CV."
         />
@@ -137,8 +140,9 @@ export default function ProfilePage() {
             onSave={handleSave}
           />
         )}
+        </main>
       </div>
-    </main>
+    </div>
   );
 }
 

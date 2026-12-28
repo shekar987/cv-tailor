@@ -20,7 +20,6 @@
   --text-subtle: var(--jh-ink-muted);
   --muted: var(--jh-skip);
   --border-card: var(--jh-line);
-  --border-strong: var(--jh-skip-line);
   --amber: var(--jh-stamp-text);
   margin-bottom:0;
 }
@@ -132,6 +131,12 @@
   margin: 4px 0 0;
   font-size: 14px;
   color: var(--jh-ink-muted);
+  overflow-wrap: anywhere;
+}
+
+.td-before {
+  margin: 8px 0 0;
+  font-size: 16px;
   overflow-wrap: anywhere;
 }
 
@@ -404,3 +409,4 @@
 
 :is(.td-row, .td-list) a { color: var(--jh-ink); text-decoration: none; }
 :is(.td-row, .td-list) a:is(:hover, :focus) { text-decoration: underline; }
+.td-row a.td-quiet { color: var(--jh-ink-muted); text-decoration: underline; }

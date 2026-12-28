@@ -1,8 +1,7 @@
 // Wraps .error / .savedMsg. `as` defaults to "p" but every existing <span>
-// call site passes as="span" to keep the same element. `role` (some sites
-// have role="alert"/"status", some don't today) flows through ...rest
-// unchanged — this preserves that inconsistency rather than silently
-// "fixing" it, since that's a behavior change outside this refactor's scope.
+// call site passes as="span" to keep the same element. An error is an alert and
+// anything else a status, so a screen reader says it when it appears (JH-129: a few
+// call sites had no role). A call site can still name another role.
 
 type Tone = "error" | "success";
 
@@ -17,8 +16,8 @@ export type StatusTextProps = {
   className?: string;
 } & React.HTMLAttributes<HTMLParagraphElement | HTMLSpanElement>;
 
-export default function StatusText({ tone = "error", as = "p", className, ...rest }: StatusTextProps) {
+export default function StatusText({ tone = "error", as = "p", role = tone === "error" ? "alert" : "status", className, ...rest }: StatusTextProps) {
   const cls = [TONE_CLASS[tone], className ?? ""].filter(Boolean).join(" ");
   const Tag = as;
-  return <Tag className={cls} {...rest} />;
+  return <Tag role={role} className={cls} {...rest} />;
 }

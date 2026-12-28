@@ -96,6 +96,7 @@ import { projectFacts } from "@/lib/evidenceMap";
 import { taglineRoles } from "@/lib/roleTitle";
 import { classificationDisagrees, CLASS_LABEL } from "@/lib/knockouts";
 import AppHeader from "@/components/ui/AppHeader";
+import PageHead from "@/components/ui/PageHead";
 import { formatDate } from "@/lib/formatDate";
 import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
@@ -893,7 +894,8 @@ export default function CustomizePage() {
       <div className="limitNotice__cta">
         {confirmRtwRemove ? (
           <>
-            <StatusText as="span">
+            {/* The box around it is the status that is read. */}
+            <StatusText as="span" role="none">
               {rtwLinesToRemove.length === 0
                 ? "No line of your main CV looks like a right-to-work status. Only the details we read from it are cleared."
                 : `Remove ${rtwLinesToRemove.length === 1 ? "this line" : `these ${rtwLinesToRemove.length} lines`} from your saved main CV?`}
@@ -1276,9 +1278,11 @@ export default function CustomizePage() {
   const checks = profileLoading || profileError ? [] : cvChecks(profile, extractionIssues.map(issue => issue.label), rtw);
 
   return (
-    <main className="page">
+    <div className="page">
       <div className="container container--ruled cstContainer">
-        <AppHeader title="My CV" />
+        <AppHeader />
+        <main id="content">
+        <PageHead title="My CV" />
         <section id="master-cv" className="cvFront" aria-label="Main CV">
           {cvReadFailed ? (
             <p role="alert">Could not load your CV. <Button onClick={() => location.reload()}>Retry</Button></p>
@@ -2499,9 +2503,11 @@ export default function CustomizePage() {
             {prefs.projectCards.length === 0 && (
             <FormField
                 label="Project list"
+                htmlFor="project-list"
                 help="Paste ALL your projects here, in your own words: names, dates, tech, and what you did. After you save, each project becomes a card that you can check, order, or mark &quot;Always include&quot;. Until then, each tailored CV uses the 2 projects that best fit the job, in place of the projects in your main CV. Remove the project list to go back. Replacing your main CV keeps the project list."
               >
                 <Textarea
+                  id="project-list"
                   rows={12}
                   value={poolDraft}
                   onChange={(e) => { setPoolDraft(e.target.value); setPoolMsg(""); setPoolError(""); }}
@@ -2541,7 +2547,8 @@ export default function CustomizePage() {
           </div>
         </div>
         </details>}
+        </main>
       </div>
-    </main>
+    </div>
   );
 }

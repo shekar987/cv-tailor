@@ -29,9 +29,10 @@ const MAX_URLS_PER_REQUEST = 50;
 
 import { readExample, readFeed, selectBatch, type Feed } from "@/lib/agent/feedStore";
 import type { SignedIn } from "@/lib/routeAuth";
-import { previousApplication, recentApplications } from "@/lib/agent/recentApplications";
+import { previousApplication, recentApplications, sentOn, shortDay, trackedAs, trackerRows } from "@/lib/agent/recentApplications";
 import { readOutcomes } from "@/lib/agent/outcomes";
 import { claimRetry, needsCheck, readControls, updateControls } from "@/lib/agent/controls";
+import { isRunStep, readStoppedRun, stoppedRun } from "@/lib/agent/stoppedRun";
 
 async function dailyFeed({ supabase, userId }: SignedIn, countAll = false): Promise<Feed> {
   const remaining = await slotsLeft(supabase, userId);
@@ -308,8 +309,15 @@ export async function GET(request: NextRequest) {
     const fitGate = new Map<string, unknown>();
     const cvHold = new Map<string, unknown>();
     const tailoredCv = new Map<string, unknown>();
+    const accepted = new Map<string, boolean>();
+    const runStep = new Map<string, string>();
+    const byHand = new Map<string, string>();
     for (const e of events ?? []) {
       const jid = e.job_id as string;
+      if (isRunStep(e.step) && !runStep.has(jid)) runStep.set(jid, e.step);
+      if (e.step === "sent_by_user" && !byHand.has(jid)) byHand.set(jid, e.ts);
+      // Ticked after this CV was made: the same rule as when a form is filled.
+      if (["tailored_cv", "honesty_hold", "cv_accepted"].includes(e.step) && !accepted.has(jid)) accepted.set(jid, e.step === "cv_accepted");
       if(e.step==="extension" && !results.has(jid)) { results.set(jid,e.data); reported.set(jid, e.ts); }
       // Newest first. A cleared press stays cleared until the user presses again.
       if ((e.step === "one_click" || e.step === "one_click_off") && !pressed.has(jid)) pressed.set(jid, e.step === "one_click" ? e.ts : "");
@@ -329,13 +337,14 @@ export async function GET(request: NextRequest) {
         });
       }
       if (e.step === "tailored_cv" && !tailoredCv.has(jid) && e.data) {
-        const data = e.data as { cvFileName?: unknown; letterFileName?: unknown; source?: unknown; cvPath?: unknown; letterPath?: unknown; whole?: unknown };
+        const data = e.data as { cvFileName?: unknown; letterFileName?: unknown; source?: unknown; cvPath?: unknown; letterPath?: unknown; whole?: unknown; flaggedLines?: unknown };
         tailoredCv.set(jid, {
           cvFileName: typeof data.cvFileName === "string" ? data.cvFileName : null,
           letterFileName: typeof data.letterFileName === "string" ? data.letterFileName : null,
           source: data.source === "pipeline" || data.source === "smart" || data.source === "own" ? data.source : null,
           stored: typeof data.cvPath === "string" && data.cvPath.length > 0 && data.whole === true,
           old: typeof data.cvPath === "string" && data.cvPath.length > 0 && data.whole !== true,
+          unchecked: Array.isArray(data.flaggedLines) && data.flaggedLines.length > 0 && !accepted.get(jid),
         });
       }
     }
@@ -355,14 +364,22 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    const flagged = await readApplicationFlags(supabase, userId);
-    const flaggedApplications = flagged.filter(row => !(jobs ?? []).some(job =>
-      job.status !== "submitted" && (fitGate.get(job.id) as {verdict?:string} | undefined)?.verdict !== "skip" && flagsForJob(job, [row])
+    // Applied to, withdrawn, rejected or closed in the tracker: such a job asks for nothing any more. Nothing is deleted.
+    const unsent = (jobs ?? []).filter(j => j.status !== "submitted");
+    // One that went out without a confirmation has its day in the tracker too.
+    const unproven = (jobs ?? []).filter(j => j.status !== "submitted" || !j.confirmation_url);
+    const [tracked, flagged] = await Promise.all([trackerRows(supabase, userId, unproven).catch(err => {
+      console.error("agent tracker lookup error:", err instanceof Error ? err.message : "unknown");
+      return [];
+    }), readApplicationFlags(supabase, userId)]);
+    const finished = new Map(unsent.map(j => [j.id as string, trackedAs(j, tracked)]));
+    const flaggedApplications = flagged.filter(row => !unsent.some(job =>
+      job.status !== "cancelled" && !finished.get(job.id) && (fitGate.get(job.id) as {verdict?:string} | undefined)?.verdict !== "skip" && flagsForJob(job, [row])
     )).map(({id,company_name,role,notes}) => ({
       id, company_name, role, applicationFlags: readFlags(notes),
     }));
-    const waiting = (jobs ?? []).filter(j => j.company &&
-      ["queued", "needs_review", "needs_human", "dry_run_done"].includes(j.status));
+    // Every job that Today or Apply still offers.
+    const waiting = unsent.filter(j => j.company && j.status !== "cancelled" && !finished.get(j.id));
     const warnings = new Map<string, ReturnType<typeof previousApplication>>();
     if (waiting.length) {
       const [history, choices] = await Promise.all([
@@ -401,13 +418,17 @@ export async function GET(request: NextRequest) {
       applicationFlags: flagsForJob(j, flagged),
       ...j,
       appliedBefore: warnings.get(j.id),
+      finished: finished.get(j.id) ?? null,
+      stopped: stoppedRun(j, runStep.get(j.id)),
+      sent_on: sentOn(j, tracked) ?? (j.status === "submitted" && byHand.has(j.id) ? shortDay(byHand.get(j.id)!) : null),
       extension: j.status === "queued" ? null : results.get(j.id) ?? null,
       last_event: lastEvent.get(j.id as string) ?? null,
       ask_first: first.get(j.id as string) ?? null,
       one_click_at: pressed.get(j.id as string) || null,
       one_click_stop: policy.oneClick && j.status === "dry_run_done"
         ? oneClickStops((results.get(j.id as string) as ApplyStatus | undefined)?.review, policy)[0] ?? null : null,
-      took: j.status === "submitted" ? tookText(pressed.get(j.id as string), reported.get(j.id as string)) : null,
+      // Only for a form that we saw go out: "It was sent" says nothing about when.
+      took: j.status === "submitted" && (results.get(j.id as string) as ApplyStatus | undefined)?.status === "submitted" ? tookText(pressed.get(j.id as string), reported.get(j.id as string)) : null,
       observer: observer.get(j.id as string) ?? null,
       fit_gate: fitGate.get(j.id as string) ?? null,
       cv_hold: j.status === "needs_review" ? cvHold.get(j.id as string) ?? null : null,
@@ -492,7 +513,7 @@ export async function PATCH(req: NextRequest) {
     }
     if (["cancel", "retry", "confirm"].includes(action)) await clearPress(supabase, userId, id);
     let retryStatus: string | undefined;
-    let stale: { claimed_at: string | null; heartbeat_at: string | null } | undefined;
+    let stale: { claimed_at: string | null; heartbeat_at: string | null; stopped: ReturnType<typeof stoppedRun> } | undefined;
     let patch: Record<string, unknown>;
     if (action === "cancel") {
       patch = { status: "cancelled" };
@@ -505,13 +526,15 @@ export async function PATCH(req: NextRequest) {
         .eq("id", id)
         .eq("user_id", userId)
         .maybeSingle();
-      const decision = held && claimRetry(held, body.checked === true);
+      // Nothing was sent by a run that only filled the form, so there is no email to check first.
+      const stopped = held && await readStoppedRun(supabase, userId, held);
+      const decision = held && (stopped ? stopped === "filling" || body.checked === true ? "retry" : "check" : claimRetry(held, body.checked === true));
       if (!held || held.confirmation_url || decision === "live" ||
           (!decision && !["failed","needs_human","needs_review","cancelled","dry_run_done"].includes(held.status)))
         return NextResponse.json({ error: "Cannot retry this job." }, { status: 409 });
       if (decision === "check")
         return NextResponse.json({ error: "Check your email before retrying" }, { status: 409 });
-      if (decision === "retry") stale = held;
+      if (decision === "retry") stale = { ...held, stopped };
       retryStatus = held.status;
       const { data: prior } = await supabase.from("apply_events").select("step,data")
         .eq("user_id", userId).eq("job_id", id)
@@ -616,8 +639,9 @@ export async function PATCH(req: NextRequest) {
     }
     if (stale) {
       if (!data) return NextResponse.json({ error: "Job activity changed. Refresh the queue." }, { status: 409 });
-      await supabase.from("apply_events").insert({ user_id: userId, job_id: id,
-        step: "retry_checked", message: "Email checked before retrying an inactive job" }).throwOnError();
+      await supabase.from("apply_events").insert({ user_id: userId, job_id: id, ...(stale.stopped === "filling"
+        ? { step: "run_stopped", message: "Chrome stopped before this form was ready. We sent nothing." }
+        : { step: "retry_checked", message: "Email checked before retrying an inactive job" }) }).throwOnError();
     }
     if (!data) return NextResponse.json({ error: "Job not found" }, { status: 404 });
     return NextResponse.json({ job: data });

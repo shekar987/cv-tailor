@@ -337,7 +337,7 @@ export default function TailorGamePopup({ game, startedAt, status, error, onClos
             <span className="gamePopup__percent" data-game-percent={percent}>
               {percent}%
             </span>
-            <span>{note}</span>
+            <span role="status">{note}</span>
           </div>
         </div>
 

@@ -17,6 +17,7 @@ import { clickCounts, livePress, oneClickStops, OLD_CV, UNCHECKED_CV } from "@/l
 import { companyNamesMatch } from "@/lib/companyMatch";
 
 import { claimRetry, readControls } from "@/lib/agent/controls";
+import { readStoppedRun } from "@/lib/agent/stoppedRun";
 
 import { previousApplication, recentApplications } from "@/lib/agent/recentApplications";
 import { trackerDetail } from "@/lib/agent/outcomes";
@@ -94,7 +95,7 @@ export async function POST(req: NextRequest) {
     }
   };
   /** One tracker row for each job, including retried deliveries. */
-  const track = async (proof: (string | undefined)[]) => {
+  const track = async (proof: (string | undefined)[], when?: string | null) => {
     if (job.application_id) return true;
     // The tracker enforces a unique session per user.
     const key = "extension-" + jobId;
@@ -104,7 +105,7 @@ export async function POST(req: NextRequest) {
     if (!id) {
       const { data: fit } = await events().eq("step", "fit_gate").limit(1).maybeSingle().throwOnError();
       const { detail, ...dates } = trackerDetail(fit?.data?.verdict ?? "unknown", boardOf(job.job_url)!,
-        job.status === "submitted" && job.heartbeat_at ? Date.parse(job.heartbeat_at) : Date.now());
+        when ? Date.parse(when) : job.status === "submitted" && job.heartbeat_at ? Date.parse(job.heartbeat_at) : Date.now());
       const inserted = await db
         .from("applications")
         .insert({
@@ -146,10 +147,14 @@ export async function POST(req: NextRequest) {
     return reply({ ok: true });
   }
   if (action === "sent") {
-    if (!["needs_human", "dry_run_done"].includes(job.status)) return conflict("This job is not waiting for you.");
-    if (!(await track(["You sent this yourself."]))) return reply({ error: "Tracker unavailable." }, { status: 503 });
+    // On a phone the user sends a job that is only ready. Nothing goes out from here: this keeps what they did.
+    // Or Chrome stopped in the middle, and the user knows from their email that it arrived.
+    const stopped = await readStoppedRun(db, userId, job);
+    if (!stopped && !["queued", "needs_human", "dry_run_done"].includes(job.status)) return conflict("This job is not waiting for you.");
+    const said = stopped === "sending" ? "You told us that this was sent" : "You sent this yourself";
+    if (!(await track([said + "."], stopped === "sending" ? job.claimed_at : null))) return reply({ error: "Tracker unavailable." }, { status: 503 });
     await db.from("apply_jobs").update({ status: "submitted" }).eq("user_id", userId).eq("id", jobId).eq("status", job.status).throwOnError();
-    await db.from("apply_events").insert({ job_id: jobId, user_id: userId, step: "sent_by_user", message: "You sent this yourself" }).throwOnError();
+    await db.from("apply_events").insert({ job_id: jobId, user_id: userId, step: "sent_by_user", message: said }).throwOnError();
     return reply({ ok: true });
   }
   if (action === "answers") {

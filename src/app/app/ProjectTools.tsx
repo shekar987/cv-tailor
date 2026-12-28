@@ -63,7 +63,8 @@ export default function ProjectTools({ view }: { view: TailorView }) {
                     <div>
                       {polishLoading ? (
                         <div>
-                          <p className="cardNote" style={{ marginBottom: "var(--space-2)" }}>
+                          {/* Said once: the figure below it changes many times a second. */}
+                          <p className="cardNote" role={polishProgress ? undefined : "status"} style={{ marginBottom: "var(--space-2)" }}>
                             {polishProgress
                               ? polishProgress.text || `Loading… ${Math.round(polishProgress.progress * 100)}%`
                               : "Starting up local AI…"}
@@ -140,7 +141,7 @@ export default function ProjectTools({ view }: { view: TailorView }) {
                         </Button>
                       )}
                       {polishError && (
-                        <p className="cardNote" style={{ color: "var(--danger)", marginTop: "var(--space-2)" }}>{polishError}</p>
+                        <p className="cardNote" role="alert" style={{ color: "var(--danger)", marginTop: "var(--space-2)" }}>{polishError}</p>
                       )}
                     </div>
                   )}

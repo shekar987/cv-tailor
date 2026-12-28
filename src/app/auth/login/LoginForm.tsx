@@ -206,7 +206,7 @@ export default function LoginForm({ initial = 'login' }: { initial?: Mode }) {
   // ─── "Reset link sent" screen ───────────────────────────────────────────────
   if (resetSent) {
     return (
-      <main className="authPage">
+      <main className="authPage" id="content">
         <div className="authCard">
           <Wordmark href="/" className="authWordmark authWordmarkLink" />
           <p className="authEyebrow">Password reset</p>
@@ -230,7 +230,7 @@ export default function LoginForm({ initial = 'login' }: { initial?: Mode }) {
   // ─── "Check your inbox" screen ──────────────────────────────────────────────
   if (checkInbox) {
     return (
-      <main className="authPage">
+      <main className="authPage" id="content">
         <div className="authCard">
           <Wordmark href="/" className="authWordmark authWordmarkLink" />
           <p className="authEyebrow">One more step</p>
@@ -252,7 +252,7 @@ export default function LoginForm({ initial = 'login' }: { initial?: Mode }) {
 
   // ─── Main form ──────────────────────────────────────────────────────────────
   return (
-    <main className="authPage">
+    <main className="authPage" id="content">
       <div className="authCard">
         <Wordmark href="/" className="authWordmark authWordmarkLink" />
         <h1 className="authTitle">{mode === 'login' ? 'Welcome back' : 'Create your account'}</h1>
