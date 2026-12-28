@@ -68,6 +68,7 @@ import { projectKey, stripLinkText, type SavedProjectLinks } from "@/lib/project
 import { toBritish, toBritishDeep, type SpellingChange } from "@/lib/britishSpelling";
 import { applyLetterLint, hasHonestGap, tidyFinishedLetter, type LetterLint, type LetterRules, type LetterTidy } from "@/lib/letterLint";
 import { matchAtsKeywords, tailoredSectionsText, withoutCompanyOnlyTerms } from "@/lib/atsMatch";
+import { matchCoverage } from "@/lib/coverage";
 import {
   surgicalUntilStable,
   listRepairs,
@@ -98,7 +99,7 @@ import {
 import { jdCopyTerms, jdCopyProblems, jdCopyHits } from "@/lib/jdCopyGuard";
 import { normalizeLetter, insertBeforeSignoff } from "@/lib/letterFormat";
 import { eligiblePointsBlock, checkInterestLine, tidyNumberedPoints, countNumberedPoints, insertIntoClose, protectedLetterLines, cleanLetterBannedWords } from "@/lib/letterStyle";
-import { reconcileAtsScore, renderBandBlock } from "@/lib/visibilityVerdict";
+import { reconcileAtsScore, presentForPrompt, renderBandBlock } from "@/lib/visibilityVerdict";
 import { applyFormatRules, formatRulesFor } from "@/lib/formatRules";
 import { applyBulletStyle, cappedOpeningVerbs, diversifyProjectOpeningVerbs, type MasterCvNote, type StylePassReport } from "@/lib/stylePass";
 import { checkStyle } from "@/lib/styleCheck";
@@ -875,8 +876,8 @@ async function runPipeline(opts: {
   const sections = { summary, skills: skillsFinal, experience: typeof experienceFinal === "string" ? stripBulletIds(experienceFinal) : experienceFinal, projects: projectsFinal };
   const tailoredText = tailoredSectionsText(sections, style.skills);
   const terms = (analysis && typeof analysis === "object" ? analysis : {}) as Record<string, unknown>;
-  const coverage = matchAtsKeywords(tailoredText, terms.top_15_ats_keywords);
-  const requiredRaw = matchAtsKeywords(tailoredText, terms.required_skills);
+  const coverage = matchCoverage(tailoredText, terms.top_15_ats_keywords);
+  const requiredRaw = matchCoverage(tailoredText, terms.required_skills);
   const required = requiredRaw.total > 0 ? requiredRaw : null;
 
   // Wave 2 — cover letter + score annotation
@@ -898,7 +899,7 @@ async function runPipeline(opts: {
   const atsInput = JSON.stringify({
     score: {
       keyword_coverage: `${coverage.matched}/${coverage.total}`,
-      present: coverage.matchedKeywords,
+      present: presentForPrompt(coverage),
       absent: coverage.missedKeywords,
       ...(required ? { required_skill_coverage: `${required.matched}/${required.total}`, required_absent: required.missedKeywords } : {}),
     },
@@ -937,6 +938,8 @@ async function runPipeline(opts: {
     typeof letterNormalized.letter === "string"
       ? applyLetterLint(letterNormalized.letter, { essentialGaps, projects: [...projectNames, ...selectedFinal.map((p) => p.name)] })
       : null;
+  // What the screen says the CV "never shows": not a term one of its tools covers.
+  const shownGaps = essentialGaps.length ? matchCoverage([cv, projectsPool].join("\n"), essentialGaps).missedKeywords : [];
   const letterDraft: unknown = letterLinted ? letterLinted.text : letterNormalized.letter;
   const letterSources = [jd, cv, projectsPool, JSON.stringify(research ?? {}), JSON.stringify(analysis ?? {})];
   // interestLine / points (lib/letterStyle, CareerSet): whether the interest
@@ -960,7 +963,7 @@ async function runPipeline(opts: {
     dropped: 0,
     lint: letterLinted?.lint ?? { secondPerson: [], restatedJd: [] },
     rules: letterLinted?.rules ?? { bannedPhrases: [], extraGaps: [], repeatedFacts: [], projectDescriptors: [] },
-    honestGap: { expected: essentialGaps.length > 0, stated: false, gaps: essentialGaps },
+    honestGap: { expected: shownGaps.length > 0, stated: false, gaps: shownGaps },
   };
   let coverLetter: unknown = letterDraft;
   if (typeof letterDraft === "string" && letterDraft.trim()) {
@@ -1336,8 +1339,8 @@ async function runPipeline(opts: {
   }
   const finalSections = { summary, skills: skillsFinal, experience: experienceFinal, projects: projectsFinal };
   const finalText = tailoredSectionsText(finalSections, style.skills);
-  const finalCoverage = matchAtsKeywords(finalText, terms.top_15_ats_keywords);
-  const finalRequiredRaw = matchAtsKeywords(finalText, terms.required_skills);
+  const finalCoverage = matchCoverage(finalText, terms.top_15_ats_keywords);
+  const finalRequiredRaw = matchCoverage(finalText, terms.required_skills);
   const atsScore = finalCoverage.total > 0 ? reconcileAtsScore(atsAnnotation, finalCoverage, finalRequiredRaw.total > 0 ? finalRequiredRaw : null) : null;
   // Every suggestion checked like the CV itself (lib/suggestionCheck): one the
   // master CV can't back is shown as needing the user's evidence, never as a
@@ -1345,7 +1348,8 @@ async function runPipeline(opts: {
   if (atsScore) {
     const checked = checkSuggestions(atsScore.recommendations, {
       sources: [cv, projectsPool],
-      absentTerms: [...finalCoverage.missedKeywords, ...finalRequiredRaw.missedKeywords],
+      // By name only: a term a tool covers in the score is still not one the CV names, so a suggestion may not add it.
+      absentTerms: [terms.top_15_ats_keywords, terms.required_skills].flatMap((t) => matchAtsKeywords(finalText, t).missedKeywords),
       registry: claims,
       grafts,
     });
