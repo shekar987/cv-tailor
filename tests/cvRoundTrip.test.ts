@@ -12,7 +12,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import mammoth from "mammoth";
 import { jsPDF } from "jspdf";
-import { Document, Packer, Paragraph, TextRun, ExternalHyperlink } from "docx";
+import { Document, Packer, Paragraph, TextRun, ExternalHyperlink, Table, TableCell, TableRow } from "docx";
 import { buildCvPdf } from "../src/lib/buildCvPdf.ts";
 import { buildCvDocx } from "../src/lib/buildCvDocx.ts";
 import { extractPdfText } from "../src/lib/pdfTextCheck.ts";
@@ -129,4 +129,24 @@ test("upload (PDF): an email link labelled 'Gmail' is read as the address behind
   assert.match(text, /alex\.tester@example\.com/);
   assert.match(text, /GitHub: github\.com\/alextester/);
   assert.ok(!/\bGmail\b/.test(text), "the label is gone");
+});
+
+// Word keeps a list's marks outside the text. Until 28 Dec they were lost on upload, and with them
+// the employer under a title, and every job title that stood beside its dates in a table.
+test("upload (.docx): list items keep their mark, and a job keeps its employer and its dates", async () => {
+  const { parseMasterExperience } = await import("../src/lib/bulletIds.ts");
+  const item = (text: string) => new Paragraph({ text, bullet: { level: 0 } });
+  const cell = (...children: Paragraph[]) => new TableCell({ children });
+  const file = await Packer.toBuffer(new Document({ sections: [{ children: [
+    new Paragraph("Ada Quill"), new Paragraph("Work history"),
+    new Paragraph("Store Manager\tJan 2022 – Jul 2024"), new Paragraph("Fen Stores, Luton"), item("Managed 14 staff on two shifts"), item("Answered 50 complaints a week"),
+    new Table({ rows: [new TableRow({ children: [cell(new Paragraph("2019 – 2021")), cell(new Paragraph("Sales Assistant, Tide Board Ltd"), item("Served 200 customers a day"))] })] }),
+    new Paragraph("Skills"), new Paragraph("Excel\tSQL"),
+  ] }] }));
+  const { text } = await parseCvFile(new Uint8Array(file), "cv.docx");
+  assert.match(text, /^• Managed 14 staff on two shifts$/m);
+  assert.deepEqual(parseMasterExperience(text).map((r) => [r.header, ...r.bullets.map((b) => b.text)]), [
+    ["Store Manager | Jan 2022 – Jul 2024 | Fen Stores, Luton", "Managed 14 staff on two shifts", "Answered 50 complaints a week"],
+    ["2019 – 2021 | Sales Assistant, Tide Board Ltd", "Served 200 customers a day"],
+  ]);
 });
