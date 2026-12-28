@@ -20,6 +20,7 @@
 // Runs under node:test with --experimental-strip-types.
 
 import { extractSalary as statedPay } from "../applicationSnapshot.ts";
+import { flippedMinimum, pairedMinimum, yearsLimit } from "../yearsLimit.ts";
 import type { RedFlag, RedFlagCode, Requirement, JdSalary, YearsRequired } from "./schema.ts";
 import { RED_FLAG_SEVERITY, RED_FLAG_LABELS } from "./schema.ts";
 
@@ -121,28 +122,43 @@ const YEARS_BEFORE_SKIP = /(?:within|in\s+the\s+(?:last|past|next|first)|over\s+
 const YEARS_AFTER_SKIP = /^\s*(?:old\b|of\s+age\b|ago\b|later\b|from\s+now\b|['']?\s*(?:fixed|FTC\b|contract|maternity|secondment|placement|scheme|programme|program\b|graduate|rotation))/i;
 const YEARS_AFTER_REQ = /^\s*(?:['']\s*)?(?:(?:of\s+)?(?:[\w-]+\s+){0,4}?(?:experience|engineering|development|programming|coding)\b|exp\b|in\s+(?:a|an|the|software|industry|engineering|commercial|professional|production|web|backend|frontend|data)\b|working\b|as\s+an?\b|building\b|commercial\b|professional\b|hands-on\b|relevant\b)/i;
 
+// "The programme gives you up to 3 years of experience" is an offer, not a limit.
+const GIVES_YEARS = /\b(?:we|gives?|offers?|gain|receive|provides?|get)\b[^.;\n]{0,60}$/i;
+
 function numOf(tok: string): number {
   const t = tok.toLowerCase();
   return /^\d+$/.test(t) ? Number(t) : (NUMBER_WORDS[t] ?? NaN);
 }
 
 export function extractYears(jd: string): YearsRequired | null {
+  // One space or line break at a time: a long run of them made the pattern slow.
+  jd = jd.replace(/\s{2,}/g, (gap) => (gap.includes("\n") ? "\n" : " "));
   YEARS_RE.lastIndex = 0;
   let m: RegExpExecArray | null;
   let bestMin: number | null = null;
   let bestPhrase = "";
+  let most: YearsRequired | null = null;
 
   while ((m = YEARS_RE.exec(jd)) !== null) {
     const pre = jd.slice(0, m.index);
     const post = jd.slice(m.index + m[0].length);
-    if (YEARS_BEFORE_SKIP.test(pre)) continue;
     if (YEARS_AFTER_SKIP.test(post)) continue;
+    // "No more than 2 years" and "0-2 years" state the most they take, never a minimum.
+    const limit = yearsLimit(pre, post, m[0].includes("+"));
+    const top = m[2] ? numOf(m[2]) : numOf(m[1]);
+    const ceiling = limit === "most" || (numOf(m[1]) === 0 && top > 0);
+    if (!ceiling && !flippedMinimum(limit, pre) && YEARS_BEFORE_SKIP.test(pre)) continue;
     if (!YEARS_AFTER_REQ.test(post) && !/\bexperience\b/i.test(m[0])) {
       // Check if there's a req cue nearby
       const nearby = jd.slice(Math.max(0, m.index - 80), m.index + m[0].length + 80);
       if (!/\b(?:essential|required|must|at\s+least|minimum|you(?:['']ll|\s+will)?\s+have|proven)\b/i.test(nearby)) continue;
     }
 
+    if (ceiling) {
+      if (GIVES_YEARS.test(pre.slice(-90))) continue;
+      if (top >= 1 && top <= 20) most ??= { min: pairedMinimum(pre), max: top, source_phrase: m[0].trim().slice(0, MAX_PHRASE) };
+      continue;
+    }
     const v1 = numOf(m[1]);
     if (isNaN(v1) || v1 < 1 || v1 > 20) continue;
     if (bestMin === null) {
@@ -151,7 +167,7 @@ export function extractYears(jd: string): YearsRequired | null {
     }
   }
 
-  if (bestMin === null) return null;
+  if (bestMin === null) return most;
   return { min: bestMin, max: null, source_phrase: bestPhrase.slice(0, MAX_PHRASE) };
 }
 
@@ -385,7 +401,9 @@ export function extractSeniority(jd: string, yearsMin: number | null): "graduate
   }
 
   // Mid signals
-  if (/\b(?:mid[\s-]?level|intermediate|(?:3|4|5|6|7|8|9|\d{2})\s*\+?\s*years?)\b/i.test(jd)) {
+  const asksForYears = [...jd.matchAll(/\b(?:[3-9]|\d{2})\s*\+?\s*years?\b/gi)].some((m) =>
+    yearsLimit(jd.slice(Math.max(0, m.index - 90), m.index), jd.slice(m.index + m[0].length, m.index + m[0].length + 120), m[0].includes("+")) !== "most");
+  if (asksForYears || /\b(?:mid[\s-]?level|intermediate)\b/i.test(jd)) {
     return "mid";
   }
 
