@@ -104,12 +104,9 @@ test("the extraction route never stores a confirmation, whatever the model write
 });
 
 test("sign-up copy: the agreed line, and no API key before sign-in", () => {
-  assert.equal(
-    SIGN_UP_INTRO,
-    "Free to start: 3 AI CVs included. After that, every CV is free with Smart Match."
-  );
+  assert.equal(SIGN_UP_INTRO, "Free, no card. Next, you add your CV.");
   assert.equal(SIGN_IN_INTRO, "Sign in to open your CV and your applications.");
-  const login = readFileSync(new URL("../src/app/auth/login/page.tsx", import.meta.url), "utf8");
+  const login = readFileSync(new URL("../src/app/auth/login/LoginForm.tsx", import.meta.url), "utf8");
   const landing = readFileSync(new URL("../src/app/(home)/page.tsx", import.meta.url), "utf8");
   for (const [name, text] of [["sign-up", SIGN_UP_INTRO], ["login page", login], ["landing", landing]] as const) {
     assert.doesNotMatch(text, /API key/i, `${name} says "API key"`);
