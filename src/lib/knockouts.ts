@@ -7,12 +7,16 @@
 // rejection ("your CV was not reviewed"), so this runs BEFORE a tailor credit
 // is spent, from the free JD analysis.
 //
-// Deterministic and import-free on purpose (unit-tested with node:test): the
+// Deterministic, and it imports only small files with no imports of their own (node:test): the
 // detector is the source of truth. A model may propose extra gates from the
 // same JD analysis call, but a proposal is kept only when its wording is found
 // verbatim in the JD, and its value is always re-parsed here. The comparison
 // with the user's eligibility profile never guesses: an unset profile field
 // answers "unknown", never "pass" or "fail".
+
+import { LANGUAGES_HEADING, isLanguageLine, languageQuestion, namesALanguage, requiredLanguages, spokenLanguages } from "./spokenLanguage.ts";
+import { heldQualifications, namesAQualification, qualificationQuestion, requiredQualifications } from "./professionalQualification.ts";
+import { pairedMinimum, yearsLimit } from "./yearsLimit.ts";
 
 export type GateCategory =
   | "sponsorship"
@@ -22,6 +26,7 @@ export type GateCategory =
   | "degree"
   | "graduation"
   | "licence"
+  | "language"
   | "employment_type";
 
 export const GATE_CATEGORIES: readonly GateCategory[] = [
@@ -32,6 +37,7 @@ export const GATE_CATEGORIES: readonly GateCategory[] = [
   "degree",
   "graduation",
   "licence",
+  "language",
   "employment_type",
 ];
 
@@ -43,9 +49,11 @@ export type DegreeClass = "first" | "2:1" | "2:2";
 export type EmploymentType = "permanent" | "contract" | "fixed_term" | "internship" | "part_time";
 
 export type GateValue =
-  | { kind: "sponsorship"; sponsorship: "unavailable" | "available" | "unstated"; citizenship: boolean; country: string | null; future?: boolean }
+  | { kind: "sponsorship"; sponsorship: "unavailable" | "available" | "unstated"; citizenship: boolean; country: string | null; future?: boolean; check?: string }
   | { kind: "clearance"; level: ClearanceLevel; mustHold: boolean }
-  | { kind: "years"; years: number; subject: string | null }
+  // check: "export" (their export rules turn some citizens away) or a visa they do not take ("Student"). Only the user knows.
+  // max: the advert states the most it takes ("no more than 2 years"); years is then the least, 0 when unstated.
+  | { kind: "years"; years: number; subject: string | null; max?: number }
   | {
       kind: "location";
       mode: "onsite" | "hybrid" | "remote" | "unstated";
@@ -58,7 +66,10 @@ export type GateValue =
   // graduates" → [2025, 2026]. finalYearOk: final-year students are named.
   // recent: "recent graduate" with no stated window.
   | { kind: "graduation"; withinMonths: number | null; years: number[]; finalYearOk: boolean; recent: boolean }
-  | { kind: "licence"; name: string }
+  // needs: professional qualifications, grouped like the languages below. Without it, name is one licence.
+  | { kind: "licence"; name: string; needs?: string[][] }
+  // Each group is one need, met by any language in it: [["German"], ["French", "Dutch"]].
+  | { kind: "language"; needs: string[][] }
   | { kind: "employment_type"; type: EmploymentType; months: number | null; ir35: "inside" | "outside" | null }
   | { kind: "unparsed" };
 
@@ -146,6 +157,9 @@ export function gateLine(g: GatesSummary | null | undefined): GateLine {
     const q = quote("hard");
     return { label: "Knockout", detail: q ? `Knockout: ${q}` : "Knockout: a condition the form screens on was failed." };
   }
+  // Only a question about a language, a qualification or a visa is open: that is not a condition they half meet.
+  const language = items.find((x) => (x.category === "language" || ((x.category === "licence" || x.category === "sponsorship") && g.read !== "apply")) && x.verdict === "unknown");
+  if (soft === 0 && language) return { label: "Not checked", detail: `Check this yourself: ${language.requirement?.trim() || CATEGORY_LABEL[language.category]}` };
   if (soft > 0 || g.read === "long_shot") {
     const q = quote("soft");
     return { label: "Low chance", detail: q ? `Low chance: ${q}` : "Low chance: you only partly meet one condition." };
@@ -326,45 +340,90 @@ function snippet(unit: string): string {
 
 // Split the JD into sentence-sized units, remembering the requirement context
 // of the heading each unit sits under.
-type Unit = { text: string; sectionMust: boolean; sectionPreferred: boolean };
+// `heading`: a short line that reads as a heading. "Fluent in German" has that shape too, so the
+// language check still sees it. So does the licence check ("Registered Nurse"); no other check does.
+// `languageList`: under a "Languages" heading. `offer`: under "Benefits".
+type Unit = { text: string; sectionMust: boolean; sectionPreferred: boolean; heading?: boolean; languageList?: boolean; offer?: boolean };
 
 const HEADING_MUST =
-  /^(?:(?:key |minimum |essential |core |basic |mandatory |required )?(?:requirements?|qualifications?|criteria)|essentials?|must[- ]haves?|what (?:you(?:'ll| will)? need|we(?:'re| are) looking for|you(?:'ll| will)? bring)|about you|who you are|you (?:will )?have|skills (?:and|&) experience|(?:required )?(?:skills|experience)(?: (?:and|&) (?:skills|experience|qualifications))?|eligibility|security|clearance|right to work|location)\b/i;
+  /^(?:(?:key |minimum |essential |core |basic |mandatory |required )?(?:requirements?|qualifications?|criteria)|essentials?|must[- ]haves?|what (?:you(?:'ll| will)? need|we(?:'re| are) looking for|you(?:'ll| will)? bring)|about you|who you are|you (?:will )?have|skills (?:and|&) experience|(?:required )?(?:skills|experience)(?: (?:and|&) (?:skills|experience|qualifications))?|eligibility|security|clearance|right to work|location|your (?:present |current )?(?:skill ?set|skills|qualifications|profile|expertise))\b/i;
 const HEADING_PREFERRED =
   /^(?:nice[- ]to[- ]haves?|desirable|preferred(?: qualifications| skills)?|bonus(?: points)?|it(?:'s| would be) (?:a plus|great|nice) if|good to have|advantageous)\b/i;
+// The same said later in the heading: "Preferred & Nice-to-Haves", "While it's not required, it's an
+// added plus if you also have:", "What will make you stand out". Never the pay kind of bonus.
+const HEADING_PREFERRED_ANYWHERE =
+  /\b(?:nice[- ]to[- ]haves?|bonus$|preferred$|good to have|great to have|desirable|desired|preferred|we prefer|even better|extra credit|added (?:bonus|plus)|bonus (?:points|skills|qualifications|experience|if)|not required|useful|helpful experience|super impressed|excited if you (?:also )?have|set you apart|stand out|ideally|ideal (?:qualifications|candidate also|skills)|may also have|(?:great|good|nice|bonus|plus) if)\b|\b(?:a|be a) (?:plus|bonus)\b/i;
 const HEADING_OTHER =
   /^(?:about (?:us|the (?:company|team|role|job|position))|the role|the team|the company|benefits|what we offer|perks|salary|package|responsibilities|what you(?:'ll| will) (?:do|be doing)|day[- ]to[- ]day|your (?:role|responsibilities)|how to apply|application process|diversity|equal opportunit)/i;
+
+const HEADING_OFFER = /^(?:(?:our |your |the |employee |staff )?(?:benefits|perks|rewards?)|what(?:'s in it for you| we offer| we can offer| you(?:'ll| will)? get)|salary|package|why join|we offer)\b/i;
+
+// "Minimum 3 years experience" alone on its line has the shape of a heading and is a need. Only a
+// line that says the need itself: "Minimum requirements", "Right to work" and "3+ reasons to join
+// us" stay headings.
+const NEEDED = "(?:required|essential|mandatory|needed|necessary|a must)";
+const NEED_LINES: RegExp[] = [
+  /\b\d{1,2} ?(?:\+|plus)? ?(?:(?:-|to) ?\d{1,2} ?\+? ?)?(?:years?|yrs?)\b(?=.*\b(?:experience|expertise|background|exp)\b)|\b(?:experience|expertise|background)\b.* \d{1,2} ?\+? ?(?:years|yrs)\b/i,
+  new RegExp(`\\b(?:must|need to) (?:already )?(?:have|hold|be|live)\\b.{4}|\\b(?:right to work|sponsorship|clearance|degree|licen[cs]e)\\b.* (?:is |are )?${NEEDED}$`, "i"),
+  /\b(?:no|not|cannot|can't|unable to|won't)\b.*\bsponsor|\bsponsorship (?:is )?(?:not |un)?(?:available|offered|provided|possible)$|\b(?:british|uk) (?:citizens?|nationals?) only$/i,
+  /\b(?:active|current|valid|live) (?:SC|DV|CTC|security) clear/i,
+  /^(?:an? )?(?:minimum |relevant |good |undergraduate |university )*(?:bachelor|master|bsc\b|msc\b|phd\b|degree\b)['a-z]*(?: degree)? (?:in|or above|or higher|or equivalent)\b/i,
+  /\b(?:\d|two|three|four|five) days? (?:(?:a|per|each) week )?(?:in|on|from) (?:the |our )?(?:[a-z]+ )?(?:office|site)\b/i,
+  /\bgraduat(?:ed|ing) (?:in|by|between) .*20\d\d\b/i,
+  /\bfull (?:and )?(?:clean |valid |uk )*driving licen[cs]e\b/i,
+  /\b\d{1,2}[- ]months? (?:ftc|fixed[- ]term|contract)\b|\b(?:inside|outside) ir35\b/i,
+];
+const statesNeed = (line: string) => !/[:?]$/.test(line) && !/^(?:over|more than|what|why|how|who|where|when)\b|\b(?:our|we|us|reasons?|apprentic\w+|programmes?)\b/i.test(line) && NEED_LINES.some((re) => re.test(line));
 
 function isHeading(line: string): boolean {
   const t = line.trim();
   if (!t || t.length > 70) return false;
   if (/[.!?]$/.test(t)) return false;
   // A colon-terminated short line, an ALL CAPS line, or a Title Case line
-  // with no verb-like ending are headings; a bullet is not.
-  if (/^[-*•▪●◦]/.test(t)) return false;
+  // with no verb-like ending are headings. A bullet is a requirement or a
+  // duty, never a heading, unless it ends in a colon: see toUnits.
   return /:$/.test(t) || (t === t.toUpperCase() && /[A-Z]/.test(t)) || /^[A-Z][\w'&/ -]{2,60}$/.test(t);
 }
+
+const BULLET_RE = /^\s*(?:[-•▪●◦–—]|\*(?!\*))\s*(?=\S)/;
 
 function toUnits(jd: string): Unit[] {
   const units: Unit[] = [];
   let sectionMust = false;
   let sectionPreferred = false;
-  for (const rawLine of jd.split(/\r?\n/)) {
+  let languageList = false;
+  let offer = false;
+  // Bullets under a "nice to have" heading are hopes. The first line after them that is not a
+  // bullet is not: "We cannot sponsor visas" under the list must keep its full weight.
+  let hopedBullets = false;
+  const lines = jd.split(/\r?\n/).filter((l) => l.trim());
+  for (const [i, rawLine] of lines.entries()) {
     // Curly apostrophes ("What You’ll Need") read as straight ones, so the
     // requirement headings and "you'll need" phrasing are recognised.
     const line = rawLine.replace(/^[\s\-*•▪●◦–—]+/, "").replace(/[’‘]/g, "'").trim();
     if (!line) continue;
-    if (isHeading(line)) {
+    // "- Minimum 3 years experience" has the shape of a heading, but the bullet says it is an item.
+    const bullet = BULLET_RE.test(rawLine);
+    if (LANGUAGES_HEADING.test(line)) languageList = true;
+    else if (languageList && !isLanguageLine(line)) languageList = false;
+    const plain = !bullet && line.length <= 90 ? line.replace(/^[^A-Za-z]+/, "") : "";
+    const hoped = !!plain && BULLET_RE.test(lines[i + 1] ?? "") && HEADING_PREFERRED_ANYWHERE.test(plain) &&
+      !/!$|[a-z]\. |.{30}\.$/.test(plain) && !namesALanguage(plain);
+    if (sectionPreferred && bullet) hopedBullets = true;
+    else if (hopedBullets && !bullet) sectionPreferred = hopedBullets = false;
+    if (bullet ? /:$/.test(line) && isHeading(line) : hoped || (isHeading(line) && !statesNeed(line))) {
       const h = line.replace(/:$/, "").trim();
-      if (HEADING_PREFERRED.test(h)) { sectionMust = false; sectionPreferred = true; }
+      if (hoped || HEADING_PREFERRED.test(h)) { sectionMust = false; sectionPreferred = true; }
       else if (HEADING_MUST.test(h)) { sectionMust = true; sectionPreferred = false; }
       else if (HEADING_OTHER.test(h)) { sectionMust = false; sectionPreferred = false; }
+      offer = HEADING_OFFER.test(h);
       // Anything else: keep the previous context (sub-headings, company names).
+      units.push({ text: line, sectionMust, sectionPreferred, heading: true, languageList, offer });
       continue;
     }
-    for (const sentence of line.split(/(?<=[.!?;])\s+(?=[A-Z(•"'])/)) {
+    for (const sentence of line.split(/(?<=[.!?;])(?<!\b(?:[Ee]\.[Gg]|[Ii]\.[Ee])\.)\s+(?=[A-Z(•"'])/)) {
       const text = sentence.trim();
-      if (text.length >= 8) units.push({ text, sectionMust, sectionPreferred });
+      if (text.length >= 8 || languageList) units.push({ text, sectionMust, sectionPreferred, languageList, offer });
     }
   }
   return units;
@@ -385,7 +444,7 @@ function contextOf(u: Unit): { must: boolean; preferred: boolean } {
 
 // Sponsorship / right to work
 const NO_SPONSOR_RE =
-  /\b(?:no|not|cannot|can't|unable to|will not|won't|does not|doesn't|do not|don't|isn't|is not|aren't|are not|without|never)\b[^.;\n]{0,45}?\bsponsor(?:ship|ed|ing)?\b|\bsponsorship\b[^.;\n]{0,25}?\b(?:not|un)available\b|\bsponsorship\b[^.;\n]{0,25}?\bnot\s+(?:offered|provided|possible)\b/i;
+  /\b(?:no|not|cannot|can't|unable to|will not|won't|does not|doesn't|do not|don't|isn't|is not|aren't|are not|without|never)\b[^.;\n]{0,45}?\bsponsor(?:ship|ed|ing)?\b|\bsponsorship\b[^.;\n]{0,25}?\bunavailable\b|\bsponsorship\b[^.;\n]{0,25}?\b(?:not|cannot|can't|isn't)\s[^.;,\n]{0,15}?\b(?:available|offered|provided|possible|considered)\b/i;
 const SPONSOR_OK_RE =
   /\bsponsorship\b[^.;\n]{0,25}?\b(?:is\s+)?(?:available|offered|provided|possible|considered)\b|\b(?:can|will|able to|happy to|willing to|open to)\s+(?:offer\s+|provide\s+|consider\s+)?(?:visa\s+)?sponsor(?:ship|ing)?\b/i;
 const RTW_REQ_RE =
@@ -405,34 +464,76 @@ const FUTURE_NO_SPONSOR_RE = /\b(?:now\s+(?:or|and)\s+in\s+(?:the\s+)?future|at\
 // "We cannot sponsor clearance" is about vetting, not visas.
 const CLEARANCE_SPONSOR_RE = /\bsponsor\w*\s+(?:(?:the|your|an?|for)\s+)?(?:sc|dv|ctc|bpss|security|clearance|vetting)\b/i;
 
+// The same "no" in other words: "Visa sponsorship: No", "no visa support", "candidates who need sponsorship cannot be progressed".
+const NO_SPONSOR_MORE: RegExp[] = [
+  /\bsponsorship\b[^.;\n]{0,60}?\bno longer\b/i,
+  /\bsponsorship\b[^.;\n]{0,40}?\b(?:not|cannot|can't|don't) apply\b/i,
+  /\bsponsorship(?: (?:is )?(?:available|offered|provided))? ?[:=–-] ?(?:(?:no|none|not|n\/a)\b(?! problem)|❌|✗|✘)/i,
+  /\b(?:requir\w{1,4}|need(?:s|ing)?)\b[^.;\n]{0,25}?\bsponsorship\b[^.;\n]{0,40}?\b(?:(?:not|cannot|can't|won't|unable)\b[^.;\n]{0,15}?\b(?:consider|progress|accept|process|proceed|shortlist|eligible)|(?:be|are) (?:rejected|declined|unsuccessful))/i,
+  /\b(?:no|not|cannot|can't|unable to|won't|don't|doesn't)\b(?: \w+){0,4}? visas? (?:support|assistance|applications?|transfers?)\b/i,
+];
+const strongNo = (t: string) => NO_SPONSOR_RE.test(t) || NO_SPONSOR_MORE.some((re) => re.test(t));
+// "If you do not have the right to work, we can sponsor you": the "not" is about the applicant.
+const CAN_SPONSOR_RE = /\bwe(?:'re| are| do| can| will|'ll| offer| provide| sponsor)\b(?! not\b)[^.;,\n]{0,30}?\bsponsor/i;
+// Words with a "no" in them that refuse nobody.
+const HARMLESS_NO_RE = /\bno (?:recruitment )?agencies\b|\bwhether or not you (?:need|require)\b|^you (?:do not|don't) (?:need|require)\b|\b(?:state|say|tell us|let us know|confirm) (?:if|whether) you (?:do not|don't) (?:need|require)\b|\b(?:do not|don't|will not|won't|never) (?:discriminate|disadvantage|penalise|affect)\b/gi;
+function saysNo(text: string): boolean {
+  // "We aren't able to sponsor visas for every role": for some they do, so it is not a no.
+  if (!strongNo(text) || /\bsponsor\w*\b[^.;\n]{0,30}? for (?:every|all|each) (?:roles?|positions?|candidates?|applicants?|jobs?|vacanc(?:y|ies))\b/i.test(text)) return false;
+  const t = text.replace(HARMLESS_NO_RE, " ");
+  if (!strongNo(t)) return false;
+  const yes = /\b(?:if|where|when) you\b|\b(?:as|because|since|so|and|but) we\b/i.test(t) ? CAN_SPONSOR_RE.exec(t) : null;
+  return !yes || strongNo(t.slice(yes.index));
+}
+const SPONSOR_OK_MORE = /\bwe (?:(?:do|can|will|are able to|are happy to|also) )?(?:offer|provide|sponsor)\b[^.;\n]{0,40}?\b(?:visas?|visa sponsorship|worker sponsorship)\b|\bvisa sponsorship ?: ?yes\b|\b(?:can|will) offer (?:\w+ ){0,3}sponsorship\b/i;
+// A yes with a condition is not a yes: "only for current staff", "rarely", "in exceptional cases".
+const SPONSOR_DOUBT_RE =
+  /\b(?:only|internal|already|current (?:staff|employees|colleagues)|consider(?:ed|ing)?|unlikely|rarely|seldom|nobody|no one|not|never|cannot|can't|unfortunately|expired|previous(?:ly)?|exceptional(?:ly)?|may|might|could|case[- ]by[- ]case|role[- ]by[- ]role|where (?:applicable|possible|appropriate)|(?:some|certain|selected|other) (?:roles|cases|positions|posts|circumstances)|future (?:roles|opportunities)|opportunities where|subject to|depending|limited|unless|except|if (?:eligible|possible|you (?:meet|qualify|are eligible)))\b|\?/i;
+// "Available in our Dublin office": for work somewhere else.
+const SPONSOR_ABROAD_RE = /\b[Ss]ponsor\w*\b[^.;\n]{0,40}? in (?:the |our )?(?!UK\b|United|England|Scotland|Wales|Northern|London|Britain|Great)[A-Z]/;
+// Paying for events, exams or a charity's children, and visa work done for others, say nothing about the applicant.
+const VISA_WORD_RE = /\bvisas?\b(?! card)|\bright to work\b|\bwork (?:authori|permit)|\bimmigration\b|\bskilled worker\b|\bcertificates? of sponsorship\b|\bsponsor(?:ship)? licen[cs]e|\blicen[cs]ed sponsor|\brelocat|\bcitizen/i;
+const OTHER_SPONSOR_RE = /\b(?:events?|brands?|sports?|marketing|partner(?:s|ships?)?|exams?|study|studies|tuition|apprenticeships?|PhD|courses?|qualifications?|memberships?|training|charity|children|executives?|sales|deals|newsletters?|influencers?|trials?|lunches|dinners|co-sponsor\w*|sponsorships)\b|\b(?:company|industry|privately|executive)[- ]sponsor/i;
+const VISA_DUTY_RE = /^(?:you(?:'ll| will) )?(?:(?:co-?ordinate|manag(?:e|ing)|support|oversee|own|lead|prepare|process|handle|administer|advise|submit|carry out|serve|experience|knowledge|in-depth knowledge|understanding)) /i;
+// "We cannot consider candidates on a Student visa": only the user knows which visa they have.
+const VISA_TURNED_AWAY_RE = /\b(?:not|cannot|can't|unable to|won't)\b[^.;\n]{0,40}?\b(?:on|with|hold(?:ing)?) an? ((?:student|graduate|dependant|tier 4|psw)(?:(?:,| or| and|\/) ?(?:an? )?(?:student|graduate|dependant|skilled worker))*) (?:route )?visas?\b|\b((?:student|graduate|dependant)(?: or (?:student|graduate|dependant))?) visas?(?: holders?)?\b[^.;\n]{0,20}?\b(?:not|cannot|can't)\b[^.;\n]{0,15}?\b(?:consider|accept|eligible|progress|apply)/i;
+
 function detectSponsorship(u: Unit): Gate | null {
   const t = u.text;
+  const turnedAway = VISA_TURNED_AWAY_RE.exec(t);
   const relevant =
-    /\bsponsor|\bright to work|\bwork authori|\beligib\w+ to work|\bauthori[sz]ed to work|\bentitled to work|\bcitizen|\bILR\b|\bindefinite leave|\bsettled status|\bgreen card|\bpermanent residen|\b(?:permanent|indefinite) right/i.test(t);
-  if (!relevant) return null;
+    /\bvisa (?:support|assistance|applications?|transfers?)\b|\bsponsor|\bright to work|\bwork authori|\beligib\w+ to work|\bauthori[sz]ed to work|\bentitled to work|\bcitizen|\bILR\b|\bindefinite leave|\bsettled status|\bgreen card|\bpermanent residen|\b(?:permanent|indefinite) right/i.test(t);
+  if (!relevant && !turnedAway) return null;
   if (CLEARANCE_SPONSOR_RE.test(t) && !/\bvisa\b|\bright to work\b|\bwork authori|\bcitizen/i.test(t)) return null;
+  if (/\bcountry of (?:your )?choice\b/i.test(t)) return null; // working abroad for a while, a benefit
   const countryMatch = RTW_COUNTRY_RE.exec(t);
   const country = countryMatch ? normalizeCountry(countryMatch[1]) : null;
   const citizenship = CITIZEN_RE.test(t);
   let sponsorship: "unavailable" | "available" | "unstated" = "unstated";
-  const noSponsor = NO_SPONSOR_RE.test(t);
+  const noSponsor = saysNo(t);
+  if (!noSponsor && !turnedAway && !RTW_REQ_RE.test(t) && !citizenship && /\bsponsor|\bvisa/i.test(t) &&
+    (VISA_DUTY_RE.test(t) || (OTHER_SPONSOR_RE.test(t) && !VISA_WORD_RE.test(t)))) return null;
   const future = FUTURE_RTW_RE.test(t) || (noSponsor && FUTURE_NO_SPONSOR_RE.test(t));
   if (noSponsor || RTW_REQ_RE.test(t) || citizenship || future) sponsorship = "unavailable";
-  else if (SPONSOR_OK_RE.test(t)) sponsorship = "available";
-  else if (!/\bsponsor/i.test(t) && !countryMatch) return null; // a stray "citizen"-ish word with nothing to say
-  const { preferred } = contextOf(u);
+  else if ((SPONSOR_OK_RE.test(t) || SPONSOR_OK_MORE.test(t)) && !SPONSOR_DOUBT_RE.test(t.replace(/\bif you\b[^.;,\n]{0,80},/i, "")) && !SPONSOR_ABROAD_RE.test(t)) sponsorship = "available";
+  else if (!/\bsponsor/i.test(t) && !countryMatch && !turnedAway) return null; // a stray "citizen"-ish word with nothing to say
+  // A plain "we do not sponsor" is a fact wherever it stands, also at the end of a list of hopes.
+  const preferred = noSponsor ? PREFERRED_RE.test(t) : contextOf(u).preferred;
+  const check = citizenship && /\b(?:depends? on|may still be eligible)\b/i.test(t) ? "export" : noSponsor ? undefined : (turnedAway?.[1] ?? turnedAway?.[2])?.replace(/\b[a-z]/g, (c) => c.toUpperCase()).replace(/\b(?:Or|And|An?)\b/g, (w) => w.toLowerCase());
   return {
     category: "sponsorship",
     requirement: snippet(t),
     strictness: preferred ? "preferred" : "must",
     source: "detector",
-    value: { kind: "sponsorship", sponsorship, citizenship, country, ...(future ? { future } : {}) },
+    // Export rules turn on where you were last a citizen. That is not a demand for citizenship here.
+    value: check ? { kind: "sponsorship", sponsorship: "unstated", citizenship: false, country: null, check } : { kind: "sponsorship", sponsorship, citizenship, country, ...(future ? { future } : {}) },
   };
 }
 
 // Security clearance
 const CLEARANCE_CONTEXT_RE = /\bclear(?:ance|ed|ances)\b|\bvetting\b|\bvetted\b|\bsecurity check\b|\bTS\/SCI\b|\btop secret\b/i;
 const CLEARANCE_LEVELS: [RegExp, ClearanceLevel][] = [
+  [/\bSC ?(?:or|\/) ?e?DV\b/, "sc"], // either will do, so the lower one
   [/\b(?:e?DV|developed vetting)\b/, "dv"],
   [/\bTS\/SCI\b|\btop[- ]secret\b/i, "us_ts"],
   [/\bSC\b|\bsecurity check(?:ed)?\b/, "sc"],
@@ -442,7 +543,7 @@ const CLEARANCE_LEVELS: [RegExp, ClearanceLevel][] = [
   [/\bsecret\b(?![- ]service)/i, "us_secret"],
 ];
 const CLEARANCE_ELIGIBLE_RE =
-  /\beligible\s+(?:for|to\s+(?:obtain|gain|undergo|get|hold|achieve))\b|\bwilling(?:ness)?\s+to\s+(?:undergo|obtain|go through|be)\b|\bability\s+to\s+(?:obtain|gain|achieve|pass)\b|\b(?:will|may)\s+be\s+(?:required|expected|asked)\s+to\s+(?:undergo|obtain|gain|achieve|pass|complete)\b|\bmust\s+be\s+(?:able|willing|eligible)\s+to\s+(?:obtain|gain|undergo|achieve|pass)\b|\bsubject\s+to\b[^.;\n]{0,25}?\b(?:vetting|clearance|checks?)\b|\bcapable\s+of\s+(?:obtaining|gaining|achieving)\b|\bcan\s+be\s+(?:obtained|gained|sponsored)\b|\b(?:we|company)\s+(?:will|can)\s+sponsor\b/i;
+  /\beligible\s+(?:for|to\s+(?:obtain|gain|undergo|get|hold|achieve))\b|\bwilling(?:ness)?\s+to\s+(?:undergo|obtain|go through|be)\b|\b(?:ability|able)\s+to\s+(?:obtain|gain|achieve|pass)\b|\b(?:will|may)\s+be\s+(?:required|expected|asked)\s+to\s+(?:undergo|obtain|gain|achieve|pass|complete)\b|\bmust\s+be\s+(?:able|willing|eligible)\s+to\s+(?:obtain|gain|undergo|achieve|pass)\b|\bsubject\s+to\b[^.;\n]{0,25}?\b(?:vetting|clearance|checks?)\b|\bcapable\s+of\s+(?:obtaining|gaining|achieving)\b|\bcan\s+be\s+(?:obtained|gained|sponsored)\b|\b(?:we|company)\s+(?:will|can)\s+sponsor\b/i;
 
 function detectClearance(u: Unit): Gate | null {
   const t = u.text;
@@ -467,24 +568,56 @@ function detectClearance(u: Unit): Gate | null {
 const YEARS_RE =
   /\b(?:(minimum(?:\s+of)?|at\s+least|over|more\s+than|min\.?)\s+)?(\d{1,2})(\s*(?:\+|plus))?(?:\s*(?:-|–|to)\s*(\d{1,2}))?\s*(?:\+\s*)?(?:years?|yrs?)(?:['’]s?)?\s+(?:of\s+)?((?:[\w/+#.-]+\s+){0,4}?)(?:experience|exp\b|expertise|background|track record)(?:\s+(?:in|with|of|using|across)\s+([\w/+#.,& -]{2,50}?))?(?=[.;:)!?]|\s+(?:and|or|is|are|as|-|–)\b|$|\b)/i;
 
-function detectYears(u: Unit): Gate | null {
-  const m = YEARS_RE.exec(u.text);
-  if (!m) return null;
-  const years = parseInt(m[2], 10);
-  if (!Number.isFinite(years) || years <= 0 || years > 40) return null;
-  const explicitFloor = !!(m[1] || m[3]);
+// The same with the experience named first: "Risk experience: 3+ years required".
+const YEARS_LAST_RE =
+  /\b(?:experience|expertise|background)(?: ?[:(,–-] ?| (?:of |is )?)(?:(minimum(?: of)?|at least|over|more than|min\.?) )?(\d{1,2})( ?(?:\+|plus))?(?: ?(?:-|–|to) ?(\d{1,2}))? ?(?:\+ ?)?(?:years?|yrs?)\b(?!['’]? ?(?:old|ago|contract|fixed|FTC|programme|program|placement|scheme)\b)/i;
+// Who the sentence is about, for a stated maximum: "we offer up to 2 years of experience abroad" is not a condition.
+const ABOUT_APPLICANT_RE = /\b(?:you|your|candidates?|applicants?|graduates?|experience)\b/i;
+const OFFER_RE = /\b(?:we|us|offers?|gain|receive|programme|program|scheme)\b/i;
+
+// "We bring more than 25 years of experience", "a manager with 10 years of experience": theirs, not yours.
+const THEIR_YEARS_RE = /\b(?:we|our (?:[\w-]+ ){1,3}|the (?:company|firm|team|business) )(?:'ve| have| has|have|has|bring|brings|combine|combines|share|shares| bring| combine| share)\b(?:(?! (?:for|with|role|roles|need|you|someone|looking)\b)[^.;\n]){0,30}$|\b(?:alongside|report(?:ing)? to|led by|mentored by|learn(?:ing)? from) [^.;,\n]{0,50}\bwith (?:over |more than )?$/i;
+const YEAR_WORDS: Record<string, string> = { two: "2", three: "3", four: "4", five: "5", six: "6", seven: "7", eight: "8", nine: "9", ten: "10" };
+
+function detectYears(unit: Unit): Gate | null {
+  const u = { ...unit, text: unit.text.replace(/\b(two|three|four|five|six|seven|eight|nine|ten)(?=(?: or more|\+| plus)? years?\b)/gi, (w) => YEAR_WORDS[w.toLowerCase()]) };
+  if (!/\d/.test(u.text) || !/years?|yrs?/i.test(u.text)) return null;
   const { must, preferred } = contextOf(u);
-  if (!must && !preferred && !explicitFloor) return null; // "we've been going 10 years" and similar prose
-  const before = (m[5] || "").trim();
-  const after = (m[6] || "").trim();
-  const subject = (after || before).replace(/\s+/g, " ").slice(0, 60) || null;
-  return {
+  const gate = (years: number, subject: string | null, max?: number): Gate => ({
     category: "years",
-    requirement: snippet(u.text),
+    requirement: snippet(unit.text),
     strictness: preferred ? "preferred" : "must",
     source: "detector",
-    value: { kind: "years", years, subject },
-  };
+    value: { kind: "years", years, subject: subject?.replace(/\s+/g, " ").slice(0, 60).trim() || null, ...(max ? { max } : {}) },
+  });
+  const text = u.text.replace(/\s+/g, " ");
+  let m = YEARS_RE.exec(text);
+  let subject = m ? (m[6] || "").trim() || (m[5] || "").trim() : "";
+  if (!m) {
+    m = YEARS_LAST_RE.exec(text);
+    if (!m) return null;
+    const lead = text.slice(0, m.index).trim();
+    subject = lead.length <= 60 && !/[.;:]/.test(lead) ? lead : "";
+  }
+  const years = parseInt(m[2], 10);
+  if (!Number.isFinite(years) || years > 40) return null;
+  const at = m.index + m[0].search(/\d/);
+  const before = text.slice(0, at);
+  if (THEIR_YEARS_RE.test(before.slice(-120))) return null;
+  // "Between 3 and 5 years": the first number is the least.
+  const low = /\bbetween ([1-9]\d?) and $/i.exec(before.slice(-20));
+  if (low) return must || preferred ? gate(parseInt(low[1], 10), subject) : null;
+  const top = m[4] ? parseInt(m[4], 10) : null;
+  // A number is never a minimum when the words around it make it the most they take.
+  const limit = yearsLimit(before, text.slice(at).replace(/^.{0,30}?(?:years?|yrs?)\b/i, ""), !!m[3]);
+  if (limit === "most" || (years === 0 && top)) {
+    if (!must && !preferred && (!ABOUT_APPLICANT_RE.test(text) || OFFER_RE.test(text))) return null;
+    return gate(pairedMinimum(before) ?? 0, subject.replace(/^or (?:less|fewer|below)(?: of)?\b/i, ""), top ?? years);
+  }
+  if (years <= 0) return null;
+  const explicitFloor = !!(m[1] || m[3]) || limit === "least";
+  if (!must && !preferred && !explicitFloor) return null; // "we've been going 10 years" and similar prose
+  return gate(years, subject);
 }
 
 // Location / on-site
@@ -516,9 +649,14 @@ function placeFrom(t: string): string | null {
   return c ? c[1] : null;
 }
 
+// "Lunch and snacks in the office", "On site gym": something they offer there, not where you work.
+const OFFICE_PERK_RE = /\b(?:gym|bar|lunch(?:es)?|snacks?|drinks|breakfast|barista|canteen|caf[eé]|activities|perks|parking|massages?)\b/i;
+const WORK_PLACE_RE = /\b(?:work(?:ing)?|role|based|days?|must|required|requires?|expect\w*|hybrid|remote|commut\w*|relocat\w*)\b/i;
+
 function detectLocation(u: Unit): Gate | null {
   const t = u.text;
   const onsite = ONSITE_RE.test(t);
+  if (onsite && (/\b(?:meal voucher|(?:paid|free) lunch)/i.test(t) || (OFFICE_PERK_RE.test(t) && !WORK_PLACE_RE.test(t)))) return null;
   const hybrid = HYBRID_RE.test(t);
   const remote = REMOTE_RE.test(t);
   const relocation = RELOCATION_RE.test(t);
@@ -556,25 +694,32 @@ function detectLocation(u: Unit): Gate | null {
 }
 
 // Degree
-const DEGREE_ANCHOR_RE = /\bdegree\b|\bqualification\b|\bbsc\b|\bmsc\b|\bmeng\b|\bbeng\b|\bphd\b|\bph\.d\b|\bmba\b|\bbachelor|\bmaster['’]?s\b|\bdoctorate\b|\bgraduate\b/i;
+// "Every single qualification" and "CIPD Level 3 or equivalent qualification" are not about a degree.
+const DEGREE_ANCHOR_RE = /\bdegree\b|\b(?:academic|university|higher education|graduate|level [67]) qualification\b|\bbsc\b|\bmsc\b|\bmeng\b|\bbeng\b|\bphd\b|\bph\.d\b|\bmba\b|\bbachelor|\bmaster['’]?s\b|\bdoctorate\b|(?<!\bfrom )\bgraduate\b/i;
 // Lowest first: a sentence that names several levels asks for the lowest
 // ("enrolled on a Masters or PhD course" was read as "Requires a PhD" on the
 // owner's Mercedes-AMG placement). A bare "degree" is a bachelor's.
 const DEGREE_LEVELS: [RegExp, DegreeLevel][] = [
   [/\b(?:bachelor['’]?s?|bsc|b\.?sc|beng|b\.?eng|ba\b|undergraduate)\b/i, "bachelors"],
-  [/\b(?:master['’]?s?|msc|m\.?sc|meng|mba|ma\b|postgraduate)\b/i, "masters"],
+  [/\bB\.S\.?|\bBS\b(?=\s*(?:\/|,|or\b|and\b|in\b|degree\b|[(]))/, "bachelors"],
+  [/\bM\.S\.?|\bMS\b(?=\s*(?:\/|,|or\b|and\b|in\b|degree\b|[(]))/, "masters"],
+  [/\b(?:master['’]?s?|msc|m\.?sc|meng|mba|ma\b|postgraduate|advanced degree)\b/i, "masters"],
   [/\b(?:phd|ph\.d|doctorate|doctoral)\b/i, "phd"],
 ];
 // A bracketed note that is conditional ("(*please note that if you will be
 // enrolled on a Masters or PhD course you will need to evidence enrolment)")
 // states no requirement of its own.
-const CONDITIONAL_NOTE_RE = /\([^)]*\b(?:if\s+you|please\s+note)\b[^)]*\)?/gi;
+const CONDITIONAL_NOTE_RE = /\([^()]*\b(?:if\s+you|please\s+note)\b[^)]*\)?/gi;
 const DEGREE_CLASS_RE = /\b(2[:.]1|upper[- ]second|2[:.]2|lower[- ]second|first[- ]class|1st[- ]class|a first)\b/i;
-const OR_EQUIVALENT_RE = /\bor\s+equivalent\b|\bor\s+(?:relevant|comparable|equivalent|similar)\s+(?:experience|qualification|background)|\bequivalent\s+(?:practical\s+|work\s+)?experience\b|\bor\s+experience\b/i;
+// "No degree required" asks for none.
+const NO_DEGREE_RE = /\b(?:no|(?:don['’]t|do not|not|never) (?:need|require)(?: to have)?|regardless of|with or without)(?: (?:an?|any|formal|university|prior|specific))* degrees?\b/i;
+const OR_EQUIVALENT_RE = /\bor\s+equivalent\b|\bor\s+(?:relevant|comparable|equivalent|similar)\s+(?:experience|qualification|background)|\bequivalent\s+(?:practical\s+|work\s+)?experience\b|\bor\s+experience\b|\(e\.?g\.?,? [^()]{0,40}\bdegree\b/i; // a degree given as one example
 
 function detectDegree(u: Unit): Gate | null {
-  const t = u.text.replace(CONDITIONAL_NOTE_RE, " ");
-  if (!DEGREE_ANCHOR_RE.test(t)) return null;
+  // "A high degree of accuracy" and "360 degree feedback" are not about study.
+  const t = u.text.replace(CONDITIONAL_NOTE_RE, " ")
+    .replace(/\b(?:high|higher|good|great|strong|certain|large|reasonable|some|any|exceptional) degree of (?!(?:an? )?(?:\d|first|science|arts|engineering|law)\b)|\bdegree of (?:accuracy|flexibility|freedom|independence|autonomy|detail|care|confidence|responsibility|professionalism|initiative|discretion|skill|risk|self)|\b(?:90|180|360)[- ]?degrees?\b/gi, " ");
+  if (!DEGREE_ANCHOR_RE.test(t) || NO_DEGREE_RE.test(t)) return null;
   const { must, preferred } = contextOf(u);
   if (!must && !preferred) return null; // "our graduate scheme" and similar prose
   let level: DegreeLevel | "unstated" = DEGREE_LEVELS.find(([re]) => re.test(t))?.[1] ?? "unstated";
@@ -627,6 +772,7 @@ function yearsIn(list: string, ranged: boolean): number[] {
 }
 
 function graduationYears(t: string): number[] {
+  if (!/(?:19|20)\d\d/.test(t)) return [];
   for (const m of t.matchAll(GRAD_YEARS_AFTER_RE)) {
     // A deadline or an open end says nothing a year list could compare.
     if (GRAD_OPEN_GAP_RE.test(m[1]) || m[3]) continue;
@@ -665,17 +811,21 @@ function detectGraduation(u: Unit): Gate | null {
 
 // Licences / certifications that must already be held
 const LICENCE_RE =
-  /\b(?:hold(?:s|ing|er)?|valid|current|full|clean|possess(?:es|ing)?|have|has|with)\b[^.;\n]{0,30}?\b((?:uk\s+)?driving\s+licen[cs]e|(?:[A-Z]{2,6}(?:[- ][A-Z]{2,6})?\s+)?certif(?:ied|ication|icate)(?:\s+in\s+[\w\s]{2,30}?)?|chartered\s+\w+|registered\s+(?:nurse|engineer|architect|manager)|PMP|CISSP|CISM|CISA|CCNP|CCNA|PRINCE2|ITIL(?:\s+v?\d)?|AWS\s+certified(?:\s+[\w\s]{2,30}?)?|azure\s+certified(?:\s+[\w\s]{2,30}?)?|CPA|ACCA|CIMA|ACA|CFA|SIA\s+licen[cs]e|forklift\s+licen[cs]e|CSCS\s+card|gas\s+safe|NEBOSH|IOSH|DBS\s+check|enhanced\s+DBS)\b/i;
+  /\b(?:hold(?:s|ing|er)?|valid|current|full|clean|possess(?:es|ing)?|have|has|with)\b[^.;\n]{0,30}?\b((?:uk\s+)?driving\s+licen[cs]e|(?:[A-Z]{2,6}(?:[- ][A-Z]{2,6})?\s+)?certif(?:ied|ication|icate)(?:\s+in\s+[\w\s]{2,30}?)?|registered\s+manager|PMP|CISSP|CISM|CISA|CCNP|CCNA|PRINCE2|ITIL(?:\s+v?\d)?|AWS\s+certified(?:\s+[\w\s]{2,30}?)?|azure\s+certified(?:\s+[\w\s]{2,30}?)?|CSCS\s+card|NEBOSH|IOSH|DBS\s+check|enhanced\s+DBS)\b/i;
 const MUST_BE_CERTIFIED_RE = /\bmust\s+be\b[^.;\n]{0,25}?\b(certified|chartered|licen[cs]ed|registered|accredited)\b/i;
 
 function detectLicence(u: Unit): Gate | null {
   const t = u.text;
+  const needs = requiredQualifications({ text: t, preferred: u.sectionPreferred && !MUST_RE.test(t), offer: u.offer });
+  if (needs.length)
+    return { category: "licence", requirement: snippet(t), strictness: "must", source: "detector", value: { kind: "licence", name: needs[0].join(" or ").slice(0, 60), needs } };
   const { must } = contextOf(u);
-  if (!must) return null;
+  if (!must || u.heading) return null;
   const m = LICENCE_RE.exec(t) || MUST_BE_CERTIFIED_RE.exec(t);
-  if (!m) return null;
+  // "Working towards ACCA certification" was read above and asks for nothing.
+  if (!m || namesAQualification(m[0])) return null;
   const name = m[1].replace(/\s+/g, " ").trim().slice(0, 60);
-  if (!name || (/^certif/i.test(name) && name.length < 12)) return null; // bare "certification" says nothing
+  if (!name || /^certif(?:ied|icate|ication)$/i.test(name)) return null; // bare "certification" says nothing
   return {
     category: "licence",
     requirement: snippet(t),
@@ -683,6 +833,14 @@ function detectLicence(u: Unit): Gate | null {
     source: "detector",
     value: { kind: "licence", name },
   };
+}
+
+// A human language other than English that the job needs. One the advert only hopes for is no gate.
+function detectLanguage(u: Unit): Gate | null {
+  if (!namesALanguage(u.text)) return null;
+  const needs = requiredLanguages({ text: u.text, preferred: u.sectionPreferred && !MUST_RE.test(u.text), languageList: u.languageList, heading: u.heading });
+  if (!needs.length) return null;
+  return { category: "language", requirement: snippet(u.text), strictness: "must", source: "detector", value: { kind: "language", needs } };
 }
 
 // Employment type
@@ -729,6 +887,7 @@ const DETECTORS: Record<GateCategory, (u: Unit) => Gate | null> = {
   degree: detectDegree,
   graduation: detectGraduation,
   licence: detectLicence,
+  language: detectLanguage,
   employment_type: detectEmployment,
 };
 
@@ -740,10 +899,14 @@ export function detectGates(jd: string): Gate[] {
   const out: Gate[] = [];
   const seen = new Set<string>();
   const perCategory = new Map<GateCategory, number>();
+  const languages = namesALanguage(jd || "");
   for (const u of toUnits(jd || "")) {
     for (const category of GATE_CATEGORIES) {
+      if (category === "language" ? !languages : u.heading && category !== "licence" && category !== "sponsorship") continue;
       const g = DETECTORS[category](u);
       if (!g) continue;
+      // "We cannot sponsor visas" with no full stop has the shape of a heading. Only a plain no counts there.
+      if (u.heading && category === "sponsorship" && !saysNo(u.text)) continue;
       const k = gateKey(g);
       if (seen.has(k)) continue;
       // The same category rarely needs more than a few distinct sentences.
@@ -857,7 +1020,8 @@ export function monthLabel(ym: string): string {
   return `${MONTHS[Number(m[2]) - 1] ?? m[2]} ${m[1]}`;
 }
 
-export function compareGate(gate: Gate, e: Eligibility, now: Date = new Date()): GateVerdict {
+// cvText: the main CV, read only for the languages and qualifications it lists. Without it they stay a question.
+export function compareGate(gate: Gate, e: Eligibility, now: Date = new Date(), cvText = ""): GateVerdict {
   const val = gate.value;
   const pref = gate.strictness === "preferred";
   // A preferred gate can never fail hard.
@@ -866,6 +1030,9 @@ export function compareGate(gate: Gate, e: Eligibility, now: Date = new Date()):
   switch (val.kind) {
     case "sponsorship": {
       const s = e.rightToWork.status;
+      if (val.check && s === "full") return v(gate, "pass", "You have the right to work this role asks for.");
+      if (val.check === "export") return v(gate, "unknown", "Export rules stop this employer from taking people from some countries. Can they take you? The advert says which countries.");
+      if (val.check) return v(gate, "unknown", `The advert does not take people on a ${val.check} visa. Do you have a different one?`);
       if (val.sponsorship === "available") return v(gate, "pass", "Sponsorship is offered for this role.");
       if (s === "unknown") return v(gate, "unknown", "Set your right-to-work status on My CV to check this.");
       if (s === "needs_sponsorship") {
@@ -910,6 +1077,11 @@ export function compareGate(gate: Gate, e: Eligibility, now: Date = new Date()):
       const y = e.yearsExperience;
       if (y === null) return v(gate, "unknown", "Add your years of experience on My CV to check this.");
       const need = val.years;
+      if (val.max) {
+        // The advert is for people early in their career. Some employers bend this, so it is never a stop.
+        if (y > val.max) return v(gate, "unknown", `The advert asks for no more than ${val.max} years; you have ${y}. Check that this job suits you.`);
+        if (y >= need) return v(gate, "pass", `Asks for no more than ${val.max} years; you have ${y}.`);
+      }
       const subj = val.subject ? ` (${val.subject})` : "";
       if (y >= need) return v(gate, "pass", `Asks for ${need}+ years${subj}; you have ${y}.`);
       const shortfall = need - y;
@@ -1013,6 +1185,11 @@ export function compareGate(gate: Gate, e: Eligibility, now: Date = new Date()):
       return v(gate, "soft", `Asks for a recent graduate; ${facts}. "Recent" isn't defined in the job description, so check what they mean before applying.`, say);
     }
     case "licence": {
+      if (val.needs) {
+        // What the user listed under licences counts like a line of the CV.
+        const ask = qualificationQuestion(val.needs, heldQualifications([cvText, ...e.licences].join("\n"), now.getFullYear()));
+        return ask ? v(gate, "unknown", ask) : v(gate, "pass", "Your CV or your licences list the qualification this advert asks for.");
+      }
       if (e.licences.length === 0) return v(gate, "unknown", `Asks that you hold ${val.name}; list your licences and certifications on My CV to check.`);
       const want = normalizeForMatch(val.name);
       const has = e.licences.some((l) => {
@@ -1021,6 +1198,12 @@ export function compareGate(gate: Gate, e: Eligibility, now: Date = new Date()):
       });
       if (has) return v(gate, "pass", `You hold ${val.name}.`);
       return v(gate, "soft", `Asks that you hold ${val.name}, which isn't in your list.`, `Confirm whether you actually hold ${val.name}; if not, don't claim it.`);
+    }
+    case "language": {
+      const ask = languageQuestion(val.needs, spokenLanguages(cvText));
+      return ask
+        ? v(gate, "unknown", ask)
+        : v(gate, "pass", "Your CV lists the language this advert asks for. Check the level they want.");
     }
     case "employment_type": {
       if (e.employmentTypes.length === 0) return v(gate, "pass", `This is ${TYPE_LABEL[val.type]} role.`);
@@ -1032,15 +1215,28 @@ export function compareGate(gate: Gate, e: Eligibility, now: Date = new Date()):
   }
 }
 
-export function compareGates(gates: Gate[], e: Eligibility, now: Date = new Date()): GateVerdict[] {
-  return gates.map((g) => compareGate(g, e, now));
+export function compareGates(gates: Gate[], e: Eligibility, now: Date = new Date(), cvText = ""): GateVerdict[] {
+  return gates.map((g) => compareGate(g, e, now, cvText));
+}
+
+/** The question to put to the user before anything is made or sent, when the advert needs a language
+ *  or a professional qualification their CV does not show, or turns away some visas or citizens. Not a fail: only they know the answer.
+ *  An advert that needs both asks both. */
+export function openLanguage(verdicts: readonly GateVerdict[]): string | null {
+  const ask = (open: (x: GateVerdict) => boolean) => verdicts.find((x) => x.verdict === "unknown" && open(x))?.reason;
+  return [
+    ask(({ gate }) => gate.value.kind === "sponsorship" && !!gate.value.check),
+    ask(({ gate }) => gate.value.kind === "language"),
+    ask(({ gate }) => gate.value.kind === "licence" && !!gate.value.needs && gate.strictness === "must"),
+  ].filter(Boolean).join(" ") || null;
 }
 
 export type Coverage = { matched: number; total: number } | null;
 
 // The one-line read: any hard fail is a skip; a soft fail, weak required-skill
 // coverage or a thin keyword overlap is a long shot; otherwise apply. Unknown
-// gates never move the read - they're listed for the user to check.
+// gates never move the read - they're listed for the user to check. The one
+// exception is a language or a qualification the CV does not show: "apply" would be a guess.
 export function readVerdict(verdicts: GateVerdict[], required: Coverage, top15: Coverage): { read: GateRead; reason: string } {
   const hardOnes = verdicts.filter((x) => x.verdict === "hard");
   if (hardOnes.length > 0) {
@@ -1056,7 +1252,9 @@ export function readVerdict(verdicts: GateVerdict[], required: Coverage, top15: 
     reasons.push(`your CV shows ${required.matched} of ${required.total} required skills`);
   if (top15 && top15.total > 0 && top15.matched < 10 && (!required || required.total === 0))
     reasons.push(`${top15.matched} of ${top15.total} of the role's terms are in your CV`);
-  if (reasons.length > 0) return { read: "long_shot", reason: reasons.join("; ") + ". Worth applying if you can address that head-on." };
+  const language = openLanguage(verdicts);
+  if (reasons.length > 0) return { read: "long_shot", reason: (language ? `${language} Also, ` : "") + reasons.join("; ") + ". Worth applying if you can address that head-on." };
+  if (language) return { read: "long_shot", reason: `${language} Apply only if you do.` };
   const unknown = verdicts.filter((x) => x.verdict === "unknown").length;
   return {
     read: "apply",
@@ -1088,6 +1286,7 @@ export const CATEGORY_LABEL: Record<GateCategory, string> = {
   degree: "Degree",
   graduation: "Graduation date",
   licence: "Licence / certification",
+  language: "Language",
   employment_type: "Contract type",
 };
 

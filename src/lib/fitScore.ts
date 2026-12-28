@@ -6,12 +6,12 @@
 //
 // The model scores the rubric with cited evidence; reconcileFitScore() then
 // bounds the hard-skill component with the deterministic CV↔stack keyword
-// overlap (lib/atsMatch) and recomputes the weighted total server-side, so
+// overlap (lib/coverage) and recomputes the weighted total server-side, so
 // the number the user sees always follows from the components — the same
 // philosophy as reconcileAtsScore in the tailor route. A padded fit score
 // would send people into rejection piles; honesty is the product.
 
-import { matchAtsKeywords } from "./atsMatch";
+import { matchCoverage } from "./coverage.ts";
 
 export const FIT_WEIGHTS = {
   hard_skills: 0.4,
@@ -73,7 +73,7 @@ export function reconcileFitScore(raw: unknown, cvText: string, stackKeywords: s
 
   // Deterministic ground truth for the 40% component, and for the matched/
   // missing lists shown beside the score.
-  const det = matchAtsKeywords(cvText, stackKeywords);
+  const det = matchCoverage(cvText, stackKeywords);
   if (det.total > 0) {
     const detScore = Math.round((det.matched / det.total) * 100);
     hard.score = Math.min(hard.score, Math.min(100, detScore + HARD_SKILL_TOLERANCE));

@@ -81,9 +81,15 @@ function cleanEdits(raw: unknown, band: VisibilityBand): string[] {
   return out;
 }
 
+/** The matched terms as the scoring prompt reads them: one a tool covers is not named in the CV, and says so. */
+export function presentForPrompt(coverage: AtsMatchResult & { coveredBy?: Record<string, string> }): string[] {
+  const by = coverage.coveredBy ?? {};
+  return coverage.matchedKeywords.map((k) => (Object.hasOwn(by, k) ? `${k} (not named; shown by ${by[k]})` : k));
+}
+
 // The block the scoring prompt receives. It states the band as settled and
 // tells the model what the only open question is.
-export function renderBandBlock(coverage: AtsMatchResult, required: AtsMatchResult | null): string {
+export function renderBandBlock(coverage: AtsMatchResult & { coveredBy?: Record<string, string> }, required: AtsMatchResult | null): string {
   const band = bandFor(coverage.matched, coverage.total);
   const lines = [
     "SETTLED VERDICT (computed from the deterministic keyword match — you cannot change it, restate it, soften it, or write your own):",
@@ -93,7 +99,7 @@ export function renderBandBlock(coverage: AtsMatchResult, required: AtsMatchResu
   if (required && required.total > 0) {
     lines.push(`  Required skills: ${required.matched}/${required.total} present.`);
   }
-  lines.push(`  Present: ${coverage.matchedKeywords.join(", ") || "(none)"}`);
+  lines.push(`  Present: ${presentForPrompt(coverage).join(", ") || "(none)"}`);
   lines.push(`  Absent: ${coverage.missedKeywords.join(", ") || "(none)"}`);
   if (required && required.missedKeywords.length > 0) {
     lines.push(`  Required skills absent: ${required.missedKeywords.join(", ")}`);
@@ -166,7 +172,8 @@ export type VisibilityScore = {
 // a term it was given (prefix match on the term) and supply edits.
 export function reconcileAtsScore(
   modelOutput: unknown,
-  coverage: AtsMatchResult,
+  // `coveredBy` (lib/coverage): the tool that covers a term the CV does not name itself.
+  coverage: AtsMatchResult & { coveredBy?: Record<string, string> },
   required: AtsMatchResult | null
 ): VisibilityScore {
   const score = (modelOutput && typeof modelOutput === "object" ? modelOutput : {}) as Record<string, unknown>;
@@ -177,7 +184,10 @@ export function reconcileAtsScore(
   // matching filed the same entry under several of them (duplicate hits).
   const entryFor = (list: string[], kw: string) => list.find((e) => e.trim().toLowerCase().startsWith(kw.toLowerCase()));
 
-  const hits = coverage.matchedKeywords.map((kw) => plainNames(entryFor(modelHits, kw) ?? kw));
+  const hits = coverage.matchedKeywords.map((kw) =>
+    // Said by code, not the model, which would place a word that is not in the text.
+    coverage.coveredBy && Object.hasOwn(coverage.coveredBy, kw) ? `${kw}: ${coverage.coveredBy[kw]} on your CV` : plainNames(entryFor(modelHits, kw) ?? kw)
+  );
   const misses = coverage.missedKeywords.map((kw) =>
     plainNames(entryFor(modelMisses, kw) ?? `${kw} — not present in the tailored text`)
   );

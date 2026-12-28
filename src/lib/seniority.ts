@@ -2,7 +2,7 @@
 // spent. Reads the posting for four kinds of signal and says which level it
 // is written for, then compares that with the candidate's years so the gate
 // card can warn: "This reads as mid-level — tailoring anyway will spend a
-// credit." Deterministic, import-free, unit-tested.
+// credit." Deterministic, unit-tested; its one import has none of its own.
 //
 //   title      senior / staff / principal / lead / head of / architect,
 //              level suffixes (Engineer I = junior, II = mid, III+ = senior),
@@ -23,6 +23,8 @@
 //
 // The title is decisive when present; the rest add up. Nothing here reads
 // the candidate's CV — only the posting and, for the fit, their stated years.
+
+import { yearsLimit } from "./yearsLimit.ts";
 
 export type Level = "junior" | "mid" | "senior";
 export type SignalKind = "title" | "years" | "ownership" | "salary" | "label";
@@ -153,9 +155,13 @@ export function classifySeniority(jd: string, roleTitle?: string | null): Senior
   if (title) signals.push(title);
 
   let minYears: { n: number; text: string } | null = null;
-  for (const m of plainYears(text).matchAll(YEARS_RE)) {
+  const plain = plainYears(text.replace(/\s+/g, " "));
+  for (const m of plain.matchAll(YEARS_RE)) {
     const n = parseInt(m[1], 10);
     if (!Number.isFinite(n) || n > 30) continue;
+    // "Up to 3 years" is the most they take: it never makes the job mid-level or senior.
+    const at = (m.index ?? 0) + m[0].search(/\d/);
+    if (n >= MID_MIN_YEARS && yearsLimit(plain.slice(Math.max(0, at - 90), at), plain.slice((m.index ?? 0) + m[0].length), m[0].includes("+")) === "most") continue;
     if (!minYears || n > minYears.n) minYears = { n, text: m[0].replace(/\s+/g, " ").trim() };
   }
   if (minYears) {

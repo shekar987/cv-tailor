@@ -54,6 +54,8 @@ export type FitGateOutput = {
   matched: number;
   /** Total must-have requirements extracted from the posting. */
   total: number;
+  /** Set when only the user knows the answer, such as a language or a qualification the advert needs. Nothing is made until they say yes. */
+  ask?: "language" | "qualification" | "visa";
 };
 
 export function runFitGate(input: FitGateInput): FitGateOutput {

@@ -11,7 +11,7 @@
 // so "Wise" is not "Wise Owl Consulting" and "Software Engineer" is not "Software
 // Engineer in Test"; a place after the title ("- London") is not part of it.
 // A row that is not a cold email must name the CV file and its A/B letter
-// (checkCvAbTag); a cold email is left alone.
+// (checkCvAbTag), or say "none" when no CV was sent; a cold email is left alone.
 import { sameCompany, sameRole } from "./companyRules.ts";
 import { STATUS_LABELS, apiStatus, isLiveCompanyApplication, normalizeStatus } from "./tracker.ts";
 import { formatDate } from "./formatDate.ts";
@@ -38,7 +38,7 @@ export const LOG_TEXT_FIELDS = [
   "deadline_note",
   "force",
   "force_reason",
-  // The file that was sent and its A/B letter ("<file>.pdf | AB:A"). allow_untagged=1
+  // The file that was sent and its A/B letter ("<file>.pdf | AB:A"), or "none". allow_untagged=1
   // saves a non-cold row without one and warns, instead of refusing.
   "cv_reference",
   "allow_untagged",
@@ -370,7 +370,14 @@ export function isColdEmailRow(row: { source?: string | null; role?: string | nu
 // text that will be stored, so a longer value cannot pass and then be cut short of it.
 export const CV_REFERENCE_MAX = 200;
 export const CV_AB_TAG_RE = /AB:[A-Z]\b/;
-export const CV_AB_TAG_HINT = "cv_reference must look like '<file>.pdf | AB:A'";
+export const CV_AB_TAG_HINT = "cv_reference must look like '<file>.pdf | AB:A', or 'none' when no CV was sent";
+// Stored as the word, not null: null also means nobody recorded it.
+export const NO_CV_SENT = "none";
+
+/** The document name a stored reference gives, or null: "none" says no CV was sent and names no file. */
+export function cvReferenceName(reference: string | null | undefined): string | null {
+  return reference && reference.trim().toLowerCase() !== NO_CV_SENT ? reference : null;
+}
 
 export type CvAbTagResult =
   | { ok: true; cvReference: string | null; warning?: "untagged_cv" }
@@ -389,17 +396,22 @@ function cvReferenceValue(value: unknown): { stored: string | null; tagged: bool
  * Cold email (source "cold-email", or a role that starts "Cold email") is not
  * part of the experiment. Anything else needs a non-empty reference matching
  * /AB:[A-Z]\b/, unless allow_untagged is 1 (then it saves with warning "untagged_cv").
+ * "none" says no CV was sent (an application by email, say). It is not believed
+ * when the same call carries a CV file.
  */
 export function checkCvAbTag(input: {
   source?: string | null;
   role?: string | null;
   cvReference?: unknown;
   allowUntagged?: unknown;
+  cvAttached?: boolean;
 }): CvAbTagResult {
   const { stored, tagged } = cvReferenceValue(input.cvReference);
   if (isColdEmailRow({ source: input.source, role: input.role })) return { ok: true, cvReference: stored };
   if (tagged) return { ok: true, cvReference: stored };
-  if (readForce(input.allowUntagged)) return { ok: true, cvReference: stored, warning: "untagged_cv" };
+  if (stored?.toLowerCase() === NO_CV_SENT && !input.cvAttached) return { ok: true, cvReference: NO_CV_SENT };
+  // "none" beside a CV file is not true, so it is not kept.
+  if (readForce(input.allowUntagged)) return { ok: true, cvReference: cvReferenceName(stored), warning: "untagged_cv" };
   return { ok: false, error: "cv_ab_tag_required", hint: CV_AB_TAG_HINT };
 }
 

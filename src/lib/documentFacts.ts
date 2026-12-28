@@ -3,23 +3,26 @@ import { JOB_TITLE, roleNames } from "./letterFromEvidence.ts";
 import { normalizeCompanyName } from "./companyMatch.ts";
 import { classificationsInText } from "./knockouts.ts";
 import { normalizeCertification, type Profile } from "./profile.ts";
-import { misplacedBullets } from "./placedBullets.ts";
+import { misplacedBullets, type Misplaced } from "./placedBullets.ts";
 import { splitSentences } from "./speechText.ts";
 
 type Studies = Partial<Pick<Profile, "education" | "certifications">>;
 export type FinishedFacts = Studies & {
   experience?: string; summary?: string; coverLetter?: string; skills?: string;
   projects?: Record<string,string[]>; headline?: string;
-  /** Each printed project's name and bullets, in print order, and where they were read from. */
+  /** Each printed project's name and bullets, in print order, and where they were read from.
+   *  The user's other projects may follow the printed names, so a line of theirs is known too. */
   printed?: { names: string[]; bullets: Record<string,string[]>; source: string };
 };
 // manual: the user typed it, so it warns and never holds the download.
 // confirm: the user may say "It is correct". A certificate or a degree class that
 // is not in the main CV has no such button unless the user typed it.
-export type FactIssue = { where: "CV" | "Letter"; line: string; source: string; key: string; manual: boolean; confirm: boolean };
+export type FactIssue = { where: "CV" | "Letter"; line: string; source: string; key: string; manual: boolean; confirm: boolean;
+  /** A bullet under the wrong project or job. */
+  placed?: Misplaced };
 export type FactReport = { issues: FactIssue[]; held: boolean; notice?: string };
 
-const fold = (s: string) => s.normalize("NFKC").toLowerCase().replace(/&/g," and ")
+export const fold = (s: string) => s.normalize("NFKC").toLowerCase().replace(/&/g," and ")
   .replace(/[^\p{L}\p{N}+#]+/gu," ").trim();
 const includes = (source: string, claim: string) => (" "+fold(source)+" ").includes(" "+fold(claim)+" ");
 const current = (s: string) => s.replace(/\b(?:current|now|ongoing|to date)\b/gi,"Present");
@@ -67,6 +70,9 @@ function educationBlocks(master: string) {
 }
 
 const certName = (s: string) => fold(normalizeCertification(s.replace(/^[•*-]\s*/, "")));
+// "Deep Learning (NPTEL)", "Deep Learning – NPTEL" and "NPTEL: Deep Learning": the same
+// parts in another order. Every part must be there, so a longer or shorter name never passes.
+const certParts = (s: string) => s.split(/[()|:,]|\s[–—-]|[–—-]\s/).map(fold).filter(Boolean).sort().join("|");
 function certificates(master: string) {
   let active = false;
   const rows: string[] = [];
@@ -139,17 +145,20 @@ export function compareDocumentFacts(master: string, profile: Studies | null, do
   const studies = educationBlocks(master);
   const certs = certificates(master);
   const notice = roles.length ? undefined : "We could not check dates and titles";
-  if (!roles.length && !studies.length && !certs.length) return { issues, held:false, notice };
   // A line that is word for word in the main CV needs no reading between the lines.
   const masterLines = master.split(/\r?\n/).map(l => fold(current(plainHeader(l)))).filter(Boolean);
   const known = new Set([...masterLines, ...masterLines.map((l,i) => l+" "+(masterLines[i+1] ?? ""))]);
-  function flag(where: FactIssue["where"], line: string, evidence: string, confirm = true) {
+  function flag(where: FactIssue["where"], line: string, evidence: string, confirm = true, placed?: Misplaced) {
     const source = evidence.replace(/\*\*/g,"");
     const key = JSON.stringify([where,line,source]);
     const typed = manual.includes(key);
     if (((typed || confirm) && confirmed.includes(key)) || issues.some(i => i.key === key)) return;
-    issues.push({where,line,source,key,manual:typed,confirm:typed || confirm});
+    issues.push({where,line,source,key,manual:typed,confirm:typed || confirm,...(placed ? {placed} : {})});
   }
+  // A bullet's place needs no dated job and no degree in the main CV.
+  if (doc.printed) for (const stray of misplacedBullets(doc.printed.source, doc.printed.names, doc.printed.bullets, doc.experience))
+    flag("CV",`${stray.bullet} (under ${stray.printedUnder})`,`${stray.belongsTo}: ${stray.source}`,true,stray);
+  if (!roles.length && !studies.length && !certs.length) return { issues, held:issues.some(i => !i.manual), notice };
   function checkHeader(line: string, title: string, employer: string, dates: (r:Job)=>boolean) {
     if (!roles.length) return;
     const matches = roles.map(r => ({
@@ -185,7 +194,9 @@ export function compareDocumentFacts(master: string, profile: Studies | null, do
     else if (!(relevant.length ? relevant : text).some(s => classed(s) && includes(course(s),course(e.degree)) &&
         (!e.institution || includes(s,e.institution)) && datesIn(s,e.dates))) flag("CV",line,evidence.join("\n"));
   }
+  const certForms = new Set(certs.flatMap(c => [c, ...c.split("|")]).map(c => certParts(normalizeCertification(c.replace(/^[•*-]\s*/, "").trim()))));
   function certificate(where: FactIssue["where"], line: string, name: string) {
+    if (certForms.has(certParts(normalizeCertification(name)))) return;
     if (!includes(master,name) && !certs.some(c => includes(certName(c),certName(name)))) flag(where,line,certs.join("\n"),false);
   }
   for (const name of doc.certifications ?? profile?.certifications ?? []) certificate("CV",name,name);
@@ -262,8 +273,6 @@ export function compareDocumentFacts(master: string, profile: Studies | null, do
       }
     }
   }
-  if (doc.printed) for (const stray of misplacedBullets(doc.printed.source, doc.printed.names, doc.printed.bullets, doc.experience))
-    flag("CV",`${stray.bullet} (under ${stray.printedUnder})`,`${stray.belongsTo}: ${stray.source}`);
   prose("CV",[doc.headline,doc.summary,doc.skills,...Object.values(doc.projects ?? {}).flat(),
     ...(doc.experience ?? "").split("\n").filter(line => /^[-•*]\s+/.test(line))].filter(Boolean).join("\n"));
   prose("Letter",doc.coverLetter ?? "");

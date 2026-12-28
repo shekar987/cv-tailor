@@ -7,6 +7,7 @@ import { generatedText, generatedProjects } from "./generatedText.ts";
 // Scoring uses atsMatch so Java never matches JavaScript.
 
 import { exampleLine, matchAtsKeywords } from "./atsMatch.ts";
+import { choicesIn, matchCoverage } from "./coverage.ts";
 import { parseMasterExperience, type MasterRole } from "./bulletIds.ts";
 
 // ── Types ────────────────────────────────────────────────────────────────────
@@ -66,6 +67,8 @@ type JdKeywords = {
   required: string[];  // from Required / Essential / Must-have headings
   preferred: string[]; // from Nice-to-have / Preferred headings
   general: string[];   // everything else
+  choices?: string[][]; // "Python or Java": one of them is enough
+  alone?: string[];     // asked for by a line that offers no choice
 };
 
 const REQUIRED_HEADING = /^\s*(?:requirement[s]?|essential[s]?|must[\s-]have|qualifications?|what\s+you(?:'ll|\s+will)?\s+(?:need|have|bring)|key\s+skills?|your\s+skills|you(?:'ll|\s+will)?\s+need)\s*:?\s*$/i;
@@ -91,7 +94,7 @@ function extractPhrases(line: string): string[] {
     .trim();
 
   // Split on common list delimiters
-  const segments = cleaned.split(/[,;]|\s+and\s+|\s+or\s+/i);
+  const segments = choicesIn(cleaned) ?? cleaned.split(/[,;]|\s+and\s+|\s+or\s+/i);
   const result: string[] = [];
   for (const seg of segments) {
     const word = seg.trim().replace(/^(?:in|with|of|a|an|the|to|for|from)\s+/i, "").trim();
@@ -102,6 +105,13 @@ function extractPhrases(line: string): string[] {
   return result.filter((p) => p.length > 1);
 }
 
+// The line asks for one of its items. A sentence with "or" in it is not such a list.
+function isChoice(line: string, phrases: readonly string[]): boolean {
+  if (phrases.length < 2) return false;
+  if (choicesIn(line.replace(/^\s*[-•*·]\s*/, ""))) return true;
+  return /\sor\s/i.test(line) && !/\sand\s|&/i.test(line) && phrases.every((p) => p.split(" ").length <= 2);
+}
+
 export function parseJdKeywords(jdText: string): JdKeywords {
   const lines = jdText.split("\n");
   type Mode = "required" | "preferred" | "general" | "ignore";
@@ -110,6 +120,8 @@ export function parseJdKeywords(jdText: string): JdKeywords {
   const required: string[] = [];
   const preferred: string[] = [];
   const general: string[] = [];
+  const choices: string[][] = [];
+  const alone = new Set<string>();
 
   for (const line of lines) {
     const trimmed = line.trim();
@@ -138,12 +150,14 @@ export function parseJdKeywords(jdText: string): JdKeywords {
     if (mode === "ignore") continue;
 
     const phrases = extractPhrases(trimmed);
+    if (isChoice(trimmed, phrases)) choices.push(phrases);
+    else phrases.forEach((p) => alone.add(p));
     if (mode === "required") required.push(...phrases);
     else if (mode === "preferred") preferred.push(...phrases);
     else general.push(...phrases);
   }
 
-  return { required, preferred, general };
+  return { required, preferred, general, choices, alone: [...alone] };
 }
 
 // ── Scoring ──────────────────────────────────────────────────────────────────
@@ -264,11 +278,13 @@ function formatProjects(projects: Project[], kw: JdKeywords): Record<string, str
 export function computeCoverage(cvText: string, kw: JdKeywords): { coverage: number; gaps: string[] } {
   const terms = kw.required.length > 0 ? kw.required : kw.general.slice(0, 20);
   if (terms.length === 0) return { coverage: 1, gaps: [] };
-  const result = matchAtsKeywords(cvText, terms);
-  return {
-    coverage: result.total > 0 ? result.matched / result.total : 1,
-    gaps: result.missedKeywords,
-  };
+  const result = matchCoverage(cvText, terms);
+  const met = new Set(result.matchedKeywords);
+  // "Python or Java" with Python on the CV: Java is not a gap, unless another line asks for it by itself.
+  const spared = new Set((kw.choices ?? []).filter((c) => c.some((p) => met.has(p))).flat().filter((p) => !kw.alone?.includes(p)));
+  const gaps = result.missedKeywords.filter((t) => !spared.has(t));
+  const total = result.matched + gaps.length;
+  return { coverage: total > 0 ? result.matched / total : 1, gaps };
 }
 
 // ── TL-4: worker selection helpers ────────────────────────────────────────────
@@ -329,8 +345,8 @@ function coveredByFromRules(
   const allBullets = roles.flatMap((r) => r.bullets);
   for (const term of terms) {
     if (term in result) continue;
-    if (matchAtsKeywords(cvText, [term]).matched === 0) continue;
-    const hitBullet = allBullets.find((b) => matchAtsKeywords(b.text, [term]).matched > 0);
+    if (matchCoverage(cvText, [term]).matched === 0) continue;
+    const hitBullet = allBullets.find((b) => matchCoverage(b.text, [term]).matched > 0);
     if (hitBullet) {
       result[term] = hitBullet.text.slice(0, 60);
     } else if (exampleLine(cvText,term)) {
