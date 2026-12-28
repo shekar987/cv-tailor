@@ -1,3 +1,4 @@
+import { useState } from "react";
 import CoverLetterPreview from "../CoverLetterPreview";
 import { letterIsComplete } from "@/lib/letterReady";
 import FreePractice from "../applications/[id]/interview/FreePractice";
@@ -6,8 +7,10 @@ import StatusText from "@/components/ui/StatusText";
 import { type TailorView, realValue, buildFileBaseName, supportSkippedText } from "./useTailor";
 
 export default function LetterTools({ view }: { view: TailorView }) {
-  const { result, freeLetterError, runFreeLetter, freeLetterLoading, startFreePractice, freePracticeQuestions, setFreePracticeQuestions, previewKey, coverRef, displayProfile, letterBlocked, letterReason, letterUnchecked, letterAttested, setAttestedFor, tailorSessionId } = view;
+  const { result, freeLetterError, runFreeLetter, freeLetterLoading, addReason, startFreePractice, freePracticeQuestions, setFreePracticeQuestions, previewKey, coverRef, displayProfile, letterBlocked, letterReason, letterUnchecked, letterAttested, setAttestedFor, tailorSessionId } = view;
+  const [why, setWhy] = useState("");
   if (!result) return null;
+  const employer = realValue(result.analysis?.company_name) || "this employer";
   return (<>
             <details id="cover-letter">
               <summary>Cover letter</summary>
@@ -28,6 +31,13 @@ export default function LetterTools({ view }: { view: TailorView }) {
               )}
               {result.coverLetter && (
                 <>
+                  <form className="whyLine" onSubmit={(e) => { e.preventDefault(); if (why.trim()) addReason(why); }}>
+                    <label htmlFor="letter-why">Why {employer}? One line in your own words. We can&apos;t write this one for you.</label>
+                    <div>
+                      <input id="letter-why" value={why} maxLength={300} autoComplete="off" onChange={(e) => setWhy(e.target.value)} />
+                      <Button type="submit" variant="secondary" disabled={!why.trim()}>Add to letter</Button>
+                    </div>
+                  </form>
                   <CoverLetterPreview
                     key={previewKey}
                     ref={coverRef}
