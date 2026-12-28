@@ -10,16 +10,15 @@
 // show "Changes vs master CV": kept, edited (from → to), reverted, dropped,
 // and anything that matches no master bullet at all.
 //
-// Imports only ./bulletShape.ts (import-free), so it runs under node:test.
+// Imports only ./bulletShape.ts and ./cvLines.ts (import-free), so it runs under node:test.
 import { isTooLong, repeatedStem } from "./bulletShape.ts";
+import { isTitle, joinWrapped, sectionsOf, startsWork, TITLE, undated, verbFirst } from "./cvLines.ts";
 
 export const MAX_SUBSTITUTIONS = 2;
 
 export type MasterBullet = { id: string; role: number; index: number; text: string };
 export type MasterRole = { index: number; header: string; bullets: MasterBullet[] };
 
-const EXPERIENCE_HEADING = /^\s*(?:WORK\s+|PROFESSIONAL\s+)?EXPERIENCE\s*:?\s*$/i;
-const NEXT_HEADING = /^\s*[A-Z][A-Z\s&/-]{2,40}:?\s*$/;
 const YEAR = String.raw`(?:\d{1,2}\/)?(?:19|20)\d{2}`;
 const ROLE_HEADER = new RegExp(String.raw`${YEAR}\s*(?:[–—-]|to)\s*(?:(?:[A-Za-z]{3,9}\.?\s+)?${YEAR}|present)`, "i");
 const BULLET = /^\s*[-•*]\s+/;
@@ -64,27 +63,25 @@ function unwrapWholeBold(text: string): string {
 
 /** A finished work section carries no heading, and the reader below starts from one. */
 export function parseWorkSection(section: string): MasterRole[] {
-  return parseMasterExperience(section.split("\n").some((line) => EXPERIENCE_HEADING.test(line)) ? section : `EXPERIENCE\n${section}`);
+  return parseMasterExperience(section.split("\n").some((line) => startsWork(line)) ? section : `EXPERIENCE\n${section}`);
 }
 
 // The master CV's experience section as numbered roles and bullets. A
 // bullet-less master (PDF extraction lost the glyphs) counts every content
 // line under a header as a bullet, as contentBudget does.
+// "Wrote the release notes" over "Junior Developer, Tide Board, 2020 – 2021" is the last job's work, not a title.
+const isWork = (line: string, below: string) => verbFirst(line) || (TITLE.test(undated(below)) && !TITLE.test(line) && line.split(" ").length > 6);
 export function parseMasterExperience(cvText: string, includeEmpty = false): MasterRole[] {
-  const lines = (cvText || "").split("\n");
-  const start = lines.findIndex((l) => EXPERIENCE_HEADING.test(l));
-  if (start === -1) return [];
-  let end = lines.length;
-  for (let i = start + 1; i < lines.length; i++) {
-    if (NEXT_HEADING.test(lines[i]) && !EXPERIENCE_HEADING.test(lines[i])) {
-      end = i;
-      break;
-    }
-  }
+  const lines = joinWrapped(cvText).split("\n");
+  const sections = sectionsOf(lines);
+  if (!sections.includes("work")) return [];
+
   const roles: { header: string; lines: string[]; marked: number }[] = [];
+  const marks = lines.some((line, i) => sections[i] === "work" && BULLET.test(line));
   // The last line pushed as plain (unmarked) content, if it could be a title.
   let lastPlain: string | null = null;
-  for (let i = start + 1; i < end; i++) {
+  for (let i = 0; i < lines.length; i++) {
+    if (sections[i] !== "work") continue;
     const raw = lines[i];
     const line = raw.trim();
     if (!line) continue;
@@ -92,12 +89,16 @@ export function parseMasterExperience(cvText: string, includeEmpty = false): Mas
       // A two-line header (title line, then a dates line) folds into one.
       const prev = roles[roles.length - 1];
       if (prev && prev.lines.length === 0 && !ROLE_HEADER.test(prev.header)) prev.header = `${prev.header} | ${line}`;
-      else if (prev && lastPlain !== null && prev.lines[prev.lines.length - 1] === lastPlain) {
+      else if (prev && lastPlain !== null && prev.lines[prev.lines.length - 1] === lastPlain && !isWork(lastPlain, line)) {
         // This role's title sits directly above its dates line, after the
         // previous role's bullets ("Full Stack Engineer — Northgate Systems", then
         // "Jul 2023 – Sep 2024"): it was read as that role's last line.
         prev.lines.pop();
-        roles.push({ header: `${lastPlain} | ${line}`, lines: [], marked: 0 });
+        // Three lines, in either order: "Customer Assistant", "Fen Stores, Luton", "Jan 2022 – Jul 2023".
+        const over = prev.lines[prev.lines.length - 1] ?? "";
+        const name = over && !BULLET.test(over) && over.length < 60 && /^[A-Z0-9]/.test(over) && !/[.!?;]$/.test(over) && over.split(" ").length <= 8 && !isWork(over, "");
+        const title = !undated(line) && name && TITLE.test(over) !== TITLE.test(lastPlain) ? prev.lines.pop() : "";
+        roles.push({ header: [title, lastPlain, line].filter(Boolean).join(" | "), lines: [], marked: 0 });
       } else roles.push({ header: line, lines: [], marked: 0 });
       lastPlain = null;
       continue;
@@ -109,7 +110,21 @@ export function parseMasterExperience(cvText: string, includeEmpty = false): Mas
       continue;
     }
     const role = roles[roles.length - 1];
-    if (role.lines.length === 0 && !BULLET.test(raw) && !HIGHLIGHT.test(line) && !ROLE_HEADER.test(role.header) && line.length < 120) {
+    // "Team Leader, Fen Stores, Luton" with no dates, between one job's bullets and the next: a job of its own.
+    // Not the last words of a full bullet: "... for the Regional" / "Manager".
+    const over = role.lines[role.lines.length - 1] ?? "";
+    if (role.marked > 0 && !BULLET.test(raw) && isTitle(line) && /\s/.test(line) && (/[,|]/.test(line) || /[.!?]$/.test(over) || over.length < 60)) {
+      const [next = "", second = ""] = lines.slice(i + 1, i + 6).filter((l) => l.trim());
+      if (BULLET.test(next) || (BULLET.test(second) && next.length < 60 && !ROLE_HEADER.test(next))) {
+        const above = lastPlain !== null && lastPlain.length < 60 && !isWork(lastPlain, "") ? role.lines.pop() : "";
+        roles.push({ header: [above, line].filter(Boolean).join(" | "), lines: [], marked: 0 });
+        lastPlain = null;
+        continue;
+      }
+    }
+    // "Store Manager  Jan 2022 – Jul 2023" with "Fen Stores, Luton" under it, before the bullets.
+    const nameless = marks && ROLE_HEADER.test(role.header) && !/[,|]| at | [–—-] /.test(undated(role.header)) && !/[.;]$/.test(line) && !verbFirst(line);
+    if (role.lines.length === 0 && !BULLET.test(raw) && !HIGHLIGHT.test(line) && (nameless || !ROLE_HEADER.test(role.header)) && line.length < 120) {
       role.header = `${role.header} | ${line}`;
       lastPlain = null;
       continue;
@@ -130,7 +145,7 @@ export function parseMasterExperience(cvText: string, includeEmpty = false): Mas
       return {
         index: ri + 1,
         header: r.header,
-        bullets: content.map((l, bi) => ({ id: `R${ri + 1}.${bi + 1}`, role: ri + 1, index: bi + 1, text: l.replace(BULLET, "").trim() })),
+        bullets: content.map((l, bi) => ({ id: `R${ri + 1}.${bi + 1}`, role: ri + 1, index: bi + 1, text: l.replace(BULLET, "").replace(/^\d{1,2}[.)]\s+(?=[A-Z])/, "").trim() })),
       };
     })
     .filter((r) => includeEmpty || r.bullets.length > 0);

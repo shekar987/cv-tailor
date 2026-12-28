@@ -116,7 +116,7 @@ export function recoverLetter(sections: Parameters<typeof finishWording>[0], inp
   if (letterIsComplete(draft.coverLetter) || !input.roleTitle || !input.companyName) return draft;
   const evidence = parseMasterExperience(input.cvText).flatMap(role =>
     role.bullets.map(b => ({id:b.id, bulletText:b.text, roleTitle:roleNames(role.header).title, employer:roleNames(role.header).employer}))
-  ).filter(b => plainLetter(b.bulletText, input.known, input.selected)).slice(0,3);
+  ).filter(b => plainLetter(b.bulletText, input.known, input.selected));
   if (!evidence.length) return draft;
   const built = buildLetterFromEvidence({...input, evidence});
   if (!built.sentences.some(s => s.kind === "evidence")) return draft;

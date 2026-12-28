@@ -12,6 +12,7 @@
 // is heuristic — and every failure path returns null, in which case the
 // caller uses the fixed default budget and behaviour is exactly what it was
 // before this module existed.
+import { joinWrapped, sectionsOf } from "./cvLines.ts";
 
 export type ExperienceShape = {
   roleCount: number;
@@ -24,9 +25,6 @@ export type ExperienceShape = {
 // the same arithmetic LENGTH_BUDGET's comment in prompts/steps.ts documents.
 const EXPERIENCE_BULLET_CAPACITY = 22;
 
-const EXPERIENCE_HEADING = /^\s*(?:WORK\s+|PROFESSIONAL\s+)?EXPERIENCE\s*:?\s*$/i;
-// Any later ALL-CAPS line ends the section (PROJECTS, EDUCATION, ...).
-const NEXT_HEADING = /^\s*[A-Z][A-Z\s&/-]{2,40}:?\s*$/;
 // A role header: a non-bullet line carrying a year range ("Jul 2022 – Sep
 // 2024", "2019-2023", "07/2022 to 09/2024", "Jan 2022 – Present"). CVs write
 // ranges with an en-dash OR a bare "to", and dates as "Sep 2024" OR
@@ -41,22 +39,15 @@ const BULLET = /^\s*[-•*]\s+/;
 const HIGHLIGHT = /^\s*highlight\s*:/i;
 
 export function parseExperienceShape(cvText: string): ExperienceShape | null {
-  const lines = (cvText || "").split("\n");
-  const start = lines.findIndex((l) => EXPERIENCE_HEADING.test(l));
-  if (start === -1) return null;
-
-  let end = lines.length;
-  for (let i = start + 1; i < lines.length; i++) {
-    if (NEXT_HEADING.test(lines[i]) && !EXPERIENCE_HEADING.test(lines[i])) {
-      end = i;
-      break;
-    }
-  }
+  const lines = joinWrapped(cvText).split("\n");
+  const sections = sectionsOf(lines);
+  if (!sections.includes("work")) return null;
 
   const bulletsPerRole: number[] = [];
   const contentLinesPerRole: number[] = [];
   let markedBullets = 0;
-  for (let i = start + 1; i < end; i++) {
+  for (let i = 0; i < lines.length; i++) {
+    if (sections[i] !== "work") continue;
     const line = lines[i].trim();
     if (!line) continue;
     if (!BULLET.test(lines[i]) && ROLE_HEADER.test(line)) {

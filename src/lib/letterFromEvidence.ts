@@ -1,6 +1,7 @@
 import { generatedText } from "./generatedText.ts";
-import { dutyScore, mainDuties } from "./dutyRank.ts";
 import { splitSentences } from "./speechText.ts";
+import { bestWork, letterPoints } from "./letterPoints.ts";
+import { canTell, foldLine, projectName, readForLetter, type LetterSource, type Told } from "./letterSource.ts";
 //
 // A free, deterministic cover letter builder that uses only the user's own
 // CV evidence. No AI call. No credit spent.
@@ -124,55 +125,12 @@ export function bulletToFirstPerson(bulletText: string): string {
   return text;
 }
 
-// The app's own sentences and the advert's own words: never a claim about the
-// applicant, so the fact check does not ask the user to confirm them.
-export const LETTER_FRAME: readonly RegExp[] = [
-  /^I am applying for the [^.]{2,120} role(?: at [^.]{1,80})?\.?$/,
-  /^Your advert (?:says your mission is|describes) /,
-  /^I would welcome the opportunity to discuss my application further\.?$/,
-];
+const CLOSING = ["I would be glad to talk any of this through.", "Thank you for considering my application."] as const;
+const applying = (role: string, company: string) => `I am applying for the ${sayRole(role)} role${company ? " at " + company.trim() : ""}`.replace(/[^.!?]$/, "$&.");
+/** The app's own sentences for this job, word for word. They say nothing about the applicant, so the fact checks pass over these and nothing else. */
+export const letterFrame = (role: string, company: string): string[] => [applying(role, company), ...CLOSING];
 
 const filler = /\b(?:I am drawn to|contribute to your team|Agile\s*\/\s*Scrum teams)\b/i;
-
-// Only use direct descriptions of the employer's work. Do not turn a list
-// of requirements or a technology stack into a claim about the applicant.
-function companyLine(jd: string, company: string) {
-  // The advert's own mission or description, reported as the advert's words.
-  const puffery = /\b(?:we|us|you|using|must|skills?|experience|hiring|looking|seeking|leader|leading|best|only|united|passionate|committed|excited|opportunit\w*|employer|everyone wins)\b|[.:;!?<>|]|https?/i;
-  const facts = jd.split(/\r?\n/).flatMap(splitSentences).map((x) => x.trim().replace(/\.$/, ""));
-  for (const fact of facts) {
-    const mission = fact.match(/^(?:our mission is|(?:at [^,]+, )our mission is|we(?:['’]re| are) on a mission) (to .{12,140})$/i);
-    if (mission && !puffery.test(mission[1]) && !/\bour\b/i.test(mission[1]))
-      return "Your advert says your mission is " + mission[1] + ".";
-  }
-  for (const fact of facts) {
-    if (!company || !fact.toLowerCase().startsWith(company.toLowerCase() + " is ")) continue;
-    const what = fact.slice(company.length + 4);
-    if (/^(?:an?|the) .{12,140}$/i.test(what) && !puffery.test(what) && !/\bour\b/i.test(what))
-      return "Your advert describes " + company + " as " + what + ".";
-  }
-  for (const sentence of jd.split(/\r?\n/).flatMap(splitSentences)) {
-    const named = company && sentence.toLowerCase().startsWith(company.toLowerCase() + " ");
-    const rest = named ? sentence.slice(company.length + 1) : sentence.replace(/^We /i, "");
-    if (
-      (!named && rest === sentence) ||
-      rest.length > 145 ||
-      !/^(?:build|make|deliver|run|help|connect|provide|serve|develop|operate|support|create|design)s? /i.test(
-        rest,
-      )
-    )
-      continue;
-    if (
-      !/^[a-z ,’'-]+\.?$/.test(rest) ||
-      /\b(?:using|with|our|we|you|must|skills?|experience|agile|scrum|kanban|software engineers?|hiring|looking|seeking)\b/i.test(
-        rest,
-      )
-    )
-      continue;
-    return (named ? sentence : "You " + rest).replace(/\.?$/, ".");
-  }
-  return "";
-}
 
 const resultVerbs: Record<string, string> = {
   reducing: "reduced",
@@ -186,8 +144,11 @@ const resultVerbs: Record<string, string> = {
   shortening: "shortened",
 };
 function story(bullet: string) {
-  const [first, second] = splitSentences(bullet);
-  if (!first) return [];
+  const [opening, ...others] = splitSentences(bullet);
+  if (!opening) return [];
+  // "... with the U.S. team" is one sentence.
+  const abbreviated = /(?:\b[A-Z]|\b(?:e\.g|i\.e|etc|vs|inc|ltd|approx|no|incl))\.$/i.test(opening) && others.length > 0;
+  const [first, second] = abbreviated ? [`${opening} ${others[0]}`, others[1]] : [opening, others[0]];
   const action = (text: string) =>
     /^(?:I|We|This|The|It|My|Our)\b/.test(text)
       ? text.replace(/([^.?!])$/, "$1.")
@@ -219,96 +180,36 @@ function story(bullet: string) {
   if (pair && Object.hasOwn(resultVerbs, pair[2])) {
     return [action(pair[1]), action("This " + resultVerbs[pair[2]] + " " + pair[3])];
   }
-  return second ? [action(first), action(second)] : [action(first)];
+  return second && (/^(?:This|It|I) [a-z]/.test(second) || canTell(second.replace(/[.!?]+$/, ""))) ? [action(first), action(second)] : [action(first)];
 }
 
-const BULLET = /^\s*[-*•▪◦–]\s+/;
-const shortName = (name: string) => name.split(/\s*(?:[:|(]|\s[—–-]\s)/)[0].replace(/\s+(?:19|20)\d\d$/, "").trim();
-const shortProjectName = (name: string) => shortName(name).toLowerCase();
+type Paragraph = { id: string; employer: string; opens: string; lines: string[] };
 
-// Each project's own name and bullets. The name is the first plain line above
-// the bullets: the technology line under it is never read as a project, and one
-// project's work is never told as another's.
-export function letterProjects(cv: string): { name: string; lines: string[] }[] {
-  const raw = cv.split(/^\s*(?:(?:personal|selected|technical|key) )?projects:?\s*$/im)[1]
-    ?.split(/^\s*(?:education|skills|experience|work experience|certifications?|interests|awards|references|languages)[: ]*$/im)[0];
-  if (!raw) return [];
-  const projects: { name: string; lines: string[] }[] = [];
-  let heading = false;
-  for (const text of raw.split(/\r?\n/)) {
-    const line = text.trim();
-    if (!line) continue;
-    const current = projects[projects.length - 1];
-    if (BULLET.test(line)) {
-      heading = false;
-      current?.lines.push(line.replace(BULLET, ""));
-      continue;
-    }
-    if (heading) continue; // technology, links or dates under the name
-    // A wrapped bullet carries on in lower case or ends as a sentence.
-    if (current && (/^[a-z(]/.test(line) || /\.$/.test(line))) {
-      const last = current.lines.length - 1;
-      if (last >= 0) current.lines[last] += " " + line;
-      continue;
-    }
-    projects.push({ name: shortName(line), lines: [] });
-    heading = true;
-  }
-  return projects.filter((p) => p.name && p.name.length <= 40 && !p.name.includes(",") && p.lines.length > 0);
+/** The chosen work, told in the applicant's own words. */
+function chosenWork(input: LetterFromEvidenceInput, evidence: EvidenceSource[], source: LetterSource): Paragraph[] {
+  const jd = (input.jobDescription ?? "").slice(0, 30_000);
+  const allowed = evidence.map((e) => ({ id: e.id, said: foldLine(e.bulletText.trim()) })).filter((e) => e.said);
+  const selected = input.selected?.map((name) => projectName(name).toLowerCase());
+  const work = source.work.flatMap((told): Told[] => {
+    const text = told.text.replace(/^I (?=[a-z])/, "").replace(/^[a-z]/, (c) => c.toUpperCase()).replace(/[\s.;:,!]+$/, "");
+    // Cut off at a comma or a bracket, the line is not whole.
+    if (filler.test(text) || /[,&(/–-]\s*$/.test(told.text)) return [];
+    if (!told.paid) return (!selected || selected.includes(told.place.toLowerCase())) && canTell(text.split(/;\s/)[0]) ? [{ ...told, text: text.split(/;\s/)[0] }] : [];
+    const parts = text.split(/;\s+/), stop = parts.findIndex((part) => !canTell(splitSentences(part)[0] ?? "")); // "...; was let go" is not told
+    // Only lines the finished CV keeps. A wrapped line begins with what the CV reader saw of it.
+    const said = foldLine(told.text), match = allowed.find((e) => said === e.said || said.startsWith(e.said + " "));
+    return match && stop !== 0 ? [{ ...told, id: match.id, text: (stop === -1 ? parts : parts.slice(0, stop)).join("; ") }] : [];
+  });
+  const points = letterPoints(jd, work, input.roleTitle);
+  return (points.length < 2 ? bestWork(jd, work, input.roleTitle) : points).map(({ id, employer, opens, text }) => ({ id, employer, opens, lines: story(text) }));
 }
 
-function groundedBody(input: LetterFromEvidenceInput, evidence: EvidenceSource[]) {
-  const jd = input.jobDescription ?? "";
-  const words = (s: string) =>
-    (s.toLowerCase().match(/[a-z][a-z0-9+#-]{2,}/g) ?? []).filter(
-      (w) =>
-        !STOPWORDS.has(w) &&
-        !/^(?:build|built|work|working|team|role|project|developed|using|used|will|you|your)$/.test(w),
-    );
-  const terms = new Set(words(jd));
-  const duties = mainDuties(jd);
-  const score = (s: string) => new Set(words(s).filter((w) => terms.has(w))).size;
-  const ranked = evidence
-    .filter((e) => e.bulletText.trim() && input.cvText.includes(e.bulletText) && !filler.test(e.bulletText))
-    .map((e) => ({
-      e,
-      lines: story(e.bulletText),
-      // What was done and what it changed reads better than a list of tools.
-      score: score(e.bulletText) + Number(/\d/.test(e.bulletText)) * 2 + Number(story(e.bulletText).length > 1) * 3 + dutyScore(e.bulletText, duties),
-    }))
-    .sort((a, b) => b.score - a.score || b.lines.length - a.lines.length);
-  const body: SentenceRecord[] = [];
-  const best = ranked[0];
-  if (best) {
-    const { e, lines } = best;
-    const next = ranked
-      .slice(1)
-      .find(
-        (r) =>
-          r.e.employer === e.employer &&
-          r.e.id.split(".")[0] === e.id.split(".")[0] &&
-          r.lines[0] !== lines[0],
-      );
-    for (const text of lines) {
-      const prefix = !body.length && e.employer && /^I /.test(text) ? "At " + e.employer + ", " : "";
-      body.push({ text: prefix + text, kind: "evidence", evidenceId: e.id });
-    }
-    if (lines.length === 1 && next)
-      body.push({ text: next.lines[0], kind: "evidence", evidenceId: next.e.id });
-  }
-  const chosen = input.selected?.map(shortProjectName);
-  const projects = letterProjects(input.cvText)
-    .filter((p) => !chosen || chosen.includes(shortProjectName(p.name)))
-    .flatMap((p) => p.lines.map((line) => ({ name: p.name, line, score: score(line) })))
-    .filter((p) => p.score && !filler.test(p.line) && !body.some((s) => s.text.includes(p.name)))
-    .sort((a, b) => b.score - a.score);
-  const project = projects[0];
-  if (project) {
-    // One action per project sentence: a second one after a semicolon is left out.
-    const line = story(project.line.split(/;\s/)[0])[0];
-    body.push({ kind: "evidence", text: "In my project " + project.name + ", " + line, evidenceId: project.name });
-  }
-  return body;
+const TOWN = "(?:london|uk|united kingdom|england|remote|hybrid|manchester|bristol|edinburgh|glasgow|leeds|birmingham|cambridge|oxford|on-?site)";
+/** The advert's job title as a person would say it: no loose dash before a bracket, no town at the end. */
+export function sayRole(title: string): string {
+  return title.replace(/\s*[-–—|]\s*\(/, " (")
+    .replace(new RegExp(`\\s*(?:\\(|[-–—|,]\\s*)${TOWN}(?:\\s*[/,&-]?\\s*${TOWN})*\\s*\\)?\\s*$`, "i"), "")
+    .replace(/\s*\((?:m\/f\/\w+|f\/m\/\w+|all genders)\)/i, "").trim() || title;
 }
 
 // ── buildLetterFromEvidence ───────────────────────────────────────────────────
@@ -385,21 +286,38 @@ export function buildLetterFromEvidence(input: LetterFromEvidenceInput): LetterF
     sentences.push({ text: dearLine, kind: "template" });
     paragraphs.push(dearLine);
 
-    // Opening paragraph: role application
-    const applyLine = `I am applying for the ${roleTitle} role${companyName ? " at " + companyName : ""}.`;
+    // Opening: the role and the applicant's years. The employer's own slogan is
+    // never said back to it: two outside reviewers named it the worst line, 28 Dec.
+    const applyLine = input.jobDescription === undefined ? `I am applying for the ${roleTitle} role${companyName ? " at " + companyName : ""}.` : applying(roleTitle, companyName);
     sentences.push({ text: applyLine, kind: "template" });
     paragraphs.push(applyLine);
 
-    // Evidence paragraph: each valid evidence bullet as a first-person sentence
     if (input.jobDescription !== undefined) {
-      const fact = companyLine(input.jobDescription, companyName);
-      if (fact) {
-        sentences.push({ text: fact, kind: "advert" });
-        paragraphs[paragraphs.length - 1] += " " + fact;
+      const source = readForLetter(cvText);
+      const work = chosenWork(input, validEvidence, source);
+      const { years } = source;
+      const told = new Set<string>();
+      // A letter with none of the applicant's work in it is not a letter.
+      if (!work.length) return { letter: "", sentences: [], rejectedIds };
+      if (years) {
+        // "I have 2 years of ... at Brane Group, where I delivered ..." opens better than the years alone.
+        const there = years.employer ? work.findIndex((w) => w.employer === years.employer && /^I /.test(w.lines[0])) : -1;
+        const first = there === -1 ? undefined : work.splice(there, 1)[0];
+        const said = first ? [`I have ${years.text}, where ${first.lines[0]}`, ...first.lines.slice(1)] : [`I have ${years.text}.`];
+        sentences.push(...said.map((text) => ({ text, kind: "evidence" as const, evidenceId: first?.id ?? "summary" })));
+        paragraphs[paragraphs.length - 1] += " " + said.join(" ");
+        if (first) told.add(first.employer);
       }
-      const body = groundedBody(input, validEvidence);
-      sentences.push(...body);
-      if (body.length) paragraphs.push(body.map((s) => s.text).join(" "));
+      for (const { id, employer, opens: at, lines } of work) {
+        // The workplace is not named twice in one sentence, nor said in full twice.
+        const twice = !!employer && lines[0].includes(employer);
+        let opens = !twice ? at : at.startsWith("On my ") ? at.replace(/ \([^)]*\), $/, ", ") : "";
+        if (opens && employer && told.has(employer)) opens = opens.startsWith("On my ") ? "On the same placement, " : opens.replace(/^At /, "Also at ");
+        if (employer) told.add(employer);
+        const said = [(/^I /.test(lines[0]) ? opens : "") + lines[0], ...lines.slice(1)];
+        sentences.push(...said.map((text) => ({ text, kind: "evidence" as const, evidenceId: id })));
+        paragraphs.push(said.join(" "));
+      }
     } else if (validEvidence.length > 0) {
       const evidenceLines: string[] = [];
       let lastEmployer = "";
@@ -427,9 +345,8 @@ export function buildLetterFromEvidence(input: LetterFromEvidenceInput): LetterF
     }
 
     // Closing paragraph
-    const closingLine = "I would welcome the opportunity to discuss my application further.";
-    sentences.push({ text: closingLine, kind: "template" });
-    paragraphs.push(closingLine);
+    sentences.push(...CLOSING.map((text) => ({ text, kind: "template" as const })));
+    paragraphs.push(CLOSING.join(" "));
 
     // Sign-off
     const regards = "Kind regards,";
