@@ -10,6 +10,7 @@ import { DELETE_CONFIRM_PHRASE } from "@/lib/account";
 import { saveBlob } from "@/lib/saveBlob";
 import { clearAllWorkspaces } from "@/lib/workspace";
 import { clearAllPrepProgress } from "@/lib/prepProgress";
+import { forgetVisitors } from "@/lib/visitor";
 import { clearAllGameCounts } from "@/lib/games/pick";
 import Link from "next/link";
 import AppHeader from "@/components/ui/AppHeader";
@@ -247,6 +248,7 @@ export default function SettingsPage() {
       clearAllWorkspaces();
       clearAllPrepProgress();
       clearAllGameCounts();
+      forgetVisitors();
       const supabase = createClient();
       await supabase.auth.signOut({ scope: "local" }).catch(() => undefined);
       router.replace("/?deleted=1");

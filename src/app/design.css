@@ -776,3 +776,7 @@
     font-size: var(--jh-text-2xl);
   }
 }
+
+/* The shared wordmark is drawn for a dark page. On paper its outline is ink, or half the mark
+   is lost: that was so in the header of every signed-in page until 28 Dec 2026. */
+[data-look="verdict"] .wordmarkMark rect[stroke] { stroke: var(--jh-ink); }

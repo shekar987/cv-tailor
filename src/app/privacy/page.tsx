@@ -13,13 +13,33 @@ export const metadata: Metadata = {
 // this page in the same commit.
 export default function PrivacyPage() {
   return (
-    <LegalShell title="Privacy notice" updated="27 December 2026">
+    <LegalShell title="Privacy notice" updated="28 December 2026">
       <h2>Who runs Jobhuntz</h2>
       <p>
         Jobhuntz is built and run by Soma Shekar Keesari. It tailors your CV and cover letter to a job description, checks
         every claim in the result against your own CV, and keeps a tracker of your applications.
       </p>
       <OwnerTodo>state whether you operate as an individual or a company, your country or region, and the e-mail address people should use for privacy questions.</OwnerTodo>
+
+      <h2>Before you have an account</h2>
+      <p>
+        You can add a CV and see jobs without an account. The file is read in your browser and is not sent to us. The text of
+        your CV, with any contact details in it, and your three answers (the job you want, your years in it and your right to
+        work) go to our server each time you ask for jobs. There they are compared with the public job list, and they are not
+        stored or logged.
+      </p>
+      <p>
+        That browser tab keeps them, so that signing up does not ask you again. Your new account gets them when you have seen
+        them there and gone on. We stop using them after two hours, and signing out, &ldquo;Use another CV&rdquo; or closing the
+        tab removes them. A browser that reopens your last tabs can bring a closed tab back. If you open our sign-up page in a
+        new tab, that tab can take them over from the one still open.
+      </p>
+      <p>
+        If you sign up with an e-mail address, the link we send opens in a new tab. For that link your browser also keeps a
+        locked copy. It opens only with that link, in the account with that e-mail address, and only for two hours. Using the
+        link, signing out or &ldquo;Use another CV&rdquo; removes it. A copy that was never used goes when this browser next
+        opens our sign-in page or adds a CV here.
+      </p>
 
       <h2>What we store</h2>
       <p>Everything below is kept in your account and only you can read it. Nothing is shared with other users.</p>
@@ -110,11 +130,11 @@ export default function PrivacyPage() {
       <h2>Who processes it</h2>
       <ul>
         <li>
-          <strong>Supabase</strong> hosts the database, sign-in and file storage.
-          <OwnerTodo>name the Supabase project region (for example “EU West, Ireland”).</OwnerTodo>
+          <strong>Supabase</strong> hosts the database, sign-in and file storage, in London.
         </li>
         <li>
-          <strong>Vercel</strong> hosts the app. Its servers see your IP address and keep ordinary server logs.
+          <strong>Vercel</strong> hosts the app, and our own code runs in London too. Its servers see your IP address and keep
+          ordinary server logs.
         </li>
         <li>
           <strong>Anthropic (Claude)</strong> receives the text of your CV, the job description and your eligibility answers when a run
@@ -139,7 +159,8 @@ export default function PrivacyPage() {
           and a library from jsDelivr; they see your IP address, never your text.
         </li>
         <li>
-          <strong>Upstash</strong> (rate limiting), when configured, sees only your account id and a request count.
+          <strong>Upstash</strong> (rate limiting), when configured, sees only your account id and a request count. Without an
+          account it sees a scrambled form of your IP address and a request count, for up to half an hour.
         </li>
       </ul>
       <p>We do not use analytics or advertising trackers. There is no third-party JavaScript on these pages.</p>
@@ -154,7 +175,10 @@ export default function PrivacyPage() {
 
       <h2>How long we keep it</h2>
       <p>Until you delete it. Deleting your account removes every row and file listed above at once.</p>
-      <OwnerTodo>state how long server logs and database backups are retained (Vercel and Supabase defaults unless you have changed them).</OwnerTodo>
+      <p>
+        Server logs go by themselves: after an hour at Vercel and after a day at Supabase. We make no automatic backups of the
+        database today, so no copy of a deleted account stays behind.
+      </p>
 
       <h2>Your rights and your controls</h2>
       <ul>

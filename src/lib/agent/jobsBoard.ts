@@ -38,7 +38,7 @@ export async function boardCapacity(db:RouteSupabase, userId:string) {
   return {remaining, paused:policy.paused, oneClick:policy.oneClick};
 }
 
-export async function readJobs(db:RouteSupabase, userId:string, params:URLSearchParams, lookup:Lookup):Promise<BoardPage> {
+export async function readJobs(db:RouteSupabase, userId:string, params:URLSearchParams, lookup:Lookup, stretch=20):Promise<BoardPage> {
   const q = params.get("q")?.trim().toLowerCase() || "";
   const place = params.get("place")?.trim().toLowerCase() || "";
   const level = params.get("level");
@@ -82,7 +82,7 @@ export async function readJobs(db:RouteSupabase, userId:string, params:URLSearch
     return {rows,total};
   }
   const today=params.get("today")==="1";
-  const feed=await readFeed(db,userId,Infinity,{matches, includeStretch:!today});
+  const feed=await readFeed(db,userId,Infinity,{matches, stretch:today?0:stretch});
   const matched=feed.apply.map(r=>card(r,"Apply",r.reason));
   // Someone who filters for internships came for them, so there the number counts them too.
   const counted=level==="intern" ? matched.filter(row=>!row.older) : matched.filter(winnable);

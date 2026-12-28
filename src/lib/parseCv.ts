@@ -1,4 +1,6 @@
-// Server-side CV file parsing: PDF / DOCX / TXT -> plain text.
+// CV file parsing: PDF / DOCX / TXT -> plain text. Runs on the server for a signed-in
+// upload, and in the visitor's own browser on /try (JH-118), so it uses nothing that only
+// Node has: no Buffer, no fs.
 //
 // The output feeds the SAME master-CV textarea the paste flow uses, so the
 // tailoring chain downstream is unchanged. That chain detects sections by their
@@ -59,15 +61,8 @@ function looksLikeDocx(bytes: Uint8Array): boolean {
   // The central directory holds the entry names; scan the raw bytes for the
   // marker rather than unzipping (which is the expensive, attackable part).
   const needle = "word/";
-  const haystack = Buffer.from(
-    bytes.buffer, bytes.byteOffset, Math.min(bytes.length, 64 * 1024)
-  ).toString("latin1");
-  const tail = Buffer.from(
-    bytes.buffer,
-    bytes.byteOffset + Math.max(0, bytes.length - 64 * 1024),
-    Math.min(bytes.length, 64 * 1024)
-  ).toString("latin1");
-  return haystack.includes(needle) || tail.includes(needle);
+  const read = (part: Uint8Array) => new TextDecoder("latin1").decode(part);
+  return read(bytes.subarray(0, 64 * 1024)).includes(needle) || read(bytes.subarray(-64 * 1024)).includes(needle);
 }
 
 function isProbablyText(bytes: Uint8Array): boolean {
@@ -217,10 +212,11 @@ async function parseDocx(bytes: Uint8Array): Promise<{ text: string; links: Link
   const mammoth = (await import("mammoth")).default;
   const links: LinkTarget[] = [];
   let lines: string[] = [];
-  const buffer = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.length);
+  // mammoth reads `buffer` in Node and `arrayBuffer` in a browser. Both take the same bytes.
+  const input = { buffer: bytes, arrayBuffer: bytes.slice().buffer } as unknown as { arrayBuffer: ArrayBuffer };
   try {
     // The HTML conversion runs only to walk the document model; its HTML is discarded.
-    await mammoth.convertToHtml({ buffer }, { transformDocument: (doc: DocxElement) => {
+    await mammoth.convertToHtml(input, { transformDocument: (doc: DocxElement) => {
       docxHyperlinks(doc, links);
       lines = docxLines(doc);
       return doc;
@@ -231,7 +227,7 @@ async function parseDocx(bytes: Uint8Array): Promise<{ text: string; links: Link
   if (lines.some((line) => line.trim())) return { text: lines.join("\n"), links };
   try {
     // extractRawText emits "\n\n" after every paragraph; halving it restores normal spacing.
-    return { text: (await mammoth.extractRawText({ buffer })).value.replace(/\n{2}/g, "\n"), links };
+    return { text: (await mammoth.extractRawText(input)).value.replace(/\n{2}/g, "\n"), links };
   } catch {
     throw new CvParseError(
       "That Word file couldn't be read. Try re-saving it as .docx, or paste the text instead.",
@@ -290,7 +286,7 @@ export async function parseCvFile(
   } else if (kind === "docx") {
     ({ text: raw, links } = await parseDocx(bytes));
   } else {
-    raw = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.length).toString("utf8");
+    raw = new TextDecoder().decode(bytes);
   }
 
   // A link's target written over its label where the label is not the

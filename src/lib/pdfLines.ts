@@ -4,7 +4,7 @@
 //
 // Position decides, not wording: the second line of a bullet starts where the
 // bullet's text starts, and its first word had no room on the line above.
-import { BULLET, DATE_RANGE, LOOSE_END, rejoin, TITLE, tidyGlyph, verbFirst, words } from "./cvLines.ts";
+import { BULLET, DATE_RANGE, LOOSE_END, rejoin, STUDY, TITLE, tidyGlyph, undated, verbFirst, words } from "./cvLines.ts";
 import { sectionOf } from "./cvHeadings.ts";
 import { needsSpace } from "./textRuns.ts";
 
@@ -57,41 +57,76 @@ function printedLines(items: readonly TextItem[], page: number, column: number):
   }).filter((line) => line.text !== "");
 }
 
-/** The x of the white strip between two columns of text, or null for an ordinary page. */
-function gutterOf(items: readonly TextItem[]): number | null {
+/** The white strip between two columns of text, or between the dates and their jobs. Null for an ordinary page. */
+function gutterOf(items: readonly TextItem[]): { x: number; between: "columns" | "dates" } | null {
   const from = Math.min(...items.map((i) => i.x)), to = Math.max(...items.map(end));
   const chars = (list: readonly TextItem[]) => list.reduce((sum, i) => sum + i.str.trim().length, 0);
   const all = chars(items);
-  let best: { x: number; crossing: number } | null = null;
-  for (let x = from + (to - from) * 0.22; x <= from + (to - from) * 0.78; x += 3) {
+  const strips = new Map<string, { x: number; crossing: number }>();
+  // A narrow column of skills can start after four fifths of the page.
+  for (let x = from + (to - from) * 0.1; x <= from + (to - from) * 0.92; x += 3) {
     const crossing = chars(items.filter((i) => i.x < x && end(i) > x));
-    if (crossing > all * 0.2 || (best && crossing >= best.crossing)) continue;
-    const left = items.filter((i) => end(i) <= x), right = items.filter((i) => i.x >= x);
-    if (chars(left) < all * 0.03 || chars(right) < all * 0.03) continue;
-    best = { x, crossing };
+    if (crossing > all * 0.2) continue;
+    const left = chars(items.filter((i) => end(i) <= x)), right = chars(items.filter((i) => i.x >= x));
+    if (left < all * 0.03 || right < all * 0.03) continue;
+    const same = `${left} ${right}`;
+    if (!strips.has(same)) strips.set(same, { x, crossing });
   }
-  if (!best) return null;
-  const gutter = best.x;
+  // The strip with the least text across it, when it does have a column on each side.
+  for (const { x } of [...strips.values()].sort((a, b) => a.crossing - b.crossing).slice(0, 12)) {
+    // Dates beside their jobs: no strip a little further on is a gutter then.
+    const kind = sidesOf(items, x);
+    if (kind !== "neither") return { x, between: kind };
+  }
+  return null;
+}
+
+function sidesOf(items: readonly TextItem[], gutter: number): "columns" | "dates" | "neither" {
   // The gap after a row of bullet marks is not a gutter.
   const marks = (line: Printed) => line.text.length < 3;
-  const left = printedLines(items.filter((i) => end(i) <= gutter), 0, 0).filter((l) => !marks(l)), right = printedLines(items.filter((i) => i.x >= gutter), 0, 1);
-  // Dates in a strip of their own belong to the jobs beside them.
-  const beside = (lines: Printed[], others: Printed[]) => lines.filter((l) => l.text.length < 32 && /\b(?:19|20)\d\d\b/.test(l.text) && others.some((o) => Math.abs(o.y - l.y) < 3 && TITLE.test(o.text))).length;
+  const before = printedLines(items.filter((i) => end(i) <= gutter), 0, 0), after = printedLines(items.filter((i) => i.x >= gutter), 0, 1);
+  if (before.filter((l) => marks(l) && after.some((r) => Math.abs(r.y - l.y) < 3 && r.x - l.right < l.size * 3)).length > 2) return "neither";
+  const left = before.filter((l) => !marks(l)), right = after.filter((l) => !marks(l));
+  // Dates in a strip of their own belong to the jobs and the degrees beside them.
+  const beside = (lines: Printed[], others: Printed[]) => {
+    const dated = lines.filter((l) => l.text.length < 32 && /\b(?:19|20)\d\d\b/.test(l.text));
+    // A column of its own holds more than dates: skills, certificates, contact details.
+    return dated.length * 3 < lines.length ? 0 : dated.filter((l) => others.some((o) => Math.abs(o.y - l.y) < 3 && (TITLE.test(o.text) || (!undated(l.text) && STUDY.test(o.text))))).length;
+  };
+  if (beside(left, right) > 1 || beside(right, left) > 1) return "dates";
   // Two columns each have headings of their own ("Skills" here, "Experience" there).
-  const headed = (lines: Printed[]) => lines.length >= 5 && lines.some((l) => sectionOf(l.text) !== null);
-  if (!headed(left) || !headed(right) || beside(left, right) > 1 || beside(right, left) > 1) return null;
+  const headed = (lines: Printed[]) => lines.length >= 5 && lines.some((l) => sectionOf(l.text) !== null && !/^[a-z]/.test(l.text) && words(l.text) < 6);
+  if (!headed(left) || !headed(right)) return "neither";
   // Text that runs on across the strip is one wide line, not two columns: its pieces start anywhere,
   // while the lines of a column start in the same place.
   const runsOn = left.filter((l) => right.some((r) => Math.abs(r.y - l.y) < 2 && r.x - l.right < l.size * 0.9)).length;
   const together = Math.max(...right.map((r) => right.filter((other) => Math.abs(other.x - r.x) <= 3).length));
-  return runsOn > left.length * 0.2 && together < right.length * 0.5 ? null : gutter;
+  return runsOn > left.length * 0.2 && together < right.length * 0.5 ? "neither" : "columns";
+}
+
+const HALF_A_DATE = /\b(?:19|20)\d\d\s*(?:[-–—]|to)\s*(?:[A-Za-z]{3,9}\.?|\d{1,2}[/.])?$/i, OTHER_HALF = /^(?:[A-Za-z]{3,9}\.? |\d{1,2}[/.])?(?:(?:19|20)\d\d|present|current|now)\)?$/i;
+/** "Jun 2024 – Aug" over "2024" in a narrow cell is one date: its second half goes up beside the first. */
+function wholeDates(items: readonly TextItem[], gutter: number): TextItem[] {
+  let out = [...items];
+  for (const side of [items.filter((i) => end(i) <= gutter), items.filter((i) => i.x >= gutter)]) {
+    const lines = printedLines(side, 0, 0);
+    lines.forEach((line, k) => {
+      const rest = lines[k + 1];
+      if (!rest || line.text.length > 31 || line.y - rest.y > line.size * 1.9 || DATE_RANGE.test(line.text) || !HALF_A_DATE.test(line.text) || !OTHER_HALF.test(rest.text)) return;
+      const last = side.filter((i) => Math.abs(i.y - line.y) < 2).sort((a, b) => end(b) - end(a))[0];
+      out = out.filter((i) => !(side.includes(i) && Math.abs(i.y - rest.y) < 2)).map((i) => (i === last ? { ...i, str: `${i.str.trimEnd()} ${rest.text}` } : i));
+    });
+  }
+  return out;
 }
 
 function pageLines(items: readonly TextItem[], page: number): Printed[] {
   const visible = items.filter((item) => item.str && item.str.trim() !== "");
   if (!visible.length) return [];
-  const gutter = gutterOf(visible);
-  if (gutter === null) return printedLines(visible, page, 0);
+  const strip = gutterOf(visible);
+  if (!strip) return printedLines(visible, page, 0);
+  const gutter = strip.x;
+  if (strip.between === "dates") return printedLines(wholeDates(visible, gutter), page, 0);
   // A name across the top is read first, then the left column, then the right one.
   const wide = visible.filter((i) => i.x < gutter && end(i) > gutter).sort((a, b) => b.y - a.y);
   const out: Printed[] = [];
@@ -101,17 +136,38 @@ function pageLines(items: readonly TextItem[], page: number): Printed[] {
     out.push(...printedLines(part.filter((i) => end(i) <= gutter), page, 1), ...printedLines(part.filter((i) => i.x >= gutter), page, 2));
   };
   for (const item of wide) {
-    between(item.y);
-    out.push(...printedLines([item], page, 0));
-    above = item.y;
+    if (item.y >= above) continue; // read already, with its line
+    // What stands beside it on the same line is read with it.
+    const row = visible.filter((i) => i.y < above && Math.abs(i.y - item.y) < 2), ys = row.map((i) => i.y);
+    between(Math.max(...ys));
+    out.push(...printedLines(row, page, 0));
+    above = Math.min(...ys);
   }
   between(-Infinity);
   return out;
 }
 
+/** Without the page number, or the name printed on every page: they cut a bullet that runs on to the next page in two. */
+function withoutPageMarks(pages: readonly Printed[][]): Printed[] {
+  if (pages.length < 2) return pages.flat();
+  const plain = (line: Printed) => line.text.replace(/\d+/g, "0").toLowerCase();
+  const foot: Printed[] = [];
+  const kept = pages.map((lines, page) => {
+    const top = Math.max(...lines.map((line) => line.y)), bottom = Math.min(...lines.map((line) => line.y));
+    return lines.filter((line) => {
+      if (line.y !== top && line.y !== bottom) return true;
+      if (/^(?:page\s*)?\d{1,2}(?:\s*(?:of|\/)\s*\d{1,2})?$/i.test(line.text)) return false;
+      if (/\b(?:19|20)\d\d\b/.test(line.text) || !pages.some((others, at) => at !== page && others.some((other) => Math.abs(other.y - line.y) < 3 && plain(other) === plain(line)))) return true;
+      if (page === 0 && line.y === bottom) foot.push(line);
+      return page === 0 && line.y === top;
+    });
+  });
+  return [...kept.flat(), ...foot];
+}
+
 /** Each page's text, one written line per line. */
 export function pagesToText(pages: readonly (readonly TextItem[])[], splitsWords = false): string {
-  const lines = pages.flatMap((items, page) => pageLines(items, page));
+  const lines = withoutPageMarks(pages.map((items, page) => pageLines(items, page)));
   // Where the text of each column ends on the right, and where its plain lines start on the left.
   const edges = new Map<number, { right: number; left: number }>();
   for (const line of lines) {
@@ -142,7 +198,7 @@ export function pagesToText(pages: readonly (readonly TextItem[])[], splitsWords
 
 function continues(above: Printed & { marked: boolean }, line: Printed, edge: { right: number; left: number }, rightOf: (line: Printed, edge: { right: number; left: number }) => number): boolean {
   const { text } = line;
-  if (above.column !== line.column || above.text.length < 25 || Math.abs(above.size - line.size) > 0.6) return false;
+  if (above.column !== line.column || Math.abs(above.size - line.size) > 0.6) return false;
   // Under the bullet's own words, a little either side of where they start. Straight under the mark itself is less sure.
   const flush = Math.abs(line.x - above.x) <= 2;
   const inCell = above.cell !== null && Math.abs(line.x - above.cell) <= 2 && line.x > edge.left + 3 && !DATE_RANGE.test(line.text);
@@ -150,12 +206,13 @@ function continues(above: Printed & { marked: boolean }, line: Printed, edge: { 
   // Set in from the edge, under a bullet's own words: nothing but the rest of the bullet stands there.
   const hangs = above.marked && line.x > edge.left + 3 && !(flush && BULLET.test(above.text));
   // The next word had no room: the break is the page's, not the writer's. (Printed widths are a little off the measured ones.)
-  const loose = LOOSE_END.test(above.text);
+  const loose = LOOSE_END.test(above.text), small = /^[a-z(&]/.test(text) && !/^(?:[ei][A-Z]|npm\b)/.test(text);
   const slack = (above.right - above.x) * (hangs || inCell || loose ? 0.08 : 0.015) + 1;
-  if (above.right + line.size * 0.2 + line.first <= rightOf(line, edge) - slack) return false;
-  const small = /^[a-z(&]/.test(text) && !/^(?:[ei][A-Z]|npm\b)/.test(text);
-  if (above.page !== line.page) return small && !/[.!?]$/.test(above.text);
-  if (above.y - line.y > line.size * 1.9) return false;
+  // Small letters under a bullet's own words are the rest of it, however short the line above is in a narrow column.
+  if ((above.text.length < 25 && !(hangs && small)) || above.right + line.size * 0.2 + line.first <= rightOf(line, edge) - slack) return false;
+  if (above.page !== line.page) {
+    if (/[.!?]$/.test(above.text) || !(small || loose || hangs)) return false;
+  } else if (above.y - line.y > line.size * 1.9) return false;
   if (small) return !/[!?]$/.test(above.text);
   // A heading or a dated line starts something new, wherever it stands.
   if (DATE_RANGE.test(text) || sectionOf(text) || (text.length < 60 && text === text.toUpperCase() && /[A-Z]{4}/.test(text))) return false;

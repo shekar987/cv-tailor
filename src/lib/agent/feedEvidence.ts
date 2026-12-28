@@ -94,7 +94,9 @@ export function feedEvidence(cv: string, targets: readonly string[], only = fals
   const fields = new Set(titles.flatMap(title => title.split(/[|·•;]|\s+\/\s+/)).map(field).filter(Boolean));
   const evidence = [...listed,...work].join("\n");
   const names = skillsFromCv(listed.map(item => "Skills: " + item.replace(/^[^:|·•;,]{1,40}:\s*/, ""))
-    .join("\n")).flatMap(skill => skill.name.split(/\s+and\s+/i));
+    .join("\n")).flatMap(skill => skill.name.split(/\s+and\s+/i))
+    // Any one of "Java/Kotlin" is enough. Of a longer row each name counts by itself, and is looked for once.
+    .flatMap(name => name.split("/").length > 4 ? name.split("/").map(part => part.trim()).filter(Boolean) : [name]);
   const tools = extractTools(evidence).filter(tool => !/^(?:go|rest|express|notion|spring)$/i.test(tool));
   const extra = matchAtsKeywords(evidence, ["SQL","C#","C++",".NET","CI/CD","triage","wound care",
     "medication administration","patient care","infection prevention","phlebotomy","safeguarding"]).matchedKeywords;
@@ -103,7 +105,8 @@ export function feedEvidence(cv: string, targets: readonly string[], only = fals
     const key = skillKey(canonicalize(name.toLowerCase()));
     if (key) skills.set(key, name);
   }
-  const keywords = [...skills.values()];
+  // Each is looked for in every advert. A real CV does not name more.
+  const keywords = [...skills.values()].slice(0, 120);
   const hasRole = (title: string) => fields.has(field(title));
   const overlap = (title: string, description: string) => {
     if (!cv.trim() || keywords.length < 3 || !hasRole(title)) return 0;

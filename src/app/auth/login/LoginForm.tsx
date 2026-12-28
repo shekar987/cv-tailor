@@ -9,7 +9,8 @@ import Button from '@/components/ui/Button'
 import Input from '@/components/ui/Input'
 import StatusText from '@/components/ui/StatusText'
 import Wordmark from '@/components/ui/Wordmark'
-import { SIGN_IN_INTRO, SIGN_UP_INTRO } from '@/lib/authCopy'
+import { SIGN_IN_INTRO, SIGN_UP_AFTER_TRY, SIGN_UP_INTRO } from '@/lib/authCopy'
+import { fetchVisitor, lockedCopy, lockVisitor, offerVisitor, visitorId } from '@/lib/visitor'
 
 type Mode = 'login' | 'signup'
 
@@ -48,6 +49,9 @@ export default function LoginForm({ initial = 'login' }: { initial?: Mode }) {
   const [resetLoading, setResetLoading] = useState(false)
   const [resetSent, setResetSent]     = useState(false)
   const [showPassword, setShowPassword] = useState(false)
+  // They added a CV on /try, and it waits in this tab under this id.
+  const [afterTry, setAfterTry] = useState<string | null>(null)
+  const [locked, setLocked] = useState(false)
 
   // Links from before /auth/signup.
   useEffect(() => {
@@ -62,6 +66,22 @@ export default function LoginForm({ initial = 'login' }: { initial?: Mode }) {
         router.replace(getSafeNext())
       }
     })
+  }, [])
+
+  // This page may be a new tab. What it has it hands on, while it is open, to the next one.
+  useEffect(() => {
+    const next = safeNextPath(new URLSearchParams(window.location.search).get('next'))
+    const id = visitorId(next.slice(next.indexOf('?') + 1))
+    lockedCopy() // an old one goes
+    if (!id) return
+    let here = true
+    let stop = () => {}
+    void fetchVisitor(id).then((found) => {
+      if (!found || !here) return
+      setAfterTry(id)
+      stop = offerVisitor()
+    })
+    return () => { here = false; stop() }
   }, [])
 
   function switchMode(next: Mode) {
@@ -155,7 +175,9 @@ export default function LoginForm({ initial = 'login' }: { initial?: Mode }) {
       return
     }
 
-    // Email confirmation is ON — session is null until the user clicks the link
+    // Email confirmation is ON — session is null until the user clicks the link. That
+    // opens a new tab, which finds the CV even when this one is asleep or closed.
+    if (afterTry) setLocked(await lockVisitor(afterTry, email))
     setCheckInbox(true)
     setLoading(false)
   }
@@ -215,7 +237,7 @@ export default function LoginForm({ initial = 'login' }: { initial?: Mode }) {
           <h1 className="authTitle">Check your inbox</h1>
           <p className="authMuted">
             We sent a confirmation link to <strong className="authStrong">{email}</strong>.
-            Click it to activate your account and sign in.
+            Click it to activate your account and sign in.{locked ? ' Open it in this browser, and your CV comes with you.' : afterTry ? ' Keep this page open: your CV waits here.' : ''}
           </p>
           <button
             className="authLinkBtn"
@@ -235,7 +257,7 @@ export default function LoginForm({ initial = 'login' }: { initial?: Mode }) {
         <Wordmark href="/" className="authWordmark authWordmarkLink" />
         <h1 className="authTitle">{mode === 'login' ? 'Welcome back' : 'Create your account'}</h1>
         <p className="authMuted">
-          {mode === 'login' ? SIGN_IN_INTRO : SIGN_UP_INTRO}
+          {mode === 'login' ? SIGN_IN_INTRO : afterTry ? SIGN_UP_AFTER_TRY : SIGN_UP_INTRO}
         </p>
 
         {/* Mode toggle */}

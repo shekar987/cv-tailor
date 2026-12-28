@@ -1,0 +1,209 @@
+// JH-118: jobs for someone without an account come from the same checks as the Jobs page,
+// and nothing about any user can be reached on the way.
+import { test, mock } from "node:test";
+import assert from "node:assert/strict";
+import { withServerOnly } from "./support/serverOnly.mjs";
+import { jobsForVisitor, readable, visitorDb } from "../src/lib/agent/visitorJobs.ts";
+import { undated } from "../src/lib/cvLines.ts";
+import { skillsFromCv } from "../src/lib/claims.ts";
+import { readJobs } from "../src/lib/agent/jobsBoard.ts";
+import { feedCache } from "../src/lib/agent/feedStore.ts";
+import { rolesToSave } from "../src/lib/targetRole.ts";
+import type { Visitor } from "../src/lib/visitor.ts";
+
+const day = 86_400_000;
+const ago = (days: number) => new Date(Date.now() - days * day).toISOString();
+const CV = `Alex Green
+London | alex.green@example.test
+
+SKILLS
+Python, SQL, React, AWS, TypeScript
+
+EXPERIENCE
+Sales Assistant, Corner Shop, London, Oct 2025 - Present
+• Serve customers in a busy store.`;
+const visitor: Visitor = { cv: CV, roles: ["software"], years: "1", status: "time_limited" };
+const body = "Build and test our product with Python, SQL, React and AWS. This is a permanent role.";
+const advert = (id: number, title: string, description = body, posted = 3, company = "Company " + id) => ({
+  board: "ashby", slug: "c" + id, external_id: String(id), url: `https://jobs.ashbyhq.com/c${id}/${id}`, title, company, location: "London",
+  posted_at: ago(posted), first_seen_at: ago(posted), description,
+});
+const adverts = [
+  advert(1, "Graduate Software Engineer"),
+  advert(2, "Software Engineer", body + " You have at least 8 years of experience."),
+  advert(3, "Junior Software Engineer", body + " We cannot sponsor visas now or in the future."),
+  advert(4, "Marketing Executive"),
+  advert(5, "Software Engineer Intern"),
+  advert(6, "Software Engineer", body, 90),
+  advert(7, "Junior Software Engineer", body, 1),
+];
+
+// The public list only. Anything else a caller asks for is written down and refused.
+function server(rows = adverts) {
+  const asked: string[] = [];
+  let reads = 0;
+  const db = {
+    from(table: string) {
+      asked.push(table);
+      if (table !== "public_job_feed") throw new Error("not public: " + table);
+      return {
+        select(columns: string) {
+          let urls: string[] | null = null, range = [0, Infinity];
+          const query = {
+            gte: () => query, order: () => query,
+            range: (from: number, to: number) => { range = [from, to]; return query; },
+            in: (_: string, list: string[]) => { urls = list; return query; },
+            async throwOnError() {
+              reads++;
+              const picked = urls ? rows.filter((row) => urls!.includes(row.url)) : rows.slice(range[0], range[1] + 1);
+              return { data: picked.map((row) => Object.fromEntries(columns.split(",").map((name) => [name, row[name as keyof typeof row]]))) };
+            },
+          };
+          return query;
+        },
+        insert() { throw new Error("no writing"); }, update() { throw new Error("no writing"); }, upsert() { throw new Error("no writing"); }, delete() { throw new Error("no writing"); },
+      };
+    },
+  };
+  return { db: db as never, asked, reads: () => reads };
+}
+const register = (company: string) => (company === "Company 1" ? "On the UK sponsor register (checked 24 December 2026)" : "Not found on the UK sponsor register.");
+
+test("a visitor sees the jobs that pass, newest first among equals, each with its reason and never its text", async () => {
+  const { db, asked } = server();
+  const found = await jobsForVisitor(db, visitor, register);
+  assert.equal(found.kind, "win");
+  assert.equal(found.total, 2);
+  assert.deepEqual(found.jobs.map((job) => job.title), ["Junior Software Engineer", "Graduate Software Engineer"]);
+  assert.equal(found.jobs[0].company, "Company 7", "the one that will not sponsor is out");
+  assert.match(found.jobs[0].reason, /The role and \d skills match your CV\./);
+  assert.equal(found.jobs[0].sponsor, null);
+  assert.match(found.jobs[1].sponsor!, /On the UK sponsor register/);
+  assert.deepEqual(Object.keys(found.jobs[0]).sort(), ["age", "company", "location", "reason", "sponsor", "title", "url"]);
+  assert.deepEqual([...new Set(asked)], ["public_job_feed"]);
+});
+
+test("the list is the one they get after signing up", async () => {
+  const signedUp = { from: (table: string) => table === "public_job_feed" ? (server().db as { from: (t: string) => unknown }).from(table)
+    : (visitorDb(server().db, visitor) as { from: (t: string) => unknown }).from(table) } as never;
+  const page = await readJobs(signedUp, "alex", new URLSearchParams("today=1"), register);
+  const found = await jobsForVisitor(server().db, visitor, register);
+  assert.equal(page.total, found.total);
+  assert.deepEqual(page.rows.map((row) => row.url), found.jobs.map((job) => job.url));
+});
+
+test("with no new match the internships and older adverts are named as such, then what comes closest", async () => {
+  const later = await jobsForVisitor(server(adverts.filter((job) => ["5", "6"].includes(job.external_id))).db, visitor, register);
+  assert.equal(later.kind, "later");
+  assert.equal(later.total, 0);
+  assert.equal(later.jobs.length, 2);
+  const closest = await jobsForVisitor(server([advert(8, "Software Engineer", body + " You need 3 years of experience.")]).db, visitor, register);
+  assert.equal(closest.total, 0);
+  assert.equal(closest.kind, "closest");
+  assert.ok(closest.jobs.every((job) => job.reason));
+  assert.deepEqual(await jobsForVisitor(server([]).db, visitor, register), { total: 0, kind: "closest", jobs: [] });
+});
+
+test("the stand-in for a person's tables answers only with what the visitor gave", async () => {
+  const { db, asked } = server();
+  const own = visitorDb(db, visitor) as never as { from: (table: string) => { select: (c: string) => { eq: (a: string, b: string) => { maybeSingle: () => { throwOnError: () => Promise<{ data: unknown }> } } } } };
+  const one = async (table: string) => (await own.from(table).select("*").eq("user_id", "someone else").maybeSingle().throwOnError()).data;
+  assert.deepEqual(await one("master_cvs"), { text: readable(CV) });
+  const settings = await one("user_settings") as { eligibility: { yearsExperience: number; rightToWork: { status: string } }; preferences: { targetRoles: string[] } };
+  assert.equal(settings.eligibility.yearsExperience, 1);
+  assert.equal(settings.eligibility.rightToWork.status, "time_limited");
+  assert.deepEqual(settings.preferences.targetRoles, rolesToSave(["software"]));
+  for (const table of ["applications", "cv_profiles", "company_rules", "apply_jobs", "anything"]) assert.equal(await one(table), null);
+  assert.deepEqual(asked, [], "the database was not asked at all");
+  const feed = (visitorDb(db, visitor) as never as { from: (table: string) => object }).from("public_job_feed");
+  assert.deepEqual(Object.keys(feed), ["select"], "the public list can be read, not changed");
+});
+
+test("a busy server reads the public list once in ten minutes, and gives every person their own answer", async () => {
+  feedCache.keepFor = 600_000;
+  try {
+    const { db, reads } = server();
+    const first = await jobsForVisitor(db, visitor, register);
+    const cost = reads();
+    assert.ok(cost > 1);
+    assert.deepEqual(await jobsForVisitor(db, visitor, register), first);
+    assert.equal(reads(), cost);
+    // Another person, another answer, from the same adverts.
+    const senior = await jobsForVisitor(db, { ...visitor, years: "6+", status: "full" }, register);
+    assert.notDeepEqual(senior.jobs.map((job) => job.url), first.jobs.map((job) => job.url));
+    mock.timers.enable({ apis: ["Date"], now: Date.now() + 601_000 });
+    await jobsForVisitor(db, visitor, register);
+    assert.ok(reads() > cost, "read again after ten minutes");
+  } finally {
+    mock.timers.reset();
+    feedCache.keepFor = 0;
+    feedCache.pages.clear();
+    feedCache.texts.clear();
+  }
+});
+
+test("no text can keep the server busy: what took minutes takes less than a blink", async () => {
+  const quick = (what: string, run: () => unknown) => { const at = performance.now(); run(); assert.ok(performance.now() - at < 500, what); };
+  // The dates of a job with forty dashes, a skills line with 19,000 spaces, and the plain cases beside them.
+  quick("dashes", () => assert.equal(undated("Shop 2020 - 2021 " + "- ".repeat(400) + "x"), "Shop - " + "- ".repeat(400) + "x"));
+  assert.equal(undated("Corner Shop, London | Jan 2020 - Mar 2021"), "Corner Shop, London");
+  assert.equal(undated("Analyst - Acme (2019 to present)"), "Analyst - Acme");
+  quick("spaces", () => skillsFromCv("SKILLS\nSkills: Python" + " ".repeat(19_000) + "x, SQL"));
+  assert.deepEqual(skillsFromCv("SKILLS\nSkills: SQL (PostgreSQL, MySQL), Auth (JWT, OAuth 2.0)").map((skill) => skill.name), ["SQL", "PostgreSQL", "MySQL", "JWT", "OAuth"]);
+  // A long line is read in parts of whole words, and nothing is lost or joined.
+  assert.equal(readable("SKILLS\n  Python,\t\tSQL   React\n\n\n\nAWS"), "SKILLS\n Python, SQL React\n\nAWS");
+  const words = Array.from({ length: 3000 }, (_, i) => "word" + i).join(" ");
+  const parts = readable(words).split("\n");
+  assert.ok(parts.every((part) => part.length <= 1000));
+  assert.deepEqual(parts.join(" ").split(/ +/), words.split(" "));
+  assert.equal(readable("x".repeat(2500)).split("\n").length, 3);
+  const found = await jobsForVisitor(server().db, { ...visitor, cv: CV.replace("React, AWS", "React,   AWS/GCP/Azure/IBM/Oracle") + "\nShop 2020 - 2021 " + "- ".repeat(300) + "x" }, register);
+  assert.equal(found.total, 2, "and the jobs are still found");
+});
+
+test("the route: only from our own page, only a whole answer, a limit on tries, and no copy of the CV in the log", async () => {
+  let made = 0;
+  // No session is read here: a visitor has none.
+  mock.module(new URL("../src/lib/supabase/server.ts", import.meta.url).href, { namedExports: { createClient: () => { throw new Error("asked who is signed in"); } } });
+  mock.module("@supabase/supabase-js", { namedExports: { createClient: () => { made++; return server().db; } } });
+  const { NextRequest } = await import("next/server.js");
+  const { POST } = await withServerOnly(() => import("../src/app/api/try/route.ts"));
+  const ask = (given: unknown, headers: Record<string, string> = {}) => POST(new NextRequest("https://www.jobhuntz.app/api/try", {
+    method: "POST", body: typeof given === "string" ? given : JSON.stringify(given), headers: { "sec-fetch-site": "same-origin", "x-real-ip": "192.0.2.1", ...headers },
+  }));
+  const log: string[] = [];
+  for (const name of ["log", "info", "warn", "error"] as const) mock.method(console, name, (...parts: unknown[]) => void log.push(parts.join(" ")));
+  const saved = { url: process.env.NEXT_PUBLIC_SUPABASE_URL, key: process.env.SUPABASE_SECRET_KEY };
+  try {
+    delete process.env.SUPABASE_SECRET_KEY;
+    assert.equal((await ask(visitor)).status, 503);
+    process.env.NEXT_PUBLIC_SUPABASE_URL = "https://example.supabase.co";
+    process.env.SUPABASE_SECRET_KEY = "test";
+    const good = await ask(visitor, { "x-real-ip": "192.0.2.2" });
+    assert.equal(good.status, 200);
+    assert.equal(good.headers.get("cache-control"), "no-store");
+    assert.equal((await good.json()).total, 2);
+    assert.equal(made, 1);
+
+    assert.equal((await ask(visitor, { "sec-fetch-site": "cross-site", "x-real-ip": "192.0.2.3" })).status, 403);
+    assert.equal((await ask("{broken", { "x-real-ip": "192.0.2.3" })).status, 400);
+    assert.equal((await ask({ ...visitor, cv: "" }, { "x-real-ip": "192.0.2.3" })).status, 400);
+    assert.equal((await ask(visitor, { "content-length": "900000", "x-real-ip": "192.0.2.3" })).status, 413);
+    assert.equal(made, 1, "a refused request never reaches the database");
+
+    // Empty requests are not counted, so nobody can close this for others with them.
+    for (let i = 0; i < 500; i++) assert.equal((await ask({}, { "x-real-ip": "192.0.2.4" })).status, 400);
+    let last = await ask(visitor, { "x-real-ip": "192.0.2.4" });
+    for (let i = 0; i < 25 && last.status === 200; i++) last = await ask(visitor, { "x-real-ip": "192.0.2.4" });
+    assert.equal(last.status, 429);
+    assert.match((await last.json()).error, /Wait \d+ minutes?, or make a free account/);
+    assert.equal(made, 21, "twenty tries in ten minutes");
+    assert.equal((await ask(visitor, { "x-real-ip": "192.0.2.5" })).status, 200, "someone else is not held up");
+    assert.doesNotMatch(log.join("\n"), /Alex|Corner Shop|192\.0\.2/);
+  } finally {
+    mock.restoreAll();
+    for (const [name, value] of [["NEXT_PUBLIC_SUPABASE_URL", saved.url], ["SUPABASE_SECRET_KEY", saved.key]] as const) {
+      if (value === undefined) delete process.env[name]; else process.env[name] = value;
+    }
+  }
+});

@@ -149,13 +149,37 @@ test("a PDF is read by position: bullets whole, headings apart, two columns one 
   const left = ["SKILLS", "Python", "SQL", "React", "Excel", "EDUCATION", "BSc Economics", "Leeds", "LANGUAGES", "Welsh"], right = ["EXPERIENCE", "Engineer | Pine Dock | 2020 – 2024", "• Built 12 booking APIs in Python", "• Wrote SQL reports for 4 teams", "• Ran the weekly release", "Tester | Fen Ltd | 2018 – 2020", "• Tested 9 booking screens", "• Logged 40 faults", "• Wrote the test plan"];
   const two = [at(50, 820, "Ada Quill, software engineer in Leeds, open to work across the north"), ...left.map((t, i) => at(50, 790 - i * 15, t)), ...right.map((t, i) => at(220, 790 - i * 15, t))];
   assert.deepEqual(pagesToText([two]).split("\n").slice(1), [...left, ...right]);
+  // A narrow column of skills at the far right, beside long bullets: until 28 Dec 2026 its words landed inside the jobs.
+  const jobs = [right[0], right[1], "• Built 12 booking APIs in Python that take 40,000 ferry bookings a day from six ports", ...right.slice(3, 6), "• Tested 9 booking screens on three phones and wrote the plan that the next team still uses"], side = ["SKILLS", "Python", "SQL", "Customer care", "LANGUAGES", "Welsh"];
+  assert.deepEqual(pagesToText([[...jobs.map((t, i) => at(50, 790 - i * 15, t)), ...side.map((t, i) => at(520, 790 - i * 15, t))]]).split("\n"), [...jobs, ...side]);
   // Dates in a strip of their own stay beside their jobs, and a town at the far edge is not part of the employer's name.
   const table = [at(50, 800, "EXPERIENCE"), ...["Engineer, Pine Dock", "• Built 12 booking APIs", "• Wrote reports", "Tester, Fen Ltd", "• Tested 9 screens", "• Logged faults", "Support Worker, Oak Trust", "• Helped 9 families", "• Kept records"].map((t, i) => at(200, 780 - i * 15, t)),
     ...["2020 – 2024", "2018 – 2020", "2016 – 2018"].map((t, i) => at(50, 780 - i * 45, t))];
   assert.deepEqual(parseMasterExperience(pagesToText([table])).map((r) => [r.header, r.bullets.length]), [["2020 – 2024 | Engineer, Pine Dock", 2], ["2018 – 2020 | Tester, Fen Ltd", 2], ["2016 – 2018 | Support Worker, Oak Trust", 2]]);
+  // The usual LaTeX and Word table CV: dates on the left, one of them over two lines, a job and a degree. (Second review, 28 Dec.)
+  const cells = [at(130, 800, "Experience"), at(50, 780, "Jun 2024 – Aug"), at(50, 767, "2024"), at(130, 780, "Test Engineer, Rowan Motors, Derby"), at(130, 767, "• Measured parts for the gearbox team"), at(130, 754, "• Wrote the weekly test report"),
+    at(130, 734, "Education"), at(50, 714, "2025 – 2026"), at(130, 714, "MSc Computer Science, University of East London"), at(130, 701, "Modules: cloud computing"), at(50, 681, "2021 – 2024"), at(130, 681, "BSc Mathematics, University of Leeds")];
+  assert.deepEqual(pagesToText([cells]).split("\n"), ["Experience", "Jun 2024 – Aug 2024 Test Engineer, Rowan Motors, Derby", "• Measured parts for the gearbox team", "• Wrote the weekly test report",
+    "Education", "2025 – 2026 MSc Computer Science, University of East London", "Modules: cloud computing", "2021 – 2024 BSc Mathematics, University of Leeds"]);
+  // Years in a side column are not the dates of the line that happens to stand beside them. (Third review.)
+  const years = ["EDUCATION", "BSc Economics", "2019", "CERTIFICATES", "AWS Cloud", "2023", "SKILLS", "Python", "SQL", "Excel"], beside = ["EXPERIENCE", "Tester | Fen Ltd | 2018 – 2020", "• Helped the project manager plan", "• Logged 40 faults", "• Wrote the test plan", "• Met each shop manager weekly", "• Trained 6 staff"];
+  assert.deepEqual(pagesToText([[...years.map((t, i) => at(50, 790 - i * 15, t)), ...beside.map((t, i) => at(220, 790 - i * 15, t))]]).split("\n"), [...years, ...beside]);
+  // One line that runs over into the other column takes nothing with it.
+  const over = [...left.map((t, i) => at(50, 790 - i * 15, i === 3 ? "React and everything that comes with it" : t)), ...right.map((t, i) => at(220, 790 - i * 15, t))];
+  const said = pagesToText([over]);
+  for (const t of [...left.filter((t) => t !== "React"), ...right, "React and everything that comes with it"]) assert.ok(said.includes(t), "gone: " + t);
   const latex = [at(50, 800, "EXPERIENCE"), at(50, 785, "Store Manager"), at(450, 785, "Jan 2022 – Jul 2023"), at(50, 770, "Next"), at(520, 770, "Swansea"), at(56, 755, "• Measured the perfor-"), at(66, 742, "mance of 14 staff")];
   assert.deepEqual(parseMasterExperience(pagesToText([latex], true)).map((r) => r.header), ["Store Manager | Jan 2022 – Jul 2023 | Next | Swansea"]);
   assert.equal(workplace("Store Manager | Jan 2022 – Jul 2023 | Next | Swansea").employer, "Next");
+});
+
+test("a bullet that runs on to the next page is one bullet, whatever stands at the foot of the page", () => {
+  const start = "• Prepared the weekly sales figures of the whole region that the finance team used in their", rest = "monthly report to the board";
+  const cv = (one: string, two: string) => pagesToText([[at(50, 800, "EXPERIENCE"), at(50, 785, "Store Manager | Tide Board Ltd | Mar 2019 – Dec 2021"), at(56, 770, start), at(230, 30, one)], [at(66, 800, rest), at(56, 787, "• Trained 40 new starters"), at(230, 30, two)]]);
+  for (const [one, two, last] of [["Page 1 of 2", "Page 2 of 2", []], ["1", "2", []], ["Ada Quill | Page 1", "Ada Quill | Page 2", ["Ada Quill | Page 1"]]] as const)
+    assert.deepEqual(cv(one, two).split("\n").filter(Boolean).slice(2), [`${start} ${rest}`, "• Trained 40 new starters", ...last]);
+  // The dates of a job can be the last line of both pages. They stay.
+  assert.deepEqual(cv("Jan 2019 – Dec 2021", "Jan 2015 – Dec 2018").match(/Jan \d+/g), ["Jan 2019", "Jan 2015"]);
 });
 
 test("a hyphen at a line's end goes only where a typesetter split the word", () => {
@@ -171,6 +195,17 @@ test("without bullet marks, one job's work is never told as the next one's", () 
   assert.deepEqual(readForLetter("PROJECTS\nRide Board\nWinner of the 2024 student prize\nFare Book\nBuilt a booking API in Python").work.map((w) => w.opens), []);
   const tail = "EXPERIENCE\nStore Manager | Tide Board | 2020 – 2024\n• Prepared weekly sales figures for the finance team and for the Regional\nManager\n• Trained 20 new starters";
   assert.deepEqual(parseMasterExperience(tail).map((r) => r.bullets.length), [2]);
+});
+
+test("without bullet marks, the employer on the line under every job title is not a bullet", () => {
+  const cv = (first: string, second: string) => `EXPERIENCE\nAccounts Assistant 01/2024 – 12/2025\n${first}\nLed a team of 4\nStore Manager 03/2021 – 12/2023\n${second}\nTrained 6 staff`;
+  assert.deepEqual(parseMasterExperience(cv("Oakfield Academy, Leeds", "Next")).map((r) => [r.header, ...r.bullets.map((b) => b.text)]),
+    [["Accounts Assistant 01/2024 – 12/2025 | Oakfield Academy, Leeds", "Led a team of 4"], ["Store Manager 03/2021 – 12/2023 | Next", "Trained 6 staff"]]);
+  assert.equal(workplace("Accounts Assistant 01/2024 – 12/2025 | Oakfield Academy, Leeds").employer, "Oakfield Academy");
+  // A heading for the duties, an award under one title only, or work in few words, stays what it is.
+  assert.deepEqual(parseMasterExperience(cv("Personal Care and Medication", "Food Preparation and Cleaning")).map((r) => r.bullets.length), [2, 2]);
+  assert.deepEqual(parseMasterExperience(cv("Oakfield Academy, Leeds", "Winner of the rail award")).map((r) => r.bullets.length), [2, 2]);
+  assert.deepEqual(parseMasterExperience("EXPERIENCE\nAccounts Assistant 01/2024 – 12/2025\nWinner, Northern Rail Award\nLed a team of 4").map((r) => r.bullets.length), [2]);
 });
 
 test("text that no page wrapped comes back unchanged", () => {

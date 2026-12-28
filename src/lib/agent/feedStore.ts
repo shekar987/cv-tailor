@@ -67,7 +67,7 @@ export async function availableFeed(db: RouteSupabase, userId: string, limit: nu
 }
 
 export async function readFeed(db: RouteSupabase, userId: string, limit: number,
-  board?: {matches:(row: Omit<Posting,"description">) => boolean; includeStretch:boolean}, countAll = false): Promise<Feed> {
+  board?: {matches:(row: Omit<Posting,"description">) => boolean; stretch:number}, countAll = false): Promise<Feed> {
   const result = await collectFeed(db,userId,limit,board,countAll);
   if (!board && sourcesEnabled) await annotateReposts(db,[...result.apply,...result.skipped]);
   return result;
@@ -122,18 +122,30 @@ async function collectFeed(db:RouteSupabase, userId:string, limit:number,
     const survivors = screened.filter(item => typeof item.check === "string");
     const identity = (job: Posting) => JSON.stringify([job.board, job.slug, job.external_id, job.url]);
     const loaded = new Set<Posting>();
-    for (let offset = 0; offset < survivors.length; offset += 50) {
-      const batch = survivors.slice(offset, offset + 50);
-      const {data} = await db.from(table).select("board,slug,external_id,url,description")
-        .gte("refreshed_at", fresh).in("url", batch.map(item => item.job.url)).throwOnError();
-      const descriptions = new Map<string,string>();
-      for (const row of data as Posting[]) descriptions.set(identity(row), row.description);
-      for (const {job} of batch) {
-        const description = descriptions.get(identity(job));
-        if (description === undefined) continue; // Removed by a concurrent refresh.
-        job.description = description;
-        loaded.add(job);
-      }
+    const texts = new Map<string,string>();
+    const unread = survivors.filter(({job}) => {
+      const before = kept(feedCache.texts.get(identity(job)));
+      if (before) texts.set(identity(job), before.text);
+      return !before;
+    });
+    if (feedCache.texts.size > 10_000) feedCache.texts.clear();
+    const batches = Array.from({length: Math.ceil(unread.length / 50)}, (_, i) => unread.slice(i * 50, i * 50 + 50));
+    // Four at a time: a common title has over ten batches, and one after the other took seconds.
+    for (let i = 0; i < batches.length; i += 4) {
+      await Promise.all(batches.slice(i, i + 4).map(async batch => {
+        const {data} = await db.from(table).select("board,slug,external_id,url,description")
+          .gte("refreshed_at", fresh).in("url", batch.map(item => item.job.url)).throwOnError();
+        for (const row of data as Posting[]) {
+          texts.set(identity(row), row.description);
+          if (feedCache.keepFor) feedCache.texts.set(identity(row), {at: Date.now(), text: row.description});
+        }
+      }));
+    }
+    for (const {job} of survivors) {
+      const description = texts.get(identity(job));
+      if (description === undefined) continue; // Removed by a concurrent refresh.
+      job.description = description;
+      loaded.add(job);
     }
     const candidates: Extract<Rated, {verdict:"Skip"}>[] = [];
     for (const {job, check} of screened) {
@@ -165,10 +177,10 @@ async function collectFeed(db:RouteSupabase, userId:string, limit:number,
       }
     }
     if (board) {
-      if (!board.includeStretch) return {apply, skipped: []};
+      if (!board.stretch) return {apply, skipped: []};
       const stretch: Rated[] = [];
       candidates.sort((a,b) => b.progress - a.progress || posted(b) - posted(a));
-      for (let i = 0; i < candidates.length && stretch.length < 20; i += 50) {
+      for (let i = 0; i < candidates.length && stretch.length < board.stretch; i += 50) {
         const batch = candidates.slice(i, i + 50);
         const {data} = await db.from("apply_jobs").select("job_url_norm").eq("user_id", userId)
           .in("job_url_norm", batch.map(row => normaliseJobUrl(row.url))).throwOnError();
@@ -176,7 +188,7 @@ async function collectFeed(db:RouteSupabase, userId:string, limit:number,
         for (const job of batch) {
           // A senior post is not a stretch for an early career. It is another job.
           if (!queued.has(normaliseJobUrl(job.url)) && !/\b(?:senior|sr|staff|principal|lead|head|director|vp|chief)\b/i.test(job.title) && decide.canSuggest(job)) stretch.push(job);
-          if (stretch.length === 20) break;
+          if (stretch.length === board.stretch) break;
         }
       }
       return {apply, skipped:stretch};
@@ -207,12 +219,25 @@ export function feedSlots(remaining: number, starts: number, freeCVs: number) {
   return Math.max(0, Math.min(remaining, 10 - starts, freeCVs));
 }
 
-export function lightPage(db: RouteSupabase, fresh: string, offset: number) {
-  return db.from(table)
+// The list changes twice a night and is the same for everybody, so a running server keeps what it
+// has read for ten minutes. Only public adverts are kept, never anything about a user. Off in tests.
+export const feedCache = {
+  keepFor: process.env.NODE_ENV === "production" ? 600_000 : 0,
+  pages: new Map<number, { at: number; data: unknown[] }>(),
+  texts: new Map<string, { at: number; text: string }>(),
+};
+const kept = <T extends { at: number }>(found: T | undefined) => (found && Date.now() - found.at < feedCache.keepFor ? found : undefined);
+
+export async function lightPage(db: RouteSupabase, fresh: string, offset: number): Promise<{ data: unknown[] }> {
+  const before = kept(feedCache.pages.get(offset));
+  if (before) return before;
+  const { data } = await db.from(table)
     .select("url,board,slug,company,title,location,posted_at,first_seen_at,external_id")
     .gte("refreshed_at", fresh).order("posted_at", { ascending: false, nullsFirst: false })
     .order("url").order("board").order("slug").order("external_id")
     .range(offset, offset + 499).throwOnError();
+  if (feedCache.keepFor) feedCache.pages.set(offset, { at: Date.now(), data });
+  return { data };
 }
 
 // This is an example to check, never an Apply verdict. Rank titles before

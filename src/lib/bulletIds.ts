@@ -12,7 +12,7 @@
 //
 // Imports only ./bulletShape.ts and ./cvLines.ts (import-free), so it runs under node:test.
 import { isTooLong, repeatedStem } from "./bulletShape.ts";
-import { isTitle, joinWrapped, sectionsOf, startsWork, TITLE, undated, verbFirst } from "./cvLines.ts";
+import { isTitle, joinWrapped, sectionsOf, startsWork, TITLE, TOWNS, undated, verbFirst } from "./cvLines.ts";
 
 export const MAX_SUBSTITUTIONS = 2;
 
@@ -139,6 +139,16 @@ export function parseMasterExperience(cvText: string, includeEmpty = false): Mas
     }
   }
   const anyMarked = roles.some((r) => r.marked > 0);
+  // "Accounts Assistant  2024 – 2025" over "Oakfield Academy, Leeds" in a CV without bullet marks. A line of
+  // names under every such title is where they worked, when one of them has a town or a company word in it:
+  // "Personal Care and Medication" is what they did. Under one title alone it could be an award.
+  const name = (line = "") => line.length < 60 && !/[.!?;:]$/.test(line) && !verbFirst(line) && line.split(/\s+/).every((word) => /^(?:[A-Z0-9&(]|(?:and|of|the|for)$)/.test(word));
+  const bare = marks ? [] : roles.filter((r) => ROLE_HEADER.test(r.header) && TITLE.test(r.header) && !/[,|]| at | [–—-] /.test(undated(r.header)));
+  const place = (line: string) => {
+    const [first, ...rest] = line.split(/\s*,\s*/);
+    return /^university of |\b(?:ltd|limited|plc|inc|llc|llp|gmbh|group|hospital|school|university|college|council|trust|nhs|bank|academy|clinic|institute)\.?$/i.test(first) || rest.some((part) => TOWNS.test(part));
+  };
+  if (bare.length > 1 && bare.every((r) => r.lines.length > 1 && name(r.lines[0])) && bare.some((r) => place(r.lines[0]))) for (const r of bare) r.header += ` | ${r.lines.shift()}`;
   return roles
     .map((r, ri) => {
       const content = anyMarked ? r.lines.filter((l) => BULLET.test(l) || HIGHLIGHT.test(l)) : r.lines;

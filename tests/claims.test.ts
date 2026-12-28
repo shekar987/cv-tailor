@@ -372,6 +372,10 @@ Currently studying: Kubernetes, Kafka, RAG`;
   assert.equal(claimMode(merged), "enforce");
   assert.equal(countUnconfirmed(merged), 1);
   assert.equal(mergeClaims(null, seed), seed);
+  // Our own guess gives way when a job on the CV names the skill. An answer the user gave never does.
+  const work = { ...seed, skills: [{ name: "SQL", level: "production" as const, confirmed: false }] };
+  const level = (skill: object) => mergeClaims({ ...seed, skills: [{ name: "SQL", level: "project", confirmed: false, ...skill }] }, work).skills[0].level;
+  assert.deepEqual([level({}), level({ confirmed: true }), level({ confirmed: true, manual: true }), level({ level: "learning" })], ["production", "project", "project", "learning"]);
 });
 
 test("normalizeClaims and normalizeSkillGuesses bound and default safely", () => {

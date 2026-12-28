@@ -48,6 +48,17 @@ test("a bullet under another project or job is found, a reworded one in its plac
   assert.deepEqual(misplacedBullets(master, names, {}, job).map((m) => m.belongsTo), ["Ferry"]);
 });
 
+test("no false alarm for two jobs with one title, or for a CV with its dates first; the real mistake is still found", () => {
+  const care = ["Gave medicines to 22 patients on a stroke ward each morning", "Trained 6 new starters on the ward computer system"], shop = ["Counted the stock of 4 shops every Friday with a hand scanner", "Prepared weekly sales figures for the finance manager"];
+  const cv = (one: string, two: string, first = care, second = shop) => `EXPERIENCE\n${one}\n- ${first.join("\n- ")}\n${two}\n- ${second.join("\n- ")}`;
+  for (const [one, two] of [["Staff Nurse | Oak Trust | 2022 – 2024", "Staff Nurse | Elm House | 2019 – 2022"], ["2022 – 2024 Staff Nurse, Oak Trust", "2019 – 2022 Shop Assistant, Elm Stores"], ["2022 – 2024", "2019 – 2022"]]) {
+    assert.deepEqual(misplacedBullets(cv(one, two), [], {}, cv(one, two)), [], one);
+    const wrong = misplacedBullets(cv(one, two), [], {}, cv(one, two, shop, care));
+    assert.equal(wrong.length, 4, one);
+    assert.ok(wrong.every((m) => m.printedUnder && m.belongsTo && m.printedUnder !== m.belongsTo), one);
+  }
+});
+
 test("a project gets its own lines back, and the saved details are put right too", () => {
   assert.deepEqual(placeBullets(master, names, { "0": harbour, "1": harbour }), { "0": harbour, "1": ferry });
   const right = { "0": harbour, "1": ferry };

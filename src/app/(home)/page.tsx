@@ -52,7 +52,7 @@ export default function HomePage() {
       <header className="hp-header">
         <LogoMark size={32} className="hp-mark" decorative />
         <span className="hp-wordmark">jobhuntz</span>
-        <LandingNav signedIn={signedIn} signup={SIGNUP_URL} />
+        <LandingNav signedIn={signedIn} signup="/try" />
       </header>
 
       {/* ── Main two-column layout ────────────────────────── */}
@@ -69,7 +69,7 @@ export default function HomePage() {
           </p>
 
           {/* A plain link: it works before the page has finished loading. */}
-          <a href={signedIn ? "/jobs" : SIGNUP_URL} className="jh-btn jh-btn--primary hp-cta">
+          <a href={signedIn ? "/jobs" : "/try"} className="jh-btn jh-btn--primary hp-cta">
             {signedIn ? "See my jobs" : "Start free with my CV"}
           </a>
 
@@ -114,8 +114,8 @@ export default function HomePage() {
           <span className="hp-step-num jh-meta">01</span>
           <h2 className="hp-step-title">Add your CV</h2>
           <p className="hp-step-body">
-            PDF or Word. Then two taps: your years in that job, and your right
-            to work.
+            PDF or Word, no account needed. Then two taps: your years in that
+            job, and your right to work.
           </p>
         </div>
 

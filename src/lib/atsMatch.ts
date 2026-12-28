@@ -125,9 +125,9 @@ const QUALIFIER_TERMS = ["apache", "google", "amazon", "microsoft", "adobe", "or
 // match its ASCII spelling in either direction — a systematic miss, not noise,
 // in the matcher the whole product rests on. trackerSearch already folded.
 function normalize(text: string): string {
-  return text
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
+  // Most adverts have no accents, and looking is far cheaper than taking them apart.
+  const plain = /[^\x00-\x7f]/.test(text) ? text.normalize("NFD").replace(/[\u0300-\u036f]/g, "") : text;
+  return plain
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, " ")
     .replace(/\s+/g, " ")
@@ -163,7 +163,20 @@ function spelling(w: string): string {
     .replace(/our(?=(?:s|ed|ing|ite|able|ism|ist|ful|less|ably|al)?$)/, "or")
     .replace(/(travel|cancel|model|label|signal|total|fuel|level|channel|counsel|marvel|rival|tunnel|panel|enrol|fulfil|instal)l(ed|ing|er|ers|ment|ments)$/, "$1$2");
 }
+// The same few thousand words come back in every advert and every CV, and one Jobs page folds
+// over a million of them, so a word is worked out once. A word of over 40 letters is not kept.
+const folded = new Map<string, string>();
 function fold(token: string): string {
+  const known = folded.get(token);
+  if (known !== undefined) return known;
+  const w = foldOnce(token);
+  if (token.length <= 40) {
+    if (folded.size >= 20_000) folded.clear();
+    folded.set(token, w);
+  }
+  return w;
+}
+function foldOnce(token: string): string {
   let w = spelling(token);
   if (w.length >= 5 && w.endsWith("ies")) w = `${w.slice(0, -3)}y`;
   else if (w.length > 3 && w.endsWith("s") && !w.endsWith("ss")) w = w.slice(0, -1);
@@ -220,7 +233,10 @@ function allWithinWindow(terms: string[], cv: CvIndex): boolean {
     let hi = p;
     for (const list of rest) {
       let nearest = list[0];
-      for (const q of list) if (Math.abs(q - p) < Math.abs(nearest - p)) nearest = q;
+      for (const q of list) {
+        if (Math.abs(q - p) < Math.abs(nearest - p)) nearest = q;
+        if (q >= p) break; // They stand in order: every later one is further away.
+      }
       lo = Math.min(lo, nearest);
       hi = Math.max(hi, nearest);
     }
@@ -297,8 +313,9 @@ function matchAlternative(alt: string, cv: CvIndex): boolean {
 
   // 1. Whole phrase present as whole words, folded on both sides — unambiguous.
   //    Padded containment, so "java" cannot match inside "javascript".
-  const phrase = foldedTokens(alt).join(" ");
-  if (phrase && cv.padded.includes(` ${phrase} `)) return true;
+  //    Each word first, which is quick: most keywords are not in most texts.
+  const phrase = foldedTokens(alt);
+  if (phrase.length && phrase.every((t) => cv.positions.has(t)) && (phrase.length === 1 || cv.padded.includes(` ${phrase.join(" ")} `))) return true;
 
   // "Automated tests": the test word alone is not it (see above). The CV must show
   // automated testing, which a tool's name does without the word "test" ("Selenium, Cypress"),
