@@ -112,6 +112,7 @@ export default function Jobs() {
       <a href={tab(false)} aria-current={!all?"page":undefined}>For you</a>
       <a href={tab(true)} aria-current={all?"page":undefined}>All UK jobs</a>
     </nav>
+    {params.get("kept")==="1" && <p className="jobs-role" role="status">This account has a CV already, so we kept that one. <a href="/customize">Change my CV</a></p>}
     {omitted>0 && <p className="jobs-role" role="status">We left out {omitted===1?"1 thing":omitted+" things"} we could not find in your CV. <a href="/customize">Check my CV</a></p>}
     {!all && mine && !page?.message && <LookingFor key={retry+mine.roles.join()} roles={mine.roles} empty={mine.empty} onSave={saveRoles}/>}
     <form className="jobs-filter" role="search" onSubmit={e=>{e.preventDefault();update(e.currentTarget);}}
