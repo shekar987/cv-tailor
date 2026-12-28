@@ -50,6 +50,10 @@ test("detectAts returns unknown for junk, other for an unrecognised valid URL", 
   assert.equal(detectAts("ftp://example.com/x"), "unknown");
   assert.equal(detectAts("javascript:alert(1)"), "unknown");
   assert.equal(detectAts("https://example.com/careers/42"), "other");
+  // A name that only ends in a system's own name is another site.
+  for (const host of ["evilgreenhouse.io", "jobs.evilgreenhouse.io", "greenhouse.io.example.com", "notlever.co", "myashbyhq.com", "fakeworkable.com"])
+    assert.equal(detectAts(`https://${host}/acme/jobs/1`), "other", host);
+  assert.equal(detectAts("https://greenhouse.io/acme/jobs/1"), "greenhouse");
 });
 
 test("every Ats value has a label", () => {
