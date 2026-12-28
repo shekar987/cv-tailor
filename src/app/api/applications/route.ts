@@ -9,7 +9,8 @@ import { dueWithin, parseDueParam, type DueEvent, type DueRow } from "@/lib/dead
 import { signedIn, unauthorized, readJsonBody, invalidBody } from "@/lib/routeAuth";
 import { MAX_JD_CHARS, MAX_COVER_LETTER_CHARS, JD_TOO_LONG } from "@/lib/limits";
 import { packFromRow } from "@/lib/prepPack";
-import { matchAtsKeywords, tailoredSectionsText } from "@/lib/atsMatch";
+import { tailoredSectionsText } from "@/lib/atsMatch";
+import { matchCoverage } from "@/lib/coverage";
 import { seniorityOf } from "@/lib/insights";
 import { GATE_CATEGORIES } from "@/lib/knockouts";
 import { SENT_CV_BUCKET, normalizeSentCv, ownedSentCv, ownsPath } from "@/lib/sentCv";
@@ -219,7 +220,7 @@ function scoreSnapshot(snapshot: Record<string, unknown>, atsInput: unknown) {
   // Lists plus explicit counts: the denominator is what the insights divide
   // by, and the backfill (which never had the lists) stores counts alone.
   const verdict = (terms: string[]) => {
-    const r = matchAtsKeywords(text, terms);
+    const r = matchCoverage(text, terms);
     return { hits: r.matchedKeywords, misses: r.missedKeywords, matched: r.matched, total: r.total };
   };
   return { keywords: verdict(keywords), required: verdict(required), computedAt: new Date().toISOString() };
