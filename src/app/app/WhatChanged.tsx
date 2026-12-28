@@ -19,7 +19,9 @@ export default function WhatChanged({ view, defaultOpen = false }: { view: Tailo
   const src = sourceOf(result?.bulletChanges);
   const line = whatChangedLine(src);
   const groups = whatChangedGroups(src);
-  const dates = headersMatchNote(src?.headers);
+  // Said from the day the CV was made. Not beside a line that does not match today.
+  const { facts } = view;
+  const dates = facts && (facts.issues.length || facts.changed.length || facts.notice) ? null : headersMatchNote(src?.headers);
   const [open, setOpen] = useState(defaultOpen);
   const [restored, setRestored] = useState<string[]>([]);
   const [lost, setLost] = useState(false);

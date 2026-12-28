@@ -39,7 +39,7 @@ export default function Visibility({ view }: { view: TailorView }) {
                     </div>
                   )}
                   <p className="scoreNote">
-                    Recruiters search their list of applicants by key words. This score counts how many of this job&apos;s key words are in your tailored CV. More matches make your CV more likely to appear in their search.
+                    Recruiters search their list of applicants by key words. This score counts how many of this job&apos;s key words your tailored CV names, or shows with a tool, like PostgreSQL for SQL. The exact word is easier to find. More matches make your CV more likely to appear in their search.
                   </p>
 
                   {Array.isArray(result.atsScore.hits) && result.atsScore.hits.length > 0 && (

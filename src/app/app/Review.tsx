@@ -1,4 +1,5 @@
 import DownloadChecks from "./DownloadChecks";
+import { ChangedLines } from "../DraftLines";
 import { LetterWarning } from "./RunWarnings";
 import { filterUnverifiedSentences } from "@/lib/supportCheck";
 import { removeSummarySentence } from "../CvPreview";
@@ -49,7 +50,16 @@ export default function Review({ view }: { view: TailorView }) {
                 ])].join(", ")}.
               </div>
             )}
-            <DownloadChecks groups={factGuardList} lines={lines} letter={letter} facts={view.facts} confirmFact={view.confirmFact}>
+            {!!view.facts?.changed.length && <div role="status"><ChangedLines issues={view.facts.changed} /></div>}
+            <DownloadChecks groups={factGuardList} lines={lines} letter={letter} facts={view.facts} confirmFact={view.confirmFact} remake={view.staleRun ? undefined : <>
+              <p><Button type="button" disabled={view.loading} data-draft-remake
+                onClick={() => (view.resultSource === "outreach" ? void view.runColdOutreachTailor() : void view.runFullTailor())}>
+                {view.loading ? "Making the CV…" : "Make a new CV"}
+              </Button></p>
+              <p>You can still read this draft below. It stays here until the new one is ready.</p>
+              {view.appliedId && appliedState === "saved" && <p>The CV you sent is on <a className="inlineLink" href={`/applications?saved=${encodeURIComponent(view.appliedId)}`}>Applications</a>.</p>}
+              {view.error && <StatusText role="alert">{view.error}</StatusText>}
+            </>}>
               {letter && <LetterWarning view={view} />}
               {factGuardList.length > 0 && (
               <div data-fact-guard>
