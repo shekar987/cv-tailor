@@ -7,7 +7,8 @@ import { MAX_UPLOAD_BYTES, UPLOAD_TOO_LARGE } from "@/lib/limits";
 // Upload a CV file and hand the extracted text back to the caller. This does NOT
 // save anything: the text lands in the existing master-CV textarea so the user
 // reviews and edits it first, and saving still goes through the normal flow.
-// Parsing happens server-side in /api/parse-cv — nothing is parsed in the browser.
+// Parsing happens server-side in /api/parse-cv, unless the page passes `read`: on /try
+// nobody has an account yet, so the file is read in the browser and never sent.
 
 const ACCEPT = ".pdf,.docx,.txt";
 const ACCEPT_RE = /\.(pdf|docx|txt)$/i;
@@ -18,6 +19,7 @@ export default function CvUpload({
   disabled = false,
   busyTitle = "Reading your CV…",
   onBusyChange,
+  read,
 }: {
   onExtracted: (text: string, meta: { filename: string; characters: number }) => void;
   disabled?: boolean;
@@ -25,6 +27,8 @@ export default function CvUpload({
   busyTitle?: string;
   /** Fired when a read starts and when it finishes, including a rejected file. */
   onBusyChange?: (busy: boolean) => void;
+  /** Reads the file here instead of sending it. Throws an Error whose message is for the user. */
+  read?: (file: File) => Promise<string>;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   // dragenter/dragleave fire for every child element crossed, so a plain
@@ -55,6 +59,21 @@ export default function CvUpload({
     }
 
     setBusy(true);
+    if (read) {
+      try {
+        // Two frames, so "Reading your CV" is on the screen before the work starts.
+        await new Promise((next) => requestAnimationFrame(() => requestAnimationFrame(next)));
+        const text = await read(file);
+        onExtracted(text, { filename: file.name, characters: text.length });
+      } catch (problem) {
+        setError(problem instanceof Error && problem.name === "CvParseError" ? problem.message
+          : "We could not read that file here. Please paste your CV text instead.");
+      } finally {
+        setBusy(false);
+        if (inputRef.current) inputRef.current.value = "";
+      }
+      return;
+    }
     try {
       const body = new FormData();
       body.append("file", file);
@@ -156,7 +175,7 @@ export default function CvUpload({
                 </button>
                 <span className="dropOr"> or drag it here</span>
               </span>
-              <span className="dropHint">PDF, Word (.docx) or .txt — up to 4MB</span>
+              <span className="dropHint">PDF, Word (.docx) or .txt, up to 4MB</span>
             </>
           )}
         </div>

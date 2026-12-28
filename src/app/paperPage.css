@@ -11,6 +11,8 @@
   --border-strong: #928a7e;
   --amber: var(--jh-stamp-text);
   --amber-bright: #962909;
+  --danger: var(--jh-stamp-text);
+  --danger-border: var(--jh-stamp-text);
   --font-sans: var(--jh-font-body);
   color-scheme: light;
   background: var(--bg);
@@ -30,11 +32,8 @@
 .paperPage .legalHead { margin-bottom: var(--space-6); }
 .paperPage .legalBody p, .paperPage .legalBody li { font-size: var(--jh-text-base); }
 .paperPage .legalBody h2 { font-size: var(--jh-text-lg); }
-/* The shared wordmark is drawn for a dark page: on paper its outline is ink. */
-.paperPage :is(.legalHead, .authWordmark) .wordmarkMark rect[stroke] { stroke: var(--jh-ink); }
 
 /* Sign in: fields and the Google button are drawn in ink, so they read as things to press. */
-.paperPage .authPage { --danger: var(--jh-stamp-text); --danger-border: var(--jh-stamp-text); }
 .paperPage .authTitle { font: 700 clamp(30px,8vw,40px)/1.05 var(--jh-font-body); letter-spacing: -.035em; }
 .paperPage .authMuted { font-size: var(--jh-text-base); color: var(--jh-ink); }
 .paperPage .authLegal { font-size: var(--text-sm); color: var(--muted); }
@@ -53,3 +52,40 @@
 .paperPage button.startChoice[data-selected="true"] { border-color: var(--jh-stamp); box-shadow: inset 4px 0 var(--jh-stamp); }
 .paperPage .startChoice__label { font-size: var(--text-lg); }
 .paperPage .start legend.label { font: 700 var(--text-lg)/1.3 var(--jh-font-body); letter-spacing: -.01em; text-transform: none; color: var(--text); margin-bottom: var(--space-3); }
+
+/* /try (JH-118): the jobs come before the account. */
+.paperPage main:focus { outline: none; }
+.tryPage > .container { max-width: calc(40rem + 2 * var(--space-5)); margin-inline: auto; }
+.tryHead { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); padding-top: var(--space-5); }
+.tryHead .authWordmark { margin-bottom: 0; }
+.tryHead > a:last-child { display: inline-flex; align-items: center; min-height: 44px; color: var(--jh-ink); font-weight: 600; text-underline-offset: 4px; }
+.tryHead ~ .start, .tryHead ~ .tryJobs { margin-top: var(--space-6); }
+.tryJobs { max-width: 40rem; }
+.tryJobs .tagline, .tryJobs .error { margin-top: var(--space-3); }
+.tryCount { font-family: var(--jh-font-stamp); font-weight: 900; color: var(--jh-stamp); }
+.tryList { list-style: none; margin: var(--space-5) 0 0; padding: 0; }
+.tryList li { display: flow-root; padding: var(--space-4) 0; border-top: 1px solid var(--jh-line); overflow-wrap: anywhere; }
+.tryList li:last-child { border-bottom: 1px solid var(--jh-line); }
+.tryList a { color: var(--jh-ink); font-size: 1.25rem; font-weight: 700; line-height: 1.25; text-decoration: none; }
+.tryList a:hover { text-decoration: underline; }
+.tryList p { margin: 6px 0 0; font-size: 1rem; line-height: 1.4; color: var(--jh-ink-muted); }
+.tryList p:first-of-type { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 10px; color: var(--jh-ink); font-weight: 500; }
+.tryList p span { font-size: 0.875rem; font-weight: 400; color: var(--jh-ink-muted); white-space: nowrap; }
+.tryList .tryNote { font-size: 0.875rem; }
+.tryStamp { float: right; margin: 0 0 6px var(--space-4); padding: 6px 8px; border: 2px solid var(--jh-stamp); border-radius: 4px; color: var(--jh-stamp); font: 900 1.125rem/1 var(--jh-font-stamp); letter-spacing: 0.04em; text-transform: uppercase; transform: rotate(-3deg); }
+.tryKeep { margin-top: var(--space-5); }
+.tryKeep .cta { width: 100%; min-height: 56px; font-size: 1.125rem; }
+.tryKeep p { margin: var(--space-3) 0 0; font-size: 1rem; line-height: 1.45; color: var(--jh-ink-muted); }
+.tryAgain { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: var(--space-4); }
+.tryAgain button { min-height: 44px; padding: 0; border: 0; background: none; color: var(--jh-ink); font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
+.tryJobs > small { display: block; margin-top: var(--space-4); color: var(--jh-ink-muted); font-size: 0.875rem; }
+
+/* Choosing the file is the one thing to do here, so it looks like the button it is. */
+.paperPage .startUpload .dropBrowse { display: inline-flex; align-items: center; justify-content: center; min-height: 52px; padding: 0 28px; border-radius: 6px; background: var(--jh-ink); color: var(--jh-paper); font: 700 1.125rem/1.2 var(--jh-font-body); text-decoration: none; }
+.paperPage .startUpload .dropBrowse:hover:not(:disabled) { background: var(--jh-stamp-text); color: var(--jh-paper); }
+.paperPage .startUpload .dropBrowse:disabled { background: var(--jh-skip); }
+.paperPage .startUpload .dropTitle { display: flex; flex-direction: column; align-items: center; gap: var(--space-3); }
+.paperPage .startUpload .dropTitle:not(:has(.dropBrowse)) { display: block; }
+.paperPage .startUpload .dropOr { font-size: 1rem; }
+.paperPage .cvHelp a { color: var(--jh-ink); text-underline-offset: 3px; }
+@media (pointer: coarse) { .paperPage .startUpload .dropOr { display: none; } }
