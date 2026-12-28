@@ -89,7 +89,18 @@ export type StartViewProps = {
   onRightToWork?: (status: Exclude<StartRightToWork, "unknown">) => void;
   /** Saves everything on this screen and opens the jobs. */
   onContinue?: (decisions: Decisions, answers: StartAnswers) => void;
+  /** /try: no account yet, so contact details are not needed and not asked. */
+  visitor?: boolean;
+  /** They added the CV before signing up. It is shown here once, and saved when they go on. */
+  carried?: boolean;
+  /** Drops that CV: the way out for the wrong file, or the wrong person. */
+  onStartAgain?: () => void;
 };
+
+function yearsSaid(chip: YearChipId | null): string {
+  if (chip === null) return "";
+  return chip === "0" ? "no full year in this job yet" : `${YEAR_CHIPS.find((c) => c.id === chip)!.label} full ${chip === "1" ? "year" : "years"} in this job`;
+}
 
 function fieldMessage(problems: { field: ContactField; message: string }[], field: ContactField): string | null {
   return problems.find((p) => p.field === field)?.message ?? null;
@@ -118,23 +129,31 @@ export default function StartView({
   roles = [],
   onRoles,
   onContinue,
+  visitor = false,
+  carried = false,
+  onStartAgain,
 }: StartViewProps) {
   const [decisions, setDecisions] = useState<Decisions>({});
   const [open, setOpen] = useState(false);
   // Choosing a job keeps the choices up, without bringing the contact form with them.
   const [picking, setPicking] = useState(false);
   const [typed, setTyped] = useState("");
-  const problems = checkContact(fields);
+  const problems = visitor ? [] : checkContact(fields);
   const remaining = items.filter((item) => decisions[item.id] === undefined).length;
   const wanted = withTyped(roles, typed);
   const block = startReadyBlock(problems, wanted, yearChip, rightToWork);
-  const contactOpen = open || problems.length > 0;
+  // A CV whose name could not be read: that is asked too, not passed over.
+  const nameless = carried && !fields.name.trim();
+  const contactOpen = !visitor && (open || problems.length > 0 || nameless);
   const rolesOpen = open || picking || !roles.length;
+  // Everything was answered before the account existed. One look at it, and one press.
+  const brief = carried && !open && !picking && !block && !nameless;
   /** Saves and opens the jobs. */
   function go(years: YearChipId | null, status: StartRightToWork) {
     if (years !== null && status !== "unknown" && !startReadyBlock(problems, wanted, years, status))
       onContinue?.(decisions, { years, status, roles: wanted });
   }
+  const another = carried && onStartAgain && <p className="tryAgain"><button type="button" disabled={saving} onClick={onStartAgain}>Use another CV</button></p>;
   const over = cvDraft.length > MAX_CV_CHARS;
   const pasteRef = useRef<HTMLTextAreaElement>(null);
   useEffect(() => {
@@ -144,11 +163,14 @@ export default function StartView({
   return (
     <div className="start">
       <h1 className="pageTitle" data-start-step={step}>
-        {step === 1 ? "Add your CV" : step === 2 ? "Two taps, then your jobs" : "You are ready"}
+        {step === 1 ? (carried && reading ? "Reading your CV" : "Add your CV") : step === 2 ? (brief ? "Is this right?" : "Two taps, then your jobs") : "You are ready"}
       </h1>
       {step === 1 && (
-        <p className="tagline">We read it, find jobs you can win and write a CV for each one. You add it once.</p>
+        <p className="tagline">{carried && reading ? "Your CV and your answers came with you."
+          : visitor ? "See UK jobs you can win. No account needed for that."
+          : "We read it, find jobs you can win and write a CV for each one. You add it once."}</p>
       )}
+      {step === 2 && brief && <p className="tagline">From your CV and your answers. Check it, then see your jobs.</p>}
       {step === 3 && <p className="tagline">Everything is saved.</p>}
 
       {error && (
@@ -179,6 +201,7 @@ export default function StartView({
           ) : (
             <>
               <div className="startUpload">{upload}</div>
+              {visitor && <p className="cvHelp">Your file stays on this device. Its text goes to our server once, to find jobs, and is not kept. <a href="/privacy">Privacy</a></p>}
               {!pasting ? (
                 <div className="startActions">
                   <Button variant="secondary" type="button" onClick={onPaste} disabled={uploadBusy} data-paste-cv>
@@ -214,7 +237,7 @@ export default function StartView({
                   )}
                   <div className="startActions">
                     <Button type="submit" disabled={reading || uploadBusy || !cvDraft.trim() || over} data-save-cv>
-                      Save and continue
+                      {visitor ? "Continue" : "Save and continue"}
                     </Button>
                   </div>
                 </form>
@@ -224,14 +247,33 @@ export default function StartView({
         </Card>
       )}
 
-      {step === 2 && (
+      {step === 2 && brief && (
+        <div className="startQuick">
+          <Card className="startFound">
+            <div className="startContactLine">
+              <p>
+                <strong>{fields.name || fields.email}</strong>
+                <span>{[fields.email, fields.phone, fields.location].filter(Boolean).join(" · ")}</span>
+                <span>{[roles.map(roleLabel).filter(Boolean).join(", "), yearsSaid(yearChip), RTW_CHOICES.find((c) => c.status === rightToWork)?.label].filter(Boolean).join(" · ")}</span>
+              </p>
+              <Button variant="ghost" type="button" disabled={saving} onClick={() => setOpen(true)} data-start-change>Change</Button>
+            </div>
+          </Card>
+          <div className="startActions">
+            <Button type="button" disabled={saving} data-start-continue onClick={() => go(yearChip, rightToWork)}>{saving ? "Finding your jobs…" : "Show my jobs"}</Button>
+          </div>
+          {another}
+        </div>
+      )}
+
+      {step === 2 && !brief && (
         <div className="startQuick">
           <Card className="startFound">
             {!rolesOpen && !contactOpen ? (
               <div className="startContactLine">
                 <p>
                   <strong>{roles.map(roleLabel).filter(Boolean).join(", ")}</strong>
-                  <span>{[fields.name, fields.email].filter(Boolean).join(" · ")}</span>
+                  <span>{[fields.name, fields.email, fields.phone].filter(Boolean).join(" · ")}</span>
                 </p>
                 <Button variant="ghost" type="button" disabled={saving} onClick={() => setOpen(true)} data-start-change>Change</Button>
               </div>
@@ -304,6 +346,7 @@ export default function StartView({
               </div>
             </details>
           )}
+          {another}
         </div>
       )}
     </div>
