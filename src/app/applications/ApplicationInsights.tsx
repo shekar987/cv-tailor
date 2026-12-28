@@ -1,5 +1,6 @@
 import { MIN_DECIDED, MIN_FOR_VERDICT, insightsClosedLine, insightsOpenByDefault, seniorityOf, type Insights, type Bucket, type ScoreOutcome, type ScoreVerdict, type Seniority } from "@/lib/insights";
 import { bandFor, type VisibilityBand } from "@/lib/visibilityVerdict";
+import AnswersByForm from "./AnswersByForm";
 import Card from "@/components/ui/Card";
 import { normalizeStatus, hasProgressed, endedWithoutProgress } from "@/lib/tracker";
 import { isColdOutreach } from "@/lib/coldEmails";
@@ -343,5 +344,7 @@ export default function ApplicationInsights({insights, scoreOutcome, insightsNot
             <ScoreOutcomePanel s={scoreOutcome} />
           </Card>
         )}
+
+        {insightsAvailable && insightsShown && <AnswersByForm />}
   </>;
 }
