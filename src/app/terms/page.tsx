@@ -71,6 +71,7 @@ export default function TermsPage() {
 
       <h2>Changes and contact</h2>
       <p>If these terms change, the date at the top moves and the change is described here.</p>
+      <p>28 December 2026: the line about free CVs was wrong. Every CV after the first three is free too.</p>
       <OwnerTodo>give the contact e-mail address for questions about these terms.</OwnerTodo>
     </LegalShell>
   );

@@ -84,6 +84,13 @@ test("the server sends on a click only when the switch, a fresh click and a clea
     events.push({ step: "one_click_off" });
     assert.match((await send()).body.error, /press Send/, "a cleared press does not count");
 
+    // "Apply to all" at the computer, and this form opened by hand on the phone meanwhile: only the user sends it.
+    start();
+    await post({ action: "one_click" });
+    assert.equal((await post({ action: "by_hand" })).status, 200);
+    assert.match((await send()).body.error, /press Send/, "opened by hand, so the press is gone");
+    assert.equal((await post({ action: "prepare", send: true, review: good })).status, 200, "their own Send still works");
+
     start();
     await post({ action: "one_click" });
     others = [{ id: "second", company: "Oakline Ltd" }];

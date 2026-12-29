@@ -61,10 +61,11 @@ export async function readPublicJobs(server: SupabaseClient, lookup: (company: s
     if (same) same.places.push(...places);
     else rows.set(key, { url: row.url, title, company: row.company, place: "", posted: row.posted_at && londonDay(row.posted_at), says, kind: kindOf(title), placement: isPlacement(title), places });
   }
-  const newest = titles.reduce((last, row) => Math.max(last, Date.parse(row.refreshed_at)), 0);
+  // One nightly part can fail. Then the date is that of the jobs that were seen last the longest ago.
+  const shown = left.filter((row) => adverts.has(row.url)).map((row) => Date.parse(row.refreshed_at));
   return {
     jobs: [...rows.values()].map(({ places, ...job }) => ({ ...job, place: inWords([...new Set(places)]) })),
-    checked: rows.size ? londonDay(newest) : null,
+    checked: rows.size ? londonDay(Math.min(...shown)) : null,
   };
 }
 

@@ -39,8 +39,11 @@ export function ByHand({ job, main, onSent }: {
     setSaving(false);
     setFailed(true);
   }
+  /** Chrome on the computer may still be on its way to this job. From here on, only the user sends it. */
+  const mine = () => void fetch("/api/agent/extension", { method: "POST", keepalive: true, headers: { "content-type": "application/json" },
+    body: JSON.stringify({ action: "by_hand", jobId: job.id }) }).catch(() => {});
   return <>
-    <a className={main ? "ad-main" : "ad-setup-btn"} href={formUrl(job.job_url) ?? job.job_url} target="_blank" rel="noopener noreferrer">Open the form</a>
+    <a className={main ? "ad-main" : "ad-setup-btn"} href={formUrl(job.job_url) ?? job.job_url} target="_blank" rel="noopener noreferrer" onClick={mine}>Open the form</a>
     <div className="ad-links ad-hand" data-by-hand={job.id}>
       <a className="ad-quiet" href={fileOf(job.id, "cv")} download={job.tailored_cv?.cvFileName ?? "CV.pdf"}>Download CV</a>
       {job.tailored_cv?.letterFileName && <button type="button" className="ad-quiet" onClick={() => void copy()}>{copied ? "Letter copied" : "Copy letter"}</button>}

@@ -38,8 +38,8 @@ export function previousApplication(job: QueueRow, history: PastApplication[]) {
 /** "4 Nov", from the tracker's day or from a moment. */
 export const shortDay = (date: string) => new Date(date).toLocaleDateString("en-GB", {day:"numeric", month:"short", timeZone: date.length > 10 ? "Europe/London" : "UTC"});
 
-export type TrackerRow = { id: string; status: string | null; notes: string | null; date_applied?: string | null };
-type Tracked = { application_id?: string | null; job_url: string };
+export type TrackerRow = { id: string; status: string | null; notes: string | null; date_applied?: string | null; company_name?: string | null };
+type Tracked = { application_id?: string | null; job_url: string; company?: string | null };
 
 /** One address for a vacancy, whether the link of its advert or of its form was kept. */
 const vacancy = (link: string) => normaliseJobUrl(link).replace(/\/(?:apply|application|applications\/new)(?=\?|$)/i, "");
@@ -54,7 +54,9 @@ export function trackedAs(job: Tracked, rows: readonly TrackerRow[]): "sent" | "
 }
 function ownRows(job: Tracked, rows: readonly TrackerRow[]) {
   const link = vacancy(job.job_url);
-  return rows.filter(row => isSubmitted(row.status ?? "") && (row.id === job.application_id || linksIn(row.notes).includes(link)));
+  // Its own link comes first in the notes. A later one can be another job that they mention, so there the employer has to agree.
+  return rows.filter(row => isSubmitted(row.status ?? "") && (row.id === job.application_id || linksIn(row.notes)[0] === link ||
+    (linksIn(row.notes).includes(link) && !!job.company && !!row.company_name && companyNamesMatch(row.company_name, job.company))));
 }
 /** The day the tracker has for it. Of two applications for one job, the last one. */
 export function sentOn(job: Tracked, rows: readonly TrackerRow[]): string | null {
@@ -70,6 +72,6 @@ export async function trackerRows(db: RouteSupabase, userId: string, jobs: reado
   });
   const batches = Array.from({ length: Math.ceil(filters.length / 30) }, (_, i) => filters.slice(i * 30, i * 30 + 30).join(","));
   const read = await Promise.all(batches.map(async filter =>
-    (await db.from("applications").select("id,status,notes,date_applied").eq("user_id", userId).or(filter).throwOnError()).data as TrackerRow[]));
+    (await db.from("applications").select("id,status,notes,date_applied,company_name").eq("user_id", userId).or(filter).throwOnError()).data as TrackerRow[]));
   return [...new Map(read.flat().map(row => [row.id, row])).values()];
 }

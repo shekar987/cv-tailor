@@ -56,10 +56,12 @@ function office(title: string) {
 // word may stand anywhere: "Software Engineer, Machine Learning". What is no such job, the part before the comma says.
 const aiWord = /\b(?:ai|ml|genai|(?:ml|llm)ops|llms?|nlp|(?:machine|deep)[ -]learning|artificial intelligence|computer vision)\b/i;
 const maker = /\b(?:engineer|developer|scientist|researcher)s?\b/i;
-const noMaker = /\b(?:(?:electrical|electronics?|mechanical|civil|structural|hardware|(?<!neural )network|data cent(?:re|er))(?: design)? engineers?|developer (?:advocate|relations)|head of|director)\b/i;
+// "AI Engineering Internship Programme" is one too. "AI Engineering Lead" is not.
+const early = /\b(?:intern(?:ship)?|placement|graduate|trainee|apprentice(?:ship)?)\b/i;
+const noMaker = /\b(?:(?:electrical|electronics?|mechanical|civil|structural|hardware|(?<!neural )network|data cent(?:re|er))(?: design)? engineer(?:s|ing)?|developer (?:advocate|relations)|head of|director)\b/i;
 function isAi(title: string) {
   const job = coreTitle(title);
-  return aiWord.test(title) && maker.test(title) && !otherJob.test(job) && !noMaker.test(job) && !office(title);
+  return aiWord.test(title) && (maker.test(title) || (/\bengineering\b/i.test(title) && early.test(title))) && !otherJob.test(job) && !noMaker.test(job) && !office(title);
 }
 
 const section = /^(?:(?:(?:work|professional|relevant) )?experience|work history|employment(?: history)?|career history|(?:personal |selected |key |side )?projects?|portfolio|(?:(?:technical|core|key|clinical) )?(?:skills|competencies|tools|technologies)|tech stack|education|qualifications|certifications?|training|summary|professional summary|profile|objective|interests|languages|awards|references|volunteering|about me)(?::\s*|$)/i;

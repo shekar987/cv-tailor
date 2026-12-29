@@ -6,6 +6,11 @@ export type Asked = { table: string; eq: Row; in: Record<string, unknown[]>; or?
 export function queueDb(tables: Record<string, Row[]>, where: (asked: Asked) => Row[] | undefined = () => undefined) {
   const written: { table: string; insert?: Row[]; update?: Row; eq?: Row }[] = [];
   const db = {
+    // The one function these routes call: a device says how its job stands.
+    rpc: async (_name: string, call: { p_job_id: string; p_status: string }) => {
+      for (const job of tables.apply_jobs ?? []) if (job.id === call.p_job_id) job.status = call.p_status;
+      return { data: true, error: null };
+    },
     storage: { from: () => ({ download: async () => ({ data: null }), upload: async () => ({ error: null }), createSignedUrls: async () => ({ data: [] }) }) },
     from(table: string) {
       const asked: Asked = { table, eq: {}, in: {} };

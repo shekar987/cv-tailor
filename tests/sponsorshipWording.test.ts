@@ -2,7 +2,7 @@
 // public list. The sentences are made up after real adverts, without any employer's name.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { compareGates, detectGates, normalizeEligibility, sponsorshipIn } from "../src/lib/knockouts.ts";
+import { compareGates, detectGates, mergeModelGates, normalizeEligibility, sponsorshipIn } from "../src/lib/knockouts.ts";
 import { whatItSays } from "../src/lib/publicJobRules.ts";
 
 const advert = (...lines: string[]) => `Graduate Engineer\nOakline, London\n\nYou will build things.\n${lines.map((line) => "- " + line).join("\n")}\nWe have a pension.`;
@@ -188,4 +188,29 @@ test("no advert can keep the server busy", () => {
     // About 30 ms on a laptop. The old rule needed 1,500 for the second text.
     assert.ok(best < 300, `${Math.round(best)} ms: ${text.slice(0, 30)}`);
   }
+});
+
+test("an offer that is taken back, or a label answered with no, is never an offer", () => {
+  const says = (line: string) => [answers(advert(line)).join() || "-", sponsorshipIn(advert(line))];
+  for (const line of ["We can sponsor visas, but this role is not eligible.", "We sponsor visas, but not for graduates.", "Visa sponsorship is available for permanent roles, not internships.",
+    "We'd love to be able to sponsor visas, but we can't yet.", "Although we can sponsor visas, this post does not qualify."])
+    assert.ok(!says(line).includes("available") && !says(line).includes("yes"), `${line} ${says(line)}`);
+  for (const line of ["Visa sponsorship available: \u274c", "Visa sponsorship is available: No", "Sponsorship available: no", "No Tier 2 sponsorship.", "The Council is unable to act as a sponsor for visas.",
+    "This role is not sponsored.", "Sponsorship does not apply to this role."])
+    assert.deepEqual(says(line), ["unavailable", "no"], line);
+  // The answer stands on the next line.
+  assert.ok(!answers("Graduate Engineer\nVisa sponsorship available:\nNo\nWe have a pension.").includes("available"));
+  // What is said after an offer about something else takes nothing back.
+  for (const line of ["We can sponsor visas, but we cannot help with housing.", "Visa sponsorship is available, but the role is not remote."]) assert.deepEqual(says(line), ["available", "yes"], line);
+});
+
+test("what the advert offers is not brought back as a stop by the model's own list", () => {
+  const text = advert("You must have the right to work in the UK.", "Visa sponsorship is available for this role.");
+  const merged = mergeModelGates(detectGates(text), [{ category: "sponsorship", requirement: "You must have the right to work in the UK.", strictness: "must" }], text);
+  assert.deepEqual(merged.flatMap(({ value }) => (value.kind === "sponsorship" ? [value.sponsorship] : [])), ["available"]);
+});
+
+test("a language under its own heading is asked for, also when the same word stood in another list", () => {
+  const text = "Markets you will cover:\n- Portuguese\n- Spanish\nLanguages:\n- English\n- Portuguese";
+  assert.ok(detectGates(text).some(({ category }) => category === "language"), "Portuguese");
 });

@@ -44,6 +44,12 @@ test("the tracker says what became of a job: by its own row, or by the same link
   for (const notes of ["https://jobs.lever.co/oakline/0881a6ec", "https://jobs.lever.co/oakline", "Oakline, Backend Engineer", null, ""])
     assert.equal(trackedAs(job, [row("applied", notes)]), undefined, "another job, or no link: " + notes);
 
+  // A second link in the notes counts only for the same employer: people note other jobs there too.
+  const second = { ...row("rejected", `https://www.linkedin.com/jobs/view/1\n${link}`), company_name: "Oakline Ltd" };
+  assert.equal(trackedAs({ ...job, company: "Oakline" }, [second]), "over");
+  assert.equal(trackedAs({ ...job, company: "Fernhill" }, [second]), undefined);
+  assert.equal(trackedAs(job, [second]), undefined, "the employer is not known");
+
   assert.equal(trackedAs(job, [row("withdrawn", link, "a"), row("applied", link, "b")]), "sent", "tried again after a withdrawal");
   assert.equal(trackedAs(job, [row("withdrawn", link, "a"), row("saved", link, "b")]), "over");
   assert.equal(trackedAs(job, []), undefined);
