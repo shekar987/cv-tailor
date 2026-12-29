@@ -15,7 +15,7 @@ import { isAdminEmail } from "@/lib/admin";
 import { tailorPostWhenNoAiCredit } from "@/lib/smartMatchFallback";
 import { chooseFallback, openRouterLimitMessage, fallbackExhaustedMessage, type FallbackReason } from "@/lib/fallbackRoute";
 import { MAX_CV_CHARS, MAX_JD_CHARS, MAX_POOL_CHARS, MAX_CLAIMS_JSON, MAX_ELIGIBILITY_JSON, CV_TOO_LONG, JD_TOO_LONG, POOL_TOO_LONG, CLAUDE_LIFETIME_LIMIT } from "@/lib/limits";
-import { buildLetterFromEvidence, letterFrame, roleNames, safeLetterEdit, sayRole } from "@/lib/letterFromEvidence";
+import { buildLetterFromEvidence, letterFrame, roleNames, safeLetterEdit } from "@/lib/letterFromEvidence";
 import { finishLetter } from "@/lib/letterReady";
 import { finishEvidence } from "@/lib/finishEvidence";
 import { rankByDuties } from "@/lib/dutyRank";
@@ -272,9 +272,9 @@ async function runPipeline(opts: {
       : analysis
   );
 
-  // The full posting title stays in the application letter.
+  // Keep the advertised grade for the letter, without team, place or reference.
   const rawTitle = analysis && typeof analysis === "object" ? (analysis as Record<string, unknown>).role_title : "";
-  const advertTitle = typeof rawTitle === "string" ? sayRole(rawTitle) : "";
+  const advertTitle = coreTitle(rawTitle);
   // The CV's length (lib/preferences pageTargetFor): the user's choice, else
   // one page early in a career — the stated years, or a graduate scheme.
   const onePage = pageTargetFor({ cvLength }, { yearsExperience, graduate: isGraduateScheme((analysis as Record<string, unknown> | null)?.role_title, jd) }) === 1;
@@ -345,7 +345,7 @@ async function runPipeline(opts: {
   // a sentence the fact check finds unsupported goes like any other (5 Nov).
   const heldTitles = masterRoles.map(r => roleNames(r.header).title);
   const identity = identityTitle(advertTitle, heldTitles);
-  const roleTitle = identity ?? coreTitle(advertTitle);
+  const roleTitle = identity ?? advertTitle;
   const asIdentity = identity !== null;
   const protectTitle = asIdentity;
 
@@ -1463,7 +1463,7 @@ async function runPipeline(opts: {
   // has an action to support its result.
   const grounded = finishEvidence(recoverLetter({
     headline: generatedText(headline, evidenceText, "headline"),
-    summary: typeof summary === "string" ? summaryIdentity(clean(summary), coreTitle(advertTitle), identity) : "",
+    summary: typeof summary === "string" ? summaryIdentity(clean(summary), advertTitle, identity) : "",
     skills: typeof skillsFinal === "string" ? clean(skillsFinal) : "",
     experience: typeof experienceFinal === "string" ? rankByDuties(generatedText(experienceFinal, evidenceText, "experience"), jd) : "",
     projects: projectsFinal && typeof projectsFinal === "object"

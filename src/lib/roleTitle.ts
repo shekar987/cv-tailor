@@ -95,6 +95,12 @@ export function titleAsIdentity(title: unknown, heldTitles: string[]): boolean {
 
 // Eligibility to use a role name does not confer the advert's grade.
 const identityGrade = /\b(?:junior|jr\.?|graduate|associate|entry[ -]level|mid[ -]level|intermediate|trainee)\b\.?/gi;
+const softwareRole = /^(?:(?:software|applications?|web|full ?stack|front ?end|back ?end|mobile|cloud) (?:engineer|developer)|(?:software |computer )?programmer|developer)$/;
+function heldSoftwareJob(title: string) {
+  const role = fold(title).replace(/^(?:(?:senior|sr|lead|principal|staff) )+/, "");
+  return softwareRole.test(role);
+}
+
 export function identityTitle(title: unknown, heldTitles: string[]): string | null {
   const core = coreTitle(title);
   if (!core || CLAIMS_SENIORITY_RE.test(core)) return null;
@@ -105,7 +111,9 @@ export function identityTitle(title: unknown, heldTitles: string[]): string | nu
   const ungraded = (s:string) => coreTitle(s).replace(identityGrade,"").replace(/\s+/g," ").trim();
   const bare = ungraded(core);
   if (!bare || CLAIMS_SENIORITY_RE.test(bare)) return null;
-  return titleAsIdentity(bare, heldTitles.map(ungraded)) ? identity : null;
+  const held = heldTitles.map(ungraded);
+  if (GENERIC_TITLE_RE.test(bare) && !held.some(heldSoftwareJob)) return null;
+  return titleAsIdentity(bare, held) ? identity : null;
 }
 
 // A draft may still echo the full posting title even when the shorter title
