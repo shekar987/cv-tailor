@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import { useBrowser } from "@/components/useBrowser";
 import type { BoardPage } from "@/lib/agent/jobsBoard";
 import { savePreferences } from "@/lib/cvStore";
 import { createClient } from "@/lib/supabase/client";
@@ -18,10 +19,15 @@ export function LookingFor({ roles, empty, onSave }: { roles: string[]; empty: b
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const wanted = withTyped(draft, typed);
+  // "Change" goes when it is pressed, and so does the form. The keyboard goes on in what comes in its place.
+  const place = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (picking !== null && document.activeElement === document.body) place.current?.querySelector<HTMLElement>("input, button")?.focus({ preventScroll: true });
+  }, [picking]);
   function close() { setDraft(roles); setTyped(""); setFailed(false); setPicking(false); }
-  if (!(picking ?? (!roles.length && empty))) return <p className="jobs-role">Looking for: <strong>{roles.map(roleLabel).filter(Boolean).join(", ") || "jobs like the ones on your CV"}</strong>
+  if (!(picking ?? (!roles.length && empty))) return <p className="jobs-role" ref={line => { place.current = line; }}>Looking for: <strong>{roles.map(roleLabel).filter(Boolean).join(", ") || "jobs like the ones on your CV"}</strong>
     <button type="button" onClick={() => { setDraft(roles); setPicking(true); }}>Change</button></p>;
-  return <form className="jobs-pick" onKeyDown={e => { if (e.key === "Escape" && !busy) close(); }} onSubmit={async e => {
+  return <form className="jobs-pick" ref={form => { place.current = form; }} onKeyDown={e => { if (e.key === "Escape" && !busy) close(); }} onSubmit={async e => {
     e.preventDefault();
     if (!wanted.length && !roles.length) return;
     setBusy(true);
@@ -33,15 +39,18 @@ export function LookingFor({ roles, empty, onSave }: { roles: string[]; empty: b
     <RolePicker roles={draft} typed={typed} disabled={busy} onChange={next => { setPicking(true); setDraft(next); }}
       onTyped={text => { setPicking(true); setTyped(text); }} />
     {failed && <p role="alert">We could not save that. Check your connection and try again.</p>}
-    <button type="submit" className="td-tailor" disabled={busy || (!wanted.length && !roles.length)}>
-      {busy ? "Finding jobs…" : !wanted.length && roles.length ? "Go by my CV instead" : "Show me these jobs"}</button>
-    <button type="button" className="jobs-years" disabled={busy} onClick={close}>Cancel</button>
+    <div className="jobs-pick__go">
+      <button type="submit" className="td-tailor" disabled={busy || (!wanted.length && !roles.length)}>
+        {busy ? "Finding jobs…" : !wanted.length && roles.length ? "Go by my CV instead" : "Show me these jobs"}</button>
+      <button type="button" className="jobs-years" disabled={busy} onClick={close}>Cancel</button>
+    </div>
     <a className="jobs-years" href="/customize#eligibility">My years of experience</a>
   </form>;
 }
 
 export default function Jobs() {
   const params = useSearchParams();
+  const browser = useBrowser();
   const all = params.get("tab")==="all";
   const query = new URLSearchParams();
   for (const name of ["tab","q","place","level","sponsor"]) {
@@ -130,13 +139,13 @@ export default function Jobs() {
       <label className="jobs-register"><input type="checkbox" name="sponsor" value="1" defaultChecked={params.get("sponsor")==="1"}/>On the sponsor register</label>
     </form>
     {!current ? <p role="status">Looking for jobs…</p> : !page ?
-      <p role="alert">We could not load jobs. <button onClick={()=>{setResult(undefined);setRetry(n=>n+1);}}>Try again</button></p> :
+      <p role="alert">We could not load jobs. <button type="button" className="jobs-years" onClick={()=>{setResult(undefined);setRetry(n=>n+1);}}>Try again</button></p> :
       <>{!all && !search && !page.rows.length && !page.message && <div className="jobs-none">
           <p>Nothing new that passes every check for you today. We look again every morning.</p>
           {page.roles?.length ? <a className="td-tailor" href={"/jobs?tab=all&q="+encodeURIComponent(roleSearch(page.roles[0]))}>See all UK {roleSearch(page.roles[0])} jobs</a>
             : <a className="jobs-years" href="/jobs?tab=all">See all UK jobs</a>}
           <a className="jobs-years" href="/customize">Add more skills to my CV</a>
         </div>}
-        <JobResults key={search+retry} page={page} all={all} remaining={page.remaining} paused={page.paused} oneClick={page.oneClick} search={search}/></>}
+        <JobResults key={search+retry} page={page} all={all} remaining={page.remaining} paused={page.paused} oneClick={page.oneClick} byHand={browser==="phone" || browser==="computer"} search={search}/></>}
   </>;
 }

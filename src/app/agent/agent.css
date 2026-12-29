@@ -1,18 +1,21 @@
-/* Auto-apply (JH-82), Verdict v2 paper and tokens only. */
+/* Apply (JH-82), Verdict v2 paper and tokens only. */
 /* The page is full width and its padding makes the 688px column: a narrow page would cut off the header. */
 .ad-shell { padding: 24px max(16px, calc(50% - 344px)) 64px; min-width: 0; }
 .ad-top { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: flex-start; justify-content: space-between; }
 .ad-h1 { margin: 8px 0 0; font-size: clamp(36px, 6vw, 56px); font-weight: 700; line-height: 1.05; letter-spacing: -.045em; color: var(--jh-ink); }
 .ad-practice { margin: 8px 0 0; color: var(--jh-stamp-text); font-weight: 700; }
-.ad-setup-btn { min-height: 44px; padding: 8px 16px; border: 1px solid var(--jh-ink); border-radius: 4px; background: var(--jh-paper-2); color: var(--jh-ink); font: inherit; font-weight: 700; cursor: pointer; }
+.ad-setup-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 8px 16px; border: 1px solid var(--jh-ink); border-radius: 4px; background: var(--jh-paper-2); color: var(--jh-ink); font: inherit; font-weight: 700; cursor: pointer; }
+.ad-setup-btn:disabled { border-color: var(--jh-skip-line); color: var(--jh-skip); cursor: not-allowed; }
 .ad-connect { margin: 20px 0 0; padding: 16px; border: 1px solid var(--jh-ink); border-radius: 4px; background: var(--jh-paper-2); }
 .ad-connect p { margin: 0; font-weight: 700; }
 .ad-connect .ad-main { margin-top: 12px; }
-.ad-phone { display: none; margin: 12px 0 0; color: var(--jh-ink-muted); font-size: 15px; line-height: 1.45; }
+/* On a touch screen, not before we know if an extension can run: nothing is shown and taken away again. */
+@media (hover: none) and (pointer: coarse) { .ad-shell .ad-wait { display: none; } }
 .ad-desk { display: grid; gap: 40px; margin: 28px 0 44px; min-width: 0; }
 .ad-part { min-width: 0; }
 .ad-part h2 { margin: 0; font-size: clamp(26px, 4vw, 36px); font-weight: 700; line-height: 1.1; letter-spacing: -.03em; }
 .ad-note { margin: 8px 0 0; max-width: 40rem; color: var(--jh-ink-muted); font-size: 15px; line-height: 1.5; }
+.ad-note[data-by-hand-line] { text-wrap: balance; }
 .ad-facts { display: grid; gap: 4px; margin: 14px 0 0; color: var(--jh-ink); font-size: 15px; line-height: 1.45; }
 .ad-busy { list-style: none; margin: 16px 0 0; padding: 0; }
 .ad-busy li { position: relative; overflow: hidden; padding: 12px 0; border-top: 1px solid var(--jh-line); overflow-wrap: anywhere; }
@@ -51,14 +54,14 @@
 .ad-links details { min-width: 0; max-width: 100%; }
 .ad-links details[open] { flex-basis: 100%; }
 .ad-links summary, .ad-quiet { display: inline-flex; align-items: center; min-height: 44px; padding: 0; border: 0; background: none; color: var(--jh-ink-muted); font: inherit; font-size: 15px; font-weight: 600; text-decoration: underline; cursor: pointer; }
-.ad-main { min-height: 54px; margin-top: 24px; padding: 12px 28px; border: 1px solid var(--jh-ink); border-radius: 4px; background: var(--jh-stamp); color: var(--jh-ink); font: inherit; font-size: 18px; font-weight: 700; cursor: pointer; }
+.ad-main { min-height: 54px; margin-top: 24px; padding: 12px 28px; border: 1px solid var(--jh-ink); border-radius: 4px; background: var(--jh-stamp); color: var(--jh-ink); font: inherit; font-size: 18px; font-weight: 700; text-align: center; cursor: pointer; }
 .ad-main:hover:not(:disabled) { transform: translateY(-3px); box-shadow: 3px 3px 0 var(--jh-ink); }
 .ad-main:disabled { background: transparent; border-color: var(--jh-skip-line); color: var(--jh-skip); cursor: not-allowed; }
-.ad-main:focus-visible, .ad-quiet:focus-visible, .ad-setup-btn:focus-visible, .ad-links summary:focus-visible, .ad-input:focus-visible { outline: 2px solid var(--jh-ink); outline-offset: 2px; }
+.ad-main:focus-visible, .ad-quiet:focus-visible, .ad-setup-btn:focus-visible, .ad-links summary:focus-visible, .ad-rest > summary:focus-visible, .ad-input:focus-visible { outline: 2px solid var(--jh-ink); outline-offset: 2px; }
 .ad-send { position: sticky; bottom: 0; z-index: 2; padding: 14px 0 calc(14px + env(safe-area-inset-bottom)); background: var(--jh-paper); }
 .ad-send .ad-main { margin: 0; }
 .ad-bar { display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: center; margin: 16px 0 0; padding: 10px 0; border-block: 1px solid var(--jh-line); font-size: 15px; color: var(--jh-ink-muted); }
-.ad-bar select { min-height: 44px; padding: 4px 8px; border: 1px solid var(--jh-line); border-radius: 4px; background: var(--jh-paper-2); color: var(--jh-ink); font: inherit; }
+.ad-bar select { min-height: 44px; padding: 4px 8px; border: 1px solid var(--border-strong); border-radius: 4px; background: var(--jh-paper-2); color: var(--jh-ink); font: inherit; }
 .ad-steps { margin: 16px 0 0; padding-left: 22px; line-height: 1.6; }
 .ad-steps li + li { margin-top: 8px; }
 .ad-setup { position: fixed; inset: 0; z-index: 60; background: color-mix(in srgb, var(--jh-ink) 40%, transparent); }
@@ -81,6 +84,16 @@
 .ad-quiet:disabled { color: var(--jh-skip); text-decoration: none; cursor: not-allowed; }
 .ad-job .ad-main { min-height: 48px; margin: 12px 20px 0 0; padding: 10px 22px; font-size: 16px; }
 .ad-job .ad-setup-btn { margin-top: 12px; }
+.ad-job .ad-reason { margin-top: 8px; }
+.ad-group > h2 + .ad-job { margin-top: 12px; }
+/* A job's next step, and "More" beside it. On a phone "More" goes below. */
+.ad-act { display: flex; flex-wrap: wrap; gap: 4px 20px; align-items: flex-start; margin-top: 12px; }
+.ad-act > :is(.ad-main, .ad-setup-btn) { flex: none; min-height: 48px; margin: 0; padding: 10px 22px; font-size: 16px; text-decoration: none; }
+.ad-act > .ad-rest { flex: 1 1 240px; }
+.ad-act > :is(.ad-hand, .ad-reason) { flex-basis: 100%; }
+.ad-rest { min-width: 0; }
+.ad-rest > summary { width: fit-content; min-height: 48px; padding: 12px 0; color: var(--jh-ink-muted); font-size: 15px; font-weight: 600; line-height: 24px; cursor: pointer; }
+.ad-rest > .ad-links { padding-bottom: 4px; }
 .ad-first h3 { margin: 0; font-size: 20px; line-height: 1.3; }
 .ad-first > details { border-bottom: 1px solid var(--jh-line); }
 .ad-first > details > summary { min-height: 48px; padding: 12px 0; font-weight: 700; cursor: pointer; }
@@ -91,17 +104,22 @@
 .ad-rules a, .ad-rules .ad-quiet { min-height: 24px; margin-left: 6px; color: var(--jh-ink-muted); font-size: 14px; font-weight: 600; }
 .ad-lines { margin: 8px 0 0; padding: 0; list-style: none; font-size: 15px; }
 .ad-lines li { padding: 4px 0; border-top: 1px solid var(--jh-line); overflow-wrap: anywhere; }
+.ad-lines li > span { display: block; }
 .ad-job .ad-links a.ad-quiet { color: var(--jh-ink-muted); font-weight: 600; }
 .ad-file { position: relative; }
 .ad-file input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
 .ad-file:focus-within { outline: 2px solid var(--jh-ink); outline-offset: 2px; }
 @media (max-width: 640px) {
-  .ad-phone { display: block; }
-  .ad-connect { display: none; }
   .ad-main { width: 100%; }
   .ad-setup-panel { width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) {
   .ad-stamp, .ad-busy li::after { animation: none; }
   .ad-main:hover:not(:disabled) { transform: none; box-shadow: none; }
+}
+/* JH-129: 44px for a finger. The rest of that list ends globals.css. */
+@media (pointer: coarse) {
+  .ad-oneclick .ad-quiet { padding-block: 12px; margin-block: -6px; }
+  .ad-rules .ad-quiet { min-height: 44px; margin-block: -10px; }
+  [data-sent-job] .ad-note a { display: inline-flex; align-items: center; min-height: 44px; }
 }

@@ -10,6 +10,8 @@ import { describeRouting } from "../src/lib/routingText.ts";
 import { chooseFallback, routeWhenClaudeExhausted } from "../src/lib/fallbackRoute.ts";
 import { practiceQuestionsForResult } from "../src/lib/freePractice.ts";
 import { isAdminEmail } from "../src/lib/admin.ts";
+import { CLAUDE_LIFETIME_LIMIT } from "../src/lib/limits.ts";
+import { INCLUDED_CVS } from "../src/lib/routingText.ts";
 
 const ADMINS = "owner@example.com";
 
@@ -114,4 +116,21 @@ test("the privacy page says keys are not collected from users", () => {
   assert.match(privacy, /Keys are not collected from users/);
   assert.doesNotMatch(privacy, /you add in Settings/);
   assert.doesNotMatch(privacy, /your own key/);
+});
+
+test("the terms ask nobody for a key, and say the same as Settings about free CVs", () => {
+  const terms = source("../src/app/terms/page.tsx").replace(/\s+/g, " ");
+  noKeyWording(terms, "the terms");
+  assert.doesNotMatch(terms, /\bkeys?\b/i);
+  assert.match(terms, /Three CVs written with AI are included, and every CV after that is free too: we make it from your own CV lines, without AI\./);
+  assert.equal(CLAUDE_LIFETIME_LIMIT, 3);
+  assert.match(INCLUDED_CVS, /^3 AI CVs included\. After that, every CV is free/);
+  // The page promises it: "If these terms change, the date at the top moves".
+  assert.match(terms, /updated="28 December 2026"/);
+});
+
+test("the privacy page calls the page by its name", () => {
+  const privacy = source("../src/app/privacy/page.tsx");
+  assert.doesNotMatch(privacy, /Customi[sz]e/);
+  assert.match(privacy, /My CV for your CV and answers/);
 });

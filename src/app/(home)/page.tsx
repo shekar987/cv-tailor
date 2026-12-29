@@ -56,7 +56,7 @@ export default function HomePage() {
       </header>
 
       {/* ── Main two-column layout ────────────────────────── */}
-      <main className="hp-main">
+      <main className="hp-main" id="content">
         {/* Left / top column: pitch + form */}
         <div className="hp-pitch">
           <h1 className="hp-h1">
@@ -154,6 +154,7 @@ export default function HomePage() {
           <LogoMark size={32} className="hp-mark" decorative />
           jobhuntz · made in London
         </span>
+        <Link href="/graduate-jobs-licensed-sponsors">Jobs at licensed sponsors</Link>
         <Link href="/how-we-check">How we check</Link>
         <Link href="/privacy">Privacy</Link>
         <Link href="/terms">Terms</Link>

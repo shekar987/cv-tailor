@@ -9,6 +9,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
 import AppHeader from "@/components/ui/AppHeader";
+import PageHead from "@/components/ui/PageHead";
 import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
 import EmptyState from "@/components/ui/EmptyState";
@@ -498,9 +499,11 @@ export default function NextPage() {
   const pageTagline = load === "loading" ? undefined : startTitle ? "Do these once. After that you only paste a job." : "Every screening, interview, assessment and deadline, most urgent first.";
 
   return (
-    <main className="page">
+    <div className="page">
       <div className="container">
-        <AppHeader title={pageTitle} tagline={pageTagline} currentHref={startTitle || load === "loading" ? null : undefined} />
+        <AppHeader currentHref={startTitle || load === "loading" ? null : undefined} />
+        <main id="content">
+        <PageHead title={pageTitle} tagline={pageTagline} />
         <p className="srOnly" aria-live="polite" data-next-live>{liveText}</p>
 
         {load === "loading" && (
@@ -662,6 +665,7 @@ export default function NextPage() {
             </div>
           </>
         )}
+        </main>
       </div>
 
       {form && (
@@ -708,6 +712,6 @@ export default function NextPage() {
           <button type="button" className="planToastClose" aria-label="Dismiss" onClick={() => setToast(null)}><Icon name="close" /></button>
         </div>
       )}
-    </main>
+    </div>
   );
 }

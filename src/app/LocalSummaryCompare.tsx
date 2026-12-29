@@ -85,7 +85,7 @@ export default function LocalSummaryCompare({
           <p className="cvHelp" data-local-pending>
             {status === "processing"
               ? "Your PC is writing it…"
-              : "Queued — waiting for the worker on your PC to pick it up. Connect a device on the Auto-apply page."}
+              : "Queued, waiting for the worker on your PC to pick it up. Connect a device on the Apply page."}
           </p>
         ) : (
           <p className="cvHelp" data-local-pending>

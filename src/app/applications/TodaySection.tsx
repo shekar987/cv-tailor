@@ -37,7 +37,7 @@ export default function TodaySection({
           <span className="todayFold__action">{open ? "Hide" : "Show"}</span>
         </button>
       </h2>
-      {!open && <p className="todayFold__hint" data-today-hint>{loading ? "Loading what is due…" : hint}</p>}
+      {!open && <p className="todayFold__hint" role="status" data-today-hint>{loading ? "Loading what is due…" : hint}</p>}
       <div className="todayFold__body" id="todayBody" hidden={!open}>
         {children}
       </div>

@@ -8,6 +8,7 @@ import { saveBlob } from "@/lib/saveBlob";
 import { packFromRow, prepPdfFilename, rewriteKey, type PrepPack, type PrepRewriteTarget } from "@/lib/prepPack";
 import { loadPrepProgress, savePrepProgress, type PrepRating, type PrepRatings } from "@/lib/prepProgress";
 import AppHeader from "@/components/ui/AppHeader";
+import PageHead from "@/components/ui/PageHead";
 import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
 import EmptyState from "@/components/ui/EmptyState";
@@ -293,9 +294,11 @@ export default function PrepPage({ params }: { params: Promise<{ id: string }> }
   );
 
   return (
-    <main className="page">
+    <div className="page">
       <div className="container container--narrow">
-        <AppHeader
+        <AppHeader />
+        <main id="content">
+        <PageHead
           title="Interview prep"
           tagline={
             row
@@ -433,7 +436,8 @@ export default function PrepPage({ params }: { params: Promise<{ id: string }> }
             )}
           </>
         )}
+        </main>
       </div>
-    </main>
+    </div>
   );
 }

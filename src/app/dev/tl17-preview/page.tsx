@@ -28,7 +28,7 @@ const profile: Profile = {
 export default function Tl17PreviewPage() {
   if (process.env.NODE_ENV === "production") notFound();
   return (
-    <main className="page">
+    <main className="page" id="content">
       <div className="container">
         <section className="results">
           <div className="resultsMain">

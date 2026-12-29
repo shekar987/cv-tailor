@@ -21,7 +21,8 @@ export default function Document({ view }: { view: TailorView }) {
                   </button>
                 </p>
               )}
-              <WhatChanged key={previewKey} view={view} />
+              {/* Never the key of its neighbour below: React would then leave the old line on the page. */}
+              <WhatChanged key={`changes-${previewKey}`} view={view} />
               <CvPreview
                 compact
                 appliedLabel={

@@ -1,8 +1,10 @@
 import type { Metadata } from "next";
+import { SIGN_UP_INTRO } from "@/lib/authCopy";
+import { publicMeta } from "@/lib/publicMeta";
 
-// The same form as /auth/login, so that page is the one a search engine lists.
+// A shared link opens this page. It is the same form as /auth/login, so that one is the page a search engine lists.
 export const metadata: Metadata = {
-  title: "Create account",
+  ...publicMeta({ title: "Create account", description: SIGN_UP_INTRO, path: "/auth/signup" }),
   alternates: { canonical: "/auth/login" },
 };
 

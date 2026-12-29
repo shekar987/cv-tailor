@@ -24,7 +24,7 @@ const LOCAL = [
 export default function Tl1PreviewPage() {
   if (process.env.NODE_ENV === "production") notFound();
   return (
-    <main className="page">
+    <main className="page" id="content">
       <div className="container">
         <section className="results">
           <div className="resultsMain">

@@ -1,6 +1,8 @@
 // Today's board (JH-25). Groups the GET /api/agent/jobs queue.
 // strong → apply (the jobs you can win). stretch → a row, including a job
 // that has not been checked yet. skip → a sidebar count, never a row.
+// An employer applied to before → a row with the date, last and never apply.
+// A job that went out, is over or was taken off the list → nowhere.
 // The evidence chip names one real requirement. It never states a percentage
 // and never says "Matches your CV".
 
@@ -17,6 +19,8 @@ export type TodayRow = {
   reasons: string[];
   board: string;
   age: string;
+  /** The user applied to this employer in the last 90 days, on this day. */
+  appliedOn?: string;
 };
 
 export type SkipReason = { reason: string; count: number };
@@ -168,6 +172,7 @@ function rowFrom(job: Record<string, unknown>, gate: Gate | null, reasons: strin
   const title = noPercent(text(job.role) || text(job.title) || roleFromUrl(jobUrl) || "Role");
   const company = noPercent(text(job.company) || text(job.company_name) || hostOf(jobUrl) || "Company");
   const id = text(job.id) || jobUrl || `${company}:${title}`;
+  const appliedOn = text((job.appliedBefore as { date?: unknown } | null | undefined)?.date);
   return {
     id,
     title,
@@ -179,12 +184,14 @@ function rowFrom(job: Record<string, unknown>, gate: Gate | null, reasons: strin
     reasons: reasons.map(noPercent),
     board: boardName(job.ats),
     age: ageOf(job.posted_at ?? job.created_at, now),
+    ...(appliedOn ? { appliedOn } : {}),
   };
 }
 
 export function groupToday(jobs: unknown, now = new Date()): TodayView {
   const apply: TodayRow[] = [];
   const stretch: TodayRow[] = [];
+  const before: TodayRow[] = [];
   const skipped: SkipReason[] = [];
   const skipIndex = new Map<string, SkipReason>();
 
@@ -195,14 +202,11 @@ export function groupToday(jobs: unknown, now = new Date()): TodayView {
     const job = item as Record<string, unknown>;
     const gate = gateOf(job);
     const verdict = text(gate?.verdict).toLowerCase();
-
-    if (!gate || (verdict !== "strong" && verdict !== "stretch" && verdict !== "skip")) {
-      stretch.push(rowFrom(job, gate, [NOT_CHECKED], now));
-      continue;
-    }
+    // A job we skipped is stored as cancelled too, and is still counted below.
+    if (job.finished || job.status === "submitted" || (job.status === "cancelled" && verdict !== "skip")) continue;
 
     if (verdict === "skip") {
-      const reasons = reasonList(gate.reasons);
+      const reasons = reasonList(gate?.reasons);
       const label = skipLabel(reasons[0] ?? "");
       const existing = skipIndex.get(label);
       if (existing) existing.count += 1;
@@ -214,13 +218,12 @@ export function groupToday(jobs: unknown, now = new Date()): TodayView {
       continue;
     }
 
-    const reasons = reasonList(gate.reasons);
-    const row = rowFrom(job, gate, verdict === "stretch" && reasons.length === 0 ? [NOT_CHECKED] : reasons, now);
-    if (verdict === "strong") apply.push(row);
-    else stretch.push(row);
+    const reasons = verdict === "strong" || verdict === "stretch" ? reasonList(gate?.reasons) : [];
+    const row = rowFrom(job, gate, verdict !== "strong" && reasons.length === 0 ? [NOT_CHECKED] : reasons, now);
+    (row.appliedOn ? before : verdict === "strong" ? apply : stretch).push(row);
   }
 
-  return { apply, stretch, skipped };
+  return { apply, stretch: [...stretch, ...before], skipped };
 }
 
 export function londonToday(now = new Date()): string {

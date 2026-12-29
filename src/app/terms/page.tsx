@@ -1,16 +1,21 @@
-import type { Metadata } from "next";
 import Link from "next/link";
 import LegalShell, { OwnerTodo } from "../LegalShell";
+import { publicMeta } from "@/lib/publicMeta";
 
-export const metadata: Metadata = {
+export const metadata = publicMeta({
   title: "Terms of use",
   description: "What Jobhuntz does, what it will not do, and what you agree to when you use it.",
-  alternates: { canonical: "/terms" },
-};
+  path: "/terms",
+});
 
 export default function TermsPage() {
   return (
-    <LegalShell title="Terms of use" updated="1 October 2026">
+    <LegalShell title="Terms of use" updated="28 December 2026" short={[
+      "We write only from what your own CV says. Nothing is invented.",
+      "Read every line before you send it. The checks are not perfect.",
+      "Your CV and everything made from it are yours.",
+      "It is free, and it does not promise an interview or a job.",
+    ]}>
       <h2>What Jobhuntz does</h2>
       <p>
         You give it your CV and a job description. It writes a tailored CV and cover letter from what your CV already says,
@@ -36,8 +41,8 @@ export default function TermsPage() {
       <ul>
         <li>One account per person. Keep your sign-in to yourself.</li>
         <li>
-          Three tailors a day, the first three ever on our credits; after that a free key of your own (Settings) keeps you going
-          at no cost. The daily cap applies on every path.
+          Three CVs written with AI are included, and every CV after that is free too: we make it from your own CV lines,
+          without AI.
         </li>
         <li>Use the app through its pages, not through scripts against its API, and do not try to get around the limits.</li>
         <li>No unlawful content, and nothing meant to deceive an employer about who you are or what you have done.</li>
@@ -66,6 +71,7 @@ export default function TermsPage() {
 
       <h2>Changes and contact</h2>
       <p>If these terms change, the date at the top moves and the change is described here.</p>
+      <p>28 December 2026: the line about free CVs was wrong. Every CV after the first three is free too.</p>
       <OwnerTodo>give the contact e-mail address for questions about these terms.</OwnerTodo>
     </LegalShell>
   );

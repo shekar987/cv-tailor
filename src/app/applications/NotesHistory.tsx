@@ -47,7 +47,7 @@ export default function NotesHistory({ applicationId, disabled, onRestore }: { a
       }}
     >
       <summary className="inlineLink">Restore previous notes</summary>
-      {state.status === "loading" && <p className="cvHelp">Loading earlier versions…</p>}
+      {state.status === "loading" && <p className="cvHelp" role="status">Loading earlier versions…</p>}
       {state.status === "error" && (
         <p className="error" role="alert">
           {state.error}{" "}

@@ -66,7 +66,7 @@ export default function UpdatePasswordPage() {
 
   if (session === 'none') {
     return (
-      <main className="authPage">
+      <main className="authPage" id="content">
         <div className="authCard danger">
           <Wordmark href="/" className="authWordmark authWordmarkLink" />
           <p className="authEyebrow danger">Link expired</p>
@@ -83,7 +83,7 @@ export default function UpdatePasswordPage() {
 
   if (done) {
     return (
-      <main className="authPage">
+      <main className="authPage" id="content">
         <div className="authCard">
           <Wordmark href="/" className="authWordmark authWordmarkLink" />
           <p className="authEyebrow">Password updated</p>
@@ -96,7 +96,7 @@ export default function UpdatePasswordPage() {
   }
 
   return (
-    <main className="authPage">
+    <main className="authPage" id="content">
       <div className="authCard">
         <Wordmark href="/" className="authWordmark authWordmarkLink" />
         <p className="authEyebrow">Password reset</p>

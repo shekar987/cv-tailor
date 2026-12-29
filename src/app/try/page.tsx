@@ -42,9 +42,10 @@ export default function TryPage() {
     main.current?.focus({ preventScroll: true });
   }, [step]);
   // "Try again" goes away when it is pressed, and with it the place the keyboard was at.
+  // Only with the jobs: as the page opens, the first stop of the Tab key is the top of it.
   useEffect(() => {
-    if (moved.current && document.activeElement === document.body) main.current?.focus({ preventScroll: true });
-  }, [found.state]);
+    if (step === 3 && document.activeElement === document.body) main.current?.focus({ preventScroll: true });
+  }, [found.state, step]);
 
   useEffect(() => {
     if (step !== 1) return;
@@ -109,12 +110,13 @@ export default function TryPage() {
   }
 
   return (
-    <main className="page tryPage" ref={main} tabIndex={-1}>
+    <div className="page tryPage">
       <div className="container container--narrow">
         <header className="tryHead">
           <Wordmark href="/" className="authWordmark authWordmarkLink" />
           <Link href={signInLink(id)}>Sign in</Link>
         </header>
+        <main id="content" ref={main} tabIndex={-1}>
         <p className="srOnly" role="status">{step === 3 ? said(found) : ""}</p>
         {step === 3 ? (
           <TryJobs
@@ -146,7 +148,8 @@ export default function TryPage() {
             onContinue={(_, answers) => { setRoles(answers.roles); void find({ cv, ...answers }); }}
           />
         )}
+        </main>
       </div>
-    </main>
+    </div>
   );
 }

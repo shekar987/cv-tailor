@@ -369,9 +369,10 @@ export default function StartPage() {
   }
 
   return (
-    <main className="page">
+    <div className="page">
       <div className="container container--ruled container--narrow">
         <AppHeader currentHref={null} />
+        <main id="content">
         {loading ? (
           <Skeleton lines={4} label="Loading your setup" />
         ) : unread ? (
@@ -424,7 +425,8 @@ export default function StartPage() {
             }}
           />
         )}
+        </main>
       </div>
-    </main>
+    </div>
   );
 }

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import AppHeader from "@/components/ui/AppHeader";
+import PageHead from "@/components/ui/PageHead";
 import Button from "@/components/ui/Button";
 import Skeleton from "@/components/ui/Skeleton";
 import { interviewAgenda } from "@/lib/interviewAgenda";
@@ -75,9 +76,11 @@ export default function InterviewsPage() {
             <Button disabled={busy} variant="ghost" onClick={() => answer(item.id, "cancelled")}>Cancelled</Button>
           </details>;
 
-  return <main className="page">
+  return <div className="page">
     <div className="container container--narrow agenda">
-      <AppHeader title="Interviews" />
+      <AppHeader />
+      <main id="content">
+      <PageHead title="Interviews" />
       {partial && <p role="alert">Some bookings may be missing. <button onClick={() => location.reload()}>Retry</button></p>}
       {notice && <p role="alert">{notice}</p>}
       {!events && !partial ? <Skeleton lines={3} label="Loading interviews" /> : <>
@@ -113,6 +116,7 @@ export default function InterviewsPage() {
           <History interviews={interviews} packs={packs} error={error} notice="" />
         </details>
       </>}
+      </main>
     </div>
-  </main>;
+  </div>;
 }

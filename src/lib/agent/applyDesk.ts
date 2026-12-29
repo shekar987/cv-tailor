@@ -2,6 +2,7 @@
 import type { ApplyStatus } from "../../../extension/src/lib/types.ts";
 import type { Ask } from "../../../extension/src/lib/formReview.ts";
 import { heard, normal, oneEmployer, shareable } from "../../../extension/src/lib/questions.ts";
+import { boardOf, readyJobs } from "./oneClick.ts";
 
 export type DeskJob = {
   appliedBefore?: {applicationId:string; date:string};
@@ -65,10 +66,108 @@ export function stuck(jobs: DeskJob[]) {
     (job.extension?.status === "check_needed" || (job.extension?.status === "needs_you" && (!job.extension.review?.asks || !!job.extension.review.blocks.length))));
 }
 
-/** Shown on the desk. A job with no confirmation is also listed below it, for its history and Retry. */
+/** Shown on the desk, and nowhere else. */
 export const onDesk = (job: DeskJob) =>
   (!!job.appliedBefore && job.status === "dry_run_done" && !!job.extension?.review) ||
-  waiting([job]).length + sendable([job]).length + stuck([job]).length > 0 && job.extension?.status !== "check_needed";
+  waiting([job]).length + sendable([job]).length + stuck([job]).length > 0;
+
+/** A queue job as Apply lists it. */
+export type ListedJob = DeskJob & {
+  created_at: string;
+  /** From the tracker: the application went out, or it is over. */
+  finished?: "sent" | "over" | null;
+  /** Its form was being filled when Chrome stopped (JH-133). "filling": nothing was sent. "sending": it may have been. */
+  stopped?: "filling" | "sending" | null;
+  applicationFlags?: { referralPending: boolean };
+  /** unchecked: it has lines our check marked, and nobody ticked them. */
+  tailored_cv?: { stored: boolean; old?: boolean; unchecked?: boolean } | null;
+  cv_hold?: { kind: "needs_check" | "waiting" } | null;
+  fit_gate?: { verdict: string } | null;
+};
+
+/** The server gives these another CV, and lets go of them. */
+export const OPEN = ["queued", "needs_review", "needs_human", "dry_run_done"];
+/** Submit was pressed and nobody knows if it arrived. */
+export const unsure = (job: DeskJob) => job.extension?.status === "check_needed";
+/** A CV from before 27 December has to be made again before anything else can happen to its job. */
+export const oldCv = (job: ListedJob) => !!job.tailored_cv?.old && OPEN.includes(job.status) && !unsure(job);
+const withoutCv = (job: ListedJob) => !!boardOf(job.job_url) && !job.tailored_cv && !job.cv_hold &&
+  ["queued", "needs_review"].includes(job.status) && job.fit_gate?.verdict !== "stretch";
+/** Making a CV takes up to a minute or two. After that, a job without one needs a button, not patience. */
+export const noCv = (job: ListedJob, now: number) => withoutCv(job) && now - Date.parse(job.created_at) > 3 * 60000;
+export const makingCv = (job: ListedJob, now: number) => withoutCv(job) && !noCv(job, now);
+
+/** Chrome stopped before the form was ready, so the job is what it was before: ready. The server lets go of it on the next press. */
+export const asReady = <T extends ListedJob>(job: T): T => job.stopped === "filling" ? { ...job, status: "queued", extension: null } : job;
+
+/** Where no extension can run: the CV is complete, nothing holds it, and the user can send it now. On any site, and also when
+ *  its form is filled or half filled in Chrome on their computer. Never one that may have been submitted: that is checked first. */
+const handReady = (job: ListedJob) => (["queued", "dry_run_done"].includes(job.status) || (job.status === "needs_human" && job.extension?.status === "needs_you")) &&
+  !!job.tailored_cv?.stored && !job.tailored_cv.unchecked && !unsure(job) && !job.appliedBefore && !job.applicationFlags?.referralPending;
+
+/** The list a job is in. Null: it is over, so it is not shown. byHand: this browser cannot run the extension (JH-128). */
+export function groupOf(listed: ListedJob, byHand = false): "check" | "finish" | "sent" | "cancelled" | null {
+  const job = asReady(listed);
+  if (job.status === "submitted" || job.finished === "sent") return "sent";
+  if (job.finished) return null;
+  if (job.status === "cancelled") return "cancelled";
+  if (byHand && handReady(job)) return "check";
+  if (job.stopped === "sending") return "finish"; // Only the user can find out if it was sent.
+  return !boardOf(job.job_url) || ["needs_human", "needs_review", "failed"].includes(job.status) ? "finish" : "check";
+}
+
+/** cv: make it again, or tick its lines. leave: they applied to this employer before. send: fill the form, or apply. by_hand: the user sends it.
+ *  form: open it and finish it there. tailor: a site we cannot fill, and no CV yet. stretch: go ahead anyway. sent: pressed, no confirmation. */
+export type Step = "cv" | "leave" | "send" | "by_hand" | "form" | "tailor" | "stretch" | "sent" | "retry";
+
+/** The one thing to do next for a job. Everything else it offers is behind "More". Null: it is being worked on, or waits. */
+export function nextStep(listed: ListedJob, now: number, byHand = false): Step | null {
+  const job = asReady(listed);
+  if (!groupOf(job) || groupOf(job) === "sent") return null;
+  if (job.stopped === "sending") return "retry"; // It asks for the email check first.
+  if (["processing", "claimed"].includes(job.status)) return null;
+  if (["cancelled", "failed"].includes(job.status)) return "retry";
+  if (unsure(job)) return "sent";
+  if (oldCv(job) || noCv(job, now) || job.cv_hold?.kind === "needs_check") return "cv";
+  // On a computer the server stops such a CV when Apply is pressed. Here it would be a download.
+  if (byHand && job.tailored_cv?.unchecked && OPEN.includes(job.status)) return "cv";
+  if (job.appliedBefore) return "leave";
+  if (job.applicationFlags?.referralPending || job.cv_hold || makingCv(job, now)) return null;
+  if (job.status === "needs_review" && !job.tailored_cv && job.fit_gate?.verdict === "stretch") return "stretch";
+  if (byHand && handReady(job)) return "by_hand";
+  if (!boardOf(job.job_url)) return job.tailored_cv?.stored ? "form" : "tailor";
+  if (stuck([job]).length) return "form";
+  if (waiting([job]).length) return null; // Its question is asked on the desk.
+  if (readyJobs([job]).length) return "send";
+  return ["needs_human", "needs_review"].includes(job.status) ? "retry" : null;
+}
+
+/** The page has one orange button: on what is closest to sent. Cards come in the order they are listed.
+ *  A job's id: the button of that card. */
+export function mainStep({ send, answers, ask, all, cards }: {
+  /** Filled forms wait for Send, or for answers. Questions come before Apply. "Apply to all" is there. */
+  send: boolean; answers: boolean; ask: boolean; all: boolean;
+  cards: { id: string; step: Step | null }[];
+}): string {
+  if (send) return "send";
+  if (answers) return "answers";
+  if (ask) return "ask";
+  if (all) return "all";
+  const card = cards.find(({ step }) => step === "send" || step === "by_hand") ?? cards.find(({ step }) => step && step !== "leave" && step !== "retry");
+  return card?.id ?? "paste";
+}
+
+/** "Software Engineer · Oakline", or the address while we do not know. */
+export function jobTitle({ role, company, job_url }: Pick<DeskJob, "role" | "company" | "job_url">): string {
+  const known = [role, company].filter(Boolean).join(" · ");
+  if (known) return known;
+  try {
+    const url = new URL(job_url);
+    return url.hostname.replace(/^www\./, "") + url.pathname;
+  } catch {
+    return job_url;
+  }
+}
 
 /** What the page holds for each question, by question. A question can join others or change its choices between
  *  two loads of the list: an answer follows it, and one it does not offer any more counts as blank. */

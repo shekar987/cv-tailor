@@ -1,0 +1,210 @@
+// JH-128: where no extension can run, Apply gives the user the form, the CV and the letter.
+// People, employers and links here are made up. The browser names are real ones.
+import test, { mock } from "node:test";
+import assert from "node:assert/strict";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { groupOf, mainStep, nextStep, type ListedJob, type Step } from "../src/lib/agent/applyDesk.ts";
+import { byHandLine, canUseExtension, onPhone } from "../src/lib/agent/canUseExtension.ts";
+import { trackedAs } from "../src/lib/agent/recentApplications.ts";
+import { logAppliedBody } from "../src/lib/todayView.ts";
+import { queueDb } from "./support/queueDb.ts";
+
+const WINDOWS = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36";
+const MAC_SAFARI = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Safari/605.1.15";
+const LINUX = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36";
+const finger = { touch: 5, finger: true };
+
+test("the extension runs in Chrome, Edge, Brave and Opera on a computer, and nowhere else", () => {
+  const can: Record<string, [string, object?]> = {
+    "Chrome or Brave on Windows": [WINDOWS],
+    "Chrome on a Windows laptop with a touch screen": [WINDOWS, { touch: 10, finger: false }],
+    "Edge on Windows": [WINDOWS + " Edg/143.0.0.0"],
+    "Opera on Windows": [WINDOWS + " OPR/126.0.0.0"],
+    "Chrome on a Mac": ["Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36"],
+    "Chrome on Linux": [LINUX],
+    "a Chromebook used as a tablet": ["Mozilla/5.0 (X11; CrOS x86_64 14541.0.0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36", { touch: 10, finger: true }],
+  };
+  const phones: Record<string, [string, object?]> = {
+    "Pixel": ["Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36", finger],
+    "older Pixel": ["Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.6099.144 Mobile Safari/537.36"],
+    "Samsung Internet": ["Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/28.0 Chrome/130.0.0.0 Mobile Safari/537.36"],
+    "Edge on Android": ["Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36 EdgA/143.0.0.0"],
+    "Android tablet": ["Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36"],
+    "Android asking for the desktop site": [LINUX, finger],
+    "Firefox on Android": ["Mozilla/5.0 (Android 15; Mobile; rv:146.0) Gecko/146.0 Firefox/146.0"],
+    "iPhone": ["Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1", finger],
+    "Chrome on iPhone": ["Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/143.0.7499.92 Mobile/15E148 Safari/604.1"],
+    "a link opened inside the LinkedIn app": ["Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 [LinkedInApp]/9.31.1234"],
+    "iPad, which says it is a Mac": [MAC_SAFARI, finger],
+    "Chrome on iPad": ["Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/143 Version/11.1.1 Safari/605.1.15", finger],
+    "older iPad": ["Mozilla/5.0 (iPad; CPU OS 12_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/12.1.2 Mobile/15E148 Safari/604.1"],
+  };
+  const others: Record<string, [string, object?]> = {
+    "Safari on a Mac": [MAC_SAFARI, { touch: 0, finger: false }],
+    "Firefox on Windows": ["Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:146.0) Gecko/20100101 Firefox/146.0"],
+    "Firefox on a Mac": ["Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:146.0) Gecko/20100101 Firefox/146.0"],
+    "Firefox on Linux": ["Mozilla/5.0 (X11; Linux x86_64; rv:146.0) Gecko/20100101 Firefox/146.0"],
+  };
+  for (const [name, [agent, hints]] of Object.entries(can)) assert.deepEqual([canUseExtension(agent, hints), onPhone(agent, hints)], [true, false], name);
+  for (const [name, [agent, hints]] of Object.entries(phones)) assert.deepEqual([canUseExtension(agent, hints), onPhone(agent, hints)], [false, true], name);
+  for (const [name, [agent, hints]] of Object.entries(others)) assert.deepEqual([canUseExtension(agent, hints), onPhone(agent, hints)], [false, false], name);
+});
+
+test("one line says who sends the form, and promises files only when there are some", () => {
+  assert.equal(byHandLine(true, true), "On a phone you send each form yourself. Your CV and letter are ready for it.");
+  assert.equal(byHandLine(true, false), "On a phone you send each form yourself.");
+  // JH-133: shorter. With a job that is ready, its buttons say the rest.
+  assert.equal(byHandLine(false, true), "We fill forms only in Chrome or Edge.");
+  assert.equal(byHandLine(false, false), "We fill forms only in Chrome or Edge. Here you send each form yourself.");
+});
+
+const now = Date.parse("2026-12-28T12:00:00Z");
+const files = { stored: true, source: "smart", cvFileName: "Alex_Green_Oakline_CV.pdf", letterFileName: "Alex_Green_Oakline_Letter.pdf" };
+const job = (more: object = {}) => ({ id: "a b", status: "queued", company: "Oakline", role: "Backend Engineer", job_url: "https://jobs.lever.co/oakline/0881a6eb?lever-source=x", ats: "lever",
+  created_at: "2026-12-28T10:00:00Z", last_error: null, tailored_cv: files, ...more }) as unknown as ListedJob;
+const review = { asks: [], consents: [], filled: [], blank: [], blocks: [] };
+const old = { tailored_cv: { ...files, stored: false, old: true } };
+const lines = { status: "needs_review", cv_hold: { kind: "needs_check", flaggedLines: ["Cut query time by 30%"] } };
+const appliedBefore = { applicationId: "prior", date: "4 Nov" };
+
+/** Each kind of job: its next step in Chrome on a computer, and where the user sends it. */
+const KINDS: [string, ListedJob, Step | null, Step | null][] = [
+  ["ready", job(), "send", "by_hand"],
+  ["filled in Chrome at home", job({ status: "dry_run_done", extension: { jobId: "a", status: "filled_dry_run", review } }), null, "by_hand"],
+  ["its form has a question", job({ status: "needs_human", extension: { jobId: "a", status: "needs_you", review: { ...review, asks: [{ label: "Can you drive?" }] } } }), null, "by_hand"],
+  ["its form has a security check", job({ status: "needs_human", extension: { jobId: "a", status: "needs_you", review: { ...review, blocks: ["Complete the security check."] } } }), "form", "by_hand"],
+  ["on a site we never fill", job({ job_url: "https://maple.wd3.myworkdayjobs.com/careers/job/1" }), "form", "by_hand"],
+  ["pressed, no confirmation", job({ status: "needs_human", extension: { jobId: "a", status: "check_needed" } }), "sent", "sent"],
+  ["stopped by the PC worker, perhaps after it pressed Submit", job({ status: "needs_human", last_event: { step: "submit_unconfirmed" } }), "retry", "retry"],
+  ["its CV is not complete", job(old), "cv", "cv"],
+  ["its CV has lines to check", job(lines), "cv", "cv"],
+  ["back on the queue with lines nobody ticked", job({ tailored_cv: { ...files, unchecked: true } }), "send", "cv"],
+  ["no CV", job({ tailored_cv: null }), "cv", "cv"],
+  ["applied there before", job({ appliedBefore }), "leave", "leave"],
+  ["a referral is on its way", job({ applicationFlags: { referralPending: true } }), null, null],
+  ["finished", job({ finished: "sent" }), null, null],
+  ["failed", job({ status: "failed" }), "retry", "retry"],
+  ["no CV, on a site we never fill", job({ tailored_cv: null, job_url: "https://maple.wd3.myworkdayjobs.com/careers/job/1" }), "tailor", "tailor"],
+];
+
+test("where no extension can run, a job with a complete CV is sent by hand. In Chrome nothing changes", () => {
+  for (const [name, item, chrome, hand] of KINDS) {
+    assert.deepEqual([nextStep(item, now), nextStep(item, now, true)], [chrome, hand], name);
+    if (hand === "by_hand") assert.equal(groupOf(item, true), "check", name);
+    else assert.equal(groupOf(item, true), groupOf(item), name);
+  }
+  const cards = [{ id: "one", step: "cv" as const }, { id: "two", step: "by_hand" as const }, { id: "three", step: "by_hand" as const }];
+  assert.equal(mainStep({ send: false, answers: false, ask: false, all: false, cards }), "two", "one orange button here too");
+});
+
+const draw = async (item: ListedJob, byHand: boolean, more: object = {}) => {
+  const { JobCard } = await import("../src/app/agent/JobCard.tsx");
+  return renderToStaticMarkup(createElement(JobCard, { job: item as never, step: nextStep(item, now, byHand), main: true, now, oneClick: false, off: false, busy: false, held: false, fieldsOpen: false, on: {} as never, ...more }));
+};
+const labels = (html: string) => [...html.matchAll(/<(?:button|a|label) [^>]*class="(?:ad-main|ad-setup-btn|ad-quiet)[^"]*"[^>]*>([^<]+)/g)].map(match => match[1]);
+
+test("a ready job on a phone: open the form, and three things under it that are always there", async () => {
+  const html = await draw(job(), true);
+  const [shown, more] = html.split('<details class="ad-rest">');
+  assert.deepEqual(labels(shown), ["Open the form", "Download CV", "Copy letter", "I applied"]);
+  assert.deepEqual(labels(more), ["Read the CV", "Read the letter", "Use my own CV", "Take it off this list"]);
+  assert.equal(html.match(/ad-main/g)?.length, 1);
+  assert.match(shown, /<a class="ad-main" href="https:\/\/jobs\.lever\.co\/oakline\/0881a6eb\/apply\?lever-source=x" target="_blank" rel="noopener noreferrer">Open the form/, "the form itself, in a new tab");
+  assert.match(shown, /<a class="ad-quiet" href="\/api\/agent\/cv\?job=a%20b&amp;doc=cv" download="Alex_Green_Oakline_CV\.pdf">Download CV/);
+  assert.match(await draw(job(), true, { main: false }), /<a class="ad-setup-btn"[^>]*>Open the form/);
+  const alone = await draw(job({ tailored_cv: { ...files, letterFileName: null, source: "own" } }), true);
+  assert.deepEqual(labels(alone.split("<details")[0]), ["Open the form", "Download CV", "I applied"], "no letter, so nothing to copy");
+  assert.match(alone, /Your own CV goes with this one: Alex_Green_Oakline_CV\.pdf/);
+  const other = await draw(job({ job_url: "https://maple.wd3.myworkdayjobs.com/careers/job/1" }), true);
+  assert.match(other, /href="https:\/\/maple\.wd3\.myworkdayjobs\.com\/careers\/job\/1" target="_blank"/);
+  assert.doesNotMatch(other, /We cannot fill/, "nobody fills a form for them on a phone");
+});
+
+test("a CV that is held or not complete is never offered as a download: its reason and its button are there instead", async () => {
+  for (const [name, item, , hand] of KINDS) {
+    const html = await draw(item, true);
+    assert.equal(/Download CV|download=/.test(html), hand === "by_hand", name);
+    if (hand !== "by_hand") assert.doesNotMatch(html, /Copy letter|I applied/, name);
+  }
+  assert.match(await draw(job(old), true), /is not complete[\s\S]*Make a new CV/);
+  assert.match(await draw(job(lines), true), /Check this line against your main CV[\s\S]*Use this CV \(1 to tick\)/);
+  assert.match(await draw(job({ tailored_cv: { ...files, unchecked: true } }), true), /Some lines in this CV still need your check\.[\s\S]*class="ad-main"[^>]*>Make a new CV/);
+});
+
+test("in Chrome on a computer the card offers none of this", async () => {
+  for (const [name, item] of KINDS) if (!item.extension) assert.doesNotMatch(await draw(item, false), /Download CV|Copy letter|I applied/, name);
+});
+
+test("Jobs says Prepare, and does not talk about one click, where nothing can be sent", async () => {
+  const { JobResults } = await import("../src/app/jobs/JobResults.tsx");
+  const card = (n: number) => ({ title: "Junior Engineer " + n, company: "Employer " + "abcde"[n], url: "https://job-boards.greenhouse.io/oakline/jobs/" + n, location: "London", board: "greenhouse", stamp: "Apply", reason: "", sponsor: null, age: "Posted 2 days ago" });
+  const show = (count: number, more: object) => renderToStaticMarkup(createElement(JobResults, { page: { rows: Array.from({ length: count }, (_, i) => card(i)), total: count } as never, all: false, remaining: 5, ...more }));
+  assert.match(show(1, { oneClick: true, byHand: true }), />Prepare 1 application</);
+  const five = show(5, { oneClick: true, byHand: true });
+  assert.match(five, />Prepare 5 applications</);
+  assert.match(five, /You send each form yourself\./);
+  assert.doesNotMatch(five, /one click|Applying needs Chrome|we fill and send/);
+  const chrome = show(5, { oneClick: true });
+  assert.match(chrome, />Apply to 5 jobs<[\s\S]*Apply in one click is on: we fill and send each form/);
+  // JH-140: a narrow Chrome window is not a phone. The browser decides what is said here, never the width.
+  for (const said of [chrome, five]) assert.doesNotMatch(said, /needs Chrome|on a computer|finish later/);
+});
+
+/** Who is signed in to the routes below, and what their database holds. Mocked once: the routes keep the first one they load. */
+let db: ReturnType<typeof queueDb>["db"];
+const mockLib = (path: string, namedExports: Record<string, unknown>) => mock.module(new URL(`../src/lib/${path}.ts`, import.meta.url).href, { namedExports });
+mockLib("routeAuth", { signedIn: async () => ({ userId: "viewer", supabase: db }), unauthorized: () => new Response(null, { status: 401 }),
+  readJsonBody: (request: Request) => request.json(), invalidBody: () => new Response(null, { status: 400 }) });
+mockLib("agent/queueTailor", { confirmHeldJob() {}, releaseExpiredCvWaits() {}, remakeCv() {}, tailorNewJobs() {} });
+const link = "https://jobs.lever.co/oakline/0881a6eb";
+
+test("I applied keeps a ready job as sent, with one application, and nothing goes to an employer", async () => {
+  const row = { id: "job", company: "Oakline", role: "Backend Engineer", job_url: link, status: "queued", application_id: null as string | null };
+  const events = [{ job_id: "job", step: "tailored_cv", ts: "1", data: { cvPath: "viewer/job/cv.pdf", cvFileName: "cv.pdf", whole: true } }];
+  const { db: rows, written } = queueDb({ apply_jobs: [row], apply_events: events, applications: [] });
+  db = rows;
+  const { POST } = await import("../src/app/api/agent/extension/route.ts");
+  const { NextRequest } = await import("next/server.js");
+  const sent = async () => (await POST(new NextRequest("https://jobhuntz.app/api/agent/extension", { method: "POST", body: JSON.stringify({ jobId: "job", action: "sent" }) }))).status;
+
+  // A job that is being filled, or whose CV waits for a check, is not one the user can have sent from here.
+  for (const status of ["needs_review", "processing", "claimed", "cancelled", "failed", "submitted"]) {
+    row.status = status;
+    assert.equal(await sent(), 409, status);
+  }
+  assert.equal(written.length, 0);
+
+  row.status = "queued";
+  assert.equal(await sent(), 200);
+  assert.deepEqual([row.status, row.application_id], ["submitted", "new-applications"]);
+  const made = written.filter(item => item.table === "applications" && item.insert).flatMap(item => item.insert!);
+  assert.equal(made.length, 1);
+  assert.deepEqual([made[0].status, made[0].company_name, made[0].cv_reference, made[0].tailor_session_id], ["applied", "Oakline", "cv.pdf", "extension-job"]);
+  assert.match(String(made[0].notes), /https:\/\/jobs\.lever\.co\/oakline\/0881a6eb\nYou sent this yourself\./);
+  assert.deepEqual(written.filter(item => item.table === "apply_events").flatMap(item => item.insert!.map(event => event.step)), ["sent_by_user"], "no press, and nothing approved");
+  assert.equal(await sent(), 409, "a second tap changes nothing");
+});
+
+test("a job on a site we never fill is logged with its link, so it moves to Sent too", () => {
+  const url = "https://maple.wd3.myworkdayjobs.com/careers/job/London/Engineer_R1?source=x";
+  const { status, notes } = logAppliedBody({ jobUrl: url, company: "Maple", title: "Engineer" });
+  const finished = trackedAs({ job_url: url }, [{ id: "row", status, notes: notes ?? null }]);
+  assert.equal(finished, "sent");
+  assert.equal(groupOf(job({ job_url: url, finished }), true), "sent");
+});
+
+test("the list tells the page when a CV has lines that nobody ticked", async () => {
+  const cv = (flaggedLines: string[]) => ({ cvPath: "me/a/cv.pdf", cvFileName: "cv.pdf", whole: true, flaggedLines });
+  const jobs = ["plain", "waiting", "ticked", "newer"].map(id => ({ id, status: "queued", company: null, role: "Dev", job_url: link + id }));
+  const event = (job_id: string, step: string, data: object = {}) => ({ job_id, step, ts: "2026-12-27T18:00:00Z", data });
+  // Newest first, as the route reads them.
+  const events = [event("plain", "tailored_cv", cv([])), event("waiting", "honesty_hold"), event("waiting", "tailored_cv", cv(["A line"])),
+    event("ticked", "cv_accepted"), event("ticked", "honesty_hold"), event("ticked", "tailored_cv", cv(["A line"])),
+    event("newer", "tailored_cv", cv(["Another line"])), event("newer", "cv_accepted"), event("newer", "tailored_cv", cv(["A line"]))];
+  ({ db } = queueDb({ apply_jobs: jobs, apply_events: events, applications: [] }));
+  const { GET } = await import("../src/app/api/agent/jobs/route.ts");
+  const { NextRequest } = await import("next/server.js");
+  const list = (await (await GET(new NextRequest("https://example.test/api/agent/jobs"))).json()).jobs as { id: string; tailored_cv: { unchecked: boolean; stored: boolean } }[];
+  assert.deepEqual(Object.fromEntries(list.map(row => [row.id, row.tailored_cv.unchecked])), { plain: false, waiting: true, ticked: false, newer: true });
+});

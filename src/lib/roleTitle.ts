@@ -21,6 +21,36 @@ export function coreTitle(title: unknown): string {
     .slice(0, 80);
 }
 
+// The grade beside a job, which is no part of it (JH-140): "Sr.", "Mid-level", "Intermediate". "Mid-Market" is no grade.
+const GRADE = "(?:senior|junior|graduate|lead|principal|staff|trainee|associate|intermediate|entry[ -]level|mid(?![ -]market\\b)(?:[ -]?(?:level|weight))?|[js]r\\.?)";
+const JOINED = new RegExp(`^(?:${GRADE}(?: *[/&–-] *| +(?:to|or|and) +))+(?=${GRADE}[ /&–-])`, "i");
+/** Of two grades in front, the last: "Junior / Mid Developer" is "Mid Developer". Before coreTitle, which stops at the " / ". */
+export const oneGrade = (title: string): string => title.trim().replace(JOINED, "");
+/** For a title in lower case. */
+export const GRADES_FIRST = new RegExp(`^(?:${GRADE} +)+`);
+
+// One title, however an advert writes it (JH-119): "Human Resources Co-ordinator (FTC)", "HR Coordinator
+// II, UK" and "Part-time HR Coordinator" are one job. Compare the result only with a list of titles made
+// the same way (lib/agent/feedEvidence does): then a word left out here cannot bring in another job.
+const NTH = "(?:1st|2nd|3rd|first|second|third)";
+const LINE = `${NTH}(?: ?(?:/|&|and|to) ?${NTH})? line`;
+const SAME: readonly (readonly [RegExp, string])[] = [
+  [/\bquality assurance\b/, "qa"], [/\bhuman resources?\b/, "hr"], [/\bpeople (?:&|and) culture\b/, "people"],
+  [/\buser experience\b/, "ux"], [/\buser interface\b/, "ui"], [/\bcustomer services\b/, "customer service"],
+  [/\bco ordinator\b/, "coordinator"], [/\badviser\b/, "advisor"], [/\brep\b/, "representative"],
+  [/\b(?:it )?(?:help ?|service )desk\b/, "service desk"],
+  // "1st/2nd line support" is IT support by the name the help desk uses.
+  [new RegExp(`\\b(?:it )?${LINE} (?:(?:it|technical) )?support\\b`), "it support"], [new RegExp(`\\b${LINE} `), ""],
+  // Level, place and hours, before the title and after it.
+  [/\b(?:senior|junior) /g, ""],
+  [new RegExp(`^(?:(?:${GRADE}|experienced|(?:part|full) time|temporary|interim|permanent|remote|uk|london|emea|20\\d\\d) )+`), ""],
+  [/(?: (?:i{1,3}|iv|l?[1-4]|(?:part|full) time|ftc|remote|hybrid|uk|london|emea|europe|20\d\d))+$/, ""],
+];
+export function plainTitle(title: string): string {
+  const both = oneGrade(title).replace(/\b(?:ux|ui)\s*(?:\/|&|and)\s*(?:ux|ui)\b/i, "UX");
+  return SAME.reduce((plain, [found, one]) => plain.replace(found, one), coreTitle(both).toLowerCase().replace(/-/g, " ").replace(/\s+/g, " "));
+}
+
 function fold(s: string): string {
   return s
     .toLowerCase()

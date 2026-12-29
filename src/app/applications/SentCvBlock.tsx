@@ -257,6 +257,7 @@ export default function SentCvBlock({
           }}
         >
           {fileInput(true)}
+          <span className="srOnly" role="status">{busy === "upload" ? "Uploading your CV…" : ""}</span>
           <div className="dropInner">
             {busy === "upload" ? (
               <>

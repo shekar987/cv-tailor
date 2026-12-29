@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import Paper from "./Paper";
 import Button from "@/components/ui/Button";
 import Wordmark from "@/components/ui/Wordmark";
 
@@ -19,7 +20,7 @@ export default function ErrorPage({
   }, [error]);
 
   return (
-    <main className="authPage">
+    <Paper><main className="authPage" id="content">
       <div className="authCard danger">
         <Wordmark href="/" className="authWordmark authWordmarkLink" />
         <p className="authEyebrow danger">Something went wrong</p>
@@ -33,6 +34,6 @@ export default function ErrorPage({
           <Button variant="secondary" href="/app">Back to app</Button>
         </div>
       </div>
-    </main>
+    </main></Paper>
   );
 }

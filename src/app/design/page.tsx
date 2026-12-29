@@ -1,5 +1,6 @@
 import type { CSSProperties } from "react";
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
+import { charcoal } from "@/lib/design/tokens";
 import { bigShouldersStencilClass } from "../fonts/bigShouldersStencil.ts";
 import { boardFontClass, traceFontClass, verdictFontClass } from "./fonts";
 
@@ -12,9 +13,11 @@ export const metadata: Metadata = {
   alternates: { canonical: "/design" },
 };
 
+export const viewport: Viewport = { themeColor: charcoal };
+
 export default function DesignPreview() {
   return (
-    <main className="jh-preview">
+    <main className="jh-preview" id="content">
       <h1>Design preview</h1>
       <p className="jh-preview-note">Sample screens. Nothing here is a CV.</p>
       <div className="jh-looks">

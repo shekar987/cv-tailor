@@ -8,7 +8,7 @@ import { AnswerBox } from "./ApplyDesk";
 const SHOWN = 6;
 const many = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
-export function AskFirst({ jobs, typed, onType, run, oneClick, canApply, busy, onSave, onSkip }: {
+export function AskFirst({ jobs, typed, onType, run, oneClick, canApply, busy, main = true, onSave, onSkip }: {
   /** Jobs whose forms have something to ask. */
   jobs: DeskJob[];
   /** What was typed so far. The page keeps it, so a reload of the list never empties a box. */
@@ -21,6 +21,8 @@ export function AskFirst({ jobs, typed, onType, run, oneClick, canApply, busy, o
   canApply: boolean;
   /** Other forms are being filled now. */
   busy: boolean;
+  /** The orange button of the page is this one. */
+  main?: boolean;
   onSave: (answers: Map<string, { label: string; value: string }[]>) => void;
   onSkip: () => void;
 }) {
@@ -53,7 +55,7 @@ export function AskFirst({ jobs, typed, onType, run, oneClick, canApply, busy, o
         <p className="ad-note">{written.length === 1 ? "The last one is" : `The last ${written.length} are`} in your own words. Write now, or leave {written.length === 1 ? "it" : "them"} for when the form is open.</p>
         {written.map(row)}
       </>}
-      <button type="submit" className="ad-main" disabled={busy || (!answered && (!!short.length || !canApply))}>
+      <button type="submit" className={main ? "ad-main" : "ad-setup-btn"} disabled={busy || (!answered && (!!short.length || !canApply))}>
         {!canApply ? "Save answers" : !answered && !short.length ? (oneClick ? (run > 1 ? `Apply to all ${run}` : "Apply now") : `Fill ${many(run, "form")}`) : oneClick ? (run > 1 ? `Save and apply to all ${run}` : "Save and apply") : `Save and fill ${many(run, "form")}`}
       </button>
       {canApply && !answered && !!short.length && <button type="button" className="ad-quiet" disabled={busy} onClick={onSkip}>Skip and {oneClick ? "apply" : "fill"} now</button>}

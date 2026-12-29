@@ -1,0 +1,77 @@
+/* The day's list, set like a printed one (JH-130): the date and the headings hang in the left margin, the
+   jobs run down one column between thin rules, and the button is the only block of colour. */
+.paperPage:has(.sjPage) { border-radius: 0; }
+.sj { --sj-margin: 220px; --sj-inset: calc(var(--sj-margin) + 40px); max-width: 1040px; margin: 0 auto; }
+.sj .authWordmark { min-height: var(--jh-tap); }
+
+.sjTop { position: relative; margin-top: var(--jh-space-48); padding-left: var(--sj-inset); }
+.sjTop h1 { margin: 0; font: 700 clamp(2.125rem, 5.4vw, 3.5rem)/1.04 var(--jh-font-body); letter-spacing: -.035em; text-wrap: balance; }
+.sjLine { margin: 20px 0 0; font-size: var(--jh-text-md); color: var(--jh-ink-muted); }
+.sjLine strong { font-weight: 700; color: var(--jh-ink); }
+/* The date is stamped on once, as the page opens. Without motion it is simply there (design.css). */
+.sjDay span { --jh-thump-from: 1.15; --jh-thump-mid: .98; --jh-thump-rotate: 0deg; display: inline-block; font: 900 1.5em/1 var(--jh-font-stamp); letter-spacing: .02em; text-transform: uppercase; white-space: nowrap; transform-origin: left bottom; animation: jh-thump var(--jh-motion-thump) var(--jh-motion-thump-ease) both; }
+@media (min-width: 901px) {
+  .sjDay { position: absolute; top: 2px; left: 0; width: var(--sj-margin); line-height: 1.3; }
+  .sjDay span { display: block; margin-top: 10px; font-size: 4.5rem; line-height: .86; letter-spacing: 0; }
+}
+.sjAct { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jh-space-12) var(--jh-space-24); margin-top: var(--jh-space-24); }
+.sjAct p { margin: 0; color: var(--jh-ink-muted); text-wrap: balance; }
+[data-look="verdict"] .sjCta { display: inline-flex; align-items: center; justify-content: center; min-height: 56px; padding-inline: 28px; font-size: var(--jh-text-md); text-decoration: none; }
+
+.sjList { margin-top: var(--jh-space-48); }
+.sjTabs { --sj-gap: clamp(12px, 4.2vw, 28px); display: flex; flex-wrap: wrap; gap: 0 var(--sj-gap); padding-left: var(--sj-inset); }
+.sjTabs a { position: relative; display: flex; align-items: center; min-height: var(--jh-tap); border-bottom: 3px solid transparent; color: var(--jh-ink-muted); font-weight: 600; text-decoration: none; }
+/* The gaps belong to the tabs too, so the short word "All" is easy to hit. */
+.sjTabs a::after { content: ""; position: absolute; inset: 0 calc(var(--sj-gap) / -2); }
+.sjTabs a:hover { color: var(--jh-ink); border-color: var(--jh-line); }
+.sjTabs a[aria-current] { color: var(--jh-ink); border-color: var(--jh-stamp); }
+
+.sjGroup { display: grid; grid-template-columns: var(--sj-margin) minmax(0, 1fr); column-gap: 40px; padding: 20px 0 var(--jh-space-32); border-top: 2px solid var(--jh-ink); }
+.sjGroup h2 { position: sticky; top: var(--jh-space-24); align-self: start; margin: 0; font: 600 var(--jh-text-base)/1.35 var(--jh-font-body); text-wrap: balance; }
+.sjGroup h2 strong { display: block; margin-bottom: var(--jh-space-4); font-weight: 600; }
+.sjGroup h2:has(strong) { font-weight: 400; color: var(--jh-ink-muted); }
+.sjGroup h2 strong { color: var(--jh-ink); }
+.sjRows { margin: 0; padding: 0; list-style: none; }
+.sjRow { position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--jh-space-24); padding: 13px 0 15px; border-top: 1px solid var(--jh-line); }
+.sjRows:first-of-type > .sjRow:first-child { padding-top: 0; border-top: 0; }
+.sjRow p { grid-column: 1; margin: 3px 0 0; }
+.sjRow .sjTitle { margin: 0; font: 700 1.1875rem/1.3 var(--jh-font-body); letter-spacing: -.01em; overflow-wrap: anywhere; }
+.sjWhere { color: var(--jh-ink-muted); }
+.sjWhere strong { color: var(--jh-ink); font-weight: 500; }
+.sjRow .sjAge { grid-area: 1 / 2; margin-top: 4px; text-align: right; font: 500 .8125rem/1.4 var(--jh-font-mono); color: var(--jh-ink-muted); white-space: nowrap; }
+.sjRow > a { grid-area: 2 / 2; justify-self: end; margin-top: 3px; color: var(--jh-ink); font-weight: 500; text-decoration-color: var(--jh-skip-line); text-underline-offset: 4px; }
+/* The whole row is the link, so a thumb cannot miss it. */
+.sjRow > a::after { content: ""; position: absolute; inset: 0; }
+.sjRow:hover .sjTitle { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+.sjRow:hover > a { text-decoration-color: var(--jh-ink); }
+
+.sjRefused { display: block; padding-left: var(--sj-inset); padding-top: 10px; }
+.sjList summary { display: flex; align-items: center; gap: var(--jh-space-12); min-height: var(--jh-tap); font-weight: 600; cursor: pointer; list-style: none; }
+.sjList summary::-webkit-details-marker { display: none; }
+.sjList summary::before { content: "+"; font: 500 1.25rem/1 var(--jh-font-mono); color: var(--jh-stamp-text); }
+.sjList details[open] > summary::before { content: "\2212"; }
+.sjList details > .sjRows { margin-top: var(--jh-space-8); }
+.sjMore { border-top: 1px solid var(--jh-line); }
+.sjMore .sjRows { padding-left: 24px; }
+
+.sjFoot { margin-top: var(--jh-space-8); padding: var(--jh-space-24) 0 0 var(--sj-inset); border-top: 1px solid var(--jh-line); font-size: var(--jh-text-sm); color: var(--jh-ink-muted); }
+.sjTop + .sjFoot { margin-top: var(--jh-space-64); }
+.sjFoot p { margin: 0; max-width: 62ch; }
+.sjFoot nav { display: flex; flex-wrap: wrap; gap: 0 var(--jh-space-24); margin-top: var(--jh-space-8); }
+.sjFoot a { display: inline-flex; align-items: center; min-height: var(--jh-tap); color: var(--jh-ink-muted); text-underline-offset: 3px; }
+.sjFoot a:hover { color: var(--jh-ink); }
+
+@media (max-width: 900px) {
+  .paperPage .sjPage { padding-inline: 0; }
+  .sjTop, .sjTabs, .sjRefused, .sjFoot { padding-left: 0; }
+  .sjTop { margin-top: var(--jh-space-24); }
+  .sjList { margin-top: 28px; }
+  .sjGroup { display: block; padding: 14px 0 var(--jh-space-24); }
+  .sjGroup h2 { position: static; margin-bottom: 14px; text-wrap: wrap; }
+}
+@media (max-width: 640px) {
+  .sjMore .sjRows { padding-left: 0; }
+  .sjRow p.sjTitle, .sjRow p.sjWhere { grid-column: 1 / -1; }
+  .sjRow .sjAge { grid-area: 3 / 1; align-self: center; margin-top: 6px; text-align: left; }
+  .sjRow > a { grid-area: 3 / 2; margin-top: 6px; }
+}

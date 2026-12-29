@@ -12,7 +12,7 @@ export default function JobsPage() {
   return <div className={bigShouldersStencilClass}>
     <div data-look="verdict" className={verdictFontClass+" td-root"}>
       <AppHeader />
-      <main className="td-main jobs">
+      <main className="td-main jobs" id="content">
         <Suspense fallback={<p role="status">Looking for jobs…</p>}><Jobs /></Suspense>
       </main>
     </div>

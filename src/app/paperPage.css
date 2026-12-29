@@ -1,17 +1,4 @@
 [data-look="verdict"].paperPage {
-  --bg: var(--jh-paper);
-  --surface: var(--jh-paper-2);
-  --surface-2: #ebe6dc;
-  --surface-3: #e3ddcf;
-  --text: var(--jh-ink);
-  --muted: var(--jh-skip);
-  --text-subtle: #514b43;
-  --border: var(--jh-line);
-  --border-card: var(--jh-line);
-  --border-strong: #928a7e;
-  --amber: var(--jh-stamp-text);
-  --amber-bright: #962909;
-  --danger: var(--jh-stamp-text);
   --danger-border: var(--jh-stamp-text);
   --font-sans: var(--jh-font-body);
   color-scheme: light;
@@ -27,11 +14,6 @@
   background: var(--jh-ink); color: var(--jh-paper); border: 0; min-height: 46px; padding: 12px 24px;
 }
 .paperPage .cta:not(.secondary, .ghost, .danger):hover { background: var(--jh-stamp-text); }
-
-/* /how-we-check: the shared page frame on paper. The date line needs air above the card. */
-.paperPage .legalHead { margin-bottom: var(--space-6); }
-.paperPage .legalBody p, .paperPage .legalBody li { font-size: var(--jh-text-base); }
-.paperPage .legalBody h2 { font-size: var(--jh-text-lg); }
 
 /* Sign in: fields and the Google button are drawn in ink, so they read as things to press. */
 .paperPage .authTitle { font: 700 clamp(30px,8vw,40px)/1.05 var(--jh-font-body); letter-spacing: -.035em; }
@@ -51,15 +33,16 @@
 .paperPage button.startChoice:hover:not(:disabled) .startChoice__label, .paperPage button.startChoice:hover:not(:disabled) .startChoice__detail { color: var(--jh-paper); }
 .paperPage button.startChoice[data-selected="true"] { border-color: var(--jh-stamp); box-shadow: inset 4px 0 var(--jh-stamp); }
 .paperPage .startChoice__label { font-size: var(--text-lg); }
+/* JH-119: the way on, or what is still missing, stays on the screen while a job is chosen further up. */
+.paperPage .startQuick > .startActions:not(:empty) { position: sticky; bottom: 0; z-index: 1; margin: var(--space-1) calc(-1 * var(--space-2)) 0; padding: var(--space-2) var(--space-2) var(--space-3); background: var(--jh-paper); box-shadow: 0 -6px 8px var(--jh-paper); }
 .paperPage .start legend.label { font: 700 var(--text-lg)/1.3 var(--jh-font-body); letter-spacing: -.01em; text-transform: none; color: var(--text); margin-bottom: var(--space-3); }
 
 /* /try (JH-118): the jobs come before the account. */
-.paperPage main:focus { outline: none; }
 .tryPage > .container { max-width: calc(40rem + 2 * var(--space-5)); margin-inline: auto; }
 .tryHead { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); padding-top: var(--space-5); }
 .tryHead .authWordmark { margin-bottom: 0; }
 .tryHead > a:last-child { display: inline-flex; align-items: center; min-height: 44px; color: var(--jh-ink); font-weight: 600; text-underline-offset: 4px; }
-.tryHead ~ .start, .tryHead ~ .tryJobs { margin-top: var(--space-6); }
+.tryHead + main > :is(.start, .tryJobs) { margin-top: var(--space-6); }
 .tryJobs { max-width: 40rem; }
 .tryJobs .tagline, .tryJobs .error { margin-top: var(--space-3); }
 .tryCount { font-family: var(--jh-font-stamp); font-weight: 900; color: var(--jh-stamp); }
@@ -72,7 +55,7 @@
 .tryList p:first-of-type { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 10px; color: var(--jh-ink); font-weight: 500; }
 .tryList p span { font-size: 0.875rem; font-weight: 400; color: var(--jh-ink-muted); white-space: nowrap; }
 .tryList .tryNote { font-size: 0.875rem; }
-.tryStamp { float: right; margin: 0 0 6px var(--space-4); padding: 6px 8px; border: 2px solid var(--jh-stamp); border-radius: 4px; color: var(--jh-stamp); font: 900 1.125rem/1 var(--jh-font-stamp); letter-spacing: 0.04em; text-transform: uppercase; transform: rotate(-3deg); }
+.tryStamp { float: right; margin: 0 0 6px var(--space-4); padding: 6px 8px; border: 2px solid var(--jh-stamp); border-radius: 4px; color: var(--jh-stamp-text); font: 900 1.125rem/1 var(--jh-font-stamp); letter-spacing: 0.04em; text-transform: uppercase; transform: rotate(-3deg); }
 .tryKeep { margin-top: var(--space-5); }
 .tryKeep .cta { width: 100%; min-height: 56px; font-size: 1.125rem; }
 .tryKeep p { margin: var(--space-3) 0 0; font-size: 1rem; line-height: 1.45; color: var(--jh-ink-muted); }

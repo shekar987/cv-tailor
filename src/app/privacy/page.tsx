@@ -1,19 +1,24 @@
-import type { Metadata } from "next";
 import Link from "next/link";
 import LegalShell, { OwnerTodo } from "../LegalShell";
+import { publicMeta } from "@/lib/publicMeta";
 
-export const metadata: Metadata = {
+export const metadata = publicMeta({
   title: "Privacy notice",
   description: "What Jobhuntz stores about you, who processes it, and how to export or delete it.",
-  alternates: { canonical: "/privacy" },
-};
+  path: "/privacy",
+});
 
 // Every statement below describes what the code does today (CLAUDE.md is the
 // map). When a feature changes what is stored or who processes it, change
 // this page in the same commit.
 export default function PrivacyPage() {
   return (
-    <LegalShell title="Privacy notice" updated="28 December 2026">
+    <LegalShell title="Privacy notice" updated="28 December 2026" short={[
+      "Without an account, we compare your CV with jobs and do not store it.",
+      "With an account, only you can read what is in it.",
+      "When AI writes your CV, its text goes to Anthropic. Anthropic's terms do not allow training on it.",
+      "You can download your data, or delete your account and everything in it at once.",
+    ]}>
       <h2>Who runs Jobhuntz</h2>
       <p>
         Jobhuntz is built and run by Soma Shekar Keesari. It tailors your CV and cover letter to a job description, checks
@@ -90,11 +95,11 @@ export default function PrivacyPage() {
           tailor for that company again.
         </li>
         <li>
-          <strong>Auto-apply.</strong> The job links you queue, the device that works through them, and the timeline of what it did.
+          <strong>Apply.</strong> The job links you queue, the device that works through them, and the timeline of what it did.
           When a queued job is a strong match — or you tap a stretch match — we read that public posting and store a tailored CV and a
           short cover letter as PDF files in the same private storage as CVs you uploaded, named with your name and the company. The
           timeline records whether that CV passed the same honesty checks as a CV you tailor by hand, and the lines that need your check
-          when it did not. Those files are removed when you delete the job or your account. If the day's free tailors are already used,
+          when it did not. Those files are removed when you delete the job or your account. If the day&apos;s free tailors are already used,
           the job waits until the next day and no file is stored yet.
         </li>
         <li id="extension">
@@ -150,7 +155,7 @@ export default function PrivacyPage() {
           sent to the company.
         </li>
         <li>
-          <strong>Auto-apply</strong> reads the public job posting from our server. The posting page sees our server&apos;s address, not
+          <strong>Apply</strong> reads the public job posting from our server. The posting page sees our server&apos;s address, not
           yours. A tailored CV uses the same model path as tailoring by hand while a free AI CV is still included, and
           otherwise reorders your own CV on our server with no model call.
         </li>
@@ -191,7 +196,7 @@ export default function PrivacyPage() {
           immediately and permanently.
         </li>
         <li>
-          <strong>Correct.</strong> Everything is editable in the app: Customise for your CV and answers, the tracker for applications.
+          <strong>Correct.</strong> Everything is editable in the app: My CV for your CV and answers, the tracker for applications.
         </li>
       </ul>
       <p>

@@ -1,6 +1,6 @@
-import AppHeader from "@/components/ui/AppHeader";
+import PageHead from "@/components/ui/PageHead";
 import type { ReactNode } from "react";
 
 export default function ApplicationsHeading({ children }: { children: ReactNode }) {
-  return <AppHeader title="Applications" actions={children} />;
+  return <PageHead title="Applications" actions={children} />;
 }

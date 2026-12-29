@@ -6,6 +6,7 @@ import type { TalkingHead } from "@/vendor/talkinghead/talkinghead.mjs";
 import { getUsage, type Usage } from "@/lib/usage";
 import PracticeStart from "./PracticeStart";
 import AppHeader from "@/components/ui/AppHeader";
+import PageHead from "@/components/ui/PageHead";
 import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
 import Folio from "@/components/ui/Folio";
@@ -445,9 +446,11 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
     kokoro.state === "failed" ? `The natural voice couldn't load (${kokoro.reason}), so ${persona.firstName} will use your browser's British voice.` : "";
 
   return (
-    <main className="page">
+    <div className="page">
       <div className="container interviewPage">
-        <AppHeader
+        <AppHeader />
+        <main id="content">
+        <PageHead
           title="Mock interview"
           tagline={row ? `${row.role} at ${row.company_name} — a UK interview, out loud, built from this job and your CV.` : "A UK interview, out loud, built from the job and your CV."}
         />
@@ -718,7 +721,8 @@ export default function InterviewPage({ params }: { params: Promise<{ id: string
             </div>
           </>
         )}
+        </main>
       </div>
-    </main>
+    </div>
   );
 }

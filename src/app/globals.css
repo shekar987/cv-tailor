@@ -191,7 +191,7 @@
   --shadow-doc: 0 4px 24px rgba(0, 0, 0, 0.3);
   --shadow-paper: 24px 36px 72px -12px rgba(0, 0, 0, 0.65), 0 1px 2px rgba(0, 0, 0, 0.3);
   --text-lp: 17px;
-  --focus-ring: 0 0 0 3px var(--amber-dim);
+  --focus-ring: 0 0 0 2px var(--amber);
 
   --measure-prose: 62ch;
   --container: 760px;
@@ -213,8 +213,16 @@
 html {
   background: var(--bg);
 }
-/* The sign-in pages are on paper, like the home page before them. */
-html:has(main.authPage) { background: #F2EFE8; }
+/* A page on paper is paper to every edge of the window (JH-140): behind its round corners, past its end when a
+   phone pulls it, and in the scroll bar. Such a page has its <main> inside the look. The feedback line stands
+   under the page, outside the look, so it gets the colours of design.css here (tests/paperContrast compares them). */
+html:has([data-look="verdict"] main) { background: #F2EFE8; color-scheme: light; }
+html:has([data-look="verdict"] main) .appFooter {
+  --bg: #F2EFE8; --surface: #FBFAF6; --surface-2: #EBE6DC; --surface-3: #E9E3D5;
+  --text: #15130F; --text-subtle: #514B43; --muted: #6B655B;
+  --border: #CFC8BA; --border-card: #CFC8BA; --border-strong: #898175;
+  --amber: #B5320F; --amber-bright: #962909; --danger: #B5320F; --success: #2D6E46;
+}
 body {
   background: transparent;
   color: var(--text);
@@ -233,11 +241,24 @@ body {
   border-radius: var(--radius-sm);
 }
 
+/* What the Tab key reaches is scrolled clear of what stays on the screen: the bar under Jobs and Apply, the next
+   event on Schedule. Not a select: a press of the mouse on one counts as the keyboard too, and the page would jump. */
+:focus-visible:not(select) { scroll-margin-block: 180px 150px; }
+
+/* Not a control: the keyboard is put here by "Skip to the content", and /try does it when its screen changes. */
+#content:focus { outline: none; }
+
+/* What an empty field asks for is text too (JH-129). It was drawn at 0.7, 2.8:1 on paper. */
+::placeholder { color: var(--muted); opacity: 1; }
+
+/* The delays too: what comes in late (.riseIn--delayed) would only be missing until then. */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
     scroll-behavior: auto !important;
   }
 }
@@ -267,6 +288,25 @@ body {
   border: 0;
 }
 
+/* "Skip to the content" (components/ui/SkipLink): the first stop of the Tab key, above the page and out of sight
+   until then. It stands outside the page, so it is dark on paper too; the outline of the focus is its edge. */
+.skipLink {
+  position: fixed;
+  top: var(--space-2);
+  left: var(--space-2);
+  z-index: 100;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 var(--space-5);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  color: var(--text);
+  font-size: var(--text-base);
+  font-weight: 600;
+}
+.skipLink:not(:focus) { transform: translateY(-300%); }
+
 /* ── Page shell ────────────────────────────────────────────────────────────── */
 .page {
   min-height: 100vh;
@@ -282,7 +322,7 @@ body {
    width as a left-aligned column inside it (.container--narrow); the result
    page's score sits in a rail beside that column. */
 .container { max-width: var(--container-wide); margin: 0 auto; }
-.container--narrow > :not(.appHeader):not([role="dialog"]) { max-width: var(--container); }
+.container--narrow > :not(.appHeader):not([role="dialog"]), .container--narrow > main > :not([role="dialog"]) { max-width: var(--container); }
 .container--narrow .pageHead { max-width: var(--container); }
 
 
@@ -318,6 +358,9 @@ body {
    simply always on), so the sticky bar never needs glass. The folio + title
    block sits on the dossier's left rule below it. */
 .appHeader { margin-bottom: var(--space-8); }
+/* A page's title (PageHead) stands inside its <main>, right after the bar, and has its own gaps. */
+.appHeader:has(+ main > .pageTop) { margin-bottom: 0; }
+.pageTop { margin-bottom: var(--space-8); }
 .appBarSticky {
   position: sticky;
   top: 0;
@@ -420,6 +463,11 @@ body {
 .appBarMenuEmail { font-size: var(--text-xs); color: var(--muted); padding: var(--space-2) var(--space-3) var(--space-1); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
 .appBarScrim { display: none; }
 .account-label { display:none; }
+/* On a tablet the names sit closer, so the whole menu fits beside the logo. */
+@media (max-width: 900px) {
+  .appBarActions { gap: 0; }
+  .appBarActions > .customizeLink, .appBarMore > .customizeLink { padding-inline: var(--space-2); }
+}
 /* More dropdown wrapper */
 .appBarMore { position: relative; }
 /* The More dropdown panel */
@@ -439,8 +487,7 @@ body {
 .appBarMoreDrop .dlItem { text-decoration: none; }
 .appBarMoreDrop .dlItem[aria-current="page"] { color: var(--text); background: var(--surface-3); }
 /* Folio + title + tagline on the dossier's left rule. */
-.pageHead,
-.legalHead {
+.pageHead {
   margin-top: var(--space-8);
   padding-left: var(--space-5);
   border-left: 1px solid var(--border-card);
@@ -794,10 +841,6 @@ body {
     border-color var(--duration) var(--ease),
     background var(--duration) var(--ease),
     box-shadow var(--duration) var(--ease);
-}
-:is(textarea, .textInput, .authInput, .keyInput, .profileGrid input, .providerPick select, .appsSelect)::placeholder {
-  color: var(--muted);
-  opacity: 0.7;
 }
 :is(textarea, .textInput, .authInput, .keyInput, .profileGrid input, .providerPick select, .appsSelect):hover:not(:disabled) {
   border-color: var(--border-strong);
@@ -1487,7 +1530,7 @@ textarea { resize: vertical; min-height: 96px; }
 
 /* Claims registry chips (/customize): a button with the stackChip look,
    coloured by level. Dashed border = not yet confirmed by the user. */
-.claimLegend { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); opacity: 0.8; }
+.claimLegend { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
 .claimChips { margin-top: var(--space-3); }
 .claimChip {
   font: inherit;
@@ -1953,7 +1996,7 @@ button.claimChip:focus-visible { outline: none; box-shadow: var(--focus-ring); }
   border-radius: 0 var(--r-sm) var(--r-sm) 0;
 }
 .authEyeBtn:hover { color: var(--text); }
-.authEyeBtn:focus-visible { outline: var(--focus-ring); outline-offset: -2px; }
+.authEyeBtn:focus-visible { outline: 2px solid var(--amber); outline-offset: -2px; }
 .authHelp {
   font-size: var(--text-sm);
   color: var(--muted);
@@ -2259,36 +2302,36 @@ button.claimChip:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 }
 
 
-/* ── Legal pages (/privacy, /terms) ─────────────────────────────────────────
-   Long-form reading: a measure of ~70ch, generous leading, headings that
-   step down from the page title, and the owner's open decisions marked. */
-.legalPage .container { max-width: 760px; }
-.legalHead { padding-top: var(--space-6); }
-.legalHead .pageTitle { margin-top: var(--space-2); }
-.legalBody { line-height: var(--leading-relaxed); }
-.legalBody h2 {
-  font-size: var(--text-lg);
-  font-weight: 700;
-  letter-spacing: var(--tracking-tight);
-  margin: var(--space-8) 0 var(--space-3);
-}
-.legalBody h2:first-child { margin-top: 0; }
-.legalBody p, .legalBody li { color: var(--text-subtle); font-size: var(--text-sm); }
-.legalBody p { margin-bottom: var(--space-3); }
-.legalBody ul { padding-left: var(--space-5); margin-bottom: var(--space-3); }
-.legalBody li { margin-bottom: var(--space-2); }
+/* ── The text pages (/privacy, /terms, /how-we-check) ──────────────────────
+   Always on paper (JH-126). One column of at most 68 characters a line (in em: ch is as wide as the
+   font's 0, not as its letters), a clear step before each heading, the short version first, and the
+   owner's open decisions marked. */
+.legalPage .container { max-width: 26em; font-size: 1.0625rem; }
+@media (max-width: 640px) { .page.legalPage { padding-inline: var(--space-1); } }
+.legalHead { padding-top: var(--space-5); margin-bottom: var(--space-6); }
+.legalHead .pageTitle { margin: var(--space-6) 0 var(--space-3); }
+.legalBody, .legalShort { line-height: 1.6; color: var(--text-subtle); }
+.legalBody p { margin-bottom: var(--space-4); }
+.legalBody ul { padding-left: var(--space-5); margin-bottom: var(--space-4); }
+.legalBody li { margin-bottom: var(--space-3); scroll-margin-top: var(--space-5); }
 .legalBody li strong, .legalBody p strong { color: var(--text); }
-.legalBody a { color: var(--text-subtle); text-decoration-color: var(--border-strong); text-underline-offset: 3px; }
-.legalBody a:hover { color: var(--amber-bright); text-decoration-color: currentColor; }
-.legalTodo {
-  border-left: 3px solid var(--amber-border);
-  background: var(--amber-dim);
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--radius-sm);
-  margin: var(--space-2) 0 var(--space-3);
-}
-.legalTodo strong { color: var(--amber); }
-.legalFoot { margin-top: var(--space-10); }
+.legalBody h2 { margin: var(--space-12) 0 var(--space-3); color: var(--text); font-size: var(--jh-text-lg); font-weight: 700; line-height: 1.25; letter-spacing: -.02em; scroll-margin-top: var(--space-5); }
+.legalBody > h2:first-child { margin-top: 0; }
+.legalBody a { color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
+.legalBody a:hover { color: var(--amber-bright); }
+.legalBody .legalTodo { margin: var(--space-5) 0; padding: var(--space-3) var(--space-4); border: 1.5px solid var(--text); border-radius: 6px; background: var(--surface); color: var(--text); }
+.legalShort { padding: var(--space-5); border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text); }
+.legalShort h2 { margin: 0 0 var(--space-2); font-size: var(--jh-text-lg); font-weight: 700; line-height: 1.25; letter-spacing: -.02em; }
+.legalShort ul { margin: 0; padding-left: var(--space-5); }
+.legalShort li { text-wrap: pretty; }
+.legalShort li + li { margin-top: var(--space-2); }
+.legalNav { margin: var(--space-6) 0 var(--space-12); }
+.legalNav p { font-weight: 700; color: var(--text); }
+.legalNav ul { list-style: none; margin: var(--space-1) 0 0; padding: 0; columns: 2 13rem; column-gap: var(--space-5); }
+.legalNav a { display: flex; align-items: center; min-height: 44px; color: var(--text); text-underline-offset: 3px; }
+.legalNav a:hover { color: var(--amber-bright); }
+.legalFoot { margin-top: var(--space-12); }
+.legalFoot nav { margin-inline: calc(-1 * var(--space-2)); }
 .authLegal a { color: var(--text-subtle); text-decoration-color: var(--border-strong); text-underline-offset: 3px; display: inline-flex; align-items: center; min-height: 44px; }
 .authLegal a:hover { color: var(--amber-bright); text-decoration-color: currentColor; }
 
@@ -2412,8 +2455,9 @@ button.claimChip:focus-visible { outline: none; box-shadow: var(--focus-ring); }
    line); the row actions are text, not three pills. */
 .appsGateDot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--border-strong); margin-left: 11px; cursor: help; }
 .appsGateDot.matched { background: var(--success); }
-.appsGateDot.longshot { background: var(--amber); }
-.appsGateDot.knockout { background: var(--danger); }
+/* On a wide screen its words are only in the title, and on paper these two have one red: the shape tells them apart. */
+.appsGateDot.longshot { background: none; box-shadow: inset 0 0 0 2px var(--amber); }
+.appsGateDot.knockout { border-radius: 1px; background: var(--danger); }
 /* The format-style tag under a row's CV link (owner's trial, lib/formatStyles). */
 .appsStyleTag { display: block; margin-top: 2px; font-size: var(--text-xs); color: var(--muted); letter-spacing: 0.02em; }
 .appsStyleSelect { margin-top: 2px; font-size: var(--text-xs); max-width: 100%; }
@@ -2452,7 +2496,6 @@ button.claimChip:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 /* A sheet reads by its rows: horizontal rules only, no cell boxes. */
 .appsTable th, .appsTable td { border-right: none; }
 .appsTable td { height: 44px; }
-.appsLinkBtn.muted { opacity: 0.55; }
 .appsTable td[data-label="Notes"] { overflow: hidden; }
 /* Chunk JH-2: a long CV or notes label truncates with an ellipsis inside its own cell
    (the full text is in its title tooltip and one click opens it), so it never spills
@@ -2531,8 +2574,6 @@ button.claimChip:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 .appsLinkBtn:focus-visible,
 .appsCellSelect:focus-visible { outline: 2px solid var(--amber); outline-offset: -2px; border-radius: 0; }
 .appsCellInput { background: var(--bg); box-shadow: inset 0 0 0 2px var(--amber); min-width: 9ch; }
-.appsCellInput:focus { outline: none; }
-.appsCellInput::placeholder { color: var(--muted); opacity: 0.7; }
 .appsCellSelect { cursor: pointer; }
 .appsCellStatic { color: var(--muted); }
 .appsCellError {
@@ -3168,7 +3209,7 @@ button.claimChip:focus-visible { outline: none; box-shadow: var(--focus-ring); }
   max-width: var(--measure-prose);
 }
 .keyCardMuted {
-  opacity: 0.75;
+  opacity: 0.8;
   transition: opacity var(--duration) var(--ease);
 }
 .keyCardMuted:hover,
@@ -3218,7 +3259,6 @@ button.claimChip:focus-visible { outline: none; box-shadow: var(--focus-ring); }
   color: var(--text);
 }
 .appsFunnelChip.active strong { color: var(--text); }
-.appsFunnelChip.zero { opacity: 0.55; }
 .appsFunnelChip.due { border-color: var(--amber-border); color: var(--amber-bright); }
 .appsStatusWrap { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; width: 100%; position: relative; }
 /* The product's chevron on the status select, not the platform's. */
@@ -4125,7 +4165,8 @@ a.appsActionBtn.primary:hover { color: var(--amber-bright); border-color: var(--
 .calGrid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; }
 .calDow { text-align: center; font-size: var(--text-xs); color: var(--muted); padding-bottom: var(--space-1); }
 .calDay { position: relative; aspect-ratio: 1; display: grid; place-items: center; background: none; border: 1px solid transparent; border-radius: var(--radius-sm); font: inherit; font-size: var(--text-xs); color: var(--muted); }
-.calDay[data-outside] { opacity: 0.45; }
+.calDay[data-outside] { opacity: 0.5; }
+.calDay[data-outside]:focus-visible { opacity: 1; }
 .calDay[data-today] { border-color: var(--border-strong); color: var(--text); }
 .calDay[data-has-events] { color: var(--text); cursor: pointer; font-weight: 600; transition: border-color var(--duration) var(--ease); }
 .calDay[data-has-events]::after { content: ""; position: absolute; bottom: 3px; width: 4px; height: 4px; border-radius: 50%; background: var(--amber); }
@@ -4176,7 +4217,7 @@ a.appsActionBtn.primary:hover { color: var(--amber-bright); border-color: var(--
 .planPickerItem strong { color: var(--text); }
 .planPickerItem:hover { background: var(--surface-2); }
 .planPickerItem:active { background: var(--surface-3); }
-.planPickerItem:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--amber-border); }
+.planPickerItem:focus-visible { outline: none; box-shadow: inset 0 0 0 2px var(--amber); }
 .planSlotRow { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; margin-bottom: var(--space-1); }
 .planSlotRow .textInput { flex: 1 1 130px; min-width: 0; }
 .planDialogActions { display: flex; gap: var(--space-3); margin-top: var(--space-2); flex-wrap: wrap; }
@@ -4232,7 +4273,6 @@ a.appsActionBtn.primary:hover { color: var(--amber-bright); border-color: var(--
 .stageTable td { padding: var(--space-3); border-bottom: 1px solid var(--border); vertical-align: top; }
 .stageTable td > .cvHelp { display: block; }
 .stageTable tbody tr:last-child td { border-bottom: none; }
-.stageTable tr[data-past] { opacity: 0.72; }
 .stageTable tr[data-won] td:first-child { box-shadow: inset 3px 0 0 var(--stage-won); }
 .stageTable tr[data-won] svg { color: var(--stage-won); vertical-align: -2px; margin-right: var(--space-1); }
 .stageCompany { background: none; border: none; padding: 0; font: inherit; color: var(--text); cursor: pointer; text-align: left; overflow-wrap: anywhere; transition: color var(--duration) var(--ease); }
@@ -4332,11 +4372,11 @@ button.attnCard[aria-pressed="true"] { border-color: var(--amber-border); backgr
 .appsTools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
 .appsTools .appsSearchWrap { width: 240px; max-width: 100%; }
 .appsTools .appsSearch { width: 100%; min-height: 38px; padding: 0 var(--space-6) 0 var(--space-3); font: inherit; font-size: var(--text-sm); color: var(--text); background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-md); outline: none; }
-.appsTools .appsSearch:focus-visible { box-shadow: var(--focus-ring); border-color: var(--amber-border); }
+.appsTools .appsSearch:focus-visible { box-shadow: var(--focus-ring); border-color: var(--amber); }
 .appsToolSelect, .appsToolBtn { min-height: 38px; padding: 0 var(--space-3); font: inherit; font-size: var(--text-sm); font-weight: 500; color: var(--text); background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius-md); cursor: pointer; transition: border-color var(--duration) var(--ease); }
-.appsToolSelect:hover, .appsToolBtn:hover { border-color: var(--amber-border); }
+.appsToolSelect:hover, .appsToolBtn:hover { border-color: var(--amber); }
 .appsToolBtn:active { color: var(--amber-bright); }
-.appsToolSelect:focus-visible, .appsToolBtn:focus-visible { outline: none; box-shadow: var(--focus-ring); border-color: var(--amber-border); }
+.appsToolSelect:focus-visible, .appsToolBtn:focus-visible { outline: none; box-shadow: var(--focus-ring); border-color: var(--amber); }
 .appsFilters { position: relative; }
 .appsFiltersPanel { position: absolute; right: 0; top: calc(100% + var(--space-1)); z-index: 30; display: flex; flex-direction: column; gap: var(--space-3); min-width: 220px; padding: var(--space-3); background: var(--surface-3); border: 1px solid var(--border-strong); border-radius: var(--radius-md); box-shadow: var(--shadow-lg); }
 .appsFilterField { display: flex; flex-direction: column; gap: var(--space-1); }
@@ -4385,7 +4425,8 @@ button.attnCard[aria-pressed="true"] { border-color: var(--amber-border); backgr
 .rowMenuBtn { min-width: 32px; }
 .rowMenuList { position: absolute; right: 0; top: calc(100% + var(--space-1)); z-index: 30; display: flex; flex-direction: column; min-width: 210px; padding: var(--space-1); text-align: left; background: var(--surface-3); border: 1px solid var(--border-strong); border-radius: var(--radius-md); box-shadow: var(--shadow-lg); }
 .rowMenuItem { display: block; width: 100%; padding: var(--space-2) var(--space-3); font: inherit; font-size: var(--text-sm); color: var(--text); text-align: left; text-decoration: none; background: none; border: 0; border-radius: var(--radius-sm); cursor: pointer; }
-.rowMenuItem:hover:not(:disabled), .rowMenuItem:focus-visible { outline: none; background: var(--surface-2); }
+.rowMenuItem:hover:not(:disabled), .rowMenuItem:focus-visible { background: var(--surface-2); }
+.rowMenuItem:focus-visible { outline-offset: -2px; }
 .rowMenuItem:active:not(:disabled) { color: var(--amber-bright); }
 .rowMenuItem:disabled { color: var(--muted); cursor: not-allowed; }
 .rowMenuItem.danger { color: var(--danger); }
@@ -5227,7 +5268,7 @@ button.inlineLink { margin-block: -8px; }
   cursor: pointer;
   font-weight: 600;
 }
-.startChip:focus-within { box-shadow: var(--focus-ring); border-color: var(--amber); }
+.startChip:focus-visible, .startChip:has(:focus-visible) { box-shadow: var(--focus-ring); border-color: var(--amber); }
 .startChip:has(:checked),
 .startChip[data-selected="true"] { border-color: var(--amber-border); background: var(--amber-dim); }
 .startActions { display: flex; flex-direction: column; align-items: stretch; gap: var(--space-3); margin-top: var(--space-4); }
@@ -5246,6 +5287,11 @@ button.startChoice[data-selected="true"]:disabled { opacity: 1; }
 .start .rolePick__own input { flex: 1; min-width: 0; min-height: 44px; padding: 0 var(--space-3); border: 1px solid var(--border-strong); border-radius: var(--radius-md, 8px); background: var(--bg); color: var(--text); font: inherit; }
 .start .rolePick__own button { min-height: 44px; padding: 0 var(--space-4); border: 1px solid var(--border-strong); border-radius: var(--radius-md, 8px); background: none; color: var(--text); font: inherit; font-weight: 600; cursor: pointer; }
 .start .rolePick__own button:disabled { color: var(--muted); cursor: default; }
+/* JH-119: the way to the other kinds of jobs, on /try, /start and Jobs. A line of text, so it is not read as one more job. */
+.rolePick__more { min-height: 44px; padding: 0; border: 0; background: none; color: var(--jh-ink); font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
+.rolePick__more:hover:not(:disabled) { color: var(--jh-stamp-text); }
+.rolePick__more:disabled { color: var(--jh-ink-muted); cursor: default; }
+.rolePick > .cvHelp { margin-top: var(--space-2); }
 .startReading { margin: 0; }
 .startPaste { display: flex; flex-direction: column; gap: var(--space-2); margin-top: var(--space-4); }
 .startUpload .dropBrowse {
@@ -5524,7 +5570,7 @@ button.startChoice[data-selected="true"]:disabled { opacity: 1; }
   font-weight: 500;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-  color: var(--jh-skip-line);
+  color: var(--jh-skip);
 }
 
 .hp-step-title {
@@ -5629,7 +5675,7 @@ button.startChoice[data-selected="true"]:disabled { opacity: 1; }
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--jh-skip-line);
+  color: var(--jh-skip);
   border: 1px solid var(--jh-skip-line);
   border-radius: 2px;
   padding: 0 3px;
@@ -5669,8 +5715,6 @@ button.startChoice[data-selected="true"]:disabled { opacity: 1; }
 @media (prefers-reduced-motion: reduce) {
   .vb-card, .vb-card .vb-scan-line { animation: none; }
 }
-
-.vb-card--skip { opacity: 0.7; }
 
 .vb-scan-line {
   display: block;
@@ -5724,13 +5768,13 @@ button.startChoice[data-selected="true"]:disabled { opacity: 1; }
 }
 
 .vb-location {
-  color: var(--jh-skip-line);
+  color: var(--jh-skip);
 }
 
 .vb-tags {
   font-family: var(--font-jetbrains-mono, monospace);
   font-size: 0.6875rem;
-  color: var(--jh-skip-line);
+  color: var(--jh-skip);
   display: block;
   margin-top: 2px;
 }
@@ -5901,4 +5945,26 @@ button.startChoice[data-selected="true"]:disabled { opacity: 1; }
   .applyBoard .agentTable .agentTable__event:empty {display:none;}
   .applyBoard .boardHeading > button {width:100%;}
   .applyBoard .agentQuestions button {white-space:normal;}
+}
+
+/* JH-129: what is pressed alone is 44px high for a finger, on every page (the last block, so that it wins). Links
+   inside a sentence stay as they are. */
+@media (pointer: coarse) {
+  /* A link that is text gets it as padding: that does not make its line taller, so nothing on the page moves. */
+  .td-soon a, .td-title a, a.td-title, .jobs-detail > a, .tryList li > a, .ad-job > a, .ad-rules a, .check-job > a,
+  .prepBack a, .planCardMeta a { position: relative; padding-block: 15px; }
+  /* The others give the room back as a margin. */
+  .hp-nav-signin, .planCardLink a, .interviewPast li > a, .pipeTableWrap summary, .notesHistory > summary,
+  .authLinkBtn:not(.authForgot) { padding-block: 14px; margin-block: -14px; }
+  .dlWrap > a { padding-block: 10px; margin-block: -10px; }
+  :is(.authCard, .authStack) > .authWordmark { min-height: 44px; margin-block: -6px calc(var(--space-6) - 6px); }
+  .legalHead > .authWordmark { min-height: 44px; margin-block: -6px; }
+  .stagePillSelect { top: -9px; height: calc(100% + 18px); }
+  /* What stands in a row or a list is as large as it looks. */
+  .wordmark, .tryHead .authWordmark, button.claimChip, .orderBtn, .appsCellBtn, .planCopy, .hp-footer a,
+  .planRadio, .eligCheck, .referralEditor__toggle, .interviewSetting__inline, .engineOption, .agentMode label { min-height: 44px; }
+  .orderBtn { min-width: 44px; }
+  .rowMenuItem, .planPickerItem, .notesHistory__list summary, .interviewSetting__options > label { padding-block: 12px; }
+  .hp-footer { row-gap: 0; }
+  .hp-footer a { display: inline-flex; align-items: center; }
 }

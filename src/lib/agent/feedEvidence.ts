@@ -2,7 +2,8 @@ import { canonicalize, matchAtsKeywords } from "../atsMatch.ts";
 import { parseMasterExperience } from "../bulletIds.ts";
 import { skillKey, skillsFromCv } from "../claims.ts";
 import { extractTools } from "../jd/rules.ts";
-import { coreTitle, roleFamily } from "../roleTitle.ts";
+import { coreTitle, GRADES_FIRST, oneGrade, plainTitle, roleFamily } from "../roleTitle.ts";
+import { OFFICE_TITLES, ownRole, rolesToSave } from "../targetRole.ts";
 import { normalizeVariants, ROLE_TYPE_LABEL } from "../variants.ts";
 
 export function savedRoles(variants: unknown, tagline: unknown, targets: unknown): string[] {
@@ -18,20 +19,21 @@ export function savedRoles(variants: unknown, tagline: unknown, targets: unknown
 /** The roles to match. Once the user has said which job they want, nothing else decides. */
 export function searchRoles(variants: unknown, tagline: unknown, preferences: unknown): { roles: string[]; only: boolean } {
   const targets = (preferences as { targetRoles?: unknown } | null | undefined)?.targetRoles;
-  const chosen = savedRoles(null, null, targets).map(role => role.trim()).filter(Boolean);
+  // "QA" saved before it was a choice is read as that choice: no advert is called just that.
+  const chosen = savedRoles(null, null, targets).flatMap(role => rolesToSave([ownRole(role)]));
   return chosen.length ? { roles: chosen, only: true } : { roles: savedRoles(variants, tagline, null), only: false };
 }
 
+// "Software Engineer Recruiter" and "Software Engineering Manager" are other jobs.
+const otherJob = /\b(?:recruit\w*|talent|sales|marketing|account|manager|teacher|lecturer|trainer)\b/i;
+
 // Analytics splits software into subfields. A shared noun like "engineer" is never enough.
 function field(raw: string) {
-  const title = coreTitle(raw).toLowerCase().replace(/-/g, " ")
-    .replace(/^(?:(?:junior|graduate|senior|lead|principal|staff|entry level|trainee|associate|jr\.?)\s+)+/, "");
+  const title = coreTitle(oneGrade(raw)).toLowerCase().replace(/-/g, " ").replace(GRADES_FIRST, "");
   if (/^(?:(?:registered|general|clinical|community|mental health|paediatric|practice|district|staff)\s+)*nurse\b/.test(title))
     return "nursing";
   const group = roleFamily(title);
-  // "Software Engineer Recruiter" and "Software Engineering Manager" are other jobs.
-  const otherJob = /\b(?:recruit\w*|talent|sales|marketing|account|manager|teacher|lecturer|trainer)\b/.test(title);
-  if (otherJob) return title;
+  if (otherJob.test(title)) return title;
   if (/^(?:back ?end|front ?end|full ?stack|software|web|mobile|ios|android|ai|ml|machine learning|artificial intelligence|applications?|api|product|founding|forward deployed|(?:generative|gen|applied) ai|llm|go|golang|ruby|rust|django|angular|vue|kotlin|swift|react|python|java|javascript|typescript|\.net|c#|c\+\+)(?: software| development)? (?:engineer(?:ing)?|developer|programmer)\b/.test(title)
     || /^(?:developer|programmer|software engineering|back ?end|front ?end|full ?stack)$/.test(title))
     return "software";
@@ -40,6 +42,26 @@ function field(raw: string) {
   if (group === "data" && /^data engineer(?:ing)?$/.test(title)) return "data engineering";
   // For unclassified occupations require the actual title, never a shared "other" bucket.
   return title.length > 2 ? title : "";
+}
+
+// The titles of the kinds outside software (JH-119) are compared as they are, in one spelling, and
+// apart from `field`: "Software Development Engineer in Test" is a tester's job, not "software".
+const OFFICE = new Set(OFFICE_TITLES.map(plainTitle));
+function office(title: string) {
+  // "Associate, People Operations" is written the other way round.
+  return [title, title.replace(/^([^,(|]+), *([^,(|]+)/, "$2 $1")].map(plainTitle).find(plain => OFFICE.has(plain)) ?? "";
+}
+
+// Someone who chose AI wants the jobs that build it (JH-140), so there AI is not one of the software jobs. The AI
+// word may stand anywhere: "Software Engineer, Machine Learning". What is no such job, the part before the comma says.
+const aiWord = /\b(?:ai|ml|genai|(?:ml|llm)ops|llms?|nlp|(?:machine|deep)[ -]learning|artificial intelligence|computer vision)\b/i;
+const maker = /\b(?:engineer|developer|scientist|researcher)s?\b/i;
+// "AI Engineering Internship Programme" is one too. "AI Engineering Lead" is not.
+const early = /\b(?:intern(?:ship)?|placement|graduate|trainee|apprentice(?:ship)?)\b/i;
+const noMaker = /\b(?:(?:electrical|electronics?|mechanical|civil|structural|hardware|(?<!neural )network|data cent(?:re|er))(?: design)? engineer(?:s|ing)?|developer (?:advocate|relations)|head of|director)\b/i;
+function isAi(title: string) {
+  const job = coreTitle(title);
+  return aiWord.test(title) && (maker.test(title) || (/\bengineering\b/i.test(title) && early.test(title))) && !otherJob.test(job) && !noMaker.test(job) && !office(title);
 }
 
 const section = /^(?:(?:(?:work|professional|relevant) )?experience|work history|employment(?: history)?|career history|(?:personal |selected |key |side )?projects?|portfolio|(?:(?:technical|core|key|clinical) )?(?:skills|competencies|tools|technologies)|tech stack|education|qualifications|certifications?|training|summary|professional summary|profile|objective|interests|languages|awards|references|volunteering|about me)(?::\s*|$)/i;
@@ -91,7 +113,11 @@ export function feedEvidence(cv: string, targets: readonly string[], only = fals
       listed.push(item);
     if (area === "work" || area === "projects") work.push(line);
   }
-  const fields = new Set(titles.flatMap(title => title.split(/[|·•;]|\s+\/\s+/)).map(field).filter(Boolean));
+  const parts = titles.flatMap(title => title.split(/[|·•;]|\s+\/\s+/));
+  const wantsAi = only && parts.some(isAi);
+  const fields = new Set(parts.filter(title => !only || !isAi(title))
+    .flatMap(title => only && office(title) ? [office(title)] : [field(title), office(title)]).filter(Boolean));
+  const inOffice = [...fields].some(name => OFFICE.has(name));
   const evidence = [...listed,...work].join("\n");
   const names = skillsFromCv(listed.map(item => "Skills: " + item.replace(/^[^:|·•;,]{1,40}:\s*/, ""))
     .join("\n")).flatMap(skill => skill.name.split(/\s+and\s+/i))
@@ -107,7 +133,7 @@ export function feedEvidence(cv: string, targets: readonly string[], only = fals
   }
   // Each is looked for in every advert. A real CV does not name more.
   const keywords = [...skills.values()].slice(0, 120);
-  const hasRole = (title: string) => fields.has(field(title));
+  const hasRole = (title: string) => fields.has(field(title)) || (inOffice && fields.has(office(title))) || (wantsAi && isAi(title));
   const overlap = (title: string, description: string) => {
     if (!cv.trim() || keywords.length < 3 || !hasRole(title)) return 0;
     return matchAtsKeywords(description, keywords).matched;

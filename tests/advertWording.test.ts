@@ -346,8 +346,9 @@ test("a plain yes is read, also beside a not that is about the applicant", () =>
     "We are a licensed sponsor and can offer Skilled Worker sponsorship.", "No agencies, visa sponsorship available"]) assert.deepEqual(visaRead(text), ["available"], text);
   assert.deepEqual(visaRead("If you don't have the right to work here, unfortunately we cannot sponsor you."), ["unavailable"]);
   assert.deepEqual(visaRead("Although we can sponsor some roles, we cannot sponsor this one."), ["unavailable"]);
-  for (const text of ["You do not need sponsorship to apply for this role.", "We do not discriminate against people who need sponsorship.", "Whether or not you need sponsorship, we want to hear from you."])
+  for (const text of ["You do not need sponsorship to apply for this role.", "Whether or not you need sponsorship, we want to hear from you."])
     assert.deepEqual(visaRead(text), ["unstated"], text);
+  assert.deepEqual(visaRead("We do not discriminate against people who need sponsorship."), [], "equal opportunity text says nothing about a visa");
 });
 
 test("a visa the employer does not take, and export rules, are asked before anything is made", async () => {

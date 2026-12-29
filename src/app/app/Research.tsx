@@ -194,6 +194,7 @@ export default function Research({ view, onChoose }: { view: TailorView; onChoos
                           <Input
                             value={recipientName}
                             onChange={(e) => setRecipientName(e.target.value)}
+                            aria-label="Recipient's name (optional)"
                             placeholder="Recipient's name (optional)"
                             maxLength={80}
                             autoComplete="off"
@@ -201,6 +202,7 @@ export default function Research({ view, onChoose }: { view: TailorView; onChoos
                           <Input
                             value={personalNote}
                             onChange={(e) => setPersonalNote(e.target.value)}
+                            aria-label="One true line about how you know them (optional)"
                             placeholder="One TRUE line about how you know them (optional)"
                             maxLength={300}
                             autoComplete="off"
