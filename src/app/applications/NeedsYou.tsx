@@ -3,10 +3,11 @@ import type { Need } from "@/lib/needsYou";
 
 const reason = { REPLY: "Received", "FOLLOW UP": "Due", PREPARE: "Booked", DEADLINE: "Due" };
 
-export default function NeedsYou({ items, onOpen, children }: { children?: ReactNode; items: Need[]; onOpen: (item: Need) => void }) {
+export default function NeedsYou({ items, later, onOpen, children }: { later?: Need[]; children?: ReactNode; items: Need[]; onOpen: (item: Need) => void }) {
   const [all, setAll] = useState(false);
   const [showOlder, setShowOlder] = useState(false);
-  if (!items.length) return null;
+  const [showLater, setShowLater] = useState(false);
+  if (!items.length && !later) return null;
   const recent = items.filter(item => !item.older);
   const older = items.filter(item => item.older);
   function renderItem(item: Need) {
@@ -25,6 +26,14 @@ export default function NeedsYou({ items, onOpen, children }: { children?: React
         <button onClick={() => onOpen(item)} aria-label={`Open ${item.company} — ${item.role}`}>Open</button>}
     </article>;
   }
+  if (later) return <section className="needs" aria-labelledby="needs-title">
+    <h2 id="needs-title">Today · {items.length}</h2>
+    {items.map(renderItem)}
+    {later.length > 0 && <details className="olderNeeds" onToggle={event => setShowLater(event.currentTarget.open)}>
+      <summary>Later ({later.length})</summary>
+      {showLater && <>{children}{later.map(renderItem)}</>}
+    </details>}
+  </section>;
   return <section className="needs" aria-labelledby="needs-title">
     <h2 id="needs-title">Needs you · {items.length}</h2>
     {(all ? recent : recent.slice(0, 5)).map(renderItem)}

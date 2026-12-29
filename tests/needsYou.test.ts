@@ -164,3 +164,39 @@ test("overdue reminders use skip grey and the orange window ends at exactly 48 h
   assert.match(css,/\.need b \{\s*color: #6B655B/);
   assert.match(css,/\.need b\[data-urgent="true"\] \{ color: var\(--jh-stamp-text\)/);
 });
+
+import { todayList } from "../src/lib/todayList.ts";
+
+test("689 reminders give three priority rows and a folded remainder with no mounted jobs", () => {
+  const rows = Array.from({length:689}, (_,i) => ({
+    ...row, id:String(i), company_name:"Fiction "+i, status:i===688?"screening":"applied",
+    contact_email:i===687?"pat@example.org":null, referral:i===686,
+  }));
+  const { today, later } = todayList(collect(rows));
+  assert.deepEqual(today.map(n=>n.id),["688","687","686"]);
+  assert.equal(later.length,686);
+  const html = renderToStaticMarkup(createElement(NeedsYou,{items:today,later,onOpen(){}}));
+  assert.match(html,/Today · 3/);
+  assert.match(html,/Later \(686\)/);
+  assert.equal(html.match(/data-need=/g)?.length,3);
+  assert.doesNotMatch(html,/Fiction 685/);
+});
+
+test("every interview comes before tests, deadlines, four replies and three reminders", () => {
+  const rows = Array.from({length:17}, (_,i)=>({...row,id:String(i),
+    last_contact_from:i>=7 && i<11?"them":null, next_deadline:i===6?day+"T13:00Z":null}));
+  const events: PlanEvent[] = rows.slice(0,6).map(({id},i)=>({id,application_id:id,title:"Meeting",
+    kind:i===0?"assessment":"interview",status:"scheduled",starts_at:day+"T1"+(3+i)+":00Z"}));
+  const needs = needsYou(rows,dueWithin(rows,now,48,"Europe/London",events,new Set(PANEL_KINDS)),upcomingInterviews(rows,events,now),now,day,events);
+  const {today,later} = todayList(needs);
+  assert.deepEqual(today.map(n=>n.id),["1","2","3","4","5","0","6","7","8","9","10","11","12","13"]);
+  const html = renderToStaticMarkup(createElement(NeedsYou,{items:today,later,onOpen(){}}));
+  assert.equal(html.match(/data-need=/g)?.length,14);
+});
+
+test("closed rows, pending referrals and future follow-up dates stay out even with a radar entry", () => {
+  const jobs = [{...row,status:"rejected"}, {...row,id:"2",applicationFlags:{referralPending:true}},
+    {...row,id:"3",status:"screening",followup_date:"2026-12-20"}];
+  const events: PlanEvent[] = [{id:"closed",application_id:"1",kind:"interview",title:"Call",status:"scheduled",starts_at:day+"T15:00Z"}];
+  assert.deepEqual(todayList(needsYou(jobs,dueWithin(jobs,now),[],now,day,events)),{today:[],later:[]});
+});
