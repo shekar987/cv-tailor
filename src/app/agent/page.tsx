@@ -8,7 +8,8 @@ import { AskFirst } from "./AskFirst";
 import { panelAnswers, formDestination } from "@/lib/agent/sidePanel";
 import { STORE_URL, behind, boardOf, EXTENSION_VERSION, PROTOCOL, readyJobs, sendsInOneClick } from "@/lib/agent/oneClick";
 import { afterSaving, answersByJob, groupOf, jobTitle, mainStep, nextStep, oldCv, onDesk, pool, questions, questionsFirst, sendable, typedValues, unsure } from "@/lib/agent/applyDesk";
-import { byHandLine } from "@/lib/agent/canUseExtension";
+import { ChromeOffer } from "./ChromeOffer";
+import { byHandLine, useHandMode } from "@/lib/agent/canUseExtension";
 import AppHeader from "@/components/ui/AppHeader";
 import Skeleton from "@/components/ui/Skeleton";
 import StatusText from "@/components/ui/StatusText";
@@ -90,8 +91,7 @@ export default function AgentPage() {
   const [extId, setExtId] = useState<string | null>(null);
   const [extOld, setExtOld] = useState(false);
   const browser = useBrowser();
-  /** No extension can run here, so the user sends each form (JH-128). One that answers is proof that it can. */
-  const byHand = !extId && (browser === "phone" || browser === "computer");
+  const [sentByHand, setSentByHand] = useState(false);
   const [practiceOn, setPracticeOn] = useState<boolean>();
   // undefined: not asked yet. "": connected, but too old to say.
   const [extVersion, setExtVersion] = useState<string>();
@@ -100,6 +100,7 @@ export default function AgentPage() {
   // The site takes a connection for a day. The extension renews it when it is asked again.
   const stale = !!devices?.some((d) => d.id === pairedId && now - Date.parse(d.created_at) > 86_400_000);
   const extConnected = !extOld && !stale && !!pairedId && !!devices?.some((d) => d.id === pairedId && !d.revoked);
+  const byHand = useHandMode(extConnected);
   useEffect(() => {
     if (!extId) return;
     void chrome.runtime
@@ -492,7 +493,10 @@ export default function AgentPage() {
     const response = await (boardOf(job.job_url) ? fetch("/api/agent/extension", {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "sent", jobId: job.id }),
     }) : postApplied({ jobUrl: job.job_url, company: job.company || "this employer", title: job.role || jobTitle(job) })).catch(() => null);
-    if (response?.ok) setNotice("Saved in your tracker as sent.");
+    if (response?.ok) {
+      setSentByHand(true);
+      setNotice("Saved in your tracker as sent.");
+    }
     await loadJobs();
     return !!response?.ok;
   }
@@ -713,9 +717,9 @@ export default function AgentPage() {
   // Forms that are filled, or that wait for an answer, are on the desk. Every other job has a card.
   const idle = unfinished.filter(job => !working[job.id]);
   // Where no extension runs the desk cannot send anything either, so those jobs are sent by hand like the others.
-  const desk = idle.filter(job => !oldCv(job) && onDesk(job) && (!byHand || unsure(job) || !!job.appliedBefore));
+  const desk = idle.filter(job => !oldCv(job) && onDesk(job) && ((!byHand && !job.by_hand) || unsure(job) || !!job.appliedBefore));
   const cards = (group: ReturnType<typeof groupOf>) => idle.filter(job => !desk.includes(job) && groupOf(job, byHand) === group);
-  const main = !byHand && !extConnected && !needsMigration ? "connect" : tooOld ? "update" : mainStep({
+  const main = tooOld ? "update" : mainStep({
     send: !!sendable(desk).length, answers: !!questions(desk.filter(job => !job.appliedBefore)).length,
     ask: !!first.length, all: policy.oneClick && !byHand && ready.length > 1,
     cards: [...cards("check"), ...cards("finish"), ...desk].map(job => ({ id: job.id, step: nextStep(job, now, byHand) })),
@@ -742,21 +746,14 @@ export default function AgentPage() {
       <div className="ad-top">
         <div>
           <h1 className="ad-h1">Apply</h1>
-          {byHand ? jobs && <p className="ad-note" data-by-hand-line>{byHandLine(browser === "phone", idle.some(job => nextStep(job, now, true) === "by_hand"))}</p>
+          {byHand ? browser && browser !== "chrome" && jobs && <p className="ad-note" data-by-hand-line>{byHandLine(browser === "phone", idle.some(job => nextStep(job, now, true) === "by_hand"))}</p>
             : chromeStatus && <p className={extConnected && practiceOn ? "ad-practice" : "ad-note"} data-chrome-line role="status">{chromeStatus}</p>}
         </div>
         {!byHand && <button type="button" className={browser ? "ad-setup-btn" : "ad-setup-btn ad-wait"} onClick={() => setSetupOpen(true)}>Setup</button>}
       </div>
-      {!byHand && !extConnected && devices && !needsMigration && (
-        <section className="ad-connect" data-connect-first>
-          <p>{autoRun && "Your jobs are ready. "}First: {extOld ? "update the extension." : extId ? "connect Chrome." : "add Jobhuntz to Chrome."}</p>
-          {STORE_URL && (!extId || extOld) ? <ExtensionInstall>{null}</ExtensionInstall> :
-          <button type="button" className="ad-main" disabled={extConnecting}
-            onClick={() => extId && !extOld ? void connectExtension() : setSetupOpen(true)}>
-            {extConnecting ? "Connecting…" : extId && !extOld ? "Connect Chrome" : "Show me how"}
-          </button>}
-        </section>
-      )}
+      {browser === "chrome" && byHand && !needsMigration && <div data-connect-first>
+        <ChromeOffer sent={sentByHand} open={() => setSetupOpen(true)} />
+      </div>}
       {extConnected && extVersion !== undefined && behind(extVersion) && <details className="ad-update" data-ext-update open={tooOld}>
         <summary>{tooOld ? "Get the new Chrome extension first. Yours is too old to apply in one click, so Apply is off until then." : `A newer Chrome extension is ready (${EXTENSION_VERSION}). It takes a minute.`}</summary>
         <ExtensionInstall><ol className="ad-steps">
@@ -867,7 +864,7 @@ export default function AgentPage() {
           </div>
         )}
 
-        {!byHand && !extConnected && devices && !needsMigration && (
+        {browser === "chrome" && !extConnected && devices && !needsMigration && (
           <section className="ad-part" data-ext-card>
             <h3>{extOld ? "Update the extension" : extId ? "Connect Chrome" : STORE_URL ? "Get the extension" : "Download the extension"}</h3>
             <p className="ad-note">

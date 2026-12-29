@@ -208,3 +208,32 @@ test("the list tells the page when a CV has lines that nobody ticked", async () 
   const list = (await (await GET(new NextRequest("https://example.test/api/agent/jobs"))).json()).jobs as { id: string; tailored_cv: { unchecked: boolean; stored: boolean } }[];
   assert.deepEqual(Object.fromEntries(list.map(row => [row.id, row.tailored_cv.unchecked])), { plain: false, waiting: true, ticked: false, newer: true });
 });
+
+test("Chrome without a connection has the same ready card as a phone, connected Chrome can fill", async () => {
+  const {useHandMode} = await import("../src/lib/agent/canUseExtension.ts");
+  assert.equal(nextStep(job(),now,useHandMode(false)), "by_hand");
+  assert.equal(nextStep(job(),now,useHandMode(true)), "send");
+  const html = await draw(job(),useHandMode(false));
+  assert.match(html,/Open the form.*Download CV.*Copy letter.*I applied/);
+  assert.doesNotMatch(html,/Developer mode|Connect Chrome|Fill the form/);
+});
+
+test("after sleep a job opened by hand cannot be picked up when Chrome connects", async () => {
+  const row = {id:"job",status:"queued",job_url:link,company:null,role:"Writer"};
+  const events = [{job_id:"job",step:"tailored_cv",data:{cvPath:"viewer/job/cv.pdf",cvFileName:"CV.pdf",whole:true}}];
+  ({db}=queueDb({apply_jobs:[row],apply_events:events,applications:[]}));
+  const {POST} = await import("../src/app/api/agent/extension/route.ts");
+  const {GET} = await import("../src/app/api/agent/jobs/route.ts");
+  const {NextRequest} = await import("next/server.js");
+  const post = (action:string)=>POST(new NextRequest("https://example.test/api/agent/extension",{method:"POST",body:JSON.stringify({jobId:"job",action})}));
+  assert.equal((await post("by_hand")).status,200);
+  const [reloaded] = (await (await GET(new NextRequest("https://example.test/api/agent/jobs"))).json()).jobs;
+  const {readyJobs} = await import("../src/lib/agent/oneClick.ts");
+  assert.equal(nextStep(reloaded,now,false),"by_hand");
+  assert.deepEqual(readyJobs([reloaded]),[]);
+  for (const action of ["prepare","claim","active","file","one_click"]) {
+    const result = await post(action);
+    assert.equal(result.status,409,action);
+    assert.match((await result.json()).error,/by hand/);
+  }
+});

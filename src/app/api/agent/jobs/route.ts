@@ -316,10 +316,12 @@ export async function GET(request: NextRequest) {
     const tailoredCv = new Map<string, unknown>();
     const accepted = new Map<string, boolean>();
     const runStep = new Map<string, string>();
+    const manual = new Set<string>();
     const byHand = new Map<string, string>();
     for (const e of events ?? []) {
       const jid = e.job_id as string;
       if (isRunStep(e.step) && !runStep.has(jid)) runStep.set(jid, e.step);
+      if (e.step === "one_click_off" && e.data?.byHand) manual.add(jid);
       if (e.step === "sent_by_user" && !byHand.has(jid)) byHand.set(jid, e.ts);
       // Ticked after this CV was made: the same rule as when a form is filled.
       if (["tailored_cv", "honesty_hold", "cv_accepted"].includes(e.step) && !accepted.has(jid)) accepted.set(jid, e.step === "cv_accepted");
@@ -422,6 +424,7 @@ export async function GET(request: NextRequest) {
     const withEvents = (jobs ?? []).map((j) => ({
       applicationFlags: flagsForJob(j, flagged),
       ...j,
+      by_hand: manual.has(j.id),
       appliedBefore: warnings.get(j.id),
       finished: finished.get(j.id) ?? null,
       stopped: stoppedRun(j, runStep.get(j.id)),
