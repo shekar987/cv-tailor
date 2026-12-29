@@ -200,3 +200,21 @@ test("closed rows, pending referrals and future follow-up dates stay out even wi
   const events: PlanEvent[] = [{id:"closed",application_id:"1",kind:"interview",title:"Call",status:"scheduled",starts_at:day+"T15:00Z"}];
   assert.deepEqual(todayList(needsYou(jobs,dueWithin(jobs,now),[],now,day,events)),{today:[],later:[]});
 });
+
+test("a copyable follow-up uses only stored details, with or without a name and date", async () => {
+  const {followupMessage} = await import("../src/lib/followupMessage.ts");
+  const job = {company:"Cedar Quay",role:"Library Assistant"};
+  const plain = followupMessage(job);
+  const named = followupMessage({...job,contactName:"Jo",dateApplied:"2026-12-01"});
+  assert.match(plain,/^Hello,\n/);
+  assert.doesNotMatch(plain,/December|\d/);
+  assert.match(named,/^Hello Jo,\n/);
+  assert.match(named,/1 Dec(ember)? 2026/);
+  for (const message of [plain,named]) {
+    const count = message.trim().split(/\s+/).length;
+    assert.ok(count>=60 && count<=90,String(count));
+    assert.match(message,/Cedar Quay/);
+    assert.match(message,/Library Assistant/);
+    assert.doesNotMatch(message,/your reply|your response|—|–/i);
+  }
+});

@@ -373,3 +373,63 @@ test("returning users with an empty queue can check another job",async()=>{
   assert.match(html,/<h1[^>]*>Check a job<\/h1>/);
   assert.doesNotMatch(html,/first job/);
 });
+
+test("Today shows one interview, one reply and three of forty reminders before the two jobs", async () => {
+  const {createElement} = await import("react");
+  const {renderToStaticMarkup} = await import("react-dom/server");
+  const {default:Today} = await import("../src/app/today/TodayBoard.tsx");
+  const {applicationTasks} = await import("../src/lib/todayList.ts");
+  const now = Date.parse("2026-12-29T12:00Z");
+  const rows = Array.from({length:42},(_,i)=>({id:String(i),company_name:"Elm "+i,role:"Writer",
+    status:"applied",followup_date:"2026-12-20",last_contact_from:i===1?"them":null,last_contact_at:"2026-12-28T12:00Z"}));
+  const tasks = applicationTasks(rows,[{id:"booked",kind:"interview",status:"scheduled",application_id:"0",
+    title:"Interview",starts_at:"2026-12-30T10:00Z"}],now);
+  const jobs = ["Pine","Fir"].map(company=>({id:company,company,role:"Editor",fit_gate:{verdict:"strong"}}));
+  const html = renderToStaticMarkup(createElement(Today,{jobs,tasks}));
+  assert.equal(tasks.length,5);
+  assert.match(html.replace(/\n/g," "),/Elm 0.*Prepare.*Elm 1.*Open.*Write it.*Pine.*Fir/);
+  assert.equal(html.match(/>Write it</g)?.length,3);
+  assert.equal(html.match(/>Not now</g)?.length,3);
+  assert.doesNotMatch(html,/Applications and follow-ups|Elm 5/);
+});
+
+test("only a successful empty read says all done", async () => {
+  const {createElement} = await import("react");
+  const {renderToStaticMarkup} = await import("react-dom/server");
+  const {default:Today} = await import("../src/app/today/TodayBoard.tsx");
+  const show = (tasks: [] | null) => renderToStaticMarkup(createElement(Today,{jobs:[],tasks}));
+  assert.match(show([]),/That is all for today\./);
+  assert.match(show(null),/could not load your applications/i);
+  assert.doesNotMatch(show(null),/That is all for today/);
+});
+
+test("an unread test without a booked date survives once as Open", async () => {
+  const {applicationTasks} = await import("../src/lib/todayList.ts");
+  const tasks = applicationTasks([{id:"1",company_name:"Spruce",role:"Writer",status:"applied",followup_date:null}],
+    [{id:"e",application_id:"1",title:"[unread] Test",kind:"assessment",status:"to_book",created_at:"2026-12-20T12:00Z"}],
+    Date.parse("2026-12-29T12:00Z"));
+  assert.equal(tasks.length,1);
+  assert.equal(tasks[0].test,true);
+});
+
+test("Not now moves even an old reminder a week from today and rejects an unsaved change", async t => {
+  const {saveReminder} = await import("../src/app/today/reminders.ts");
+  const item = {id:"3",company:"Alder",role:"Writer",stamp:"FOLLOW UP" as const,urgent:false,older:true,date:"2026-10-12"};
+  const put = t.mock.method(globalThis,"fetch", async (url:string, options:RequestInit) => {
+    assert.equal(url,"/api/applications");
+    assert.equal(options.method,"PUT");
+    assert.deepEqual(JSON.parse(String(options.body)),{id:"3",followup_date:"2027-01-05"});
+    return Response.json({ok:true});
+  });
+  await saveReminder(item,false,"2026-12-29");
+  put.mock.mockImplementation(async()=>Response.json({applied:false},{status:202}));
+  await assert.rejects(saveReminder(item,false,"2026-12-29"));
+});
+
+test("I sent it records my contact and the existing next cadence date", async t => {
+  const {saveReminder} = await import("../src/app/today/reminders.ts");
+  const put = t.mock.method(globalThis,"fetch",async()=>Response.json({ok:true}));
+  await saveReminder({id:"4",company:"Alder",role:"Writer",dateApplied:"2026-12-20",stamp:"FOLLOW UP",
+    urgent:false,older:false,date:"2026-12-27"},true,"2026-12-29");
+  assert.deepEqual(JSON.parse(String(put.mock.calls[0].arguments[1]?.body)),{id:"4",last_contact_from:"me",followup_date:"2027-01-03"});
+});

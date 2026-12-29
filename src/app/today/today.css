@@ -410,3 +410,32 @@
 :is(.td-row, .td-list) a { color: var(--jh-ink); text-decoration: none; }
 :is(.td-row, .td-list) a:is(:hover, :focus) { text-decoration: underline; }
 .td-row a.td-quiet { color: var(--jh-ink-muted); text-decoration: underline; }
+
+.td-tasks { margin-bottom: 32px; }
+.td-tasks h2 { margin: 0 0 12px; font-size: 26px; }
+.td-task {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--jh-line);
+  overflow-wrap: anywhere;
+}
+.td-task > div:first-child { flex: 1 1 240px; min-width: 0; }
+.td-task-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
+.td-task [role="status"], .td-draft { flex-basis: 100%; min-width: 0; }
+.td-task [role="status"]:empty { margin-top: -8px; }
+.td-draft textarea {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  resize: vertical;
+  margin-top: 8px;
+  padding: 12px;
+  background: var(--jh-paper-2);
+  color: var(--jh-ink);
+  border: 1px solid var(--jh-ink-muted);
+  font: inherit;
+  line-height: 1.5;
+}

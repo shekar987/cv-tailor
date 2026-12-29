@@ -1725,6 +1725,17 @@ export default function ApplicationsBoard() {
     revealTable();
   }
 
+  useEffect(() => {
+    if (!fullLoaded || !eventsSettled) return;
+    const url = new URL(window.location.href);
+    const id = url.searchParams.get("need");
+    if (!id) return;
+    url.searchParams.delete("need");
+    window.history.replaceState(window.history.state, "", url);
+    const item = needs.find(n => n.id === id);
+    if (item) openNeed(item);
+  }, [fullLoaded, eventsSettled, needs]);
+
   function openNeed(item: Need) {
     const row = rows.find(r => r.id === item.id);
     if (!row) return;

@@ -5,10 +5,11 @@ import { isClosed } from "./closing.ts";
 import type { DueItem } from "./deadlines.ts";
 import { DAY_MS, DEFAULT_TIMEZONE, dayKey } from "./planTime.ts";
 import { BOOKING_KINDS, type UpcomingItem } from "./interviewsPanel.ts";
-
+import { unreadAssessments } from "./interviewAgenda.ts";
 import { followupPriority, type PriorityRow } from "./followupPriority.ts";
 
 export type NeedRow = ContactFields & Omit<PriorityRow, "last_contact_from"> & {
+  date_applied?: string | null; contact_name?: string | null;
   applicationFlags?: { referralPending: boolean };
   id: string; status: string; role: string; company_name: string; closed_at?: string | null;
   followup_date: string | null; pending_outcome?: unknown;
@@ -16,7 +17,9 @@ export type NeedRow = ContactFields & Omit<PriorityRow, "last_contact_from"> & {
 export type Need = {
   id: string; company: string; role: string; date: string;
   stamp: "REPLY" | "FOLLOW UP" | "PREPARE" | "DEADLINE";
-  test?: boolean; priority?: number;
+  dateApplied?: string | null; contactName?: string | null;
+  reminderIds?: string[];
+  unread?: boolean; test?: boolean; priority?: number;
   urgent: boolean; older: boolean;
   prepHref?: string; eventId?: string;
 };
@@ -27,7 +30,7 @@ function compare(a: Need, b: Need) {
     (Date.parse(a.date) - Date.parse(b.date)) * (a.stamp === "FOLLOW UP" ? -1 : 1);
 }
 
-export function needsYou(rows: readonly NeedRow[], radar: readonly DueItem[], upcoming: readonly UpcomingItem[], now: number, today: string, events: readonly PlanEvent[] = []) {
+export function needsYou(rows: readonly NeedRow[], radar: readonly DueItem[], upcoming: readonly UpcomingItem[], now: number, today: string, events: readonly (PlanEvent & {created_at?: string | null})[] = []) {
   const byId = new Map(rows.map(row => [row.id, row]));
   const first = new Map<string, Need>();
   const horizon = now + 2 * DAY_MS;
@@ -66,17 +69,35 @@ export function needsYou(rows: readonly NeedRow[], radar: readonly DueItem[], up
     const noPrepHref = event.kind === "call" || event.kind === "networking";
     offer(event.application_id, date, "PREPARE", event.id, noPrepHref ? undefined : `/applications/${event.application_id}/prep`, event.kind);
   }
+  // Include an unread test even if no date was booked. A real booking still wins.
+  for (const invite of unreadAssessments([...events], [...rows], now)) {
+    const event = byEvent.get(invite.id);
+    if (!event?.application_id || !event.created_at) continue;
+    const row = byId.get(event.application_id);
+    if (!row || isClosed(row) || first.has(row.id)) continue;
+    first.set(row.id, { id: row.id, company: row.company_name, role: row.role, date: event.created_at,
+      stamp: "PREPARE", test: true, unread: true, urgent: false, older: false, eventId: event.id });
+  }
   for (const row of rows) {
     if (isClosed(row)) continue;
     if (row.last_contact_from === "them") offer(row.id, row.last_contact_at || today, "REPLY");
     if (isFollowupDueToday(row, today)) offer(row.id, row.followup_date, "FOLLOW UP");
   }
+  const reminders = new Map<string, string[]>();
   for (const item of radar) {
     const event = item.event_id && byEvent.get(item.event_id);
     // The radar also looks ahead. Row reminders already went through isFollowupDueToday.
     if (item.kind === "followup") continue;
     const followUp = event && event.kind === "follow_up";
+    if (followUp) reminders.set(item.id, [...(reminders.get(item.id) ?? []), event.id]);
     offer(item.id, item.date_only ? item.due_at.slice(0, 10) : item.due_at, followUp ? "FOLLOW UP" : "DEADLINE", item.event_id);
+  }
+  for (const item of first.values()) {
+    if (item.stamp !== "FOLLOW UP") continue;
+    const row = byId.get(item.id)!;
+    item.dateApplied = row.date_applied;
+    item.reminderIds = reminders.get(item.id);
+    item.contactName = (item.eventId && byEvent.get(item.eventId)?.contact_name) || row.contact_name;
   }
   return [...first.values()].sort(compare);
 }
