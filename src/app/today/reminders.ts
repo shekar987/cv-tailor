@@ -1,6 +1,6 @@
 import { nextCadenceDate } from "@/lib/cadence";
 import { addDays, DAY_MS } from "@/lib/planTime";
-import type { Need, NeedRow } from "@/lib/needsYou";
+import type { Need } from "@/lib/needsYou";
 import { applicationTasks } from "@/lib/todayList";
 
 async function read(url: string) {
@@ -9,23 +9,13 @@ async function read(url: string) {
   return response.json();
 }
 
-async function applications() {
-  const rows: NeedRow[] = [];
-  let offset = 0;
-  for (;;) {
-    const page = await read(`/api/applications?limit=1000&offset=${offset}`);
-    if (!Array.isArray(page.applications)) throw new Error();
-    rows.push(...page.applications);
-    if (page.next == null) return rows;
-    if (!Number.isInteger(page.next) || page.next <= offset) throw new Error();
-    offset = page.next;
-  }
-}
-
 export async function loadTasks() {
-  const [rows, actions] = await Promise.all([applications(), read("/api/actions")]);
-  if (!Array.isArray(actions.events)) throw new Error();
-  return applicationTasks(rows, actions.events, Date.now());
+  const [page, actions] = await Promise.all([read("/api/applications/today"), read("/api/actions")]);
+  if (!Array.isArray(page.applications) || !Array.isArray(actions.events)) throw new Error();
+  return {
+    items: applicationTasks(page.applications, actions.events, Date.now()),
+    hasApplications: page.hasApplications === true,
+  };
 }
 
 async function put(url: string, body: object) {

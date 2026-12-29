@@ -25,14 +25,15 @@ test("one due matches Today, remembered and linked views take priority", () => {
   assert.equal(openInitially("closed",0,false),false);
   assert.equal(openInitially("closed",1,true),true);
 });
-test("12 due show five, newest first, with the real total", () => {
+test("12 due keep the newest first in needsYou and split into three today and nine later", () => {
   const rows = Array.from({length:12},(_,i)=>({...row,id:String(i),followup_date:"2026-12-"+(10+i%10)}));
   const items = collect(rows.reverse());
   assert.equal(items.length,todayCount([],rows.map(r=>r.id)));
   assert.equal(items[0].date,"2026-12-19");
-  const html = renderToStaticMarkup(createElement(NeedsYou,{items,onOpen(){}}));
-  assert.equal(html.match(/data-need=/g)?.length,5);
-  assert.match(html,/Show all 12/);
+  const html = renderToStaticMarkup(createElement(NeedsYou,{items:todayList(items).today,later:todayList(items).later,onOpen(){}}));
+  assert.equal(html.match(/data-need=/g)?.length,3);
+  assert.match(html,/Today · 3/);
+  assert.match(html,/Later \(9\)/);
 });
 test("an older reply sorts before a follow-up, with one action per job", () => {
   const reply = {...row,last_contact_from:"them",last_contact_at:"2026-12-12T12:00:00Z"};
@@ -81,9 +82,9 @@ test("bookings win over 583 old reminders, then deadlines, replies and recent re
   const radar = dueWithin(jobs,now,48,"Europe/London",events,new Set(PANEL_KINDS));
   const items = needsYou(jobs,radar,upcomingInterviews(jobs,events,now),now,day,events);
   assert.deepEqual(items.filter(i=>!i.older).map(i=>i.id),["1","2","0","deadline","reply","recent","edge"]);
-  const html = renderToStaticMarkup(createElement(NeedsYou,{items,onOpen(){}}));
+  const html = renderToStaticMarkup(createElement(NeedsYou,{items:todayList(items).today,later:todayList(items).later,onOpen(){}}));
   assert.match(html,/Sun.*10:00 UK/);
-  assert.match(html,/<details[^>]*><summary>Older follow-ups \(579\)/);
+  assert.match(html,/<details[^>]*><summary>Later \(578\)/);
   assert.match(html,/aria-label="Prepare for Oak">Open/);
   assert.match(html,/aria-label="Open Oak — Engineer">Open/);
   assert.equal(html.match(/data-urgent="true"/g)?.length,4);
@@ -95,7 +96,7 @@ test("a summer call displays British Summer Time and never a reminder", () => {
   const jobs = [{...row,followup_date:"2026-05-01"}];
   const items = needsYou(jobs,dueWithin(jobs,start,48,"Europe/London",events),[],start,"2026-06-01",events);
   assert.equal(items[0].stamp,"PREPARE");
-  assert.match(renderToStaticMarkup(createElement(NeedsYou,{items,onOpen(){}})),/Tue.*10:00 UK/);
+  assert.match(renderToStaticMarkup(createElement(NeedsYou,{items:todayList(items).today,later:todayList(items).later,onOpen(){}})),/Tue.*10:00 UK/);
 });
 
 test("the full list uses the existing exact count even when rows are capped", () => {
@@ -124,7 +125,7 @@ test("a fresh reply stops reminders on Applications and Today without hiding a d
   assert.deepEqual(dueWithin([reply], now), []);
   const stale = dueWithin([row], now);
   const items = needsYou([reply], stale, [], now, day);
-  const html = renderToStaticMarkup(createElement(NeedsYou,{items,onOpen(){}}));
+  const html = renderToStaticMarkup(createElement(NeedsYou,{items:todayList(items).today,later:todayList(items).later,onOpen(){}}));
   assert.match(html, /Replied: your move/);
   assert.doesNotMatch(html, /FOLLOW UP/);
   assert.equal(needsYou([{...reply, last_contact_at:null}], [], [], now, day)[0].stamp, "REPLY");
@@ -133,7 +134,7 @@ test("a fresh reply stops reminders on Applications and Today without hiding a d
 });
 
 test("the follow-up button shows Open and names the job for screen readers", () => {
-  const html = renderToStaticMarkup(createElement(NeedsYou, {items:collect([row]),onOpen(){}}));
+  const html = renderToStaticMarkup(createElement(NeedsYou, {items:collect([row]),later:[],onOpen(){}}));
   assert.match(html, /<button[^>]*aria-label="Open Oak — Engineer">Open<\/button>/);
 });
 
@@ -217,4 +218,35 @@ test("a copyable follow-up uses only stored details, with or without a name and 
     assert.match(message,/Library Assistant/);
     assert.doesNotMatch(message,/your reply|your response|—|–/i);
   }
+});
+
+test("Today reads live rows only, without text, and agrees with Applications on the same rows", async () => {
+  const {readTodayRows} = await import("../src/lib/todayRows.ts");
+  const {applicationTasks} = await import("../src/lib/todayList.ts");
+  const rows = Array.from({length:505},(_,i)=>({...row,id:String(i),status:i===504?"screening":"applied"}));
+  const columns: string[] = [];
+  const db = {from(table:string) {
+    assert.equal(table,"applications");
+    let select = "", flag = "", live = false, closed = false, own = false;
+    return {
+      select(value:string){columns.push(value);select=value;return this;},
+      eq(k:string,v:string){own=k==="user_id" && v==="caller";return this;},
+      in(k:string,v:string[]){live=k==="status" && v.includes("applied") && v.includes("interview") && !v.includes("rejected");return this;},
+      is(k:string,v:null){closed=k==="closed_at" && v===null;return this;},
+      filter(_key:string,_op:string,value:string){flag=value;return this;},
+      order(){return this;},
+      range(a:number,b:number){
+        assert.ok(own && live && closed);
+        return {data:select==="id" ? flag.includes("referral-pending")?[{id:"0"}]:[] : rows.slice(a,b+1),error:null};
+      },
+    };
+  }};
+  const light = await readTodayRows(db as never,"caller");
+  assert.equal(light.length,505);
+  assert.doesNotMatch(columns.join(","),/notes|description|gates|letter|tailored_cv/);
+  for (const key of ["last_contact_from","followup_date","contact_email","next_deadline","date_applied"]) assert.ok(columns.join().includes(key));
+  const events: PlanEvent[] = [{id:"event",application_id:"3",kind:"interview",status:"scheduled",starts_at:day+"T13:00Z",title:"Interview"}];
+  const full = rows.map(r=>r.id==="0"?{...r,applicationFlags:{referralPending:true}}:r);
+  const expected = todayList(needsYou(full,dueWithin(full,now,48,"Europe/London",events,new Set(PANEL_KINDS)),upcomingInterviews(full,events,now),now,day,events)).today;
+  assert.deepEqual(applicationTasks(light,events,now),expected);
 });

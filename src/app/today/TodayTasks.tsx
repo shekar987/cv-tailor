@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import ApplicationLabels from "@/components/ApplicationLabels";
 import { followupMessage } from "@/lib/followupMessage";
 import type { Need } from "@/lib/needsYou";
@@ -73,11 +73,21 @@ function Task({item, onSaved}: {item: Need; onSaved: (message: string) => void})
 
 export default function TodayTasks({items, remove}: {items: Need[]; remove: (id:string) => void}) {
   const [status, setStatus] = useState("");
+  const heading = useRef<HTMLHeadingElement>(null);
+  const list = useRef<HTMLUListElement>(null);
+  const removed = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (removed.current === null) return;
+    const next = list.current?.children[removed.current]?.querySelector<HTMLElement>(".td-tailor");
+    (next ?? heading.current)?.focus();
+    removed.current = null;
+  }, [items]);
   return <>
-    {items.length > 0 && <section className="td-tasks" aria-labelledby="td-tasks-title">
-      <h2 id="td-tasks-title">Today · {items.length}</h2>
-      <ul className="td-list">
-        {items.map(item => <Task key={item.id} item={item} onSaved={message => {
+    {(items.length > 0 || status) && <section className="td-tasks" aria-labelledby="td-tasks-title">
+      <h2 ref={heading} tabIndex={-1} id="td-tasks-title">Today · {items.length}</h2>
+      <ul ref={list} className="td-list">
+        {items.map((item,index) => <Task key={item.id} item={item} onSaved={message => {
+          removed.current = index;
           setStatus(message);
           remove(item.id);
         }} />)}

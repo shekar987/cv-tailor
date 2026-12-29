@@ -152,10 +152,11 @@ type Props = {
   hasCv?: boolean | null;
   /** Fixture rows for a local preview. Omitted on /today, which reads the queue. */
   jobs?: unknown[];
+  hasApplications?: boolean;
   tasks?: Need[] | null;
 };
 
-export default function TodayBoard({ jobs, tasks: initialTasks = [], returning: initialReturning = false, hasCv: initialCv = null }: Props) {
+export default function TodayBoard({ jobs, hasApplications: initialHistory = false, tasks: initialTasks = [], returning: initialReturning = false, hasCv: initialCv = null }: Props) {
   const browser = useBrowser();
   const seeded = jobs ? groupToday(jobs) : EMPTY;
   const [returning, setReturning] = useState(initialReturning);
@@ -163,6 +164,7 @@ export default function TodayBoard({ jobs, tasks: initialTasks = [], returning: 
   type Marked = { id: string; company_name: string; role: string; applicationFlags: ApplicationFlags };
   const [marked, setMarked] = useState<Marked[]>([]);
   const [tasks, setTasks] = useState<Need[] | null | undefined>(jobs ? initialTasks : undefined);
+  const [hasApplications, setHasApplications] = useState(initialHistory);
   const [checkingFeed, setCheckingFeed] = useState(!jobs);
   const [suggestions, setSuggestions] = useState<BoardPage | null>(null);
   const [view, setView] = useState<TodayView>(seeded);
@@ -179,8 +181,10 @@ export default function TodayBoard({ jobs, tasks: initialTasks = [], returning: 
   useEffect(() => {
     if (jobs) return;
     let cancel = false;
-    loadTasks().then(items => {
-      if (!cancel) setTasks(items);
+    loadTasks().then(result => {
+      if (cancel) return;
+      setTasks(result.items);
+      setHasApplications(result.hasApplications);
     }).catch(() => {
       if (!cancel) setTasks(null);
     });
@@ -306,7 +310,7 @@ export default function TodayBoard({ jobs, tasks: initialTasks = [], returning: 
             </p>)}
           </section>
         )}
-        {phase === "empty" && !checkingFeed && !suggestions && tasks?.length === 0 && (
+        {phase === "empty" && hasCv !== false && hasApplications && !checkingFeed && !suggestions && tasks?.length === 0 && (
           <p role="status">That is all for today.</p>
         )}
         {phase === "empty" && !suggestions && tasks?.length === 0 && !marked.length ? (

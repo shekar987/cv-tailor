@@ -360,6 +360,7 @@ for (const hasCv of [false, true, null]) {
     const html = renderToStaticMarkup(createElement(Today,{jobs:[],hasCv}));
     const empty = html.split('class="td-empty"')[1].split("</div>")[0];
     assert.equal(empty.match(/<a /g)?.length,1);
+    assert.doesNotMatch(html,/That is all for today/);
     assert.match(empty, hasCv === false ? /Start with your CV.*href="\/start\?setup=1">Add my CV/ : /Check your first job.*href="\/app">Check a job/);
     assert.match(html, /<summary>More<\/summary>.*href="\/agent">Apply</);
   });
@@ -397,7 +398,7 @@ test("only a successful empty read says all done", async () => {
   const {createElement} = await import("react");
   const {renderToStaticMarkup} = await import("react-dom/server");
   const {default:Today} = await import("../src/app/today/TodayBoard.tsx");
-  const show = (tasks: [] | null) => renderToStaticMarkup(createElement(Today,{jobs:[],tasks}));
+  const show = (tasks: [] | null) => renderToStaticMarkup(createElement(Today,{jobs:[],tasks,hasApplications:true}));
   assert.match(show([]),/That is all for today\./);
   assert.match(show(null),/could not load your applications/i);
   assert.doesNotMatch(show(null),/That is all for today/);
@@ -443,7 +444,7 @@ test("a stored call stays a call and its application flag stays beside it", asyn
   const tasks = applicationTasks([{id:"a",company_name:"Moor Park",role:"Assistant",status:"applied",
     applicationFlags:flags,followup_date:null}], [{id:"c",application_id:"a",kind:"call",title:"Call",
     status:"scheduled",starts_at:"2026-12-29T14:00Z"}], Date.parse("2026-12-29T10:00Z"));
-  const html = renderToStaticMarkup(createElement(Today,{jobs:[],tasks}));
+  const html = renderToStaticMarkup(createElement(Today,{jobs:[],tasks,hasApplications:true}));
   assert.match(html,/Call <time/);
   assert.match(html,/Write this yourself/);
   assert.doesNotMatch(html,/That is all for today/);
