@@ -237,3 +237,29 @@ test("after sleep a job opened by hand cannot be picked up when Chrome connects"
     assert.match((await result.json()).error,/by hand/);
   }
 });
+
+test("My answers keeps each form's own words, including visa answers, and never substitutes a draft", async () => {
+  const {manualAnswers} = await import("../src/lib/agent/manualAnswers.ts");
+  const asks = [{label:"Expected salary"},{label:"Do you require visa sponsorship?"},{label:"Why here?",draft:"Made up"},{label:"Do you have the right to work in the UK?"}];
+  const saved = {"do you require visa sponsorship?":"Only after my current permission ends."};
+  const result = manualAnswers(asks, [{question:asks[3].label,value:"I can work here until March."}], saved,
+    {name:"Jo Lake"}, {salaryExpectation:"GBP 37,000",rightToWork:{status:"time_limited"}});
+  assert.deepEqual(result.map(r=>r.value),["GBP 37,000",saved["do you require visa sponsorship?"],null,"I can work here until March."]);
+  assert.deepEqual(result.map(r=>r.label),asks.map(a=>a.label));
+  assert.deepEqual(manualAnswers([{label:"Expected salary (USD per hour)"}],[],{}, {},{salaryExpectation:"GBP 37,000"})[0].value,null);
+  const html = await draw(job({ask_first:{asks,written:[]}}),true);
+  assert.match(html,/<details[^>]*><summary>My answers/);
+  assert.doesNotMatch(html,/Made up/);
+});
+
+test("unknown form questions give only saved general answers",async()=>{
+  const {manualAnswers} = await import("../src/lib/agent/manualAnswers.ts");
+  const result = manualAnswers([],[],{}, {email:"jo@example.test"},{officeDays:"Two days in Leeds"});
+  assert.deepEqual(result.map(r=>r.value),["jo@example.test","Two days in Leeds"]);
+  const {AnswerList} = await import("../src/app/agent/MyAnswers.tsx");
+  const html = renderToStaticMarkup(createElement(AnswerList,{known:false,rows:result}));
+  assert.match(html,/We cannot read this form.*questions/);
+  assert.equal(html.match(/>Copy</g)?.length,2);
+  const missing = renderToStaticMarkup(createElement(AnswerList,{known:true,rows:[{label:"Expected salary",value:null}]}));
+  assert.match(missing,/You have not answered this yet.*href="\/customize#eligibility"/);
+});

@@ -752,7 +752,9 @@ export default function AgentPage() {
         {!byHand && <button type="button" className={browser ? "ad-setup-btn" : "ad-setup-btn ad-wait"} onClick={() => setSetupOpen(true)}>Setup</button>}
       </div>
       {browser === "chrome" && byHand && !needsMigration && <div data-connect-first>
-        <ChromeOffer sent={sentByHand} open={() => setSetupOpen(true)} />
+        {extId && !extOld
+          ? <button type="button" className="ad-quiet" disabled={extConnecting} onClick={() => void connectExtension()}>Connect Chrome</button>
+          : <ChromeOffer sent={sentByHand} open={() => setSetupOpen(true)} />}
       </div>}
       {extConnected && extVersion !== undefined && behind(extVersion) && <details className="ad-update" data-ext-update open={tooOld}>
         <summary>{tooOld ? "Get the new Chrome extension first. Yours is too old to apply in one click, so Apply is off until then." : `A newer Chrome extension is ready (${EXTENSION_VERSION}). It takes a minute.`}</summary>

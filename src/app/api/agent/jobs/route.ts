@@ -16,7 +16,8 @@ import { holdKind } from "@/lib/agent/perJobCv";
 import { onGreenhouse } from "@/lib/agent/ownSite";
 import { slotsLeft, validateBoard } from "@/lib/agent/jobsBoard";
 import { confirmHeldJob, releaseExpiredCvWaits, remakeCv, tailorNewJobs, type QueueJob } from "@/lib/agent/queueTailor";
-import { askBeforeApply, formPerson, savedAnswers } from "@/lib/agent/askFirst";
+import { manualAnswers } from "@/lib/agent/manualAnswers";
+import { askBeforeApply, formPerson, savedAnswers, savedAsks } from "@/lib/agent/askFirst";
 import { applyRules, livePress, oneClickStops, tookText } from "@/lib/agent/oneClickSend";
 import { normalizeEligibility } from "@/lib/knockouts";
 import { normalizeProfile } from "@/lib/profile";
@@ -261,6 +262,18 @@ export async function GET(request: NextRequest) {
         supabase.from("apply_events").select("data").eq("user_id", userId).eq("step", "approved_answer")
           .order("ts", { ascending: false }).limit(500).throwOnError(),
       ]);
+      const manual = request.nextUrl.searchParams.get("manual");
+      if (manual) {
+        // ask_first on the list has already removed answered questions. Read the original for this job.
+        const latest = (step:string) => supabase.from("apply_events").select("data")
+          .eq("user_id",userId).eq("job_id",manual).eq("step",step).order("ts",{ascending:false})
+          .limit(1).maybeSingle().throwOnError();
+        const [asked,review] = await Promise.all([latest("ask_first"),latest("form_review")]);
+        const asks = savedAsks(asked.data?.data?.asks);
+        const rows = manualAnswers(asks,review.data?.data?.decisions ?? [],savedAnswers(saved.data),
+          normalizeProfile(profile.data?.data), normalizeEligibility(settings.data?.eligibility));
+        return NextResponse.json({known:!!asks.length,rows},{headers:{"Cache-Control":"private, no-store"}});
+      }
       return NextResponse.json({ ...applyRules(normalizeProfile(profile.data?.data), normalizeEligibility(settings.data?.eligibility)),
         saved: Object.entries(savedAnswers(saved.data)).filter(([, value]) => value.trim()).map(([key, value]) => ({ key, value })) },
         { headers: { "Cache-Control": "private, no-store" } });
