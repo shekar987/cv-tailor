@@ -313,7 +313,7 @@ export function reviewJobCv(input: {
     ...gate.sections,
     summary: typeof guarded.summary === "string" ? guarded.summary : gate.sections.summary,
     skills: typeof guarded.skills === "string" ? guarded.skills : gate.sections.skills,
-  }, input.masterCv, input.claims ?? null, input.jdText);
+  }, input.masterCv, input.claims ?? null, input.jdText, input.role);
   sections.coverLetter = finishLetter(sections.coverLetter);
   for (const tool of guarded.report.droppedTools) pushFlag(flags, tool);
   for (const phrase of guarded.report.liftedPhrases) pushFlag(flags, phrase);

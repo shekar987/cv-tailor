@@ -876,7 +876,7 @@ async function runPipeline(opts: {
   }
   if (typeof skillsFinal === "string") skillsFinal = placeSkills(skillsFinal,supportedTerms,style.skills.grouped,cv);
   if (typeof skillsFinal === "string") {
-    skillsFinal = finishEvidence({skills: skillsFinal}, cv, claims ?? null, jd).skills;
+    skillsFinal = finishEvidence({skills: skillsFinal}, cv, claims ?? null, jd, advertTitle).skills;
   }
   const sections = { summary, skills: skillsFinal, experience: typeof experienceFinal === "string" ? stripBulletIds(experienceFinal) : experienceFinal, projects: projectsFinal };
   const tailoredText = tailoredSectionsText(sections, style.skills);
@@ -1475,7 +1475,7 @@ async function runPipeline(opts: {
     known: [...projectNames, ...projectFacts(cv, projectsPool).projects.map(p => p.name)], selected: letterProjects,
     rules: retiredClaims, rtwStatement: rightToWork.statement,
     checkLetter: coverLetter => finishEvidence({skills:"",coverLetter}, cv, claims ?? null, jd).coverLetter,
-  }), cv, claims ?? null, jd);
+  }), cv, claims ?? null, jd, advertTitle);
   // Restoring measured facts can bring back wording from an older master CV.
   // ... and a project keeps only its own lines, whatever the model or the repairs moved.
   grounded.projects = placeBullets([cv, projectsPool].join("\n"), projectsPool ? selectedFinal.map(p => p.name) : projectNames, grounded.projects);

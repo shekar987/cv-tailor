@@ -1,6 +1,7 @@
 import { learningText, sectionsOf, skillKey, type ClaimsRegistry } from "./claims.ts";
 import { CAREERSET_TOOL_GROUPS } from "./formatStyles/ids.ts";
 import { groupFor, parseLabelLine, splitItems } from "./skillsLines.ts";
+import { coreTitle } from "./roleTitle.ts";
 import { splitSentences } from "./speechText.ts";
 
 // A match for one branch of a requirement is enough to score the job, but
@@ -140,6 +141,7 @@ export function finishEvidence<T extends Text>(
   cv: string,
   claims: ClaimsRegistry | null,
   jd: string,
+  advertTitle = "",
 ): T {
   const has = proof(cv, claims);
   const tool = (part: string) =>
@@ -161,11 +163,21 @@ export function finishEvidence<T extends Text>(
   const unclaimed = unsupported.size
     ? new RegExp("(?<![\\w+#])(?:" + [...unsupported].join("|") + ")(?![\\w+#])", "i")
     : null;
+  // A held job is not a skills entry. Only the main CV's actual skills
+  // list can make an exception, never a match in work history or the JD.
+  const own = new Set(sectionsOf(cv).skills.flatMap(line =>
+    splitItems(parseLabelLine(line)?.body ?? line, true)).map(itemKey));
+  const titles = new Set([advertTitle, coreTitle(advertTitle)].map(itemKey).filter(Boolean));
+  const isRole = (item: string) => {
+    const key = itemKey(item);
+    return titles.has(key) || (jobTitle.test(key) && !namedTool.test(key));
+  };
   const keep = (term: string) => {
+    if (isRole(term)) return own.has(itemKey(term)) ? term : "";
     const parts = alternatives(term);
     if (parts.length === 1)
       return unclaimed?.test(term) || (offered.has(skillKey(term)) && !has(term)) ? "" : term;
-    const kept = parts.filter(has);
+    const kept = parts.filter(part => isRole(part) ? own.has(itemKey(part)) : has(part));
     return kept.length === parts.length && !/\bor\b/i.test(term)
       ? term
       : kept.join("/");
@@ -240,7 +252,6 @@ export function finishEvidence<T extends Text>(
       })
       .join("\n");
   }
-  const own = new Set(sectionsOf(cv).skills.flatMap((line) => splitItems(parseLabelLine(line)?.body ?? line, true)).map((s) => s.trim().toLowerCase()));
   const out = { ...sections, skills: cleanSkills(skills, own) };
   for (const key of [
     "headline",
@@ -259,6 +270,13 @@ export function finishEvidence<T extends Text>(
     );
   return out;
 }
+
+const itemKey = (item: string) => item.replace(/\*\*/g, "").trim().replace(/\s+/g," ").toLowerCase();
+// Match a job noun, not a discipline such as Data Engineering or a tool
+// such as SQL Server. The grade can follow the noun as well as precede it.
+const jobTitle = /\b(?:engineer|developer|programmer|architect|analyst|manager|consultant|designer|specialist|officer|lead|intern|scientist|assistant|administrator|director|technician|tester|researcher|accountant|executive|advis[eo]r|co-?ordinator|supervisor|apprentice|representative|recruiter|teacher|nurse)(?: in test)?(?:[ -]+(?:junior|graduate|associate|entry[ -]level|mid[ -]level|intermediate|trainee|senior|lead|i{1,3}|iv))?$/i;
+
+const namedTool = /^(?:google tag manager|microsoft configuration manager|azure resource manager|aws secrets manager|sql developer|oracle sql developer|power automate desktop designer|adobe experience manager)$/i;
 
 // Compare across lines before writing any of them. Prefer specific evidence
 // already present in the draft, without upgrading a general skill by inference.

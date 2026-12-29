@@ -372,3 +372,19 @@ test("an applicant's own reason is never recased or stripped as a loose result",
   const output = support.recoverLetter({coverLetter}, {whyCompany,cvText:"",roleTitle:"Tester",companyName:"Bay",profileName:"Jo",known:[],selected:[],rules:[]});
   assert.equal(output.coverLetter,coverLetter.replace("at Sea","At Sea"));
 });
+
+test("job titles are not skills in flat or grouped layouts unless listed as skills", async () => {
+  const { finishEvidence } = await import("../src/lib/finishEvidence.ts");
+  const real = ["Prompt Engineering","Data Engineering","Test Automation","Engineering Mathematics","Google Tag Manager"];
+  const titles = ["Software Engineer in Test","Software Developer Graduate","Junior Analyst","Entry Level Manager","Graduate Data Scientist","Customer Success Champion"];
+  for (const separator of [" | ",", "]) {
+    const label = separator===" | " ? "Technical Tools: " : "Other: ";
+    const skills = label + [...titles,...real].join(separator);
+    const clean = (cv:string, title?:string) => finishEvidence({skills},cv,null,"Customer Success Champion\nWork with customers.",title).skills;
+    const result = clean("EXPERIENCE\nSoftware Engineer in Test | Lime Bay | 2020 - 2022", "Customer Success Champion");
+    for (const name of titles) assert.ok(!result.includes(name),name);
+    for (const name of real) assert.ok(result.includes(name),name);
+    assert.ok(clean("SKILLS\nTechnical Tools: Software Engineer in Test | Git","Software Engineer in Test").includes("Software Engineer in Test"));
+    assert.ok(clean("SKILLS\nData Engineering").includes("Customer Success Champion"),"never assume the first line is a title");
+  }
+});

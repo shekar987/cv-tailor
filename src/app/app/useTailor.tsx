@@ -1556,6 +1556,7 @@ export function useTailor() {
             originalBullets: p.originalBullets ?? [],
             label: (p as { label?: string }).label,
           })),
+          roleTitle: roleTitleOf(gateAnalysis) || (importedJob?.description.trim() === jdText.trim() ? importedJob.title : ""),
           claims, keywords: jobTerms(gateAnalysis),
         }),
       });
