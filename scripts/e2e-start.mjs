@@ -117,6 +117,7 @@ async function visit(width, height, cv, matching, device = {}) {
       ? { jobs: state.queue, controls: { paused: false, blocked: false, cap: 10, sent: 0, oneClick: true, notices: false } } : { jobs: [], events: [] });
     if (path === "/api/agent/extension") {
       state.kept = route.request().postDataJSON();
+      if (state.kept.action === "by_hand") return json({ ok: true });
       state.queue = state.queue.map((job) => job.id === state.kept.jobId ? { ...job, status: "submitted", stopped: null, sent_on: "4 Nov" } : job);
       return json({ ok: true });
     }
@@ -209,8 +210,13 @@ try {
     await v.click(v.tab.getByRole("button", { name: "None yet" }));
     await v.click(v.tab.getByRole("button", { name: /Time-limited visa/ }));
     await v.tab.waitForURL(/\/jobs\?welcome=1/);
-    await v.tab.getByRole("button", { name: "Prepare 5 applications" }).waitFor();
+    const pick = v.tab.getByRole("button", { name: "Select the top 5" });
+    await pick.waitFor();
     assert.equal(v.state.clicks, 3);
+    assert.equal(await v.tab.locator("input:checked").count(), 0);
+    assert.ok(await v.tab.getByRole("button", { name: "Select jobs" }).isDisabled());
+    await v.click(pick);
+    await v.tab.getByRole("button", { name: "Prepare 5 applications" }).waitFor();
     const saved = await v.tab.evaluate(() => JSON.parse(localStorage.db));
     assert.deepEqual(saved.preferences.targetRoles, ["Software Engineer"]);
     assert.equal(saved.eligibility.rightToWork.status, "time_limited");
@@ -235,7 +241,7 @@ try {
     await v.click(v.tab.getByRole("button", { name: "Prepare 5 applications" }));
     await v.tab.waitForURL(/\/agent\?run=1/);
     assert.equal(v.state.applied.urls.length, 5);
-    assert.equal(v.state.clicks, 4);
+    assert.equal(v.state.clicks, 5);
     await v.tab.getByRole("heading", { name: "Apply", exact: true }).waitFor();
     await v.shot("7-apply"); await v.narrow(); await v.header();
     // The whole menu, Apply too, still fits on a small laptop and on a tablet.
@@ -533,6 +539,11 @@ try {
     const chrome = /one click|Connect|Setup|add Jobhuntz to Chrome|needs Chrome/i;
     await v.tab.goto("https://jobhuntz.app/jobs");
     const prepare = v.tab.getByRole("button", { name: "Prepare 5 applications" });
+    const pick = v.tab.getByRole("button", { name: "Select the top 5" });
+    await pick.click();
+    await v.tab.getByRole("button", { name: "Clear", exact: true }).click();
+    assert.equal(await v.tab.locator("input:checked").count(), 0);
+    await pick.click();
     await prepare.waitFor();
     await v.tab.getByText("You send each form yourself.").waitFor();
     assert.doesNotMatch(await words(), chrome);
@@ -547,6 +558,7 @@ try {
     const card = v.tab.locator("article", { hasText: "Oakline" });
     const [form] = await Promise.all([v.tab.waitForEvent("popup"), card.getByRole("link", { name: "Open the form" }).click()]);
     await form.waitForURL("https://jobs.lever.co/oakline/1/apply");
+    assert.deepEqual(v.state.kept, { action: "by_hand", jobId: "oakline" });
     await form.close();
     const [saved] = await Promise.all([v.tab.waitForEvent("download"), card.getByRole("link", { name: "Download CV" }).click()]);
     // The browser fetches a download past our stand-ins, so only its name and address are checked.
@@ -585,25 +597,30 @@ try {
     await v.shot("19-applied"); await v.narrow();
     await v.close();
   }
-  // JH-133: Chrome on a computer that is not connected yet, with one click on. Still short, and it can be switched off.
+  // JH-154: Chrome without a connection offers manual forms first and optional setup.
   for (const [width, height] of [[375, 740], [1280, 900]]) {
     const v = await visit(width, height, CV, () => rows);
     v.state.queue = [waits("oakline", "Oakline"), waits("birch", "Birch Labs")];
     await v.tab.goto("https://jobhuntz.app/agent");
-    await v.tab.getByText("First: add Jobhuntz to Chrome.").waitFor();
-    await v.tab.getByText("Apply in one click is on.").waitFor();
-    await v.tab.getByRole("button", { name: "Switch off" }).waitFor();
+    await v.tab.getByRole("link", { name: "Open the form" }).first().waitFor();
+    assert.equal(await v.tab.getByText("Apply in one click is on.").count(), 0);
+    assert.equal(await v.tab.getByRole("button", { name: "Switch off" }).count(), 0);
     assert.ok(await v.words() < 40, "words before scrolling: " + await v.words());
     await v.shot("20-chrome-first"); await v.narrow();
     // Setup covers the page: the keyboard goes round inside it, and Escape gives it back to the button.
-    const setup = v.tab.getByRole("button", { name: "Setup", exact: true }).first(), drawer = v.tab.locator("[data-setup-drawer]");
+    const setup = v.tab.getByRole("button", { name: "Add Jobhuntz to Chrome.", exact: true }).first(), drawer = v.tab.locator("[data-setup-drawer]");
     const at = () => v.tab.evaluate(() => (document.activeElement.closest("[data-setup-drawer]") ? "in Setup: " : "outside: ") + document.activeElement.textContent.trim());
     await setup.press("Enter"); await drawer.waitFor();
     assert.equal(await at(), "in Setup: Close");
     await v.tab.keyboard.press("Shift+Tab"); assert.match(await at(), /^in Setup: (?!Close)/);
     await v.tab.keyboard.press("Tab"); assert.equal(await at(), "in Setup: Close");
     await v.tab.keyboard.press("Escape"); await drawer.waitFor({ state: "detached" });
-    assert.equal(await at(), "outside: Setup");
+    assert.equal(await at(), "outside: Add Jobhuntz to Chrome.");
+    await v.tab.getByRole("button", { name: "I applied" }).first().click();
+    await v.tab.getByRole("button", { name: "Close", exact: true }).click();
+    await v.tab.reload();
+    await v.tab.getByRole("link", { name: "Open the form" }).first().waitFor();
+    assert.equal(await setup.count(), 0);
     await v.close();
   }
   // JH-150: no match in the list, so they check a job they found themselves. With the keyboard only.

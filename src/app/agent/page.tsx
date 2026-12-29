@@ -739,32 +739,10 @@ export default function AgentPage() {
     <div key="all" className="ad-job"><button type="button" className={main === "all" ? "ad-main" : "ad-setup-btn"} disabled={!canRun || applying}
       onClick={() => void applyJobs(ready, "press")}>{plan(ready, true).list.length > 1 ? `Apply to all ${plan(ready, true).list.length}` : "Apply"}</button></div>);
 
-  return (
-    <div className="page applyBoard ad-shell">
-      <AppHeader />
-      <main id="content">
-      <div className="ad-top">
-        <div>
-          <h1 className="ad-h1">Apply</h1>
-          {byHand ? browser && browser !== "chrome" && jobs && <p className="ad-note" data-by-hand-line>{byHandLine(browser === "phone", idle.some(job => nextStep(job, now, true) === "by_hand"))}</p>
-            : chromeStatus && <p className={extConnected && practiceOn ? "ad-practice" : "ad-note"} data-chrome-line role="status">{chromeStatus}</p>}
-        </div>
-        {!byHand && <button type="button" className={browser ? "ad-setup-btn" : "ad-setup-btn ad-wait"} onClick={() => setSetupOpen(true)}>Setup</button>}
-      </div>
-      {browser === "chrome" && byHand && !needsMigration && <div data-connect-first>
-        {extId && !extOld
-          ? <button type="button" className="ad-quiet" disabled={extConnecting} onClick={() => void connectExtension()}>Connect Chrome</button>
-          : <ChromeOffer sent={sentByHand} open={() => setSetupOpen(true)} />}
-      </div>}
-      {extConnected && extVersion !== undefined && behind(extVersion) && <details className="ad-update" data-ext-update open={tooOld}>
-        <summary>{tooOld ? "Get the new Chrome extension first. Yours is too old to apply in one click, so Apply is off until then." : `A newer Chrome extension is ready (${EXTENSION_VERSION}). It takes a minute.`}</summary>
-        <ExtensionInstall><ol className="ad-steps">
-          <li><a className={tooOld ? "ad-main ad-get" : "inlineLink"} href="/jobhuntz-extension.zip" download>{tooOld ? `Download version ${EXTENSION_VERSION}` : "Download it"}</a> and unzip it over the old folder.</li>
-          <li>Open <strong>chrome://extensions</strong> and press the reload arrow on Jobhuntz.</li>
-          <li>Reload this page. You stay connected.</li>
-        </ol></ExtensionInstall>
-      </details>}
-      {!needsMigration && jobs && <section className="ad-paste" data-queue-form>
+  // Keep the ready forms first. Another link can still be added under More.
+  const foldPaste = browser === "chrome" && byHand && main !== "paste" &&
+    idle.some(job => nextStep(job, now, true) === "by_hand");
+  const paste = !needsMigration && jobs && <section className="ad-paste" data-queue-form>
         <form onSubmit={handleQueue}>
           <label htmlFor="agent-urls">Paste a job link</label>
           <div>
@@ -797,7 +775,34 @@ export default function AgentPage() {
             )}
           </div>
         )}
-      </section>}
+      </section>;
+
+  return (
+    <div className="page applyBoard ad-shell">
+      <AppHeader />
+      <main id="content">
+      <div className="ad-top">
+        <div>
+          <h1 className="ad-h1">Apply</h1>
+          {byHand ? browser && browser !== "chrome" && jobs && <p className="ad-note" data-by-hand-line>{byHandLine(browser === "phone", idle.some(job => nextStep(job, now, true) === "by_hand"))}</p>
+            : chromeStatus && <p className={extConnected && practiceOn ? "ad-practice" : "ad-note"} data-chrome-line role="status">{chromeStatus}</p>}
+        </div>
+        {!byHand && <button type="button" className={browser ? "ad-setup-btn" : "ad-setup-btn ad-wait"} onClick={() => setSetupOpen(true)}>Setup</button>}
+      </div>
+      {browser === "chrome" && byHand && !needsMigration && <div data-connect-first>
+        {extId && !extOld
+          ? <button type="button" className="ad-quiet" disabled={extConnecting} onClick={() => void connectExtension()}>Connect Chrome</button>
+          : <ChromeOffer sent={sentByHand} open={() => setSetupOpen(true)} />}
+      </div>}
+      {extConnected && extVersion !== undefined && behind(extVersion) && <details className="ad-update" data-ext-update open={tooOld}>
+        <summary>{tooOld ? "Get the new Chrome extension first. Yours is too old to apply in one click, so Apply is off until then." : `A newer Chrome extension is ready (${EXTENSION_VERSION}). It takes a minute.`}</summary>
+        <ExtensionInstall><ol className="ad-steps">
+          <li><a className={tooOld ? "ad-main ad-get" : "inlineLink"} href="/jobhuntz-extension.zip" download>{tooOld ? `Download version ${EXTENSION_VERSION}` : "Download it"}</a> and unzip it over the old folder.</li>
+          <li>Open <strong>chrome://extensions</strong> and press the reload arrow on Jobhuntz.</li>
+          <li>Reload this page. You stay connected.</li>
+        </ol></ExtensionInstall>
+      </details>}
+      {!foldPaste && paste}
       {outcomes?.holdStretch && <p className="ad-note">No replies from your last 10 stretch applications, so new ones wait until you confirm them.</p>}
       {policy.oneClick && !byHand && <p className="ad-oneclick" data-one-click-on role="status"><strong>Apply in one click is on.</strong>{extConnected && " Pressing Apply also sends the form."}{" "}
         <button type="button" className="ad-quiet" onClick={() => void patchJob("", "controls", { oneClick: false })}>Switch off</button></p>}
@@ -841,6 +846,7 @@ export default function AgentPage() {
 
       <details className="ad-more">
         <summary>More</summary>
+        {foldPaste && paste}
         <JobFeed onOpen={openedJob} data={{apply: [], skipped: daily.skipped, message: daily.skipped.length ? "Why we skipped these jobs" : undefined}} />
         {!!cards("cancelled").length && <section><h2>Taken off this list</h2>{cards("cancelled").map(card)}</section>}
         {outcomes && <p className="ad-note">Last 30 days · {outcomes.summary}</p>}
