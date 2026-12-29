@@ -34,3 +34,32 @@ test("Tailor asks for it once, in the letter, and never fills it in", () => {
   assert.match(view, /Why \{employer\}\? One line in your own words\./);
   assert.match(view, /useState\(""\)/);
 });
+
+test("work is not restricted to an approved list of verbs", () => {
+  const examples = [
+    "At Elm Ward, I nursed 20 patients a shift.",
+    "I was responsible for payroll for 80 staff.",
+    "My work at Pine Dock covered month-end close and VAT returns.",
+    "I served up to 200 customers a day.",
+    "I am currently building REST APIs in Python.",
+    "I've built REST APIs in Python.",
+    "I recently shipped a payments API.",
+    "As a team lead, I currently manage four people.",
+    "I have 2 years of experience at Pine Dock, where I ran payroll.",
+  ];
+  for (const work of examples) {
+    assert.ok(letterIsComplete(LETTER.replace("At Pine Dock, I indexed booking records.",work)), work);
+  }
+});
+
+test("the frame, eligibility, a bare duration and a personal reason cannot supply the work", () => {
+  const reason = "I grew up on an island.";
+  for (const line of [
+    "I have 2 years of experience at Pine Dock.", "I have two years of payroll experience.",
+    "I can work in the UK.", "I currently hold a graduate visa.", "I am available immediately.",
+    "I would be glad to talk any of this through.", "Thank you for your time.", reason,
+  ]) {
+    const letter = LETTER.replace("At Pine Dock, I indexed booking records.",line);
+    assert.equal(letterIsComplete(letter,reason),false,line);
+  }
+});

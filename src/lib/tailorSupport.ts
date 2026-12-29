@@ -1,6 +1,6 @@
 import { alternatives } from "./finishEvidence.ts";
 import { splitSentences } from "./speechText.ts";
-import { letterIsComplete } from "./letterReady.ts";
+import { finishLetter, letterIsComplete } from "./letterReady.ts";
 export { letterIsComplete } from "./letterReady.ts";
 import { buildLetterFromEvidence, roleNames, type LetterFromEvidenceInput } from "./letterFromEvidence.ts";
 import { finishWording, type RetiredClaim } from "./retiredClaims.ts";
@@ -110,19 +110,33 @@ export function plainLetter(text: string, known: string[], selected: string[]) {
 }
 
 export function recoverLetter(sections: Parameters<typeof finishWording>[0], input: Omit<LetterFromEvidenceInput, "evidence"> & {
-  known: string[]; selected: string[]; rules: readonly RetiredClaim[];
+  known: string[]; selected?: string[]; rules: readonly RetiredClaim[];
+  evidence?: LetterFromEvidenceInput["evidence"];
+  checkLetter?: (letter: string) => string;
 }) {
-  const draft = finishWording(sections, input.rules);
-  if (letterIsComplete(draft.coverLetter) || !input.roleTitle || !input.companyName) return draft;
-  const evidence = parseMasterExperience(input.cvText).flatMap(role =>
+  const finish = (value: typeof sections) => {
+    const coverLetter = input.checkLetter ? input.checkLetter(value.coverLetter ?? "") : value.coverLetter;
+    const checked = finishWording({...value, coverLetter}, input.rules);
+    checked.coverLetter = finishLetter(checked.coverLetter, input.whyCompany);
+    return checked;
+  };
+  const draft = finish(sections);
+  if (letterIsComplete(draft.coverLetter, input.whyCompany) || !input.roleTitle || !input.companyName) return draft;
+  const evidence = (input.evidence ?? parseMasterExperience(input.cvText).flatMap(role =>
     role.bullets.map(b => ({id:b.id, bulletText:b.text, roleTitle:roleNames(role.header).title, employer:roleNames(role.header).employer}))
-  ).filter(b => plainLetter(b.bulletText, input.known, input.selected));
+  )).filter(b => plainLetter(b.bulletText, input.known, input.selected ?? []));
   if (!evidence.length) return draft;
   const built = buildLetterFromEvidence({...input, evidence});
   if (!built.sentences.some(s => s.kind === "evidence")) return draft;
-  const filtered = plainLetter(built.letter, input.known, input.selected);
-  const retry = finishWording({...sections, coverLetter:filtered}, input.rules);
-  return letterIsComplete(retry.coverLetter) && retry.coverLetter.length > draft.coverLetter.length ? retry : draft;
+  let filtered = plainLetter(built.letter, input.known, input.selected ?? []);
+  const reason = input.whyCompany?.trim();
+  if (reason && draft.coverLetter.split("\n").includes(reason) && !filtered.split("\n").includes(reason)) {
+    const paragraphs = filtered.split("\n\n");
+    paragraphs.splice(2, 0, reason);
+    filtered = paragraphs.join("\n\n");
+  }
+  const retry = finish({...sections, coverLetter:filtered});
+  return letterIsComplete(retry.coverLetter, input.whyCompany) ? retry : draft;
 }
 
 export const basicGroups = {

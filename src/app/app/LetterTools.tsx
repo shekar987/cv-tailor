@@ -1,13 +1,12 @@
 import { useState } from "react";
 import CoverLetterPreview from "../CoverLetterPreview";
-import { letterIsComplete } from "@/lib/letterReady";
 import FreePractice from "../applications/[id]/interview/FreePractice";
 import Button from "@/components/ui/Button";
 import StatusText from "@/components/ui/StatusText";
 import { type TailorView, realValue, buildFileBaseName, supportSkippedText } from "./useTailor";
 
 export default function LetterTools({ view }: { view: TailorView }) {
-  const { result, freeLetterError, runFreeLetter, freeLetterLoading, addReason, startFreePractice, freePracticeQuestions, setFreePracticeQuestions, previewKey, coverRef, displayProfile, letterBlocked, letterReason, letterUnchecked, letterAttested, setAttestedFor, tailorSessionId } = view;
+  const { letterIsComplete, result, freeLetterError, runFreeLetter, freeLetterLoading, addReason, startFreePractice, freePracticeQuestions, setFreePracticeQuestions, previewKey, coverRef, displayProfile, letterBlocked, letterReason, letterUnchecked, letterAttested, setAttestedFor, tailorSessionId } = view;
   const [why, setWhy] = useState("");
   if (!result) return null;
   const employer = realValue(result.analysis?.company_name) || "this employer";

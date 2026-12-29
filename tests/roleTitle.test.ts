@@ -51,3 +51,40 @@ test("taglineRoles: the roles a tagline names, so Customize can warn on two", ()
   assert.deepEqual(taglineRoles(""), []);
   assert.deepEqual(taglineRoles(42), []);
 });
+
+test("identityTitle keeps only grades from held roles and refuses seniority", async () => {
+  const { identityTitle, summaryIdentity } = await import("../src/lib/roleTitle.ts");
+  assert.equal(summaryIdentity("Associate Software Engineer with 2 years", "Associate Software Engineer", "Software Engineer"), "Software Engineer with 2 years");
+  for (const grade of ["Associate","Junior","Graduate","Entry Level","Mid-level","Intermediate","Trainee"]) {
+    const title = grade + " Software Engineer";
+    assert.equal(identityTitle(title, ["Software Engineer"]), "Software Engineer");
+    assert.equal(identityTitle(title, [grade.toLowerCase()+" Software Developer"]), title);
+  }
+  assert.equal(identityTitle("Software Developer Graduate", ["Software Developer"]), "Software Developer");
+  assert.equal(identityTitle("Graduate Data Analyst", ["Data Analyst"]), "Data Analyst");
+  assert.equal(identityTitle("Graduate Data Analyst", ["Software Developer"]), null);
+  for (const title of ["Senior Software Engineer", "Lead Software Developer", "Junior Lead Engineer", ""]) {
+    assert.equal(identityTitle(title, [title]), null);
+  }
+});
+
+test("generic software identity requires a software role in the work history", async () => {
+  const { identityTitle } = await import("../src/lib/roleTitle.ts");
+  for (const held of [[],["Staff Nurse"],["Marketing Assistant"],["Business Developer"],["Application Support Analyst"]]) {
+    assert.equal(identityTitle("Junior Software Developer",held),null);
+    assert.equal(identityTitle("Software Engineer",held),null);
+  }
+  for (const held of ["Backend Developer","Web Developer","Full Stack Engineer","Developer","Programmer","Mobile Engineer","Cloud Developer","Application Engineer","Front-end Engineer","Senior Software Engineer"]) {
+    assert.equal(identityTitle("Junior Software Developer",[held]),"Software Developer",held);
+  }
+});
+
+test("the letter gets the advertised core title without teams, locations or references", async () => {
+  const { readFileSync } = await import("node:fs");
+  const route = readFileSync("src/app/api/tailor/route.ts","utf8");
+  assert.match(route,/const advertTitle = coreTitle\(rawTitle\)/);
+  assert.match(route,/roleTitle: advertTitle \|\| "advertised"/);
+  assert.equal(coreTitle("Software Engineer - Payments Platform (JR-0000129330)"),"Software Engineer");
+  assert.equal(coreTitle("Python Software Developer, Algos (London, hybrid) REF035093"),"Python Software Developer");
+  assert.equal(coreTitle("Associate Software Engineer"),"Associate Software Engineer");
+});

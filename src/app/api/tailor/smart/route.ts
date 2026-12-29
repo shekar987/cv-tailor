@@ -70,7 +70,8 @@ export async function POST(req: NextRequest) {
   const terms = supported(cvText, registry,keywords.slice(0,80));
   result.sections.skills = placeSkills(result.sections.skills,terms,false);
   const { rules } = await documentRules(caller);
-  const finished = finishWording(finishEvidence(result.sections,cvText,registry,jdText), rules);
+  const title = typeof body.roleTitle === "string" ? body.roleTitle.slice(0, 200) : "";
+  const finished = finishWording(finishEvidence(result.sections,cvText,registry,jdText,title), rules);
   const atsScore =
     keywords.length > 0
       ? (() => {

@@ -93,6 +93,37 @@ export function titleAsIdentity(title: unknown, heldTitles: string[]): boolean {
   return heldTitles.some((h) => titleKey(coreTitle(h)) === key);
 }
 
+// Eligibility to use a role name does not confer the advert's grade.
+const identityGrade = /\b(?:junior|jr\.?|graduate|associate|entry[ -]level|mid[ -]level|intermediate|trainee)\b\.?/gi;
+const softwareRole = /^(?:(?:software|applications?|web|full ?stack|front ?end|back ?end|mobile|cloud) (?:engineer|developer)|(?:software |computer )?programmer|developer)$/;
+function heldSoftwareJob(title: string) {
+  const role = fold(title).replace(/^(?:(?:senior|sr|lead|principal|staff) )+/, "");
+  return softwareRole.test(role);
+}
+
+export function identityTitle(title: unknown, heldTitles: string[]): string | null {
+  const core = coreTitle(title);
+  if (!core || CLAIMS_SENIORITY_RE.test(core)) return null;
+  const gradeKey = (s:string) => fold(s).replace(/^jr$/, "junior");
+  const grades = new Set(heldTitles.flatMap(h => (coreTitle(h).match(identityGrade) ?? []).map(gradeKey)));
+  const identity = core.replace(identityGrade, grade => grades.has(gradeKey(grade)) ? grade : "")
+    .replace(/\s+/g," ").trim();
+  const ungraded = (s:string) => coreTitle(s).replace(identityGrade,"").replace(/\s+/g," ").trim();
+  const bare = ungraded(core);
+  if (!bare || CLAIMS_SENIORITY_RE.test(bare)) return null;
+  const held = heldTitles.map(ungraded);
+  if (GENERIC_TITLE_RE.test(bare) && !held.some(heldSoftwareJob)) return null;
+  return titleAsIdentity(bare, held) ? identity : null;
+}
+
+// A draft may still echo the full posting title even when the shorter title
+// was requested. Match the complete opening only, never a past employer.
+export function summaryIdentity(text:string, advert:string, identity:string|null) {
+  if (!identity || advert === identity) return text;
+  const escaped = advert.replace(/[.*+?^${}()|[\]\\]/g,"\\$&").replace(/\s+/g,"\\s+");
+  return text.replace(new RegExp("^(\\s*(?:\\*\\*)?)"+escaped+"(?=\\s|[.,:*]|$)", "i"), "$1"+identity);
+}
+
 // "…, applying for the Product Engineer role." (5 Nov 2026, the owner's call):
 // the summary never names the job being applied for — it ended 6 of 6 tailors
 // that way. Removed server-side, last, so no later pass brings it back. Any

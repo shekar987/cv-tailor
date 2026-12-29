@@ -345,3 +345,46 @@ test("a confirmed alternative survives the tool guard without a warning", async 
   assert.equal(result.skills,"Cloud: Azure");
   assert.deepEqual(result.report.droppedTools,["GCP"]);
 });
+
+test("only a result with its action survives, and a frame cannot pass for a letter", () => {
+  const input = {cvText:"", roleTitle:"Developer", companyName:"Fen Ferry", profileName:"Sam Vale", known:[], selected:[], rules:[]};
+  const frame = (body:string) => "Dear team,\n\nI am applying for the Developer role.\n\n"+body+"\n\nI would be glad to talk any of this through. Thank you for considering my application.\n\nKind regards,\nSam Vale";
+  const finish = (body:string) => support.recoverLetter({coverLetter:frame(body)},input).coverLetter;
+  const result = "This saved 20% of repeated frontend effort.";
+  const action = "At Pine Dock, I built reusable React components.";
+  assert.equal(support.letterIsComplete(frame(result)),false);
+  assert.equal(support.letterIsComplete(frame("I have two years of experience. I can work in the UK.")),false);
+  assert.equal(finish(action+" "+result),frame(action+" "+result));
+  for (const verb of ["saved","cut","reduced","improved","increased","lowered","eliminated","halved","shortened"]) {
+    assert.equal(finish("It "+verb+" delays. "+action),frame(action));
+  }
+  assert.equal(finish("at Pine Dock, I built reusable React components."),frame(action));
+  for(const name of ["iSAM","monday.com"]) assert.equal(finish(name+" hired me."),frame(name+" hired me."));
+  const rebuilt = support.recoverLetter({coverLetter:frame(result)}, {...input,cvText:"EXPERIENCE\nDeveloper | Pine Dock | 2022 - 2025\n- Indexed ferry booking records."}).coverLetter;
+  assert.match(rebuilt,/I indexed ferry booking records/);
+  assert.doesNotMatch(rebuilt,/20%/);
+  assert.ok(support.letterIsComplete(rebuilt));
+});
+
+test("an applicant's own reason is never recased or stripped as a loose result", () => {
+  const whyCompany = "this saved me a long commute.";
+  const coverLetter = "Dear team,\n\nI am applying for the role.\n\n"+whyCompany+"\n\nat Sea Mill, I tested invoices.\n\nThank you for your time.";
+  const output = support.recoverLetter({coverLetter}, {whyCompany,cvText:"",roleTitle:"Tester",companyName:"Bay",profileName:"Jo",known:[],selected:[],rules:[]});
+  assert.equal(output.coverLetter,coverLetter.replace("at Sea","At Sea"));
+});
+
+test("job titles are not skills in flat or grouped layouts unless listed as skills", async () => {
+  const { finishEvidence } = await import("../src/lib/finishEvidence.ts");
+  const real = ["Prompt Engineering","Data Engineering","Test Automation","Engineering Mathematics","Google Tag Manager"];
+  const titles = ["Software Engineer in Test","Software Developer Graduate","Junior Analyst","Entry Level Manager","Graduate Data Scientist","Customer Success Champion"];
+  for (const separator of [" | ",", "]) {
+    const label = separator===" | " ? "Technical Tools: " : "Other: ";
+    const skills = label + [...titles,...real].join(separator);
+    const clean = (cv:string, title?:string) => finishEvidence({skills},cv,null,"Customer Success Champion\nWork with customers.",title).skills;
+    const result = clean("EXPERIENCE\nSoftware Engineer in Test | Lime Bay | 2020 - 2022", "Customer Success Champion");
+    for (const name of titles) assert.ok(!result.includes(name),name);
+    for (const name of real) assert.ok(result.includes(name),name);
+    assert.ok(clean("SKILLS\nTechnical Tools: Software Engineer in Test | Git","Software Engineer in Test").includes("Software Engineer in Test"));
+    assert.ok(clean("SKILLS\nData Engineering").includes("Customer Success Champion"),"never assume the first line is a title");
+  }
+});

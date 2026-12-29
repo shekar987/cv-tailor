@@ -69,7 +69,7 @@ import { describeRouting } from "@/lib/routingText";
 import { salaryFromJd, buildAppliedNotes, localIsoDate, addDays } from "@/lib/applicationSnapshot";
 import { bandFor, parseCoverage, combineWithFit, reconcileAtsScore, type VisibilityBand, type CombinedVerdict } from "@/lib/visibilityVerdict";
 import { MAX_JD_CHARS, JD_TOO_LONG, MAX_APPLIED_NOTES_CHARS } from "@/lib/limits";
-import { withReason } from "@/lib/letterReady";
+import { letterIsComplete, withReason } from "@/lib/letterReady";
 import { SOURCE_LABELS, type JobSource } from "@/lib/importJob/parse";
 import { getUsage, type Usage } from "@/lib/usage";
 
@@ -123,6 +123,7 @@ type Result = {
   profileOrder?: number[];
   workplace?: string;
   coverLetter?: string;
+  whyCompany?: string;
   // Step 1's JD analysis, echoed back by /api/tailor. Only the fields the
   // client reads are typed here.
   analysis?: {
@@ -1555,6 +1556,7 @@ export function useTailor() {
             originalBullets: p.originalBullets ?? [],
             label: (p as { label?: string }).label,
           })),
+          roleTitle: roleTitleOf(gateAnalysis) || (importedJob?.description.trim() === jdText.trim() ? importedJob.title : ""),
           claims, keywords: jobTerms(gateAnalysis),
         }),
       });
@@ -2088,7 +2090,7 @@ export function useTailor() {
           remaining: letterReport.remaining,
           locations: [...(result.retiredClaims?.locations ?? []), ...letterReport.locations],
         } : result.retiredClaims;
-        setResult({ ...result, coverLetter: data.letter, retiredClaims });
+        setResult({ ...result, coverLetter: result.whyCompany ? withReason(data.letter, result.whyCompany) : data.letter, retiredClaims });
       }
     } catch {
       setFreeLetterError("Could not reach the server. Check your connection.");
@@ -2098,13 +2100,11 @@ export function useTailor() {
   }
 
   // The one thing no tool can write for the user: why this employer. Their words, unchanged.
-  const reasonRef = useRef("");
   function addReason(line: string) {
     if (!result?.coverLetter) return;
     const letter = (coverRef.current?.collectText(true) ?? result.coverLetter).replace(/^\s*\d{1,2} [A-Z][a-z]+ \d{4}\s*(?:\n|$)/, "");
-    const coverLetter = withReason(letter, line, reasonRef.current);
-    reasonRef.current = withReason("", line);
-    setResult({ ...result, coverLetter });
+    const coverLetter = withReason(letter, line, result.whyCompany);
+    setResult({ ...result, coverLetter, whyCompany: withReason("", line) });
     setPreviewKey((k) => k + 1);
   }
 
@@ -2678,6 +2678,7 @@ export function useTailor() {
     freeLetterError,
     runFreeLetter,
     addReason,
+    letterIsComplete: (text?: string | null) => letterIsComplete(text, result?.whyCompany),
     freeLetterLoading,
     startFreePractice,
     freePracticeQuestions,
