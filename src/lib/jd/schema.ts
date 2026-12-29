@@ -2,7 +2,7 @@
 // parser — schema.ts is import-free save for Zod so it can run in workers.
 //
 // Red-flag codes map directly to jdTriage rules plus three new ones:
-//   SALARY_BELOW_FLOOR  — below the configurable £35k floor
+//   SALARY_BELOW_FLOOR  — below the pay the user asked for
 //   STALE_POSTING       — posted or updated more than 60 days ago
 //   FIXED_START_DATE    — a fixed or September start date
 //
@@ -27,7 +27,7 @@ export const RED_FLAG_CODES = [
   "YEARS_3_PLUS",            // hard — 3+ years as a requirement
   "SENIORITY_MID_SENIOR",    // warn — explicit mid/senior seniority signal
   "UNDEFENDABLE_CORE_SKILL", // hard — Java/C#/C++/.NET/Go/Rust/Kotlin/PHP as the core language
-  "SALARY_BELOW_FLOOR",      // warn — below the configurable floor (default £35k)
+  "SALARY_BELOW_FLOOR",      // warn — below the pay the user asked for (no floor when they gave none)
   "STALE_POSTING",           // warn — posted or updated more than 60 days ago
   "FIXED_START_DATE",        // warn — fixed/September start
 ] as const;
@@ -57,7 +57,7 @@ export const RED_FLAG_LABELS: Record<RedFlagCode, string> = {
   NO_SPONSORSHIP_EVER: "No sponsorship, ever",
   YEARS_3_PLUS: "Three or more years required",
   SENIORITY_MID_SENIOR: "Mid or senior seniority",
-  UNDEFENDABLE_CORE_SKILL: "Core language you don't have",
+  UNDEFENDABLE_CORE_SKILL: "One main programming language",
   SALARY_BELOW_FLOOR: "Salary below floor",
   STALE_POSTING: "Stale posting",
   FIXED_START_DATE: "Fixed start date",

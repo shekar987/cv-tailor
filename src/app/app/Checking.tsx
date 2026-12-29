@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { formGates } from "@/lib/formCheck";
 import { openLanguage } from "@/lib/knockouts";
-import { stretchReason } from "@/lib/triage/jdTriage";
+import { stretchReason, togetherOnce, triageLine } from "@/lib/triage/jdTriage";
+import { VISA_PAY_READ_ON, visaSalary } from "@/lib/visaSalary";
 import type { TailorView } from "./useTailor";
 
 export function checkOutcome(status: number, body: Record<string, unknown> | null) {
@@ -54,15 +55,23 @@ export function jobVerdict(view: TailorView) {
   const against = stretchReason(shownTriage, view.eligibility?.yearsExperience);
   // Only the user knows if they speak it, or hold the qualification, so this waits for them: no CV is made by itself.
   const language = skip ? undefined : openLanguage(gateVerdicts);
-  const stretch = !!language || gateRead === "long_shot" || !!against || view.seniorityBlocks || view.gapBlocks;
+  // Pay under the least a visa usually needs is a stretch for a person who needs a sponsor now, and a note for one who will later.
+  const status = view.eligibility?.rightToWork?.status;
+  const pay = visaSalary(view.jobDescription, view.gateInfo?.role || view.importedJob?.title || "", view.gateInfo?.company || view.importedJob?.company || "", status);
+  const lowPay = !skip && pay?.under && status === "needs_sponsorship" ? pay.text : undefined;
+  const stretch = !!language || !!lowPay || gateRead === "long_shot" || !!against || view.seniorityBlocks || view.gapBlocks;
   const stamp = skip ? "Skip" : stretch ? "Stretch" : "Apply";
   const sponsorship = gateVerdicts.find(g => g.gate.category === "sponsorship" && g.verdict === "hard");
   const match = gateExtras.evidence?.items.find(item => item.evidence?.trim());
   const reason = sponsorship?.reason || stop?.reason || language || gateVerdicts.find(g => g.verdict === (skip ? "hard" : "soft"))?.reason ||
-    (skip && shownTriage?.reasons[0]) || (stretch && against) || (view.seniorityBlocks && gateExtras?.seniority?.reason) ||
+    (skip && shownTriage?.hits[0] && triageLine(shownTriage.hits[0])) || (stretch && against) || (view.seniorityBlocks && gateExtras?.seniority?.reason) ||
     (skip ? "Check the job requirements before applying." : stretch ? "Your CV may not cover every requirement." : match ? `Your CV shows ${match.term}.` : "We found nothing in this advert that rules you out.");
-  const asked = language ? { ask: true } : {};
-  return { ...asked, stamp, formNote: formNote(view), sponsorNote: gateExtras.sponsorNote, reason: language ?? reason.split(/(?<=[.!?])\s/)[0], items: gateExtras?.evidence?.items ?? [] };
+  // The same for a rule they have not answered on My CV, such as clearance or contract work.
+  const question = skip ? undefined : togetherOnce([language, ...(shownTriage?.hits ?? []).filter(hit => hit.ask).map(triageLine)]) || undefined;
+  const asked = question ? { ask: true } : {};
+  const shown = question ?? lowPay ?? reason.split(/(?<=[.!?])\s/)[0];
+  return { ...asked, stamp, formNote: formNote(view), sponsorNote: gateExtras.sponsorNote, reason: shown,
+    pay: pay ? { note: pay.text === shown ? undefined : pay.text, url: pay.url } : undefined, items: gateExtras?.evidence?.items ?? [] };
 }
 
 export default function Checking({ receipt, choose, proceed, busy }: {
@@ -83,6 +92,10 @@ export default function Checking({ receipt, choose, proceed, busy }: {
         {"sponsorNote" in receipt && receipt.sponsorNote && <div className="gateNote">
           <p>{receipt.sponsorNote}</p>
           <small>Contains public sector information licensed under the Open Government Licence v3.0.</small>
+        </div>}
+        {"pay" in receipt && receipt.pay && <div className="gateNote" data-pay-note>
+          {receipt.pay.note && <p>{receipt.pay.note}</p>}
+          <small>Amounts from <a href={receipt.pay.url} target="_blank" rel="noopener noreferrer">GOV.UK</a>, read on {VISA_PAY_READ_ON}.</small>
         </div>}
         {!autoContinue(receipt) && !busy && <div className="tailor-row">
           <button className="tailor-primary" onClick={choose}>Choose another job</button>

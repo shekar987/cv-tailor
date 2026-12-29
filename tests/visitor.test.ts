@@ -9,7 +9,7 @@ import { safeNextPath } from "../src/lib/safeNext.ts";
 import { startDestination } from "../src/lib/startRouting.ts";
 import { MAX_CV_CHARS } from "../src/lib/limits.ts";
 import StartView, { EMPTY_START_FIELDS } from "../src/app/start/StartView.tsx";
-import TryJobs, { said, type Found } from "../src/app/try/TryJobs.tsx";
+import TryJobs, { said, type Check, type Found } from "../src/app/try/TryJobs.tsx";
 
 const visitor: Visitor = { cv: "Alex Green\nSKILLS\nPython, SQL, React", roles: ["software"], years: "0", status: "time_limited" };
 const ME = "alex.green@example.test";
@@ -205,7 +205,7 @@ test("after signing up: one look at what we read, one press, and everything can 
 });
 
 const job = { title: "Software Engineer", company: "Oakline", location: "London", url: "https://jobs.ashbyhq.com/oakline/1", age: "Posted 3 days ago", reason: "The role and 5 skills match your CV.", sponsor: null };
-const page = (found: Found) => renderToStaticMarkup(createElement(TryJobs, { found, signUp: "/auth/signup?next=here", onRetry() {}, onChange() {}, onRestart() {} }));
+const page = (found: Found, check: Check = { state: "empty" }) => renderToStaticMarkup(createElement(TryJobs, { found, check, signUp: "/auth/signup?next=here", onRetry() {}, onChange() {}, onRestart() {}, onCheck() {}, onAnother() {} }));
 
 test("the jobs come with their reason, and one button keeps them", () => {
   const html = page({ state: "found", kind: "win", total: 12, jobs: [job, { ...job, url: job.url + "2" }, { ...job, url: job.url + "3", sponsor: "On the UK sponsor register (checked 24 December 2026)" }] });
@@ -220,13 +220,58 @@ test("the jobs come with their reason, and one button keeps them", () => {
   assert.match(text(page({ state: "found", kind: "win", total: 1, jobs: [job] })), /^1 job you can win It passed our checks/);
 });
 
-test("no match is said plainly, with what comes closest, and is never called a win", () => {
-  const near = text(page({ state: "found", kind: "closest", total: 0, jobs: [{ ...job, reason: "The advert asks for 5 years and you have 1." }] }));
-  assert.match(near, /^No new job passes every check today These come closest\. The reason is under each one\./);
+test("no match is said plainly, and the next step is a job they found themselves", () => {
+  const closest = page({ state: "found", kind: "closest", total: 0, jobs: [{ ...job, reason: "The advert asks for 5 years and you have 1." }] });
+  const near = text(closest);
+  assert.match(near, /^No match in our list today Our list is mostly tech employers for now\. Found a job somewhere else\? Check it against your CV\. Paste a job link or the job text Check this job Free\. No account\./);
+  assert.match(near, /Free\. No account\. The closest in our list Software Engineer Oakline .* The advert asks for 5 years and you have 1\./, "the closest jobs come after the box");
   assert.doesNotMatch(near, /you can win| Fits |to apply/);
-  assert.match(text(page({ state: "found", kind: "later", total: 0, jobs: [job] })), /These pass, but they are internships or older adverts\./);
-  assert.match(text(page({ state: "found", kind: "closest", total: 0, jobs: [] })), /The list changes every night\..*Create a free account No card\./);
+  assert.match(text(page({ state: "found", kind: "later", total: 0, jobs: [job] })), /^No match in our list today .*Free\. No account\. In our list: internships and older adverts Software Engineer/);
+  const none = page({ state: "found", kind: "closest", total: 0, jobs: [] });
+  assert.doesNotMatch(none, /<ul|<h2/);
+  for (const html of [closest, none]) {
+    // One box with its label, one main button, and the account as a quiet link.
+    assert.equal(html.match(/<textarea/g)?.length, 1);
+    assert.match(html, /<label[^>]* for="try-job">/);
+    assert.equal(html.match(/class="cta/g)?.length, 1);
+    assert.match(html, /<button class="cta" type="submit"[^>]*>Check this job</);
+    assert.match(html, /<a href="\/auth\/signup\?next=here">Create a free account<\/a>/);
+  }
+  // Someone with jobs to win sees no box.
+  assert.doesNotMatch(page({ state: "found", kind: "win", total: 1, jobs: [job] }), /<textarea|Check this job/);
   assert.match(text(page({ state: "failed", message: "That is a lot of tries." })), /That did not work That is a lot of tries\. Try again Create a free account/);
+  assert.equal(said({ state: "found", kind: "closest", total: 0, jobs: [] }), "No match in our list today");
+});
+
+test("the answer about one job: the reason, then another job, and the account only for one that fits", () => {
+  const none: Found = { state: "found", kind: "closest", total: 0, jobs: [job] };
+  const answers = {
+    stop: { state: "checked", answer: "stop", title: "This advert rules you out", line: "You need a visa sponsor, and the advert says “No sponsorship”.", checks: [], job: "Staff Nurse" },
+    fits: { state: "checked", answer: "fits", title: "This job looks right for your CV", line: "The role and 5 skills match your CV, and we found nothing that rules you out. Read the whole advert before you apply.", checks: ["The advert does not say if they sponsor visas. Ask them before you apply."], job: "Staff Nurse" },
+    open: { state: "checked", answer: "open", title: "Check this first", line: "The role and 5 skills match your CV.", checks: ["The advert asks for German. Do you speak it?"], job: "Staff Nurse" },
+  } satisfies Record<string, Check>;
+  for (const [answer, check] of Object.entries(answers)) {
+    const html = page(none, check), seen = text(html), fits = answer === "fits";
+    assert.equal(/class="tryStamp"/.test(html), fits, answer);
+    assert.ok(seen.includes(`${check.title} Staff Nurse`), answer);
+    for (const line of [check.line, ...check.checks]) assert.ok(seen.includes(line), line);
+    assert.equal(html.match(/class="cta"/g)?.length, 1, "one main button");
+    assert.match(html, fits ? /<a class="cta"[^>]*href="\/auth\/signup\?next=here"[^>]*>Create a free account to apply</ : /<button class="cta" type="button">Check another job</);
+    assert.equal(html.match(/>Check another job</g)?.length, 1);
+    assert.equal(html.match(/>Create a free account/g)?.length, 1);
+    assert.doesNotMatch(html, /<textarea/);
+    const read = said(none, check);
+    assert.ok(read.startsWith(check.title + ". "), read);
+    for (const line of [check.line, ...check.checks]) assert.ok(read.includes(line), "read out: " + line);
+  }
+  const open = text(page(none, answers.open));
+  assert.ok(open.indexOf("Do you speak it?") < open.indexOf("The role and 5 skills"), "the question comes first");
+  // While it is checked the text stays in the box, and a refused link says what to do.
+  assert.match(page(none, { state: "checking" }), /<textarea.*aria-disabled="true"[^>]*>Checking…</);
+  assert.equal(said(none, { state: "checking" }), "Checking this job");
+  const refused = page(none, { state: "empty", error: "We cannot read that site. Paste the job text instead." });
+  assert.match(refused, /<textarea[^>]*aria-invalid="true"[^>]*aria-describedby="try-job-error"/);
+  assert.match(refused, /<p[^>]*id="try-job-error"[^>]*role="alert"[^>]*>We cannot read that site\. Paste the job text instead\.</);
 });
 
 test("the page for visitors sends no file, and the privacy page says what is sent", () => {
@@ -239,6 +284,9 @@ test("the page for visitors sends no file, and the privacy page says what is sen
   const privacy = text(read("src/app/privacy/page.tsx"));
   assert.match(privacy, /The file is read in your browser and is not sent to us\./);
   assert.match(privacy, /they are not stored or logged/);
+  // JH-150: a job they check goes to the server too, and a link to its job site.
+  assert.match(privacy, /If you check a job you found somewhere else, .*the text or link you paste goes to our server with them/);
+  assert.match(privacy, /For a link we ask the job site for that advert/);
 });
 
 test("the whole logo shows on every page with the paper look", () => {

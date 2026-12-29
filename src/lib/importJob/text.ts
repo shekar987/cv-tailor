@@ -79,7 +79,8 @@ export function decodeEntities(s: string): string {
   });
 }
 
-const REAL_TAG_RE = /<\/?[a-z][a-z0-9]*\b[^>]*>/i;
+// Never across another "<", as in htmlToPlainText: 100 KB of "<p" took two seconds.
+const REAL_TAG_RE = /<\/?[a-z][a-z0-9]*\b[^<>]*>/i;
 const ESCAPED_TAG_RE = /&(?:amp;)*lt;\/?[a-z][a-z0-9]*\b/i;
 
 /**

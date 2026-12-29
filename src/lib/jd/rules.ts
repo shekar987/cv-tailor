@@ -20,7 +20,8 @@
 // Runs under node:test with --experimental-strip-types.
 
 import { extractSalary as statedPay } from "../applicationSnapshot.ts";
-import { flippedMinimum, pairedMinimum, yearsLimit } from "../yearsLimit.ts";
+import { residenceIn } from "../ownRules.ts";
+import { flippedMinimum, pairedMinimum, theirYears, yearsLimit } from "../yearsLimit.ts";
 import type { RedFlag, RedFlagCode, Requirement, JdSalary, YearsRequired } from "./schema.ts";
 import { RED_FLAG_SEVERITY, RED_FLAG_LABELS } from "./schema.ts";
 
@@ -28,9 +29,7 @@ import { RED_FLAG_SEVERITY, RED_FLAG_LABELS } from "./schema.ts";
 
 const MAX_PHRASE = 180;
 
-// Languages/frameworks that are "undefendable" when listed as THE core skill.
-// These are hard-to-fake: a junior CV that lists "Python" cannot plausibly claim
-// C# as the production language.
+// Languages an advert can build the whole job on. lib/fitGate then looks for them in the reader's CV.
 export const UNDEFENDABLE_CORE_LANGS = new Set([
   "java", "c#", "csharp", "c++", "cpp", ".net", "dotnet",
   "go", "golang", "rust", "kotlin", "php",
@@ -119,7 +118,7 @@ const YEARS_RE = new RegExp(
   "gi"
 );
 const YEARS_BEFORE_SKIP = /(?:within|in\s+the\s+(?:last|past|next|first)|over\s+the\s+(?:last|past|next)|every|up\s+to|less\s+than|under|after|for(?:\s+(?:over|more\s+than|nearly|almost))?|aged?|since)\s*$/i;
-const YEARS_AFTER_SKIP = /^\s*(?:old\b|of\s+age\b|ago\b|later\b|from\s+now\b|['']?\s*(?:fixed|FTC\b|contract|maternity|secondment|placement|scheme|programme|program\b|graduate|rotation))/i;
+const YEARS_AFTER_SKIP = /^\s*(?:old\b|of\s+age\b|ago\b|later\b|from\s+now\b|in\s+a\s+row\b|running\b|in\s+succession\b|['']?\s*(?:fixed|FTC\b|contract|maternity|secondment|placement|scheme|programme|program\b|graduate|rotation))/i;
 const YEARS_AFTER_REQ = /^\s*(?:['']\s*)?(?:(?:of\s+)?(?:[\w-]+\s+){0,4}?(?:experience|engineering|development|programming|coding)\b|exp\b|in\s+(?:a|an|the|software|industry|engineering|commercial|professional|production|web|backend|frontend|data)\b|working\b|as\s+an?\b|building\b|commercial\b|professional\b|hands-on\b|relevant\b)/i;
 
 // "The programme gives you up to 3 years of experience" is an offer, not a limit.
@@ -133,6 +132,9 @@ function numOf(tok: string): number {
 export function extractYears(jd: string): YearsRequired | null {
   // One space or line break at a time: a long run of them made the pattern slow.
   jd = jd.replace(/\s{2,}/g, (gap) => (gap.includes("\n") ? "\n" : " "));
+  // "Our founders have 15 years of experience": those years are the company's.
+  jd = jd.split("\n").map((line) => /year/i.test(line) ? line.split(/(?<=[.!?])\s(?=[A-Z])/).filter((sentence) => !theirYears(sentence)).join(" ") : line).join("\n");
+  const homes = residenceIn(jd);
   YEARS_RE.lastIndex = 0;
   let m: RegExpExecArray | null;
   let bestMin: number | null = null;
@@ -143,6 +145,9 @@ export function extractYears(jd: string): YearsRequired | null {
     const pre = jd.slice(0, m.index);
     const post = jd.slice(m.index + m[0].length);
     if (YEARS_AFTER_SKIP.test(post)) continue;
+    // "Lived in the UK for at least 5 years" is where they lived, not what they did (UK_RESIDENCE_5Y).
+    const at = m.index;
+    if (homes.some((home) => at >= home.at && at < home.at + home.phrase.length)) continue;
     // "No more than 2 years" and "0-2 years" state the most they take, never a minimum.
     const limit = yearsLimit(pre, post, m[0].includes("+"));
     const top = m[2] ? numOf(m[2]) : numOf(m[1]);
@@ -236,13 +241,17 @@ const MONTH_NAME = "(?:January|February|March|April|May|June|July|August|Septemb
 // "September 2027 start", "start date: September 2027", "start: Sep 2027",
 // "starting September", "September intake", "placement starts September"
 const FIXED_START_RE = new RegExp(
-  `(?:start(?:ing|s|\\s+date)?\\s*[:\\-–]?\\s*${MONTH_NAME}(?:\\s+\\d{4})?|${MONTH_NAME}(?:\\s+\\d{4})?\\s+(?:start|intake|commencement|cohort)|placement\\s+(?:starts?|begins?)\\s+${MONTH_NAME}|September\\s+start\\b|graduate\\s+intake\\s+${MONTH_NAME})`,
-  "i"
+  `\\b(?:start(?:ing|s|\\s+date)?\\s{0,4}[:\\-–]?\\s{0,4}${MONTH_NAME}\\b(?:\\s+\\d{4})?|${MONTH_NAME}(?:\\s+\\d{4})?\\s+(?:start|intake|commencement|cohort)|placement\\s+(?:starts?|begins?)\\s+${MONTH_NAME}\\b|September\\s+start\\b|graduate\\s+intake\\s+${MONTH_NAME}\\b)`,
+  "gi"
 );
 
 export function extractFixedStart(jd: string): string | null {
-  const m = jd.match(FIXED_START_RE);
-  return m ? m[0].slice(0, MAX_PHRASE) : null;
+  for (const m of jd.matchAll(FIXED_START_RE)) {
+    // "The start may move" and "we start march" are not months.
+    if (/\b(?:may|mar|march)$/.test(m[0]) || /\b(?:may|march) (?:start|cohort)/.test(m[0])) continue;
+    return m[0].slice(0, MAX_PHRASE);
+  }
+  return null;
 }
 
 // ── Core language detection ───────────────────────────────────────────────────
@@ -256,24 +265,26 @@ const CORE_LANG_RE = new RegExp(
   "gi"
 );
 
-// Extract the core language when it appears in a req section.
-export function extractCoreLanguage(
-  lines: SplitLine[]
-): { lang: string; phrase: string } | null {
-  const reqLines = lines.filter((l) => l.section === "req");
-  if (reqLines.length === 0) return null;
+export type CoreLanguage = { lang: string; phrase: string; line: string };
 
-  for (const line of reqLines) {
+/** Every language a requirement line leans on, with the line it stands in. */
+export function extractCoreLanguages(lines: SplitLine[]): CoreLanguage[] {
+  const found: CoreLanguage[] = [];
+  for (const line of lines) {
+    if (line.section !== "req") continue;
     CORE_LANG_RE.lastIndex = 0;
-    const m = CORE_LANG_RE.exec(line.text);
-    if (m) {
-      const lang = m[1].toLowerCase().replace("c++", "cpp").replace("c#", "csharp").replace(".net", "dotnet").replace("golang", "go");
-      if (UNDEFENDABLE_CORE_LANGS.has(lang) || UNDEFENDABLE_CORE_LANGS.has(m[1].toLowerCase())) {
-        return { lang: m[1], phrase: m[0].slice(0, MAX_PHRASE) };
-      }
+    for (let m = CORE_LANG_RE.exec(line.text); m; m = CORE_LANG_RE.exec(line.text)) {
+      // "Expertise in go-to-market" and "written in, go live" are not the language.
+      if (/^go$/i.test(m[1]) && /^[\s-]*(?:to|live|ahead|above|beyond|further|out|through|forward)\b/i.test(line.text.slice(m.index + m[0].length))) continue;
+      found.push({ lang: m[1], phrase: m[0].slice(0, MAX_PHRASE), line: line.text });
     }
   }
-  return null;
+  return found;
+}
+
+// Extract the core language when it appears in a req section.
+export function extractCoreLanguage(lines: SplitLine[]): CoreLanguage | null {
+  return extractCoreLanguages(lines)[0] ?? null;
 }
 
 // ── Skills extraction ─────────────────────────────────────────────────────────
@@ -428,6 +439,8 @@ function hasContractorCue(jd: string): string | null {
   while ((m = re.exec(jd)) !== null) {
     const pre = jd.slice(Math.max(0, m.index - 50), m.index);
     if (/\bnot\s+(?:a\s+|an\s+)?[^.!?\n]*$/i.test(pre)) continue;
+    // A privacy notice: "your application for employment or an independent contractor role".
+    if (/\bemployment\s+or\s+(?:an?\s+)?(?:independent\s+)?$/i.test(pre)) continue;
     return m[0];
   }
   return null;
@@ -530,29 +543,22 @@ const CONTRACT_OR_DAY =
 const FIXED_TERM_DETECT =
   /\bfixed[\s-]+term\b|\bFTC\b|\bmaternity\s+(?:leave\s+)?cover\b/i;
 
-const CLEARANCE_DETECT =
-  /security[\s-]+clear(?:ance|ed)|\bSC\s+clear(?:ance|ed)\b|\bDV\b(?:\s+clear(?:ance|ed))?|eligible\s+for\s+SC\b/i;
-
-// Covers: "lived in the UK for at least 5 years", "5 years' UK residency",
-//         "ordinarily resident in the United Kingdom for a continuous period of at least 5 years"
-const UK_RESIDENCE_DETECT =
-  /(?:lived|resident|ordinarily\s+resident|residing|continuously\s+resident)\s+in\s+(?:the\s+)?(?:UK|United\s+Kingdom)[^.]{0,60}(?:5|five)\s*\+?\s*years|(?:5|five)\s+years['']?\s+(?:of\s+)?(?:(?:continuous\s+)?UK\s+)?residen(?:ce|cy)|continuous(?:ly)?\s+(?:resident|residing)\s+in\s+(?:the\s+)?(?:UK|United\s+Kingdom)\s+for\s+(?:at\s+least\s+)?(?:5|five)/i;
+export const CLEARANCE_DETECT =
+  /security[\s-]+(?:clear(?:ance|ed)|vetting)|\bSC\s+clear(?:ance|ed)\b|\bDV\b(?:\s+clear(?:ance|ed))?|eligible\s+for\s+SC\b/i;
 
 // ── Main rules function ───────────────────────────────────────────────────────
 
 export function runRules(jd: string, opts: { salaryFloor?: number; staleDays?: number } = {}): RulesOutput {
-  const salaryFloor = opts.salaryFloor ?? 35_000;
+  // Nobody's pay is too low until they say what they want: £28,000 is a nurse's or a trainee's job.
+  const salaryFloor = opts.salaryFloor ?? 0;
   const staleDays = opts.staleDays ?? STALE_DAYS;
 
   const lines = splitSections(jd);
   const meta = extractMeta(jd);
   const salary = extractSalary(jd);
   const years = extractYears(jd);
-  const remote_policy = extractRemotePolicy(jd);
   const contract_type = extractContractType(jd);
-  const seniority = extractSeniority(jd, years?.min ?? null);
   const { must_have, nice_to_have } = extractSkills(lines);
-  const tools = extractTools(jd);
   const coreLang = extractCoreLanguage(lines);
   const posted = extractPostedDate(jd);
   const fixedStart = extractFixedStart(jd);
@@ -578,10 +584,8 @@ export function runRules(jd: string, opts: { salaryFloor?: number; staleDays?: n
   }
 
   // UK_RESIDENCE_5Y — hard
-  if (UK_RESIDENCE_DETECT.test(jd)) {
-    const m = jd.match(UK_RESIDENCE_DETECT);
-    flags.push(makeFlag("UK_RESIDENCE_5Y", m?.[0] ?? "5 years UK residence"));
-  }
+  const residence = residenceIn(jd)[0];
+  if (residence) flags.push(makeFlag("UK_RESIDENCE_5Y", residence.phrase));
 
   // NO_SPONSORSHIP_EVER — hard
   if (NO_SPONSOR_EVER.test(jd)) {
@@ -595,7 +599,7 @@ export function runRules(jd: string, opts: { salaryFloor?: number; staleDays?: n
   }
 
   // SENIORITY_MID_SENIOR — warn (only when the role itself is explicitly mid-level or senior)
-  const titleMidSenior = meta.title.match(/\b(?:senior|mid[\s-]?level|staff\s+engineer|principal)\b/i);
+  const titleMidSenior = meta.title.match(/\b(?:senior|mid[\s-]?level|principal|staff\s+(?:[\w,&/-]+\s+){0,4}(?:engineer|developer|scientist|designer|manager|architect|researcher))\b/i);
   const bodyMidSenior = jd.match(
     /\b(?:this\s+is\s+a\s+(?:senior|mid[\s-]?level)(?:[\s-](?:level|engineering))?\s+(?:position|role)|we(?:['’]re|\s+are)\s+(?:hiring|looking\s+for)\s+a\s+(?:senior|mid[\s-]?level|staff|principal)\b|this\s+role\s+is\s+(?:senior|mid[\s-]?level))\b/i
   );
@@ -625,8 +629,10 @@ export function runRules(jd: string, opts: { salaryFloor?: number; staleDays?: n
 
   return {
     meta,
-    remote_policy,
-    seniority,
+    // Read only when asked for: the fit gate runs this on thousands of adverts and never needs them.
+    get remote_policy() { return extractRemotePolicy(jd); },
+    get seniority() { return extractSeniority(jd, years?.min ?? null); },
+    get tools() { return extractTools(jd); },
     years_required: years,
     contract_type,
     salary,
@@ -634,7 +640,6 @@ export function runRules(jd: string, opts: { salaryFloor?: number; staleDays?: n
     start_date: fixedStart,
     must_have,
     nice_to_have,
-    tools,
     red_flags: flags,
   };
 }

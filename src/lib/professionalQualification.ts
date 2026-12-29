@@ -96,7 +96,8 @@ const digit = (s: string) => (/^i+$/i.test(s) ? s.length : Number(s));
 
 function mentions(text: string): Mention[] {
   const out: Mention[] = [];
-  for (const m of text.matchAll(ANY)) {
+  ANY.lastIndex = 0; // matchAll would copy this long pattern for every line of every advert.
+  for (let m = ANY.exec(text); m; m = ANY.exec(text)) {
     const at = m.index ?? 0;
     const kind = KINDS[m.slice(1).findIndex((x) => x !== undefined)];
     let end = at + m[0].length;
@@ -236,7 +237,8 @@ const CV_HAS = /\b(?:with|hold(?:s|ing)?|have|gained|obtained|achieved|completed
 const CV_OTHERS = /\b(?:work\w*|teams?|clients?|staff|people|manag\w+|recruit\w*|support\w*|liais\w+|partner\w*|collaborat\w+|engag\w+|events?|deal\w*|meet\w*|for|report\w*|assist\w*|advis(?:ed|ing|es?)|help\w*|hir\w+|sourc\w+|plac\w+|compan\w+|firms?|colleagues|alongside|train\w*|mentor\w*)\b/i;
 const CV_ELSEWHERE = /\b(?:Scot(?:land|tish)|(?:Northern )?Ireland|Irish|[A-Z][a-z]+(?:nia|dia|ria|lia|sia|gia|bia|stan|desh|land(?<!England))|New York|Hong Kong|Singapore|France|Germany|Spain|Italy|Ghana|Kenya|Canada|Philippines|Sri Lanka|USA?|UAE)\b/;
 // "ACCA tutor", "CIMA Certificate in Business Accounting": every word beside the name must belong to it.
-const belongs = (part: string) => part.split(/[^A-Za-z0-9']+/).every((w) => !w || CV_WORDS.has(w.toLowerCase()) || /^\d+$/.test(w) || /^[A-Z][A-Za-z]*[A-Z]\w*$/.test(w));
+// A nurse writes the number on the register: "NMC PIN 21A0000E".
+const belongs = (part: string) => part.split(/[^A-Za-z0-9']+/).every((w) => !w || CV_WORDS.has(w.toLowerCase()) || /^(?:\d+|\d{2}[A-Z]\d{4}[A-Z])$/.test(w) || /^[A-Z][A-Za-z]*[A-Z]\w*$/.test(w));
 
 /** What the CV plainly says the person holds, with its level (0 when none is given). */
 export function heldQualifications(cvText: unknown, year = new Date().getFullYear()): Map<string, number> {

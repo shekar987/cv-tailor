@@ -153,9 +153,12 @@ test("a pasted link gets the verdict Tailor would give", async () => {
   const base = { title: "Software Engineer", ats: "greenhouse", existingApps: [], masterCv: "EXPERIENCE\nSoftware Engineer, Brane\n- Built APIs in Python", eligibility: { yearsExperience: 2, rightToWork: { status: "time_limited", countries: ["UK"], permissionEnds: "2029-01" } } };
   const say = (text: string) => postingVerdict({ ...base, text });
   assert.equal(say("Build APIs in Python in our London team. Permanent, full time.").verdict, "strong");
-  const clearance = say("You must hold active SC clearance. Build APIs in Python in London.");
-  assert.equal(clearance.verdict, "skip");
+  // Nobody asked them about clearance yet, so it is a question that waits for them. With an answer it is a stop.
+  const sc = "You must hold active SC clearance. Build APIs in Python in London.";
+  const clearance = say(sc);
+  assert.deepEqual([clearance.verdict, clearance.ask], ["stretch", "answer"]);
   assert.ok(clearance.reasons[0]);
+  assert.equal(postingVerdict({ ...base, text: sc, eligibility: { ...base.eligibility, clearance: { held: "none" } } }).verdict, "skip");
   const years = say("You need at least 6 years of commercial experience. Build APIs in Python in London.");
   assert.notEqual(years.verdict, "strong");
   assert.ok(years.reasons[0]);

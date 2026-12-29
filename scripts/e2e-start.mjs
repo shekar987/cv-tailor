@@ -64,8 +64,11 @@ const companies = ["Oakline", "Elm Studio", "Birch Labs", "Cedar Health", "Larch
 const rows = companies.map((company, i) => ({ title: i % 2 ? "Full Stack Engineer" : "Software Engineer", company, location: "London",
   url: `https://jobs.ashbyhq.com/example-${i}/1`, board: "ashby", stamp: "Apply", reason: `The role and ${8 - i} skills match your CV.`, sponsor: "On the UK sponsor register", age: `Posted ${i + 2} days ago` }));
 
-const { savedChoices } = await build({ entryPoints: ["src/lib/targetRole.ts"], bundle: true, write: false, format: "esm", platform: "node" })
+const lib = (path) => build({ entryPoints: [path], bundle: true, write: false, format: "esm", platform: "node" })
   .then((out) => import("data:text/javascript;base64," + Buffer.from(out.outputFiles[0].contents).toString("base64")));
+const { savedChoices } = await lib("src/lib/targetRole.ts");
+// The answer about one job is the real one. Only the network is left out.
+const { linkIn, visitorCheck } = await lib("src/lib/agent/visitorCheck.ts");
 const choices = (targetRoles) => savedChoices({ targetRoles });
 const store = process.env.PLAYWRIGHT_BROWSERS_PATH;
 const local = store && existsSync(store) && readdirSync(store).map((d) => join(store, d, "chrome-linux64/chrome")).find(existsSync);
@@ -92,6 +95,13 @@ async function visit(width, height, cv, matching, device = {}) {
       state.tried = route.request().postDataJSON();
       const [status, answer] = state.answers?.shift() ?? [200, { total: rows.length, kind: "win", jobs: rows.slice(0, 3) }];
       return route.fulfill({ status, json: answer });
+    }
+    if (path === "/api/try/check") {
+      const { visitor, job } = state.checked = route.request().postDataJSON();
+      state.asked = (state.asked ?? 0) + 1;
+      await state.hold;
+      if (state.offline) return route.abort();
+      return route.fulfill(linkIn(job) ? { status: 422, json: { error: "We cannot read that site. Paste the job text instead." } } : { json: visitorCheck(visitor, { text: job }) });
     }
     if (path === "/jobs") return route.fulfill({ contentType: "text/html", body: jobsHtml });
     if (/^\/(start|try|signup|jobs|agent)\.js$/.test(path)) return route.fulfill({ contentType: "application/javascript", body: scripts[path.slice(1, -3)] });
@@ -441,7 +451,7 @@ try {
     await u.tab.getByRole("link", { name: "Create a free account" }).waitFor();
     await u.shot("13-try-failed"); await u.narrow();
     await u.click(u.tab.getByRole("button", { name: "Try again" }));
-    await u.tab.getByRole("heading", { name: "No new job passes every check today" }).waitFor();
+    await u.tab.getByRole("heading", { name: "No match in our list today" }).waitFor();
     assert.equal(await u.tab.locator(".tryStamp").count(), 0);
     await u.shot("11-try-none"); await u.narrow();
     await u.click(u.tab.getByRole("button", { name: "Change my answers" }));
@@ -594,6 +604,95 @@ try {
     await v.tab.keyboard.press("Tab"); assert.equal(await at(), "in Setup: Close");
     await v.tab.keyboard.press("Escape"); await drawer.waitFor({ state: "detached" });
     assert.equal(await at(), "outside: Setup");
+    await v.close();
+  }
+  // JH-150: no match in the list, so they check a job they found themselves. With the keyboard only.
+  const about = "\n\nAbout us\n" + "We are a friendly team in London with a garden on the roof and lunch together on Fridays. ".repeat(17);
+  const softwareAd = "Software Engineer\nOakline · London, UK\n\nWhat you will do\n- Build services in Python and SQL\n- Ship React and TypeScript screens" + about;
+  const nurseAd = "Staff Nurse\nCity Hospital · London\n\nWhat you need\n- Patient care and wound care on a busy ward" + about;
+  for (const [width, height] of [[375, 740], [1280, 860]]) {
+    const v = await visit(width, height, "", () => rows);
+    const { tab } = v, box = tab.getByLabel("Paste a job link or the job text"), press = (key) => tab.keyboard.press(key);
+    const focused = () => tab.evaluate(() => document.activeElement.textContent.trim() || document.activeElement.id);
+    const tabTo = async (name) => { for (let i = 0; i < 15 && await focused() !== name; i++) await press("Tab"); assert.equal(await focused(), name, "not reached with Tab at " + width); };
+    const ask = async (text) => { await box.fill(text); await press("Tab"); assert.equal(await focused(), "Check this job"); await press("Enter"); };
+    v.state.answers = [[200, { total: 0, kind: "closest", jobs: [{ ...rows[0], reason: "The advert asks for 5 years and you have 1." }] }]];
+    await tab.goto("https://jobhuntz.app/try");
+    await tab.getByRole("button", { name: "Paste CV text instead" }).click();
+    await tab.getByLabel("CV text").fill(CV);
+    await tab.getByRole("button", { name: "Continue", exact: true }).click();
+    await tab.getByRole("button", { name: "2", exact: true }).click();
+    await tab.getByRole("button", { name: /I need sponsorship/ }).click();
+    await tab.getByRole("heading", { name: "No match in our list today" }).waitFor();
+    assert.ok((await box.boundingBox()).y < (await tab.locator(".tryList").boundingBox()).y, "the box comes before the closest jobs");
+    assert.ok((await tab.getByRole("button", { name: "Check this job" }).boundingBox()).y < height, "the button is on the first screen");
+    await v.shot("17-check-empty"); await v.narrow();
+    // Nothing pasted, or a site we do not read: it says what to do, and what they typed stays.
+    await tabTo("Check this job"); await press("Enter");
+    await tab.getByRole("alert").getByText("Paste a job link or the job text first.").waitFor();
+    assert.equal(await focused(), "try-job");
+    assert.equal(v.state.checked, undefined, "an empty box is not sent");
+    await ask("https://www.example.com/jobs/staff-nurse");
+    await tab.getByRole("alert").getByText("We cannot read that site. Paste the job text instead.").waitFor();
+    assert.equal(await box.inputValue(), "https://www.example.com/jobs/staff-nurse");
+    assert.equal(await tab.evaluate(() => document.activeElement.id), "try-job");
+    await v.shot("18-check-refused"); await v.narrow();
+    v.state.offline = true;
+    await ask(softwareAd);
+    await tab.getByRole("alert").getByText("We could not check that job. Check your connection and try again.").waitFor();
+    v.state.offline = false;
+    for (const [name, text, title, line] of [
+      ["19-check-stop", softwareAd.replace(about, "\n- Visa sponsorship is not available for this role" + about), "This advert rules you out", "You need a visa sponsor, and the advert says “Visa sponsorship is not available for this role”."],
+      ["20-check-open", nurseAd, "We found nothing that rules you out", "We could not match it to your CV. Compare the requirements yourself before you apply."],
+      ["21-check-question", softwareAd.replace(about, "\n- You must be fluent in German" + about), "Check this first", "The advert asks for German. Do you speak it?"],
+      ["22-check-fits", softwareAd, "This job looks right for your CV", "The advert does not say if they sponsor visas. Ask them before you apply."],
+    ]) {
+      await ask(text);
+      await tab.getByRole("heading", { name: title }).waitFor();
+      await tab.locator(".tryJobs").getByText(line).waitFor();
+      assert.ok((await tab.getByRole("status").first().textContent()).includes(line), "not read out: " + line);
+      assert.ok(await tab.evaluate(() => document.activeElement.matches("main") && scrollY === 0), "the answer starts at the top");
+      const fits = name.endsWith("fits");
+      assert.equal(await tab.locator(".tryStamp").count(), fits ? 1 : 0);
+      assert.equal(await tab.locator(".cta:not(.secondary)").innerText(), fits ? "Create a free account to apply" : "Check another job");
+      assert.equal(await tab.getByRole("link", { name: /Create a free account/ }).getAttribute("href"), "/auth/signup?next=" + encodeURIComponent("/start?setup=1&from=" + (await kept(tab)).id));
+      await v.shot(name); await v.narrow();
+      await tabTo("Check another job"); await press("Enter");
+      await box.waitFor();
+      assert.deepEqual([await focused(), await box.inputValue()], ["try-job", ""]);
+    }
+    // Script and markup in an advert are only words on the page.
+    await ask(softwareAd.replace("Software Engineer\n", "Software Engineer <img src=x onerror=window.hit=1>\n").replace(about, "\n- You must be a <script>window.hit=1</script> wizard" + about));
+    await tab.getByRole("heading", { name: "Check this first" }).waitFor();
+    assert.equal(await tab.evaluate(() => (window.hit ?? 0) + document.querySelectorAll(".tryJobs img, .tryJobs script").length), 0);
+    await tabTo("Check another job"); await press("Enter");
+    // Two presses ask once. Leaving while it waits stops it: the late answer moves nothing.
+    let go; v.state.hold = new Promise((done) => { go = done; }); v.state.asked = 0;
+    await ask(softwareAd); await press("Enter"); await press("Enter");
+    await tab.getByRole("button", { name: "Checking…" }).waitFor();
+    assert.equal(v.state.asked, 1);
+    assert.equal(await box.inputValue(), softwareAd, "the text stays while it is checked");
+    await tab.getByRole("button", { name: "Change my answers" }).click();
+    await tab.getByRole("button", { name: "2", exact: true }).focus();
+    go(); v.state.hold = undefined;
+    await tab.waitForTimeout(300);
+    assert.equal(await focused(), "2", "a late answer took the keyboard away");
+    v.state.answers = [[200, { total: 0, kind: "closest", jobs: [] }]];
+    await tab.getByRole("button", { name: "Show my jobs" }).click();
+    await box.waitFor();
+    // To the sign-up page and back: the box is there again, and the CV with it.
+    await ask(softwareAd);
+    await tab.getByRole("heading", { name: "This job looks right for your CV" }).waitFor();
+    await tab.getByRole("link", { name: /Create a free account/ }).click();
+    await tab.waitForURL(/signup/);
+    await tab.goBack();
+    await box.waitFor();
+    assert.equal(await box.inputValue(), "");
+    assert.deepEqual([v.state.checked.visitor.cv, v.state.checked.visitor.status, v.state.checked.job], [CV, "needs_sponsorship", softwareAd]);
+    // The job they pasted stays nowhere in the browser. Their CV still comes along to an account.
+    assert.ok(!/Oakline · London, UK|City Hospital/.test(await tab.evaluate(() => JSON.stringify(sessionStorage) + JSON.stringify(localStorage))), "the pasted job is kept");
+    assert.equal((await kept(tab)).visitor.cv, CV);
+    console.log("  " + width + "px, no match: a job from somewhere else is checked with the keyboard only");
     await v.close();
   }
   console.log("PASS");

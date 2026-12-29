@@ -10,7 +10,7 @@ import { signedIn, unauthorized, readJsonBody, invalidBody } from "@/lib/routeAu
 import { checkBurstLimit } from "@/lib/apiRateLimit";
 import { detectAts, normaliseJobUrl, isLinkedIn, atsForQueue, type Ats } from "@/lib/agent/ats";
 import { LINKEDIN_BLOCKED, LINKEDIN_BLOCKED_MESSAGE } from "@/lib/agent/guardrails";
-import { runFitGate } from "@/lib/fitGate";
+import { fitPerson, runFitGate } from "@/lib/fitGate";
 import { boardOf, UNSUPPORTED_SITE } from "@/lib/agent/oneClick";
 import { holdKind } from "@/lib/agent/perJobCv";
 import { onGreenhouse } from "@/lib/agent/ownSite";
@@ -152,13 +152,18 @@ export async function POST(req: NextRequest) {
         error: "These jobs are already queued.", rejected: duplicates.map(url => ({url, reason:"Already queued."})),
       }, {status:409});
       if (toInsert.length > 0) {
-        // Run the fit gate for each candidate. At queue time we have no job text
-        // yet (the PC worker fetches it later), so only the CAPTCHA-ATS check runs.
+        // Run the fit gate for each candidate. A pasted link has no job text yet, so
+        // only the CAPTCHA-ATS check runs. A job from the list is read for this user.
+        const [answers, mainCv] = batch ? await Promise.all([
+          supabase.from("user_settings").select("eligibility").eq("user_id", userId).maybeSingle().throwOnError(),
+          supabase.from("master_cvs").select("text").eq("user_id", userId).maybeSingle().throwOnError(),
+        ]) : [];
+        const person = fitPerson(answers?.data?.eligibility, mainCv?.data?.text);
         type GateResult = { verdict: string; reasons: string[]; matched: number; total: number };
         const gateResults = new Map<string, GateResult>();
         const rows = toInsert.map((c) => {
           const posting = batch?.find(item => item.url === c.job_url);
-          const gate = runFitGate({ jobText: posting?.description ?? "", ats: c.ats, existingApps: [] });
+          const gate = runFitGate({ jobText: posting?.description ?? "", ats: c.ats, existingApps: [], person });
           gateResults.set(c.job_url_norm, gate);
           const status =
             gate.verdict === "skip"

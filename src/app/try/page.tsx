@@ -9,8 +9,8 @@ import Link from "next/link";
 import Wordmark from "@/components/ui/Wordmark";
 import CvUpload from "../CvUpload";
 import StartView, { EMPTY_START_FIELDS } from "../start/StartView";
-import TryJobs, { said, type Found } from "./TryJobs";
-import { MAX_CV_CHARS } from "@/lib/limits";
+import TryJobs, { said, type Check, type Found } from "./TryJobs";
+import { MAX_ADVERT_CHARS, MAX_CV_CHARS } from "@/lib/limits";
 import { stripMarkdown } from "@/lib/markdownText";
 import { getReadyToRead, readCvHere } from "@/lib/readCvHere";
 import { guessRole } from "@/lib/targetRole";
@@ -18,6 +18,7 @@ import type { StartRightToWork, YearChipId } from "@/lib/startStep";
 import { forgetVisitor, keepVisitor, keptVisitor, lockedCopy, offerVisitor, signInLink, signUpLink, type Visitor } from "@/lib/visitor";
 
 const FAILED = "We could not load jobs. Check your connection and try again.";
+const NOT_CHECKED = "We could not check that job. Check your connection and try again.";
 
 export default function TryPage() {
   const [step, setStep] = useState<1 | 2 | 3>(1);
@@ -30,9 +31,11 @@ export default function TryPage() {
   const [years, setYears] = useState<YearChipId | null>(null);
   const [status, setStatus] = useState<StartRightToWork>("unknown");
   const [found, setFound] = useState<Found>({ state: "looking" });
+  const [check, setCheck] = useState<Check>({ state: "empty" });
   const [id, setId] = useState<string>();
   const main = useRef<HTMLElement>(null);
   const asked = useRef<AbortController | null>(null);
+  const checking = useRef<AbortController | null>(null);
 
   // A new screen starts at its top, for the eye and for a screen reader.
   const moved = useRef(false);
@@ -46,6 +49,15 @@ export default function TryPage() {
   useEffect(() => {
     if (step === 3 && document.activeElement === document.body) main.current?.focus({ preventScroll: true });
   }, [found.state, step]);
+  // An answer about one job is a new screen. The box, when it comes back or its text is refused, is where to type.
+  const checked = useRef(check);
+  useEffect(() => {
+    const before = checked.current;
+    checked.current = check;
+    if (before === check || !moved.current) return;
+    if (check.state === "checked") { window.scrollTo(0, 0); main.current?.focus({ preventScroll: true }); }
+    else if (check.state === "empty" && (check.error || before.state === "checked")) document.getElementById("try-job")?.focus();
+  }, [check]);
 
   useEffect(() => {
     if (step !== 1) return;
@@ -55,6 +67,7 @@ export default function TryPage() {
 
   async function find(visitor: Visitor) {
     asked.current?.abort();
+    noCheck();
     const asking = new AbortController();
     asked.current = asking;
     const mine = keepVisitor(visitor, undefined, id);
@@ -73,6 +86,30 @@ export default function TryPage() {
     }
   }
 
+  function noCheck() {
+    checking.current?.abort();
+    setCheck({ state: "empty" });
+  }
+
+  // One job they found somewhere else. The text goes to our server with the CV and is not kept here.
+  async function checkJob(job: string) {
+    if (years === null || status === "unknown") return;
+    checking.current?.abort();
+    if (!job.trim()) return setCheck({ state: "empty", error: "Paste a job link or the job text first." });
+    if (job.trim().length > MAX_ADVERT_CHARS) return setCheck({ state: "empty", error: "That text is too long. Paste only the job." });
+    const asking = new AbortController();
+    checking.current = asking;
+    setCheck({ state: "checking" });
+    try {
+      const res = await fetch("/api/try/check", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ visitor: { cv, roles, years, status }, job }), signal: asking.signal });
+      const data = await res.json().catch(() => null);
+      if (asking.signal.aborted) return;
+      setCheck(res.ok && data?.title ? { state: "checked", ...data } : { state: "empty", error: data?.error || NOT_CHECKED });
+    } catch {
+      if (!asking.signal.aborted) setCheck({ state: "empty", error: NOT_CHECKED });
+    }
+  }
+
   // Back from the sign-up page, or a reload: the same jobs, without asking for them again.
   useEffect(() => {
     let here = true;
@@ -85,7 +122,7 @@ export default function TryPage() {
       setFound(kept.found ? { state: "found", ...kept.found } : { state: "failed", message: FAILED });
       setStep(3);
     });
-    return () => { here = false; asked.current?.abort(); };
+    return () => { here = false; asked.current?.abort(); checking.current?.abort(); };
   }, []);
   // The sign-up page may be opened in a new tab. While this one is open, it hands the CV over.
   useEffect(() => offerVisitor(), []);
@@ -103,6 +140,7 @@ export default function TryPage() {
 
   function restart() {
     asked.current?.abort();
+    noCheck();
     forgetVisitor();
     setId(undefined);
     setCv(""); setDraft(""); setPasting(false); setRoles([]); setYears(null); setStatus("unknown"); setError("");
@@ -117,14 +155,17 @@ export default function TryPage() {
           <Link href={signInLink(id)}>Sign in</Link>
         </header>
         <main id="content" ref={main} tabIndex={-1}>
-        <p className="srOnly" role="status">{step === 3 ? said(found) : ""}</p>
+        <p className="srOnly" role="status">{step === 3 ? said(found, check) : ""}</p>
         {step === 3 ? (
           <TryJobs
             found={found}
+            check={check}
             signUp={id ? signUpLink(id) : "/auth/signup"}
             onRetry={() => { if (years !== null && status !== "unknown") void find({ cv, roles, years, status }); }}
-            onChange={() => setStep(2)}
+            onChange={() => { noCheck(); setStep(2); }}
             onRestart={restart}
+            onCheck={(job) => void checkJob(job)}
+            onAnother={noCheck}
           />
         ) : (
           <StartView

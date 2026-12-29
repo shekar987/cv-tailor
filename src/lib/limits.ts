@@ -4,6 +4,8 @@
 
 export const MAX_JD_CHARS = 15_000;
 export const MAX_CV_CHARS = 20_000;
+// An advert pasted on /try, with what the job site puts around it (JH-150).
+export const MAX_ADVERT_CHARS = 20_000;
 // The largest file a CV upload takes (Customize and the tracker). Vercel
 // refuses any request body over 4.5 MB before the route runs, with its own
 // plain-text 413; at 4 MB the multipart wrapping still fits, so every refusal

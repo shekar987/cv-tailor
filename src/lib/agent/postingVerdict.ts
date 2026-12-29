@@ -1,10 +1,11 @@
 // The verdict for one pasted link, from the same checks as Tailor and the Jobs page.
 // The fit gate alone called a job "strong" that Tailor called a stretch.
-import { payFloor, runFitGate, type FitGateOutput } from "../fitGate.ts";
+import { fitPerson, runFitGate, type FitGateOutput } from "../fitGate.ts";
 import { compareGates, detectGates, normalizeEligibility, openLanguage } from "../knockouts.ts";
 import { checkForm, formGates } from "../formCheck.ts";
 import { skipLabel } from "../todayView.ts";
-import { buildTriageProfile, stretchReason, triageJd, triageLine } from "../triage/jdTriage.ts";
+import { buildTriageProfile, stretchReason, togetherOnce, triageJd, triageLine } from "../triage/jdTriage.ts";
+import { visaStretch } from "../visaSalary.ts";
 
 /** The question on the application form that no true answer passes, in one sentence, or null. */
 export function formStop(questions: unknown, eligibility: unknown, place = ""): string | null {
@@ -27,12 +28,13 @@ export function tapAnswers(events: ReadonlyArray<{ step?: string | null; data?: 
   return shown?.ask ? true : "ticked";
 }
 
-export function postingVerdict({ title, text, ats, existingApps, eligibility: saved, masterCv }: {
-  title: string; text: string; ats: string; existingApps: { company: string; date_applied: string }[]; eligibility: unknown; masterCv: string;
+export function postingVerdict({ title, company = "", text, ats, existingApps, eligibility: saved, masterCv }: {
+  title: string; company?: string; text: string; ats: string; existingApps: { company: string; date_applied: string }[]; eligibility: unknown; masterCv: string;
 }): FitGateOutput {
-  const eligibility = normalizeEligibility(saved);
+  const person = fitPerson(saved, masterCv);
+  const { eligibility } = person;
   const jobText = title && !text.startsWith(title) ? title + "\n" + text : text;
-  const gate = runFitGate({ jobText, ats, existingApps, salaryFloor: payFloor(eligibility.salaryExpectation) });
+  const gate = runFitGate({ jobText, ats, existingApps, person });
   if (gate.verdict === "skip") return gate;
   const gates = compareGates(detectGates(jobText), eligibility, undefined, masterCv);
   const hard = gates.find(item => item.verdict === "hard");
@@ -40,9 +42,12 @@ export function postingVerdict({ title, text, ats, existingApps, eligibility: sa
   const triage = triageJd(jobText, buildTriageProfile(eligibility, masterCv));
   if (triage.verdict === "skip") return { ...gate, verdict: "skip", reasons: [triageLine(triage.hits[0])] };
   const question = openLanguage(gates);
-  if (question) return { ...gate, verdict: "stretch", reasons: [question, ...gate.reasons].slice(0, 3),
-    ask: gates.some(item => item.verdict === "unknown" && item.gate.value.kind === "sponsorship" && !!item.gate.value.check) ? "visa" : gates.some(item => item.verdict === "unknown" && item.gate.value.kind === "language") ? "language" : "qualification" };
+  const kind = question ? gates.some(item => item.verdict === "unknown" && item.gate.value.kind === "sponsorship" && !!item.gate.value.check) ? "visa" as const
+    : gates.some(item => item.verdict === "unknown" && item.gate.value.kind === "language") ? "language" as const : "qualification" as const : "answer" as const;
+  // One tap answers every question, so they all stand in the first reason, the one that is on the screen.
+  const asks = togetherOnce([question, gate.ask && gate.reasons[0], ...triage.hits.filter(hit => hit.ask).map(triageLine)]);
+  if (asks) return { ...gate, verdict: "stretch", reasons: [asks, ...gate.reasons.slice(gate.ask ? 1 : 0)].slice(0, 3), ask: kind };
   if (gate.verdict === "stretch") return gate;
-  const stretch = gates.find(item => item.verdict === "soft")?.reason ?? stretchReason(triage, eligibility.yearsExperience);
+  const stretch = visaStretch(text, title, company, eligibility.rightToWork.status) ?? gates.find(item => item.verdict === "soft")?.reason ?? stretchReason(triage, eligibility.yearsExperience);
   return stretch ? { ...gate, verdict: "stretch", reasons: [stretch] } : gate;
 }

@@ -206,3 +206,188 @@ test("career facts about full-time work are not availability; Visa the company, 
   assert.ok(mentionsRightToWork("I hold a visa that allows me to work."));
   assert.ok(mentionsRightToWork("British citizenship held since 2019."));
 });
+
+// ── The pay in the advert and the visa (JH-142, lib/visaSalary) ─────────────
+
+// [text, low, high]. high null: no certain top, so nothing is said about it.
+const STATED: [string, number | null, number | null][] = [
+  ["£28,000", 28000, 28000],
+  ["Salary: £28k", 28000, 28000],
+  ["Salary: £28-32k", 28000, 32000],
+  ["£28k-£32k", 28000, 32000],
+  ["£28,000 to £32,000 per annum", 28000, 32000],
+  ["£28,000 - 32,000 a year", 28000, 32000],
+  ["£28,000–£32,000 p.a.", 28000, 32000],
+  ["GBP 30,000", 30000, 30000],
+  ["Salary GBP30,000 - GBP35,000", 30000, 35000],
+  ["Starting Annual Salary: 40,000 GBP", 40000, 40000],
+  ["Pay: 30k-35k GBP", 30000, 35000],
+  ["Salary up to £35,000", null, 35000],
+  ["Salary: up to £35k DOE", null, 35000],
+  ["circa £30k", 30000, 30000],
+  ["Salary c. £30,000 plus benefits", 30000, 30000],
+  ["We pay between £30,000 and £34,000.", 30000, 34000],
+  ["Salary: £30,000 rising to £33,000 after probation", 30000, 33000],
+  ["Salary £28,500.50 gross per year", 28500.5, 28500.5],
+  ["Salary: £30 000", 30000, 30000],
+  ["£28,000 per annum plus £5,000 bonus", 28000, 28000],
+  ["£28,000 with a bonus of £12,000", 28000, 28000],
+  ["Salary £28,000, bonus up to £10,000", 28000, 28000],
+  ["Salary £28,000 Bonus £12,000 Pension 5%", 28000, 28000],
+  ["£28,000 - 25 days holiday - hybrid", 28000, 28000],
+  ["£28k - 40 hours a week", 28000, 28000],
+  ["£28k-32", 28000, null],
+  ["Salary: £28,000 increasing to £45,000 after training", 45000, 45000],
+  ["Up to £45k OTE, £28k basic", 28000, 28000],
+  ["The successful candidate will receive £30,000 per annum.", 30000, 30000],
+  ["We offer visa sponsorship, £35,000 salary", 35000, 35000],
+  ["Salary: £28,000 (€32,000)", 28000, 28000],
+  ["London £40k, Manchester £30k", 40000, 40000],
+  ["Salary\nLondon: £36,000\nLeeds: £31,000", 36000, 36000],
+  ["£14 an hour (£29,120 per annum)", 29120, 29120],
+  ["💰 £31,000 | 📍 Leeds | Hybrid", 31000, 31000],
+  ["You'll be paid £27,000 and we give every new starter £10,000 in shares.", 27000, 27000],
+  ["We raised £20,000,000. The salary is £32,000.", 32000, 32000],
+  ["Salary: £31,000 inclusive of London weighting", 31000, 31000],
+  ["Compensation\n£29,000 - £31,000", 29000, 31000],
+  ["Training salary: £24,000", 24000, 24000],
+  // No certain top.
+  ["From £30,000", 30000, null],
+  ["Salary from £30,000 a year", 30000, null],
+  ["Salary starting at £28,000", 28000, null],
+  ["Minimum salary of £30,000", 30000, null],
+  ["Salary: £30,000+", 30000, null],
+  ["Salary: £28,000 - £32,000+", 28000, null],
+  ["£30,000 or more", 30000, null],
+  ["Salary £31,000 + £4,000 London weighting", 31000, null],
+  ["The base salary range is £25,000-£32,00k", 25000, null],
+  ["Salary £30,000. OTE £45,000.", 30000, null],
+  // Answered by the range elsewhere in the advert.
+  ["Salary from £30,000\nSalary: £30,000 to £33,000", 30000, 33000],
+  // The advert says which part is the basic pay.
+  ["£45,000 OTE (basic salary £29,000)", 29000, 29000],
+  ["Basic £28,000, OTE £45,000", 28000, 28000],
+];
+const NOT_STATED = [
+  "Competitive salary", "£14.50 per hour", "£12-£14/hour", "£250 a day", "Day rate £450 - £500", "£15,000 per month", "£12,000 pcm", "Salary: £2,400 a month",
+  "£12,000 annual bonus", "A sign-on bonus of £10,000", "We pay a £10,000 sign-on bonus.", "£30,000 budget", "You will manage a budget of £30,000 a year.", "A training fund worth £25,000",
+  "Turnover of £30k", "Deals priced from £20,000", "We raised £30,000 in our first funding round.", "Our £12m seed round", "£32 million", "£30bn", "Typical sales will be £20k to £200k.",
+  "Salary: $30,000", "Salary: €30,000 to €35,000", "Salary $28k-$32k", "Salary: 28,000 per annum", "£100K + potential | Commission-only", "OTE £45,000", "Our consultants earn £30,000 a year.",
+  "A Skilled Worker visa needs a minimum salary of £38,700.", "This role does not meet the £41,700 salary threshold for sponsorship.", "Salary sacrifice up to £10,000", "Customers earning a salary of £30,000 or less",
+  "People on low incomes under £30,000 a year", "Our platform costs £30,000 a year", "The tool runs at £30,000 a year for most teams", "Salary: £30,000 OTE",
+  "Equity: £30,000 in equal share options", "Life assurance of £30,000", "Customers save £30,000 a year.", "Relocation allowance of £10,000", "£1,000 learning budget", "Prizes: win £25,000", "£500", "",
+];
+
+test("statedSalary reads the yearly pay an advert states, and nothing else", async () => {
+  const { statedSalary } = await import("../src/lib/visaSalary.ts");
+  for (const [text, low, high] of STATED) {
+    const pay = statedSalary(text);
+    assert.deepEqual([pay?.low, pay?.high], [low, high], text);
+  }
+  for (const text of NOT_STATED) assert.equal(statedSalary(text), null, text);
+  const partTime = (text: string) => statedSalary(text)?.partTime;
+  for (const text of ["£38,000 pro rata", "£38,000 FTE", "Salary: £20-25k based on a 24h week", "Part-time\nSalary: £36,000"]) assert.equal(partTime(text), true, text);
+  for (const text of ["Salary: £38,000, 37.5 hours a week", "Full-time or part-time\nSalary: £38,000"]) assert.equal(partTime(text), false, text);
+});
+
+test("visaSalary: the two sentences, for the two people they are for", async () => {
+  const { visaSalary, visaStretch, PAY_UNDER, PAY_FOR_SOME, BASIC_UNDER, BASIC_FOR_SOME } = await import("../src/lib/visaSalary.ts");
+  assert.equal(PAY_UNDER, "This job pays under £33,400. A Skilled Worker visa usually needs more. Ask the employer first.");
+  assert.equal(PAY_FOR_SOME, "This salary is enough for a Skilled Worker visa only for some people, such as those on a Student or Graduate visa.");
+  const say = (text: string, status = "needs_sponsorship", title = "Data Analyst", company = "Oakline") => visaSalary(text, title, company, status)?.text ?? null;
+  const cases: [string, string | null][] = [
+    ["Salary: £28,000", PAY_UNDER], ["Salary: £33,399", PAY_UNDER], ["Salary: £33,400", PAY_FOR_SOME], ["Salary: £30,000 - £41,699", PAY_FOR_SOME],
+    ["Salary: £41,700", null], ["Salary: £30,000 - £45,000", null], ["Competitive salary", null], ["Salary from £30,000", null],
+    ["London £40k, Manchester £30k", PAY_FOR_SOME],
+    // With commission the job may pay more, so only the basic pay is named.
+    ["Salary: £28,000 plus commission", BASIC_UNDER], ["£45,000 OTE (basic salary £29,000)", BASIC_UNDER], ["Basic salary £38,000. OTE £45,000.", BASIC_FOR_SOME], ["OTE £35,000", null],
+    // Pro rata pay under the limit is under it either way. Above it, what this job pays is not certain.
+    ["Salary: £28,000 pro rata", PAY_UNDER], ["Salary: £38,000 pro rata", null],
+  ];
+  for (const status of ["needs_sponsorship", "time_limited"])
+    for (const [text, sentence] of cases) assert.equal(say(text, status), sentence, `${status}: ${text}`);
+  for (const status of ["full", "unknown", "", null, undefined]) assert.equal(visaSalary("Salary: £28,000", "Data Analyst", "Oakline", status), null, String(status));
+  const low = "Salary: £28,000";
+  for (const title of ["Staff Nurse", "Maths Teacher", "Care Assistant", "Senior Carer", "Junior Doctor", "Prison Officer"]) assert.equal(say(low, undefined, title), null, title);
+  for (const company of ["Leeds Teaching Hospitals NHS Trust", "Oak Primary School", "River College", "University of Leeds", "Elm Care Home"]) assert.equal(say(low, undefined, undefined, company), null, company);
+  assert.equal(say(low + "\nPaid on Agenda for Change Band 5", undefined, "Administrator", ""), null);
+  assert.equal(say(low + "\nWe build software for 300k NHS staff. A university degree helps.", undefined, "Customer Care Advisor"), PAY_UNDER);
+  // Only a person who needs a sponsor now, and only the first sentence.
+  assert.equal(visaStretch(low, "Data Analyst", "Oakline", "needs_sponsorship"), PAY_UNDER);
+  assert.equal(visaStretch(low, "Data Analyst", "Oakline", "time_limited"), null);
+  assert.equal(visaStretch("Salary: £38,000", "Data Analyst", "Oakline", "needs_sponsorship"), null);
+  for (const text of [PAY_UNDER, PAY_FOR_SOME, BASIC_UNDER, BASIC_FOR_SOME]) assert.doesNotMatch(text, /you (?:will|can|cannot|can't|won't)|—|%/i);
+});
+
+test("low pay is a stretch on Jobs and for a pasted link, never a skip, and never holds a job the user chose", async () => {
+  const { PAY_UNDER } = await import("../src/lib/visaSalary.ts");
+  const { feedVerdict } = await import("../src/lib/agent/feedMatch.ts");
+  const { postingVerdict, waitsForUser } = await import("../src/lib/agent/postingVerdict.ts");
+  const cv = "Alex Green\nBackend Engineer\nSkills: Python, SQL, React, AWS";
+  const body = "Work alongside developers building and testing software with Python, SQL, React and AWS.";
+  const eligibility = (status: string) => ({ rightToWork: { status, countries: ["UK"] } });
+  const job = (description: string, company = "Oakline") => ({ board: "lever", slug: "oak", external_id: "1", url: "https://jobs.lever.co/oak/1", title: "Graduate Software Engineer", company, location: "London", description, posted_at: null });
+  const feed = (pay: string, status: string, company?: string) => feedVerdict(cv, [], eligibility(status), [], Date.now())(job(`${body}\n${pay}`, company) as never);
+  const paste = (pay: string, status: string, company = "Oakline") => postingVerdict({ title: "Graduate Software Engineer", company, text: `${body}\n${pay}`, ats: "lever", existingApps: [], eligibility: eligibility(status), masterCv: cv });
+  // "review" is what the Jobs page stamps Stretch.
+  const low = feed("Salary: £28,000", "needs_sponsorship");
+  assert.deepEqual([low.reason, "progress" in low && low.progress], [PAY_UNDER, 3]);
+  const held = paste("Salary: £28,000", "needs_sponsorship");
+  assert.deepEqual([held.verdict, held.reasons, held.ask], ["stretch", [PAY_UNDER], undefined]);
+  assert.equal(waitsForUser(held, false), true);
+  assert.equal(waitsForUser(held, true), false);
+  assert.equal(waitsForUser(held, "ticked"), false);
+  for (const [pay, status, company] of [["Salary: £28,000", "time_limited"], ["Salary: £28,000", "full"], ["Salary: £38,000", "needs_sponsorship"], ["Competitive salary", "needs_sponsorship"], ["Salary: £28,000", "needs_sponsorship", "River College"]] as const) {
+    assert.equal(feed(pay, status, company).verdict, "Apply", `${pay} ${status}`);
+    assert.equal(paste(pay, status, company).verdict, "strong", `${pay} ${status}`);
+  }
+  // What rules a job out still comes first.
+  assert.equal(paste("Salary: £28,000. We cannot sponsor visas for this role.", "needs_sponsorship").verdict, "skip");
+});
+
+test("Tailor says it once: the reason for one person, a quiet note for the other", async () => {
+  const { createElement } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { default: Checking, autoContinue, jobVerdict } = await import("../src/app/app/Checking.tsx");
+  const { PAY_UNDER, PAY_FOR_SOME, VISA_PAY_URL } = await import("../src/lib/visaSalary.ts");
+  const check = (pay: string, status: string, more = {}) => {
+    const jobDescription = `Python role. ${pay}`;
+    const receipt = jobVerdict({ jobDescription, gateRead: "apply", gateVerdicts: [], shownTriage: null, gateInfo: { role: "Data Analyst", company: "Oakline" }, eligibility: { rightToWork: { status } },
+      gateExtras: { companyHits: { jd: jobDescription, hits: [] }, evidence: { items: [] } }, ...more } as never);
+    return { receipt, html: renderToStaticMarkup(createElement(Checking, { receipt, choose() {}, proceed() {} })) };
+  };
+  const times = (html: string, text: string) => html.split(text).length - 1;
+  const now = check("Salary: £28,000", "needs_sponsorship");
+  assert.deepEqual([now.receipt?.stamp, now.receipt?.reason], ["Stretch", PAY_UNDER]);
+  const later = check("Salary: £28,000", "time_limited");
+  assert.equal(later.receipt?.stamp, "Apply");
+  assert.notEqual(later.receipt?.reason, PAY_UNDER);
+  const some = check("Salary: £38,000", "needs_sponsorship");
+  assert.equal(some.receipt?.stamp, "Apply");
+  for (const [{ receipt, html }, sentence] of [[now, PAY_UNDER], [later, PAY_UNDER], [some, PAY_FOR_SOME]] as const) {
+    assert.equal(times(html, sentence), 1);
+    assert.match(html, /Amounts from <a href="https:\/\/www\.gov\.uk\/skilled-worker-visa\/[^"]+"[^>]*>GOV\.UK<\/a>, read on 28 December 2026\./);
+    assert.equal(autoContinue(receipt), true, "it never stops the user");
+  }
+  assert.ok(now.html.includes(VISA_PAY_URL));
+  for (const status of ["full", "unknown"]) assert.doesNotMatch(check("Salary: £28,000", status).html, /GOV\.UK|33,400/);
+  assert.doesNotMatch(check("Competitive salary", "needs_sponsorship").html, /GOV\.UK/);
+  // A skip keeps its own reason.
+  const skipped = check("Salary: £28,000", "needs_sponsorship", { companyBlocks: true });
+  assert.equal(skipped.receipt?.stamp, "Skip");
+  assert.equal(times(skipped.html, PAY_UNDER), 1);
+  assert.notEqual(skipped.receipt?.reason, PAY_UNDER);
+});
+
+test("the pay reader stays quick on hostile text", async () => {
+  const { visaSalary } = await import("../src/lib/visaSalary.ts");
+  visaSalary("Salary: £28,000 to £32,000", "Analyst", "Oakline", "needs_sponsorship");
+  for (const part of [" ", ",", "£", "£ ", "1,", "1", "£1", "£28,000", "£28,000 ", "£28k-", "GBP ", "salary ", "salary £", "and ", "+", "(", "- ", "minimum a ", "£20,000 a year, bonus ", "£28,000\n", ". "])
+    for (const start of ["", "Salary: £28,000", "from £"]) {
+      const text = start + part.repeat(Math.ceil(19_000 / part.length));
+      const began = performance.now();
+      visaSalary(text, "Analyst", "Oakline", "needs_sponsorship");
+      const took = performance.now() - began;
+      assert.ok(took < 50, `${Math.round(took)} ms: ${start} + ${part}`);
+    }
+});

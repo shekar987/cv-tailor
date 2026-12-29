@@ -14,12 +14,12 @@ import { annotateReposts, prepareHistory } from "./feedHistory.ts";
 const table = "public_job_feed";
 
 // For a trusted scheduler only. No client credentials or public write endpoint.
-export function feedBoards(part: string) {
-  const boards = sourcesEnabled ? [...employers,...extraBoards] : employers;
-  const middle = Math.ceil(boards.length / 2);
-  if (part === "1") return boards.slice(0, middle);
-  if (part === "2") return boards.slice(middle);
-  return [];
+// Each part is one line in vercel.json and must stay at 130 boards or fewer to end within 300 seconds.
+// Boards take turns, so an employer added at the end of the list moves no other to a new hour.
+const parts = ["1","2","3","4"];
+export function feedBoards(part: string, boards: readonly Board[] = sourcesEnabled ? [...employers,...extraBoards] : employers) {
+  const turn = parts.indexOf(part);
+  return boards.filter((_, i) => i % parts.length === turn);
 }
 
 // Each group shares a ten-second window for reads and writes, then pauses for one second.
@@ -219,7 +219,7 @@ export function feedSlots(remaining: number, starts: number, freeCVs: number) {
   return Math.max(0, Math.min(remaining, 10 - starts, freeCVs));
 }
 
-// The list changes twice a night and is the same for everybody, so a running server keeps what it
+// The list changes four times a night and is the same for everybody, so a running server keeps what it
 // has read for ten minutes. Only public adverts are kept, never anything about a user. Off in tests.
 export const feedCache = {
   keepFor: process.env.NODE_ENV === "production" ? 600_000 : 0,

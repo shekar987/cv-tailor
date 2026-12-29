@@ -36,14 +36,12 @@ for (const source of ["teamtailor","pinpoint"] as const) {
   });
 }
 
-test("the switch leaves both daily lists unchanged",async()=>{
+test("the switch leaves the daily lists unchanged",async()=>{
   let called=false;
   await refreshFeed({} as never,extraBoards,async()=>{called=true;throw Error();},async()=>{});
   assert.equal(called,false);
   assert.equal(sourcesEnabled,false);
-  const split=Math.ceil(employers.length/2);
-  assert.deepEqual(feedBoards("1"),employers.slice(0,split));
-  assert.deepEqual(feedBoards("2"),employers.slice(split));
+  assert.deepEqual(new Set(["1","2","3","4"].flatMap(part=>feedBoards(part))),new Set(employers));
   assert.equal(new Set(extraBoards.map(boardUrl)).size,25);
   assert.equal(new Set([...employers,...extraBoards].map(b=>b.company)).size,employers.length+25);
 });
@@ -81,4 +79,40 @@ test("off hides extra jobs and never asks for history on the jobs page",async()=
   const page=await readJobs(db as never,"me",new URLSearchParams("tab=all"),()=>null);
   assert.deepEqual(page.rows.map(row=>row.board),["lever"]);
   assert.equal(page.rows[0].repost,undefined);
+});
+
+test("the board finder counts UK jobs by the kind of work in the title",async()=>{
+  const {countBoard,kindOf,readLines}=await import("../scripts/find-boards.mjs");
+  const kinds:Record<string,string[]>={
+    data:["Data Analyst","Graduate Data Scientist","Analytics Manager","Business Intelligence Analyst","Data Engineer"],
+    product:["Product Manager, Finance Engineering","Associate Product Owner","Head of Product"],
+    marketing:["Marketing Executive","Product Marketing Manager","Social Media Assistant","SEO Specialist","Marketing Operations Manager"],
+    design:["Product Designer","UX Researcher","Graphic Designer"],
+    finance:["Accounts Assistant","Finance Analyst","Audit Senior","Revenue Accounting Manager","Payroll Officer"],
+    hr:["Recruiter, Sales","HR Advisor","People Partner","Talent Acquisition Partner","Software Engineer Recruiter"],
+    operations:["Operations Associate","Supply Chain Planner","Project Coordinator","Office Manager"],
+    support:["Customer Support Advisor","Customer Service Assistant","Customer Success Manager","IT Support Analyst"],
+    sales:["Sales Executive","Account Manager, Software","Business Development Representative","Sales Engineer","Business Developer"],
+    qa:["QA Engineer","Software Tester","Software Engineer in Test"],
+    health:["Registered Nurse","Clinical Psychologist","Pharmacist"],
+    legal:["Legal Counsel, Employment & HR","Paralegal","Senior Legal Counsel","Trainee Solicitor"],
+    software:["Software Engineer (Data)","Backend Developer","DevOps Engineer","Product Engineer","Senior Software Engineer, People"],
+    "":["Chef de Partie","Mechanical Engineer","Primary School Teacher"],
+  };
+  for (const [kind,titles] of Object.entries(kinds)) for (const title of titles) assert.equal(kindOf(title),kind,title);
+  const job=(title:string,location:string,id:number)=>({board:"ashby" as const,slug:"demo",company:"Demo",external_id:String(id),url:"https://jobs.ashbyhq.com/demo/"+id,title,location,description:"",posted_at:null});
+  const found=countBoard([job("Data Analyst","London",1),job("Data Analyst","London",1),job("Chef","Leeds",2),job("Data Analyst","London, Ontario",3),job("Marketing Executive","Remote - UK",4)]);
+  assert.equal(found.uk,3);
+  assert.equal(found.kinds.data,1);
+  assert.equal(found.kinds.marketing,1);
+  assert.equal(Object.values(found.kinds).reduce((sum,n)=>sum+n,0),2);
+  assert.deepEqual(readLines("# notes\nashby demo Demo & Sons Ltd\n\nlever two  Two\nworkable x X\nashby\n"),{
+    boards:[{source:"ashby",slug:"demo",company:"Demo & Sons Ltd"},{source:"lever",slug:"two",company:"Two"}],
+    unread:["workable x X","ashby"],
+  });
+  for (const junk of [" ","-","(","customer ","people "]) {
+    const start=performance.now();
+    kindOf(junk.repeat(19_000));
+    assert.ok(performance.now()-start<100);
+  }
 });

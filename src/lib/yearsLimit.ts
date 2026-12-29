@@ -38,3 +38,14 @@ export function pairedMinimum(before: string): number | null {
   const m = PAIR_BEFORE.exec(tail(before));
   return m ? Number(m[1]) : null;
 }
+
+/** A number of years, in figures or words. */
+export const YEARS = /(?<![\w.,£$€%-])(\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|twelve|fifteen)(?:\s?(\+|plus|or more))?(?:\s?(?:-|–|to)\s?\d{1,2}\+?)?\s?(?:years?|yrs?)\b\+?/gi;
+
+const THEIRS = /\b(?:our|we|we['’](?:ve|re)|us|founders?|founded|established|combined|alongside|learn(?:ing)? from|who (?:has|have))\b/i;
+const SEEKS = /\b(?:you|your|looking for|need|require\w*|seek\w*|want|ask|expect|candidates?|applicants?|someone|must)\b/i;
+/** "Our founders have 15 years of experience", "with 40 years behind us": the years are the company's. */
+export function theirYears(text: string): boolean {
+  const at = text.search(YEARS), before = text.slice(0, Math.max(0, at));
+  return at >= 0 && !SEEKS.test(before) && (THEIRS.test(before.slice(-80)) || /\b(?:behind|between) us\b|\bunder our belt\b/i.test(text.slice(at, at + 80)));
+}
