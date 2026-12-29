@@ -1,9 +1,9 @@
 import type { RouteSupabase } from "./routeAuth";
 import type { NeedRow } from "./needsYou.ts";
-import { storedValuesFor } from "./applicationRows.ts";
-import { FOLLOWUP_DUE_STATUSES } from "./followupsDue.ts";
+import { storedInList } from "./applicationRows.ts";
+import { STATUSES, CLOSED_STATUSES } from "./tracker.ts";
 
-const live = storedValuesFor(FOLLOWUP_DUE_STATUSES);
+const ended = storedInList(STATUSES.filter(s => CLOSED_STATUSES.has(s)));
 const base = "id,company_name,role,status,date_applied,followup_date";
 const contact = base + ",last_contact_from,last_contact_at";
 const referral = contact + ",referral,referrer_name,referral_status";
@@ -16,7 +16,7 @@ type Light = NeedRow & {outcome?: string; outcome_date?: string; dismissed?: boo
 export async function readTodayRows(db: RouteSupabase, userId: string): Promise<NeedRow[]> {
   for (const columns of [cold + ",next_deadline", cold, closed, referral, contact, base]) {
     function query(fields: string) {
-      const q = db.from("applications").select(fields).eq("user_id",userId).in("status",live);
+      const q = db.from("applications").select(fields).eq("user_id",userId).not("status","in",ended);
       return columns.includes("closed_at") ? q.is("closed_at",null) : q;
     }
 

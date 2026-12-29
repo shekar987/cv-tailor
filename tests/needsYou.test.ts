@@ -223,7 +223,11 @@ test("a copyable follow-up uses only stored details, with or without a name and 
 test("Today reads live rows only, without text, and agrees with Applications on the same rows", async () => {
   const {readTodayRows} = await import("../src/lib/todayRows.ts");
   const {applicationTasks} = await import("../src/lib/todayList.ts");
-  const rows = Array.from({length:505},(_,i)=>({...row,id:String(i),status:i===504?"screening":"applied"}));
+  const rows = [
+    {...row,id:"reply",status:"offer",last_contact_from:"them"},
+    {...row,id:"offer",status:"offer",next_deadline:"2026-12-20T10:00Z"},
+    {...row,id:"ready",status:"ready to submit",next_deadline:"2026-12-20T10:00Z"},
+    ...Array.from({length:505},(_,i)=>({...row,id:String(i),status:i===504?"screening":"applied"}))];
   const columns: string[] = [];
   const db = {from(table:string) {
     assert.equal(table,"applications");
@@ -231,7 +235,11 @@ test("Today reads live rows only, without text, and agrees with Applications on 
     return {
       select(value:string){columns.push(value);select=value;return this;},
       eq(k:string,v:string){own=k==="user_id" && v==="caller";return this;},
-      in(k:string,v:string[]){live=k==="status" && v.includes("applied") && v.includes("interview") && !v.includes("rejected");return this;},
+      not(k:string,op:string,v:string){
+        live=k==="status" && op==="in" && ["rejected","withdrawn","ghosted","accepted"].every(s=>v.includes(s))
+          && !/offer|saved|applied|interview/i.test(v);
+        return this;
+      },
       is(k:string,v:null){closed=k==="closed_at" && v===null;return this;},
       filter(_key:string,_op:string,value:string){flag=value;return this;},
       order(){return this;},
@@ -242,11 +250,12 @@ test("Today reads live rows only, without text, and agrees with Applications on 
     };
   }};
   const light = await readTodayRows(db as never,"caller");
-  assert.equal(light.length,505);
+  assert.equal(light.length,508);
   assert.doesNotMatch(columns.join(","),/notes|description|gates|letter|tailored_cv/);
   for (const key of ["last_contact_from","followup_date","contact_email","next_deadline","date_applied"]) assert.ok(columns.join().includes(key));
   const events: PlanEvent[] = [{id:"event",application_id:"3",kind:"interview",status:"scheduled",starts_at:day+"T13:00Z",title:"Interview"}];
   const full = rows.map(r=>r.id==="0"?{...r,applicationFlags:{referralPending:true}}:r);
   const expected = todayList(needsYou(full,dueWithin(full,now,48,"Europe/London",events,new Set(PANEL_KINDS)),upcomingInterviews(full,events,now),now,day,events)).today;
   assert.deepEqual(applicationTasks(light,events,now),expected);
+  for (const id of ["reply","offer","ready"]) assert.equal(expected.find(n=>n.id===id)?.stamp,id==="reply"?"REPLY":"DEADLINE");
 });
