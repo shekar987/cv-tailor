@@ -51,3 +51,19 @@ test("taglineRoles: the roles a tagline names, so Customize can warn on two", ()
   assert.deepEqual(taglineRoles(""), []);
   assert.deepEqual(taglineRoles(42), []);
 });
+
+test("identityTitle keeps only grades from held roles and refuses seniority", async () => {
+  const { identityTitle, summaryIdentity } = await import("../src/lib/roleTitle.ts");
+  assert.equal(summaryIdentity("Associate Software Engineer with 2 years", "Associate Software Engineer", "Software Engineer"), "Software Engineer with 2 years");
+  for (const grade of ["Associate","Junior","Graduate","Entry Level","Mid-level","Intermediate","Trainee"]) {
+    const title = grade + " Software Engineer";
+    assert.equal(identityTitle(title, ["Software Engineer"]), "Software Engineer");
+    assert.equal(identityTitle(title, [grade.toLowerCase()+" Software Developer"]), title);
+  }
+  assert.equal(identityTitle("Software Developer Graduate", ["Software Developer"]), "Software Developer");
+  assert.equal(identityTitle("Graduate Data Analyst", ["Data Analyst"]), "Data Analyst");
+  assert.equal(identityTitle("Graduate Data Analyst", ["Software Developer"]), null);
+  for (const title of ["Senior Software Engineer", "Lead Software Developer", "Junior Lead Engineer", ""]) {
+    assert.equal(identityTitle(title, [title]), null);
+  }
+});

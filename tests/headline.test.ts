@@ -70,3 +70,11 @@ test("cleanTagline (every renderer's last guard): no skills group label, no repe
   assert.equal(dedupeParentheticals("Engineer (Full Stack) · (full  stack)"), "Engineer (Full Stack) ·");
   assert.equal(cleanTagline("Software Engineer · Developer Experience"), "Software Engineer · Developer Experience", "no label, untouched");
 });
+
+test("the advertised associate grade does not appear in an engineer's headline", async () => {
+  const { identityTitle } = await import("../src/lib/roleTitle.ts");
+  const heldTitles = ["Software Engineer"];
+  const result = buildHeadline({claims, requiredSkills:["React"],keywords:[], yearsExperience:2,
+    identityTitle:identityTitle("Associate Software Engineer",heldTitles), heldTitles});
+  assert.match(result.headline,/^Software Engineer · 2 years/);
+});

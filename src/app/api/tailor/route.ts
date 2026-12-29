@@ -15,7 +15,7 @@ import { isAdminEmail } from "@/lib/admin";
 import { tailorPostWhenNoAiCredit } from "@/lib/smartMatchFallback";
 import { chooseFallback, openRouterLimitMessage, fallbackExhaustedMessage, type FallbackReason } from "@/lib/fallbackRoute";
 import { MAX_CV_CHARS, MAX_JD_CHARS, MAX_POOL_CHARS, MAX_CLAIMS_JSON, MAX_ELIGIBILITY_JSON, CV_TOO_LONG, JD_TOO_LONG, POOL_TOO_LONG, CLAUDE_LIFETIME_LIMIT } from "@/lib/limits";
-import { buildLetterFromEvidence, letterFrame, roleNames, safeLetterEdit } from "@/lib/letterFromEvidence";
+import { buildLetterFromEvidence, letterFrame, roleNames, safeLetterEdit, sayRole } from "@/lib/letterFromEvidence";
 import { finishEvidence } from "@/lib/finishEvidence";
 import { rankByDuties } from "@/lib/dutyRank";
 import { anchor, recoverLetter, plainLetter, jobTerms, supported, placeSkills, usage } from "@/lib/tailorSupport";
@@ -58,7 +58,7 @@ import { ensureSummary, topLanguages, type EnsureSummaryReport } from "@/lib/sum
 import { normalizeEligibility, type Eligibility } from "@/lib/knockouts";
 import { normalizeProfile } from "@/lib/profile";
 import { contactRefusal } from "@/lib/contactRefusal";
-import { coreTitle, stripAppliedFor, titleInText, titleAsIdentity } from "@/lib/roleTitle";
+import { coreTitle, stripAppliedFor, titleInText, identityTitle, summaryIdentity } from "@/lib/roleTitle";
 import { unsupportedProperNouns, sentencesNaming, dropSentences } from "@/lib/properNouns";
 import { experienceBudget, onePageExperienceBudget, projectsBudget, normalizeExperienceOutput } from "@/lib/contentBudget";
 import { parseMasterExperience, renderIdBlock, reconcileExperience, stripBulletIds, lockRoleHeaders, sortRolesByDate, diffAgainstMaster, diffProjects, type HeaderLock, type ChronologyReport } from "@/lib/bulletIds";
@@ -271,8 +271,9 @@ async function runPipeline(opts: {
       : analysis
   );
 
-  // The posting's title, as the summary must state it (lib/roleTitle).
-  const roleTitle = coreTitle(analysis && typeof analysis === "object" ? (analysis as Record<string, unknown>).role_title : "");
+  // The full posting title stays in the application letter.
+  const rawTitle = analysis && typeof analysis === "object" ? (analysis as Record<string, unknown>).role_title : "";
+  const advertTitle = typeof rawTitle === "string" ? sayRole(rawTitle) : "";
   // The CV's length (lib/preferences pageTargetFor): the user's choice, else
   // one page early in a career — the stated years, or a graduate scheme.
   const onePage = pageTargetFor({ cvLength }, { yearsExperience, graduate: isGraduateScheme((analysis as Record<string, unknown> | null)?.role_title, jd) }) === 1;
@@ -341,8 +342,11 @@ async function runPipeline(opts: {
   // The summary's title sentence is protected only where the title is who they are: the
   // "applying for the … role" form is stripped at the end (lib/roleTitle stripAppliedFor), so
   // a sentence the fact check finds unsupported goes like any other (5 Nov).
-  const asIdentity = titleAsIdentity(roleTitle, masterRoles.map((r) => r.header.split(/\s[—–|]\s/)[0]));
-  const protectTitle = asIdentity && !!roleTitle;
+  const heldTitles = masterRoles.map(r => roleNames(r.header).title);
+  const identity = identityTitle(advertTitle, heldTitles);
+  const roleTitle = identity ?? coreTitle(advertTitle);
+  const asIdentity = identity !== null;
+  const protectTitle = asIdentity;
 
   // Wave 1 — parallel; individual step failures produce empty values,
   // but ProviderRateLimitError propagates.
@@ -656,10 +660,10 @@ async function runPipeline(opts: {
       yearsExperience,
       // The posting's core title only when it plainly describes the candidate
       // (the same test the summary uses); else their own role, below.
-      identityTitle: asIdentity ? roleTitle : null,
+      identityTitle: identity,
       positioning: variant?.headline ?? null,
       savedTagline: masterTagline,
-      heldTitles: masterRoles.map((r) => r.header.split(/\s[—–|]\s/)[0]),
+      heldTitles,
       // CareerSet: the stack's first technology is one of the master CV's top three languages.
       leadLanguages: style.headline.languageCheck ? cvTopLanguages : undefined,
     },
@@ -887,7 +891,7 @@ async function runPipeline(opts: {
   // support, eligibility, wording and page checks on the complete letter.
   const coverLetterRaw = buildLetterFromEvidence({
     profileName: (profile as { name?: string } | null)?.name ?? "",
-    roleTitle: roleTitle || "advertised", companyName: company,
+    roleTitle: advertTitle || "advertised", companyName: company,
     cvText: cv, jobDescription: jd, selected: letterProjects,
     evidence: masterRoles.flatMap(role => {
       const names = roleNames(role.header);
@@ -1042,14 +1046,14 @@ async function runPipeline(opts: {
   // The letter's opening names the role; if it has to go, a plain true
   // opening takes its place so the letter never loses the job it is for.
   const letterOpening = typeof coverLetter === "string" ? supportSentences("", coverLetter).find((x) => x.section === "coverLetter")?.sentence ?? "" : "";
-  const safeOpening = roleTitle ? `I am applying for the ${roleTitle} role${company ? ` at ${company}` : ""}.` : "";
+  const safeOpening = advertTitle ? `I am applying for the ${advertTitle} role${company ? ` at ${company}` : ""}.` : "";
   // Each project's own facts: one project's work told as another's is a
   // problem the fact check must fix, and no rewrite may do it (rule 7).
   const facts: SupportFacts = {
     ...projectFacts(cv, projectsPool),
     extraLint: (s, section) => jdCopyProblems(s, section, copyTerms),
     // The style's fixed sentences, and the availability sentence the app appended: never claims.
-    furniture: [...style.letter.furniture, ...letterFrame(roleTitle || "advertised", company).map((line) => new RegExp(`^${line.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`)), ...(availabilityLine ? [new RegExp(`^${availabilityLine.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`)] : [])],
+    furniture: [...style.letter.furniture, ...letterFrame(advertTitle || "advertised", company).map((line) => new RegExp(`^${line.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`)), ...(availabilityLine ? [new RegExp(`^${availabilityLine.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`)] : [])],
   };
   {
     const sentences = supportSentences(typeof summary === "string" ? summary : "", typeof coverLetter === "string" ? coverLetter : "", facts);
@@ -1456,7 +1460,7 @@ async function runPipeline(opts: {
   // Grounding can restore original CV wording. Apply the user's list last.
   const grounded = finishEvidence(recoverLetter({
     headline: generatedText(headline, evidenceText, "headline"),
-    summary: typeof summary === "string" ? clean(summary) : "",
+    summary: typeof summary === "string" ? summaryIdentity(clean(summary), coreTitle(advertTitle), identity) : "",
     skills: typeof skillsFinal === "string" ? clean(skillsFinal) : "",
     experience: typeof experienceFinal === "string" ? rankByDuties(generatedText(experienceFinal, evidenceText, "experience"), jd) : "",
     projects: projectsFinal && typeof projectsFinal === "object"
@@ -1464,7 +1468,7 @@ async function runPipeline(opts: {
     // No line of the CV could be told in a letter: no letter, never an empty frame.
     coverLetter: coverLetterRaw && typeof coverLetter === "string" ? clean(coverLetter) : "",
   }, {
-    cvText: cv, jobDescription: jd, roleTitle, companyName: company, profileName: (profile as { name?: string } | null)?.name ?? "",
+    cvText: cv, jobDescription: jd, roleTitle: advertTitle, companyName: company, profileName: (profile as { name?: string } | null)?.name ?? "",
     known: [...projectNames, ...projectFacts(cv, projectsPool).projects.map(p => p.name)], selected: letterProjects,
     rules: retiredClaims, rtwStatement: rightToWork.statement,
   }), cv, claims ?? null, jd);
