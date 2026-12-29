@@ -177,12 +177,14 @@ test("an employer that sends its Greenhouse link elsewhere still has its embedde
 test("the Jobs page says before the press that it sends", async () => {
   const { createElement } = await import("react");
   const { renderToStaticMarkup } = await import("react-dom/server");
-  const { JobResults } = await import("../src/app/jobs/JobResults.tsx");
+  const { JobResults, selectionLabel } = await import("../src/app/jobs/JobResults.tsx");
   const card = { title: "Junior Engineer", company: "Oakline", url: "https://job-boards.greenhouse.io/oakline/jobs/1", location: "London", board: "greenhouse", stamp: "Apply", reason: "", sponsor: null, age: "Posted 2 days ago" };
   const draw = (oneClick: boolean) => renderToStaticMarkup(createElement(JobResults, { page: { rows: [card], total: 1 } as never, all: false, remaining: 5, oneClick }));
-  assert.match(draw(true), /Apply to 1 job</);
+  assert.match(draw(true), /Select jobs</);
+  assert.equal(selectionLabel(1,true),"Apply to 1 job");
   assert.match(draw(true), /we fill and send each form/);
-  assert.match(draw(false), /Prepare 1 application</);
+  assert.match(draw(false), /Select jobs</);
+  assert.equal(selectionLabel(1,false),"Prepare 1 application");
   assert.match(draw(false), /You check each one before it is sent/);
 });
 

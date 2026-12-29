@@ -267,3 +267,26 @@ test("a job on the desk has one button too, and one with no confirmation is list
   assert.equal(desk(listed({ status: "dry_run_done", extension: { jobId: "a", status: "filled_dry_run", review } }), { main: "connect" }).orange, 0, "the page keeps its one orange button");
   assert.deepEqual(desk(listed({ status: "dry_run_done", extension: { jobId: "a", status: "filled_dry_run", review }, appliedBefore })).buttons, ["Take it off this list"]);
 });
+
+test("Jobs starts empty and the top five action respects support, employer, verdict, age and cap",async()=>{
+  const {JobResults,topJobs,selectionLabel}=await import("../src/app/jobs/JobResults.tsx");
+  const rows=["Alder","Alder Ltd","Blue","Green","Elm","Oak","Teal","Lake","Birch","Flint","Brook"].map((company,i)=>({
+    company,title:i===3?"Engineering Intern":"Engineer",url:"https://jobs.lever.co/fiction/"+i,
+    board:i===2?"other":"lever",stamp:i===4?"Stretch":"Apply",older:i===5,age:"",reason:"",location:"London",
+  })) as never as Parameters<typeof topJobs>[0];
+  assert.deepEqual(topJobs(rows,10),[0,6,7,8,9].map(i=>rows[i].url));
+  assert.deepEqual(topJobs(rows,2),[rows[0].url,rows[6].url]);
+  assert.deepEqual(topJobs(rows,0),[]);
+  const {createElement} = await import("react");
+  const {renderToStaticMarkup} = await import("react-dom/server");
+  for (const all of [false,true]) {
+    const html=renderToStaticMarkup(createElement(JobResults,{all,remaining:2,page:{rows,total:rows.length} as never}));
+    assert.doesNotMatch(html,/checked=""/);
+    assert.match(html,/disabled="">Select jobs/);
+    if (!all) assert.match(html,/Select the top 2.*jobs-list/);
+  }
+  assert.equal(selectionLabel(0,true),"Select jobs");
+  assert.equal(selectionLabel(1,false),"Prepare 1 application");
+  assert.equal(selectionLabel(5,false),"Prepare 5 applications");
+  assert.equal(selectionLabel(5,true),"Apply to 5 jobs");
+});

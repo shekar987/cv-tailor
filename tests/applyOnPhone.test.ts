@@ -137,16 +137,17 @@ test("in Chrome on a computer the card offers none of this", async () => {
 });
 
 test("Jobs says Prepare, and does not talk about one click, where nothing can be sent", async () => {
-  const { JobResults } = await import("../src/app/jobs/JobResults.tsx");
+  const { JobResults, selectionLabel } = await import("../src/app/jobs/JobResults.tsx");
   const card = (n: number) => ({ title: "Junior Engineer " + n, company: "Employer " + "abcde"[n], url: "https://job-boards.greenhouse.io/oakline/jobs/" + n, location: "London", board: "greenhouse", stamp: "Apply", reason: "", sponsor: null, age: "Posted 2 days ago" });
   const show = (count: number, more: object) => renderToStaticMarkup(createElement(JobResults, { page: { rows: Array.from({ length: count }, (_, i) => card(i)), total: count } as never, all: false, remaining: 5, ...more }));
-  assert.match(show(1, { oneClick: true, byHand: true }), />Prepare 1 application</);
+  assert.match(show(1, { oneClick: true, byHand: true }), />Select the top 1</);
   const five = show(5, { oneClick: true, byHand: true });
-  assert.match(five, />Prepare 5 applications</);
+  assert.match(five, />Select the top 5</);
+  assert.equal(selectionLabel(5,false),"Prepare 5 applications");
   assert.match(five, /You send each form yourself\./);
   assert.doesNotMatch(five, /one click|Applying needs Chrome|we fill and send/);
   const chrome = show(5, { oneClick: true });
-  assert.match(chrome, />Apply to 5 jobs<[\s\S]*Apply in one click is on: we fill and send each form/);
+  assert.match(chrome, />Select jobs<[\s\S]*Apply in one click is on: we fill and send each form/);
   // JH-140: a narrow Chrome window is not a phone. The browser decides what is said here, never the width.
   for (const said of [chrome, five]) assert.doesNotMatch(said, /needs Chrome|on a computer|finish later/);
 });
