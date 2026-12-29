@@ -19,6 +19,7 @@ import { inCharge, strayClaim, wrongYears } from "./bigClaims.ts";
 import { ownLine, swapLine, wholeLine } from "./ownLine.ts";
 import { checkClaims, namesRequirement, sentencesOf, skillMentioned, type ClaimsRegistry } from "../claims.ts";
 import { buildEvidenceMap, graftRules } from "../evidenceMap.ts";
+import { finishLetter } from "../letterReady.ts";
 import { finishEvidence } from "../finishEvidence.ts";
 import { guardFacts } from "../factGuard.ts";
 import { honestyGate, type HonestyDoc } from "../honestyGate.ts";
@@ -313,6 +314,7 @@ export function reviewJobCv(input: {
     summary: typeof guarded.summary === "string" ? guarded.summary : gate.sections.summary,
     skills: typeof guarded.skills === "string" ? guarded.skills : gate.sections.skills,
   }, input.masterCv, input.claims ?? null, input.jdText);
+  sections.coverLetter = finishLetter(sections.coverLetter);
   for (const tool of guarded.report.droppedTools) pushFlag(flags, tool);
   for (const phrase of guarded.report.liftedPhrases) pushFlag(flags, phrase);
 

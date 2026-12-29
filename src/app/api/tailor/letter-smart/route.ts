@@ -1,5 +1,6 @@
 // /api/tailor/letter-smart — Free cover letter from CV evidence.
 // No AI call. No credit spent. Signed-in users only, burst-rate-limited.
+import { recoverLetter } from "@/lib/tailorSupport";
 import { finishWording } from "@/lib/retiredClaims";
 import { documentRules } from "@/lib/documentGuard";
 import { NextRequest, NextResponse } from "next/server";
@@ -86,7 +87,7 @@ export async function POST(req: NextRequest) {
     })
     .filter((e): e is EvidenceSource => e !== null);
 
-  const result = buildLetterFromEvidence({
+  const input = {
     profileName: profileName || "Candidate",
     roleTitle,
     companyName,
@@ -97,13 +98,14 @@ export async function POST(req: NextRequest) {
     whyCompany: whyCompany || null,
     rtwStatement: rtwStatement || null,
     template,
-  });
+  };
+  const result = buildLetterFromEvidence(input);
 
   if (!result.letter)
     return NextResponse.json({ error: "We found no line in your main CV that we can use in a letter. Say what you did in each job on My CV, then try again." }, { status: 422 });
 
   const { rules } = await documentRules(caller);
-  const finished = finishWording({ coverLetter: result.letter }, rules);
+  const finished = recoverLetter({ coverLetter: result.letter }, {...input, known:[], rules});
   return NextResponse.json({
     letter: finished.coverLetter,
     retiredClaims: finished.retiredClaims,
