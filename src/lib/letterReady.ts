@@ -1,4 +1,4 @@
-import { opensAsWork } from "./cvLines.ts";
+import { mentionsRightToWork, mentionsAvailability } from "./rightToWorkText.ts";
 import { splitSentences } from "./speechText.ts";
 
 const orphan = /^(?:this|it) (?:saved|cut|reduced|improved|increased|lowered|eliminated|halved|shortened)\b/i;
@@ -23,11 +23,17 @@ export function finishLetter(text: string, reason?: string | null) {
   }).join("\n").replace(/\n{3,}/g,"\n\n").trim();
 }
 
-function tellsWork(sentence: string) {
-  // Includes "At Pine Dock, I …" and "I have two years …, where I …".
-  // A salutation, application, eligibility statement or closing is not work.
-  return [...sentence.matchAll(/\b(?:I|we)\s+(?:have |had )?/gi)].some(match =>
-    opensAsWork(sentence.slice(match.index + match[0].length).replace(/[.!?]+$/, "")));
+// Exclude the frame, not unfamiliar ways of describing work. A duration
+// followed by an action ("..., where I ...") is more than a bare duration.
+const opening = /^I am applying for\b/i;
+const closing = /^(?:I would be glad to talk any of this through|I would welcome the opportunity to discuss my application further|I look forward to hearing from you|thank you\b|thanks\b)/i;
+const years = /^I (?:have|have got) (?:over |more than |nearly |about )?(?:\d+(?:\.\d+)?\+?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty) years?\b/i;
+
+function isFrame(sentence: string) {
+  if (opening.test(sentence) || closing.test(sentence)) return true;
+  if (years.test(sentence) && !/[,;:]\s*(?:where |when |during which )?(?:I|we|my)\b|\bwhere (?:I|we)\b/i.test(sentence)) return true;
+  return mentionsRightToWork(sentence) || mentionsAvailability(sentence) ||
+    /^I (?:can|may|am able to) work in (?:the )?(?:UK|United Kingdom)\b/i.test(sentence);
 }
 
 export function letterIsComplete(text?: string | null, reason?: string | null): boolean {
@@ -39,7 +45,7 @@ export function letterIsComplete(text?: string | null, reason?: string | null): 
     for (const sentence of splitSentences(line)) {
       if (!/[.!?]["”']?$/.test(sentence)) continue;
       count++;
-      if (line !== reason?.trim() && tellsWork(sentence)) work = true;
+      if (line !== reason?.trim() && !isFrame(sentence)) work = true;
     }
   }
   return count >= 3 && work;

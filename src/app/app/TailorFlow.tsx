@@ -1,5 +1,4 @@
 "use client";
-import { letterIsComplete } from "@/lib/letterReady";
 import { Suspense } from "react";
 import FormAnswers from "../FormAnswers";
 import TailorGamePopup from "../TailorGamePopup";
@@ -30,7 +29,7 @@ import Research from "./Research";
 export default function TailorFlow() {
   const view = useTailor();
   const flow = useScreens(view);
-  const { workspaceReady, cvLoading, setupReadFailed, handleImport, result, resultsRef, onPreviewBlur, onPreviewClick, onPreviewInput, eligibility, gameRun, closeGame, confirmDialog } = view;
+  const { letterIsComplete, workspaceReady, cvLoading, setupReadFailed, handleImport, result, resultsRef, onPreviewBlur, onPreviewClick, onPreviewInput, eligibility, gameRun, closeGame, confirmDialog } = view;
   const receipt = view.resultJd?.trim() === view.jobDescription.trim() ? flow.receipt : null;
   const read = result?.gatesSummary?.read;
   const stamp = receipt?.stamp ?? (read === "skip" ? "Skip" : read === "long_shot" ? "Stretch" : read === "apply" ? "Apply" : null);
