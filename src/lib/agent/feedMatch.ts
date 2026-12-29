@@ -1,13 +1,14 @@
 import { feedEvidence } from "./feedEvidence.ts";
 import { skipLabel } from "../todayView.ts";
-import { payFloor, runFitGate } from "../fitGate.ts";
-import { compareGates, detectGates, normalizeEligibility, openLanguage } from "../knockouts.ts";
+import { fitPerson, runFitGate } from "../fitGate.ts";
+import { compareGates, detectGates, openLanguage } from "../knockouts.ts";
 import { classifySeniority, seniorityFit } from "../seniority.ts";
 import { companyNamesMatch } from "../companyMatch.ts";
 import { normaliseJobUrl } from "./ats.ts";
 import type { Posting } from "./feed.ts";
 import { checkCompanyRules, type CompanyRule } from "../companyRules.ts";
 import { buildTriageProfile, stretchReason, triageJd, triageLine } from "../triage/jdTriage.ts";
+import { visaStretch } from "../visaSalary.ts";
 
 const uk = /\b(UK|GB|United Kingdom|Great Britain|England|Scotland|Wales|Northern Ireland|London|Manchester|Bristol|Belfast|Cambridge|Oxford|Leeds|Glasgow|Edinburgh|Cardiff|Newcastle upon Tyne|Birmingham|Nottingham|Brighton|Sheffield|Liverpool|Reading|Bath|Southampton|Bournemouth|Aberdeen|Dundee|Coventry|Leicester|Exeter|York|Milton Keynes|Basingstoke|Guildford|Swindon|Cheltenham|Swansea|Portsmouth)\b/i;
 const overseas = /\b(New York|Ontario|Canada|Massachusetts|USA|United States|Alabama|Australia|Pennsylvania|New Zealand|Connecticut|India|South Africa|East London, ZA)\b|,\s*(ON|MA|AL|PA|NY|CT|CA|US|AU|IN|VA|TX|GA|OH|MD|WA|KY|MO)\b/i;
@@ -43,8 +44,8 @@ function skip(reason: string, stage: keyof typeof progress = "excluded") {
 export function feedVerdict(cvText: string, targets: readonly string[], settings: unknown, existingApps: Past[], now: number,
   rules: readonly CompanyRule[] = [], onlyTargets = false) {
   const overlap = feedEvidence(cvText || "", targets, onlyTargets);
-  const eligibility = normalizeEligibility(settings);
-  const salaryFloor = payFloor(eligibility.salaryExpectation);
+  const person = fitPerson(settings, cvText);
+  const { eligibility } = person;
   const triageProfile = buildTriageProfile(settings, cvText);
   const today = new Date(now).toLocaleDateString("en-CA", {timeZone: "Europe/London"});
   const rows = existingApps.map(app => ({company_name: app.company, date_applied: app.date_applied, status: "applied"}));
@@ -65,7 +66,7 @@ export function feedVerdict(cvText: string, targets: readonly string[], settings
     if (!facts) read.set(key, facts = {});
     const known = facts;
     return {
-      gate: () => known.gate ??= runFitGate({ jobText, ats: job.board, existingApps, salaryFloor }),
+      gate: () => known.gate ??= runFitGate({ jobText, ats: job.board, existingApps, person }),
       triage: () => known.triage ??= triageJd(jobText, triageProfile),
       gates: () => known.gates ??= compareGates(detectGates(jobText), eligibility, undefined, cvText),
     };
@@ -92,7 +93,7 @@ export function feedVerdict(cvText: string, targets: readonly string[], settings
     const about = advert(job);
     const gate = about.gate();
     if (gate.verdict === "stretch" && openLanguage(about.gates())) return skip(openLanguage(about.gates())!, "review");
-    if (gate.verdict !== "strong") return skip(skipLabel(gate.reasons[0]).replace(/^Salary below floor$/, "The pay is below what you asked for."), gate.verdict === "stretch" ? "review" : "excluded");
+    if (gate.verdict !== "strong") return skip(skipLabel(gate.reasons[0]), gate.verdict === "stretch" ? "review" : "excluded");
     const gates = about.gates();
     const language = openLanguage(gates);
     const hard = gates.find(item => item.verdict === "hard");
@@ -101,7 +102,7 @@ export function feedVerdict(cvText: string, targets: readonly string[], settings
     const soft = gates.find(item => item.verdict === "soft");
     const triage = about.triage();
     if (triage.verdict === "skip") return skip(triageLine(triage.hits[0]));
-    const stretch = language ?? soft?.reason ?? stretchReason(triage, eligibility.yearsExperience);
+    const stretch = language ?? visaStretch(job.description, job.title, job.company, eligibility.rightToWork.status) ?? soft?.reason ?? stretchReason(triage, eligibility.yearsExperience);
     if (stretch) return skip(stretch, "review");
     if (fit.fits === null && fit.level !== "unknown") return skip("Set your years of experience on My CV to check this level.", "review");
     return { verdict: "Apply" as const, score, reason: `The role and ${score} skills match your CV.` };

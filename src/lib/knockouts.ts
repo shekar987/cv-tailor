@@ -795,6 +795,8 @@ const WORK_PLACE_RE = /\b(?:work(?:ing)?|role|based|days?|must|required|requires
 
 function detectLocation(u: Unit): Gate | null {
   const t = u.text;
+  // Every location gate names one of these. Most lines name none, and the place patterns are slow.
+  if (!/hybrid|remote|relocat|commut|site|office|hub|hq|headquarters|studio|campus/i.test(t)) return null;
   const onsite = ONSITE_RE.test(t);
   if (onsite && (/\b(?:meal voucher|(?:paid|free) lunch)/i.test(t) || (OFFICE_PERK_RE.test(t) && !WORK_PLACE_RE.test(t)))) return null;
   const hybrid = HYBRID_RE.test(t);
@@ -995,7 +997,8 @@ const PART_TIME_RE = /\bpart[- ]time\b/i;
 const IR35_RE = /\b(inside|outside)\s+IR35\b/i;
 
 function detectEmployment(u: Unit): Gate | null {
-  const t = u.text;
+  // A privacy notice: "your application for employment or an independent contractor role".
+  const t = u.text.replace(/\bemployment\s+or\s+(?:an?\s+)?independent\s+contractor\s+(?:role|position)\b/gi, "employment");
   const isContract = CONTRACT_RE.test(t) || FIXED_TERM_RE.test(t);
   const isPerm = PERMANENT_RE.test(t);
   if (isContract && isPerm) return null; // "permanent or contract" - not a gate

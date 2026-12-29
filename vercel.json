@@ -12,6 +12,8 @@
   },
   "crons": [
     { "path": "/api/cron/job-feed/1", "schedule": "0 3 * * *" },
-    { "path": "/api/cron/job-feed/2", "schedule": "0 5 * * *" }
+    { "path": "/api/cron/job-feed/2", "schedule": "0 5 * * *" },
+    { "path": "/api/cron/job-feed/3", "schedule": "0 2 * * *" },
+    { "path": "/api/cron/job-feed/4", "schedule": "0 4 * * *" }
   ]
 }

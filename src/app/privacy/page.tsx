@@ -34,6 +34,11 @@ export default function PrivacyPage() {
         stored or logged.
       </p>
       <p>
+        If you check a job you found somewhere else, your CV text and answers are used again, and the text or link you paste
+        goes to our server with them. For a link we ask the job site for that advert, and the site is told nothing about you.
+        The job is not stored or logged either, and that browser tab does not keep it.
+      </p>
+      <p>
         That browser tab keeps them, so that signing up does not ask you again. Your new account gets them when you have seen
         them there and gone on. We stop using them after two hours, and signing out, &ldquo;Use another CV&rdquo; or closing the
         tab removes them. A browser that reopens your last tabs can bring a closed tab back. If you open our sign-up page in a

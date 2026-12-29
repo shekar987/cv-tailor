@@ -149,7 +149,7 @@ function filterHonestRequirements(items: unknown[], jd: string): Requirement[] {
 export interface ParseOptions {
   /** Injected LLM provider. If undefined, no LLM call is made. */
   llm?: LlmProvider;
-  /** Override salary floor (default 35000). */
+  /** The yearly pay the user asked for. None given: no pay is too low. */
   salaryFloor?: number;
   /** Override stale-posting threshold in days (default 60). */
   staleDays?: number;

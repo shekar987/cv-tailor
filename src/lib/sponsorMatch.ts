@@ -22,7 +22,7 @@ const ORDINARY = new Set(("accuracy alphonso anomaly antithesis auberge bandstan
   + "schindlers scuffs sequent situation spaceships stormy straddle symbiotics takeoff unseen vaccination whippet wolverine worldview").split(" "));
 const UK_FORM = / (?:ltd|limited|plc|llp|cic|cio)$/;
 const FOREIGN_FORM = / (?:inc|incorporated|llc|corp|corporation|gmbh|pbc)$/;
-const CAPITALS = new Set(["uk", "gb", "emea", "ai", "na", "nv", "ab", "ag", "lp", "hq", "gfs", "cb", "bt", "hsbc", "ubs", "sap"]);
+const CAPITALS = new Set(["uk", "gb", "gbr", "ga", "emea", "ai", "na", "nv", "ab", "ag", "lp", "hq", "gfs", "cb", "bt", "hsbc", "ubs", "sap"]);
 const SPELLING: Record<string, string> = { ankarai: "AnkarAI", jpmorgan: "JPMorgan", moonpigcom: "Moonpig.com", paddlecom: "Paddle.com",
   qmetric: "QMetric", sonarsource: "SonarSource", trainlinecom: "Trainline.com" };
 const SMALL = new Set(["and", "of", "for", "in"]);

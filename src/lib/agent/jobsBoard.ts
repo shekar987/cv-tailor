@@ -1,5 +1,5 @@
 import type { RouteSupabase } from "../routeAuth";
-import { runFitGate } from "../fitGate.ts";
+import { fitPerson, runFitGate } from "../fitGate.ts";
 import { compareGates, detectGates, normalizeEligibility } from "../knockouts.ts";
 import { skipLabel } from "../todayView.ts";
 import { normaliseJobUrl } from "./ats.ts";
@@ -110,7 +110,7 @@ export async function validateBoard(db:RouteSupabase,userId:string,input:unknown
     db.from("master_cvs").select("text").eq("user_id",userId).maybeSingle().throwOnError(),
   ]);
   if (!cv.data?.text?.trim()) return {error:"Add your CV on My CV first."};
-  const eligibility=normalizeEligibility(settings.data?.eligibility);
+  const person=fitPerson(settings.data?.eligibility,cv.data.text);
   const queued=new Set(queue.data.map(r=>r.job_url_norm));
   const jobs:Posting[]=[];
   const rejected:NonNullable<Checked["rejected"]>=[];
@@ -121,8 +121,8 @@ export async function validateBoard(db:RouteSupabase,userId:string,input:unknown
       continue;
     }
     const jobText=job.title+"\n"+job.description;
-    const hard=compareGates(detectGates(jobText),eligibility).find(g=>g.verdict==="hard");
-    const gate=runFitGate({jobText,ats:job.board,existingApps:[]});
+    const hard=compareGates(detectGates(jobText),person.eligibility).find(g=>g.verdict==="hard");
+    const gate=runFitGate({jobText,ats:job.board,existingApps:[],person});
     const reason=queued.has(normaliseJobUrl(url)) ? "Already queued." :
       hard ? skipLabel(hard.reason) : gate.verdict==="skip" ? skipLabel(gate.reasons[0]) : "";
     if (reason) rejected.push({url,reason});

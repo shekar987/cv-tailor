@@ -105,13 +105,23 @@ describe('how we check (JH-89)', () => {
     assert.doesNotMatch(last, /\d|scor/i);
   });
 
-  it('covers the six checks, each with what it reads, cannot tell and never does', async () => {
+  it('covers the seven checks, each with what it reads, cannot tell and never does', async () => {
     const { html, text } = await methodPage();
     const checks = [...html.matchAll(/<h2>([^<]+)<\/h2>/g)].map((m) => m[1]);
-    assert.deepEqual(checks, ['Eligibility conditions', 'Sponsor register', 'The application form', 'Claims in your CV and letter', 'Wording you ruled out', 'Search terms']);
+    assert.deepEqual(checks, ['Eligibility conditions', 'Sponsor register', 'Pay and visas', 'The application form', 'Claims in your CV and letter', 'Wording you ruled out', 'Search terms']);
     for (const label of ['Reads:', 'Cannot tell:', 'Never:']) {
       assert.equal(text.split(label).length - 1, checks.length, label);
     }
+  });
+
+  it('gives the pay a visa usually needs with its date and GOV.UK links, and promises nothing (JH-142)', async () => {
+    const pay = await import('../src/lib/visaSalary.ts');
+    const { html, text } = await methodPage();
+    const item = text.slice(text.indexOf('Pay and visas'), text.indexOf('The application form'));
+    assert.match(item, /£41,700 ?, for some people £33,400 \(GOV\.UK, 28 December 2026\)/);
+    assert.match(item, /unstated pay, or the job's going rate/);
+    assert.match(item, /Never: says you will or will not get a visa\./);
+    for (const url of [pay.VISA_PAY_URL, pay.VISA_PAY_LESS_URL]) assert.ok(html.includes(`href="${url}"`), url);
   });
 
   it("gives the register's own date, from the file the check reads", async () => {

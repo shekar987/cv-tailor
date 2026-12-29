@@ -33,13 +33,13 @@ test("unlisted Ashby jobs and invalid payloads never enter the feed", () => {
 
 test("distinct employer boards use documented HTTPS hosts", async () => {
   const { employers } = await import("../src/lib/agent/employers.ts");
-  assert.equal(employers.length,245);
+  assert.equal(employers.length,306);
   assert.equal(new Set(employers.map(boardUrl)).size,employers.length);
   assert.equal(new Set(employers.map(b => b.company)).size,employers.length);
   // Five at a time, ten seconds each at worst and a second between: one part must end within Vercel's 300.
-  assert.ok(Math.ceil(Math.ceil(employers.length/2)/5)*11 < 300);
-  // The 25 extra boards share the same two runs once they are switched on.
-  assert.ok(Math.ceil(Math.ceil((employers.length+25)/2)/5)*11 < 300);
+  assert.ok(Math.ceil(Math.ceil(employers.length/4)/5)*11 < 300);
+  // The 25 extra boards share the same four runs once they are switched on.
+  assert.ok(Math.ceil(Math.ceil((employers.length+25)/4)/5)*11 < 300);
   assert.equal(new Set(employers.map(b => b.source)).size,3);
 });
 
@@ -273,22 +273,84 @@ test("daily routes reject missing authorization and split all boards within Hobb
   const {feedBoards} = await import("../src/lib/agent/feedStore.ts");
   const {employers} = await import("../src/lib/agent/employers.ts");
   const paths = JSON.parse(readFileSync("vercel.json","utf8")).crons;
-  assert.equal(paths.length,2);
-  assert.ok(Math.abs(feedBoards("1").length - feedBoards("2").length) <= 1);
-  const all = [];
+  // One line for each part, each at an hour of its own.
+  assert.deepEqual(paths.map((cron:{path:string}) => cron.path).sort(),["1","2","3","4"].map(part => "/api/cron/job-feed/"+part));
+  assert.equal(new Set(paths.map((cron:{schedule:string}) => cron.schedule)).size,4);
+  const sizes = ["1","2","3","4"].map(part => feedBoards(part).length);
+  assert.ok(Math.max(...sizes) - Math.min(...sizes) <= 1);
+  const all: unknown[] = [];
   for(const {path,schedule} of paths){
     const part = path.split("/").pop();
     assert.match(schedule,/^0 \d+ \* \* \*$/);
     const res = await GET(new Request("https://example.org"+path),{params:Promise.resolve({part})});
     assert.equal(res.status,401);
     const group = feedBoards(part);
+    assert.ok(group.length > 0 && group.length <= 130);
     const batches = Math.ceil(group.length / 5);
     const seconds = batches * 10 + batches - 1;
-    assert.ok(seconds < 280 && seconds < maxDuration && maxDuration <= 300);
+    assert.ok(seconds < 290 && seconds < maxDuration && maxDuration <= 300);
     all.push(...group);
   }
-  assert.deepEqual(all,employers);
-  assert.deepEqual(feedBoards("invalid"),[]);
+  // Every employer in exactly one part.
+  assert.equal(all.length,employers.length);
+  assert.deepEqual(new Set(all),new Set(employers));
+  for (const part of ["invalid","","0","5","01","1.0","-1"]) assert.deepEqual(feedBoards(part),[]);
+});
+
+test("a board that moves to another part keeps its jobs, and no part touches another's", async () => {
+  const {feedBoards,refreshFeed} = await import("../src/lib/agent/feedStore.ts");
+  type Row = {board:string;slug:string;external_id:string;refreshed_at:string;first_seen_at?:string};
+  const stored = new Map<string,Row>();
+  const db = {from() {
+    const tests: ((row:Row) => boolean)[] = [];
+    let rows: Row[] | undefined;
+    const query = {
+      upsert(data:Row[]) { rows = data; return query; }, delete() { return query; }, abortSignal() { return query; },
+      eq(name:keyof Row,value:string) { tests.push(row => row[name] === value); return query; },
+      lt(name:keyof Row,value:string) { tests.push(row => row[name]! < value); return query; },
+      throwOnError() {
+        const id = (row:Row) => [row.board,row.slug,row.external_id].join("/");
+        if (rows) for (const row of rows) stored.set(id(row),{first_seen_at:row.refreshed_at,...stored.get(id(row)),...row});
+        else for (const [key,row] of stored) if (tests.every(passes => passes(row))) stored.delete(key);
+      },
+    };
+    return query;
+  }};
+  const get = async (url:RequestInfo | URL) => Response.json(String(url).includes("lever.co") ? lever : String(url).includes("ashbyhq") ? ashby : greenhouse);
+  const run = (part:string) => refreshFeed(db as never,feedBoards(part),get,async () => {});
+  // Last night: every board, wherever it was, with one job that has since closed.
+  const every = ["1","2","3","4"].flatMap(part => feedBoards(part));
+  const before = "2026-12-27T03:00:00.000Z";
+  for (const {source:board,slug} of every) for (const external_id of [id,"closed"])
+    stored.set([board,slug,external_id].join("/"),{board,slug,external_id,refreshed_at:before,first_seen_at:before});
+  const own = new Set(feedBoards("3").map(board => board.source+"/"+board.slug));
+  assert.deepEqual((await run("3")).failed,[]);
+  for (const {source,slug} of every) {
+    const left = [...stored.values()].filter(row => row.board === source && row.slug === slug);
+    if (own.has(source+"/"+slug)) {
+      assert.deepEqual(left.map(row => row.external_id),[id]);
+      assert.equal(left[0].first_seen_at,before,"the day it was first seen stays");
+      assert.ok(left[0].refreshed_at > before);
+    } else assert.deepEqual(left.map(row => row.refreshed_at),[before,before]);
+  }
+  for (const part of ["1","2","4"]) await run(part);
+  assert.equal(stored.size,every.length);
+});
+
+test("the four runs are close enough that a move between them never hides a board's jobs", async () => {
+  const hours = JSON.parse(readFileSync("vercel.json","utf8")).crons.map(({schedule}:{schedule:string}) => Number(schedule.split(" ")[1]));
+  // A job shows for 36 hours after its last refresh. Vercel's free plan starts a run at any minute of its hour.
+  assert.ok(24 + Math.max(...hours) - Math.min(...hours) + 1 < 36);
+});
+
+test("an employer added at the end of the list moves no other board", async () => {
+  const {feedBoards} = await import("../src/lib/agent/feedStore.ts");
+  const {employers} = await import("../src/lib/agent/employers.ts");
+  const more = [...employers,...Array.from({length:520-employers.length},(_,i) => ({...demo,slug:"new"+i}))];
+  for (const part of ["1","2","3","4"]) {
+    assert.deepEqual(feedBoards(part,more).slice(0,feedBoards(part,employers).length),feedBoards(part,employers));
+    assert.equal(feedBoards(part,more).length,130);
+  }
 });
 
 test("the feed explains both decisions and never lets skipped adverts into the batch",async()=>{

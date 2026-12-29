@@ -463,7 +463,7 @@ export async function tailorQueuedJob(
 
   const company = posting.company || job.company || "";
   const role = posting.role || job.role || "";
-  let gate = postingVerdict({ title: role, text: posting.text, ats: job.ats, existingApps: ctx.existingApps,
+  let gate = postingVerdict({ title: role, company, text: posting.text, ats: job.ats, existingApps: ctx.existingApps,
     eligibility: ctx.eligibility, masterCv: ctx.masterCv });
   let asks: Ask[] = [];
   if (gate.verdict !== "skip") {

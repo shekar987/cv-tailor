@@ -21,6 +21,10 @@ const LONG = 1000;
 export const readable = (cv: string) => cv.replace(/[^\S\n]+/g, " ").replace(/\n{3,}/g, "\n\n").split("\n")
   .flatMap((line) => line.length <= LONG ? [line] : line.match(/[\s\S]{1,1000}(?= |$)|[\s\S]{1,1000}/g) ?? []).join("\n");
 
+/** Their three answers, in the shape every check reads. */
+export const visitorEligibility = (visitor: Visitor) =>
+  withStartAnswers(EMPTY_ELIGIBILITY, { rightToWork: visitor.status, yearsExperience: yearsForChip(visitor.years) });
+
 // Stands in for a database query about a person: any filters, then this one row or none.
 function answer(row: object | null) {
   let one = false;
@@ -39,7 +43,7 @@ export function visitorDb(server: RouteSupabase, visitor: Visitor): RouteSupabas
   const given: Record<string, object> = {
     master_cvs: { text: readable(visitor.cv) },
     user_settings: {
-      eligibility: withStartAnswers(EMPTY_ELIGIBILITY, { rightToWork: visitor.status, yearsExperience: yearsForChip(visitor.years) }),
+      eligibility: visitorEligibility(visitor),
       variants: null,
       preferences: { targetRoles: rolesToSave(visitor.roles) },
     },

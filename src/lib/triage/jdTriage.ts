@@ -41,10 +41,14 @@
 // to work drops the sponsorship and right-to-work rules, stated years that meet
 // a minimum drop that Skip, an unanswered right to work makes those rules a
 // Review (never guessed), and with no CV experience the language rule stays off.
-// The sponsorship rule alone stays a Skip when unanswered, as first specified.
+// JH-151: with the person's own answers (`own`, always set by buildTriageProfile)
+// clearance, UK residence, contract type, sponsorship and years are judged for them
+// by lib/ownRules: dropped when their answer meets the rule, a Skip when it does not,
+// a Review with a question when they have not said. Without `own` those rules stay strict.
 import { parseMasterExperience } from "../bulletIds.ts";
+import { judgeClearance, judgeContract, judgeFixedTerm, judgeResidence, judgeSponsorship, judgeYears, residenceIn, type Judged } from "../ownRules.ts";
+import type { Eligibility, EmploymentType } from "../knockouts.ts";
 import { flippedMinimum, yearsLimit } from "../yearsLimit.ts";
-
 
 export type TriageVerdict = "apply" | "review" | "skip";
 export type TriageRule =
@@ -66,7 +70,8 @@ export type TriageRule =
   | "company_closed"
   | "same_role"
   | "same_role_before";
-export type TriageHit = { level: "skip" | "review"; rule: TriageRule; phrase: string; sentence: string };
+// note: the same in one plain sentence for this person. ask: only they know the answer.
+export type TriageHit = { level: "skip" | "review"; rule: TriageRule; phrase: string; sentence: string; note?: string; ask?: true };
 export type JdTriage = { verdict: TriageVerdict; reasons: string[]; hits: TriageHit[] };
 export type TriageProfile = {
   // lib/knockouts Eligibility.rightToWork.status: "full" drops the sponsorship rule.
@@ -80,6 +85,8 @@ export type TriageProfile = {
   // masterExperienceText(): what the CV's work experience shows. With none the
   // language and framework rule stays off rather than failing every posting.
   experience?: string;
+  // What they said on My CV about clearance and contract types, answered or not.
+  own?: { clearance: Eligibility["clearance"]; contracts: EmploymentType[] };
 };
 
 export const MAX_PHRASE_CHARS = 120;
@@ -173,13 +180,11 @@ function numberOf(token: string): number {
 
 // ── The other rules ─────────────────────────────────────────────────────────
 
-const CLEARANCE_I = /security[\s-]+clear(?:ance|ed)|developed\s+vetting|eligible\s+for\s+security\b/i;
+const CLEARANCE_I = /security[\s-]+(?:clear(?:ance|ed)|vetting)|developed\s+vetting|eligible\s+for\s+security\b/i;
 // Upper case only: "SC" and "DV" are abbreviations; "dv" in running text is not.
 // "willing to do SC?" (Fuzzy Labs' screening question) is the last form.
 const CLEARANCE_CS = /\bSC\s+clear(?:ance|ed)\b|\bDV\b(?:\s+clear(?:ance|ed))?|eligible\s+for\s+SC\b|\bSC\b(?=\s*(?:\)|checks?|vetting|level))|\b(?:do|undergo|obtain|hold|have|complete|pass|achieve|gain)\s+(?:an?\s+)?SC\b/;
 const CLEARANCE_NOT = /\b(?:no|not|n['’]t|without)\b[^.?!]{0,40}\b(?:clearance|vetting)\b|\bclearance\b[^.?!]{0,30}\bnot\s+(?:required|needed|necessary)\b/i;
-
-const RESIDENCE = /lived\s+in\s+(?:the\s+)?(?:UK|U\.K\.|United\s+Kingdom)\s+(?:for\s+)?(?:at\s+least\s+|a\s+minimum\s+of\s+|the\s+(?:last|past)\s+)?(?:5|five)\s*\+?\s*(?:consecutive\s+|continuous\s+)?years|(?:5|five)\s+years['’]?\s+(?:of\s+)?(?:continuous\s+)?(?:UK\s+)?residen(?:ce|cy)|resident\s+in\s+(?:the\s+)?(?:UK|United\s+Kingdom)\s+for\s+(?:at\s+least\s+|a\s+minimum\s+of\s+)?(?:the\s+(?:last|past)\s+)?(?:5|five)\s+years/i;
 
 // Contractor wording only: a plain "12-month contract" is a fixed-term
 // employee contract (FIXED_TERM below), a Review.
@@ -324,7 +329,9 @@ const YEAR_COUNT = new RegExp(String.raw`\b${NUM}\s*\+?\s*(?:-\s*\d+\s*)?years?\
 const TECH_ASK = /\b(?:experience|proficien\w+|expertise|knowledge|strong|solid)\b/i;
 // A list of options or examples: one the candidate has is enough, and none of
 // them is not a knockout when the posting says "or similar".
-const TECH_EXAMPLES = /\bsuch\s+as\b|\be\.g\b|\bfor\s+(?:example|instance)\b|\betc\b|\blike\b|\bsimilar\b|\bequiv(?:alent)?\b|\bcomparable\b|\banother\b|\bor\s+other\b|\bany\b|\bone\s+of\b|\bat\s+least\s+one\b|\bincluding\b|\bsome\b/i;
+const TECH_EXAMPLES = /\betc\b|\bsimilar\b|\bequiv(?:alent)?\b|\bcomparable\b|\banother\b|\bor\s+other\b|\bany\b|\bone\s+of\b|\bat\s+least\s+one\b|\bsome\b|\bor\s+(?:[\w-]+\s+){0,4}(?:like|such\s+as)\b/i;
+// These introduce the examples: "Python, and tools such as Git" still asks for Python.
+const TECH_INTRODUCED = /\bsuch\s+as\b|\be\.g\b|\bfor\s+(?:example|instance)\b|\blike\b|\bincluding\b/i;
 // A trailing comma: the list carries on past the line, so it is not read whole.
 const TECH_EITHER = /\bor\b|\w[#+]*\s*\/\s*[\w.]|,\s*$/i;
 const NOT_TECH_SLASH = /\b[A-Z]{1,4}\/[A-Z]{1,4}\b/g; // CI/CD, UI/UX, TCP/IP
@@ -336,18 +343,53 @@ function techHits(ctx: Ctx, experience: string, add: (h: TriageHit) => void) {
   const nice = ctx.section === "nice" || NICE_CUE.test(s);
   const req = !nice && (ctx.section === "req" || REQ_CUE.test(s) || YEAR_COUNT.test(s) || (ctx.section === null && TECH_ASK.test(s)));
   if (!req && !nice) return;
-  const absent = named.filter((t) => !inExperience(t, experience));
-  if (!absent.length) return;
-  // "PyTorch, LLM systems or evals": the one technology named has a way round it.
-  const examples = TECH_EXAMPLES.test(s) || (named.length === 1 && /\bor\b/i.test(s));
-  // One of the options is theirs.
-  if ((examples || TECH_EITHER.test(s.replace(NOT_TECH_SLASH, ""))) && absent.length < named.length) return;
-  const soft = nice || examples;
-  const note = nice ? "desirable, not in your experience" : examples ? "one option, not in your experience" : "not in your experience";
-  for (const t of absent) add({ level: soft ? "review" : "skip", rule: soft ? "tech_desirable" : "tech_required", phrase: `${t.name} (${note})`, sentence: s });
+  const from = s.search(TECH_INTRODUCED);
+  const first = from < 0 ? named : named.filter((t) => s.search(t.re) < from);
+  techGroup(first, false);
+  techGroup(named.filter((t) => !first.includes(t)), true);
+
+  function techGroup(group: Tech[], introduced: boolean) {
+    const absent = group.filter((t) => !inExperience(t, experience));
+    if (!absent.length) return;
+    // "PyTorch, LLM systems or evals": the one technology named has a way round it.
+    const examples = introduced || TECH_EXAMPLES.test(s) || (named.length === 1 && /\bor\b/i.test(s));
+    // One of the options is theirs.
+    if ((examples || TECH_EITHER.test(s.replace(NOT_TECH_SLASH, ""))) && absent.length < group.length) return;
+    const soft = nice || examples;
+    const note = nice ? "desirable, not in your experience" : examples ? "one option, not in your experience" : "not in your experience";
+    for (const t of absent) add({ level: soft ? "review" : "skip", rule: soft ? "tech_desirable" : "tech_required", phrase: `${t.name} (${note})`, sentence: s });
+  }
 }
 
-const LEARNING_LINE = /\b(?:currently\s+)?(?:learning|studying)\b|\bself[-\s]?teaching\b/i;
+/** Whether a CV shows a language: by name, or by a framework written in it. */
+export function showsLanguage(name: string, cvText: string): boolean {
+  const known = TECHS.find((t) => t.re.test(name)) ?? TECH_BY_NAME.get(LOOSE_NAMES[name.toLowerCase()] ?? "");
+  return !!known && inExperience(known, cvText);
+}
+const LOOSE_NAMES: Record<string, string> = { csharp: "C#", "c#": "C#", cpp: "C++", ".net": ".NET", dotnet: ".NET", go: "Go", golang: "Go", rust: "Rust", php: "PHP" };
+
+/** In "Java, Go or similar" one of the named is enough. "Held" when the CV shows one, "open" when it shows none, null when the line gives no choice. */
+export function languageChoice(line: string, name: string, cvText: string): "held" | "open" | null {
+  const clause = line.split(/[.;](?:\s|$)|[()]/).find((part) => part.includes(name)) ?? line;
+  const named = TECHS.flatMap((t) => { const m = t.re.exec(clause); return m ? [{ t, from: m.index, to: m.index + m[0].length }] : []; });
+  const between = clause.slice(Math.min(...named.map((n) => n.from)), Math.max(...named.map((n) => n.to)));
+  if (/\bor\b|\w[#+]*\s*\/\s*[\w.]/i.test(between) && !/\band\b(?!\s*\/)|&/i.test(between) && named.some((n) => inExperience(n.t, cvText))) return "held";
+  return /\bor\b|\bsimilar\b|\bequivalent\b|\bsuch\s+as\b|\be\.g\b|\bcomparable\b/i.test(line) ? "open" : null;
+}
+
+// "Machine learning" is a skill, not something still being learnt.
+const LEARNING_LINE = /(?<!\b(?:machine|deep|reinforcement|supervised|transfer|federated|online|e)[\s-])\blearning\b|\bstudying\b|\bself[-\s]?teaching\b/i;
+
+/** The CV without what it says is still being learnt: a "Currently learning" line, or the list under that heading. */
+export function withoutLearning(cvText: string): string {
+  let under = false;
+  return cvText.split(/\r?\n/).filter((line) => {
+    if (!line.trim()) under = false;
+    const learning = LEARNING_LINE.test(line);
+    if (learning && /\b(?:learning|studying):?\W*$/i.test(line)) under = true;
+    return !learning && !under;
+  }).join("\n");
+}
 
 /** What the master CV's work experience shows: role headers and bullets, without "Currently learning: X". Undefined when no role can be read. */
 export function masterExperienceText(cvText: unknown): string | undefined {
@@ -383,10 +425,17 @@ function sentencesOf(line: string): string[] {
     .filter(Boolean);
 }
 
+/** The strict hit as it stands for this person: gone, a question, or a stop in words that are true for them. */
+function forThem(hit: TriageHit, judged: Judged | undefined): TriageHit | null {
+  if (judged === undefined) return hit;
+  return judged && { ...hit, level: judged.level === "skip" ? "skip" : "review", note: judged.reason, ...(judged.ask ? { ask: judged.ask } : {}) };
+}
+
 function yearsHits(ctx: Ctx, profile: TriageProfile | undefined, add: (h: TriageHit) => void) {
   const s = ctx.sentence;
+  if (!/year/i.test(s)) return;
   // The residence rule owns "lived in the UK for 5 years".
-  if (RESIDENCE.test(s)) return;
+  if (residenceIn(s).length) return;
   for (const m of s.matchAll(YEARS_RE)) {
     const at = m.index ?? 0;
     const before = s.slice(Math.max(0, at - 30), at);
@@ -408,7 +457,7 @@ function yearsHits(ctx: Ctx, profile: TriageProfile | undefined, add: (h: Triage
       if (req) {
         const years = profile?.yearsExperience;
         if (typeof years === "number" && Number.isFinite(years) && years >= min) continue;
-        add({ level: "skip", rule: "years", phrase, sentence: s });
+        add(forThem({ level: "skip", rule: "years", phrase, sentence: s }, profile?.own ? judgeYears(phrase, min, years) : undefined)!);
       } else if (nice) {
         add({ level: "review", rule: "years_review", phrase, sentence: s });
       }
@@ -523,6 +572,11 @@ export function triageJd(text: string, profile?: TriageProfile): JdTriage {
 
   const status = profile?.rightToWork ?? null;
   const experience = profile?.experience;
+  const own = profile?.own;
+  const addFor = (hit: TriageHit, judge: () => Judged) => {
+    const mine = forThem(hit, own ? judge() : undefined);
+    if (mine) add(mine);
+  };
   // Read once, the first time a right-to-work sentence asks for the whole programme.
   const programmes = new Map<string, ProgrammeEnd | null>();
   let section: Section = null;
@@ -556,29 +610,33 @@ export function triageJd(text: string, profile?: TriageProfile): JdTriage {
 
       yearsHits(ctx, profile, add);
 
-      const residence = sentence.match(RESIDENCE);
-      if (residence) add({ level: "skip", rule: "residence", phrase: residence[0], sentence });
+      const residence = /year/i.test(sentence) ? residenceIn(sentence)[0] : undefined;
+      if (residence) addFor({ level: "skip", rule: "residence", phrase: residence.phrase, sentence }, () => judgeResidence(own!.clearance, residence.years));
 
       const clearance = firstMatch(sentence, CLEARANCE_I, CLEARANCE_CS);
-      if (clearance && !CLEARANCE_NOT.test(sentence)) add({ level: "skip", rule: "clearance", phrase: clearance, sentence });
+      if (clearance && !CLEARANCE_NOT.test(sentence)) addFor({ level: "skip", rule: "clearance", phrase: clearance, sentence }, () => judgeClearance(sentence, own!.clearance));
 
-      const contract = sentence.match(CONTRACT);
-      if (contract) add({ level: "skip", rule: "contract", phrase: contract[0], sentence });
-      else {
+      // Every contract wording names one of these. Most sentences name none.
+      const terms = /contract|day[\s-]rate|IR35|engagement|fixed|FTC|maternity/i.test(sentence);
+      const work = terms ? sentence.match(CONTRACT) : null;
+      // A privacy notice: "your application for employment or an independent contractor role".
+      const contract = work && !/\bemployment\s+or\s+(?:an?\s+)?(?:independent\s+)?$/i.test(sentence.slice(0, work.index)) ? work : null;
+      if (contract) addFor({ level: "skip", rule: "contract", phrase: contract[0], sentence }, () => judgeContract(contract[0], own!.contracts));
+      else if (terms) {
         // Contractor wording in the same sentence makes it a contract Skip, never both.
         const fixedTerm = fixedTermReason(sentence);
-        if (fixedTerm) add({ level: "review", rule: "fixed_term", phrase: fixedTerm, sentence });
+        if (fixedTerm) addFor({ level: "review", rule: "fixed_term", phrase: fixedTerm, sentence }, () => judgeFixedTerm(own!.contracts));
       }
 
-      const noSponsor = sentence.match(NO_SPONSOR);
-      const future = sentence.match(SPONSOR_FUTURE);
+      const noSponsor = /sponsor/i.test(sentence) ? sentence.match(NO_SPONSOR) : null;
+      const future = noSponsor && sentence.match(SPONSOR_FUTURE);
       if (noSponsor && future && profile?.rightToWork !== "full") {
         const start = noSponsor.index ?? 0;
         const end = Math.max(start + noSponsor[0].length, (future.index ?? 0) + future[0].length);
-        add({ level: "skip", rule: "sponsorship", phrase: sentence.slice(start, end), sentence });
+        addFor({ level: "skip", rule: "sponsorship", phrase: sentence.slice(start, end), sentence }, () => judgeSponsorship(sentence, status));
       }
 
-      const rtw = sentence.match(RTW_DURATION);
+      const rtw = /duration|length/i.test(sentence) ? sentence.match(RTW_DURATION) : null;
       if (rtw && status !== "full") {
         // The whole programme (5 Nov 2026, Graphcore): when it ends is the start
         // date plus its length, both from the posting; when the permission ends
@@ -605,8 +663,9 @@ export function triageJd(text: string, profile?: TriageProfile): JdTriage {
 
       // A time-limited visa cannot give these. Full right to work meets them
       // (citizenship is still its own question); unanswered is never guessed.
-      const permanent = sentence.match(RTW_NOW_FUTURE) ?? sentence.match(RTW_UNRESTRICTED);
-      const named = RTW_DEMAND.test(sentence) && !RTW_ALTERNATIVE.test(sentence) && !RTW_NOT.test(sentence);
+      const aboutStatus = /future|restrict|permanent|indefinite|unlimited|citizen|national|\bILR\b/i.test(sentence);
+      const permanent = aboutStatus ? sentence.match(RTW_NOW_FUTURE) ?? sentence.match(RTW_UNRESTRICTED) : null;
+      const named = aboutStatus && RTW_DEMAND.test(sentence) && !RTW_ALTERNATIVE.test(sentence) && !RTW_NOT.test(sentence);
       const citizen = named ? sentence.match(RTW_CITIZEN) : null;
       const leave = permanent ?? (named ? sentence.match(RTW_ILR) : null);
       const short = status === "time_limited" || status === "needs_sponsorship";
@@ -684,14 +743,22 @@ export function eligibilityTriageProfile(eligibility: unknown): TriageProfile | 
 }
 
 /** The whole profile: the Eligibility answers plus what the master CV's experience shows. One builder for /app and the server. */
-export function buildTriageProfile(eligibility: unknown, cvText: unknown): TriageProfile | undefined {
+export function buildTriageProfile(eligibility: unknown, cvText: unknown): TriageProfile {
   const experience = masterExperienceText(cvText);
-  const answers = eligibilityTriageProfile(eligibility);
-  return answers || experience ? { ...answers, ...(experience ? { experience } : {}) } : undefined;
+  return { ...eligibilityTriageProfile(eligibility), ...(experience ? { experience } : {}), own: ownAnswers(eligibility) };
+}
+
+function ownAnswers(eligibility: unknown): NonNullable<TriageProfile["own"]> {
+  const e = (eligibility && typeof eligibility === "object" ? eligibility : {}) as { clearance?: { held?: unknown; eligible?: unknown } | null; employmentTypes?: unknown };
+  const held = (["none", "bpss", "ctc", "sc", "dv"] as const).find((h) => h === e.clearance?.held) ?? "unknown";
+  const eligible = typeof e.clearance?.eligible === "boolean" ? e.clearance.eligible : null;
+  const types: readonly EmploymentType[] = ["permanent", "contract", "fixed_term", "internship", "part_time"];
+  return { clearance: { held, eligible }, contracts: Array.isArray(e.employmentTypes) ? types.filter((t) => (e.employmentTypes as unknown[]).includes(t)) : [] };
 }
 
 /** One hit as a sentence: "Security clearance: SC clearance required." */
 export function triageLine(hit: TriageHit): string {
+  if (hit.note) return hit.note;
   const name = hit.phrase.split(" (")[0];
   if (hit.rule === "languages") return `The title asks for ${name}, which your CV does not show.`;
   if (hit.rule === "tech_required") return `It asks for ${name}, which your work experience does not show.`;
@@ -715,6 +782,11 @@ export function stretchReason(triage: JdTriage | null | undefined, years?: numbe
     return triageLine(hit);
   }
   return null;
+}
+
+/** Several questions as one text, each said once. */
+export function togetherOnce(lines: (string | null | undefined | false)[]): string {
+  return lines.reduce<string>((all, line) => !line || all.includes(line) ? all : all ? `${all} ${line}` : line, "");
 }
 
 /** The answers read from { rightToWork, yearsExperience }, bounded. */

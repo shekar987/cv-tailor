@@ -178,7 +178,7 @@ export function fromGreenhouse(ref: JobRef, data: unknown): ImportedJob | null {
  */
 export function innerHtmlByClass(html: string, className: string): string {
   const escaped = className.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-  const open = new RegExp(`<([a-zA-Z][a-zA-Z0-9]*)\\b[^>]*\\bclass\\s*=\\s*["'][^"']*(?<![\\w-])${escaped}(?![\\w-])[^"']*["'][^>]*>`, "i").exec(html);
+  const open = new RegExp(`<([a-zA-Z][a-zA-Z0-9]*)\\b[^<>]*\\bclass\\s*=\\s*["'][^"']*(?<![\\w-])${escaped}(?![\\w-])[^"']*["'][^<>]*>`, "i").exec(html);
   if (!open) return "";
   const tag = open[1].toLowerCase();
   const start = open.index + open[0].length;

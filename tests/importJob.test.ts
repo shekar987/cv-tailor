@@ -281,3 +281,13 @@ test("extractJob: bad JSON is null; the description is capped at the JD box limi
   assert.ok(long.description.length <= 15_000);
   assert.equal(composeJobText({ title: "T", company: "", location: "", body: "Body" }), "T\n\nBody");
 });
+
+test("a hostile job page keeps the server busy for no time (JH-150: anyone can now ask for one)", () => {
+  for (const run of ["<p", "<a ", "<h1", "<style", '<div class="', '<div class="x ']) {
+    const page = run.repeat(Math.floor(200_000 / run.length)), at = performance.now();
+    unescapeHtml(page);
+    innerHtmlByClass(page, "show-more-less-html__markup");
+    assert.ok(performance.now() - at < 500, `${run} took ${Math.round(performance.now() - at)} ms`);
+  }
+  assert.equal(unescapeHtml("&lt;p title=&quot;a&quot;&gt;Hi&lt;/p&gt;"), '<p title="a">Hi</p>');
+});
