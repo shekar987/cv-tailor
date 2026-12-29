@@ -433,3 +433,32 @@ test("I sent it records my contact and the existing next cadence date", async t 
     urgent:false,older:false,date:"2026-12-27"},true,"2026-12-29");
   assert.deepEqual(JSON.parse(String(put.mock.calls[0].arguments[1]?.body)),{id:"4",last_contact_from:"me",followup_date:"2027-01-03"});
 });
+
+test("a stored call stays a call and its application flag stays beside it", async () => {
+  const {applicationTasks} = await import("../src/lib/todayList.ts");
+  const {createElement} = await import("react");
+  const {renderToStaticMarkup} = await import("react-dom/server");
+  const {default:Today} = await import("../src/app/today/TodayBoard.tsx");
+  const flags = {referralPending:false,ownAnswer:true};
+  const tasks = applicationTasks([{id:"a",company_name:"Moor Park",role:"Assistant",status:"applied",
+    applicationFlags:flags,followup_date:null}], [{id:"c",application_id:"a",kind:"call",title:"Call",
+    status:"scheduled",starts_at:"2026-12-29T14:00Z"}], Date.parse("2026-12-29T10:00Z"));
+  const html = renderToStaticMarkup(createElement(Today,{jobs:[],tasks}));
+  assert.match(html,/Call <time/);
+  assert.match(html,/Write this yourself/);
+  assert.doesNotMatch(html,/That is all for today/);
+});
+
+test("a follow up in the plan uses the stored contact and moves its existing time", async t => {
+  const {applicationTasks} = await import("../src/lib/todayList.ts");
+  const {saveReminder} = await import("../src/app/today/reminders.ts");
+  const [item] = applicationTasks([{id:"a",company_name:"Elm Well",role:"Cook",status:"applied",followup_date:null}],
+    [{id:"f",application_id:"a",kind:"follow_up",title:"Write",contact_name:"Jo",status:"scheduled",
+      starts_at:"2026-12-29T10:00Z",ends_at:"2026-12-29T10:30Z"}],Date.parse("2026-12-29T11:00Z"));
+  assert.equal(item.contactName,"Jo");
+  const put = t.mock.method(globalThis,"fetch",async()=>Response.json({ok:true,event:{id:"f"}}));
+  await saveReminder(item,false,"2026-12-29");
+  const [url, request] = put.mock.calls[1].arguments;
+  assert.equal(url,"/api/events");
+  assert.deepEqual(JSON.parse(String(request?.body)),{id:"f",starts_at:"2027-01-05T10:00:00.000Z",ends_at:"2027-01-05T10:30:00.000Z"});
+});

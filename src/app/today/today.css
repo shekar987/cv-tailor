@@ -412,6 +412,7 @@
 .td-row a.td-quiet { color: var(--jh-ink-muted); text-decoration: underline; }
 
 .td-tasks { margin-bottom: 32px; }
+.td-tasks .td-list { margin-top: 0; }
 .td-tasks h2 { margin: 0 0 12px; font-size: 26px; }
 .td-task {
   display: flex;
@@ -422,8 +423,8 @@
   border-bottom: 1px solid var(--jh-line);
   overflow-wrap: anywhere;
 }
-.td-task > div:first-child { flex: 1 1 240px; min-width: 0; }
-.td-task-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; }
+.td-task > div:first-child { flex: 1 1 148px; min-width: 0; }
+.td-task-buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-left: auto; }
 .td-task [role="status"], .td-draft { flex-basis: 100%; min-width: 0; }
 .td-task [role="status"]:empty { margin-top: -8px; }
 .td-draft textarea {

@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import ApplicationLabels from "@/components/ApplicationLabels";
 import { followupMessage } from "@/lib/followupMessage";
 import type { Need } from "@/lib/needsYou";
 import { localIsoDate } from "@/lib/applicationSnapshot";
@@ -13,7 +14,7 @@ function Task({item, onSaved}: {item: Need; onSaved: (message: string) => void})
   const reminder = item.stamp === "FOLLOW UP";
   const prepare = item.stamp === "PREPARE" && !item.test;
   const reason = reminder ? "Follow up by" : item.unread ? "Unread test invite from" :
-    item.test ? "Test" : prepare ? "Interview" : item.stamp === "REPLY" ? "Reply received" : "Deadline";
+    item.test ? "Test" : prepare ? item.booking : item.stamp === "REPLY" ? "Reply received" : "Deadline";
   const date = item.date.length === 10 ? shortDay(item.date) :
     formatWhen(Date.parse(item.date), DEFAULT_TIMEZONE) + " UK";
   const label = item.company + ", " + item.role;
@@ -44,7 +45,8 @@ function Task({item, onSaved}: {item: Need; onSaved: (message: string) => void})
   return <li className="td-task">
     <div>
       <strong>{item.company}</strong> · {item.role}
-      <p className="td-where">{reason} <time dateTime={item.date}>{date}</time></p>
+      <ApplicationLabels flags={item.flags} />
+      <p className="td-where">{reason} {!item.unknownDate && <time dateTime={item.date}>{date}</time>}</p>
     </div>
     {reminder ? <div className="td-task-buttons">
       <button type="button" className="td-quiet" disabled={saving} onClick={() => void save(false)}>
@@ -52,7 +54,7 @@ function Task({item, onSaved}: {item: Need; onSaved: (message: string) => void})
       </button>
       <button type="button" className="td-tailor" disabled={saving} aria-expanded={editing}
         onClick={() => setEditing(!editing)}>Write it<span className="srOnly"> for {label}</span></button>
-    </div> : <a className="td-tailor" href={prepare && item.prepHref || "/applications?need=" + encodeURIComponent(item.id)}>
+    </div> : <a className="td-tailor" href={prepare && item.prepHref ? item.prepHref : "/applications?need=" + encodeURIComponent(item.id)}>
       {prepare ? "Prepare" : "Open"}<span className="srOnly"> {label}</span>
     </a>}
     {reminder && <div className="td-draft" hidden={!editing}>
