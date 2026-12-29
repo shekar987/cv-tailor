@@ -146,6 +146,11 @@ export async function POST(req: NextRequest) {
     await db.from("apply_events").insert({ job_id: jobId, user_id: userId, step: "one_click", message: "You pressed Apply" }).throwOnError();
     return reply({ ok: true });
   }
+  if (action === "by_hand") {
+    // The user opens this form to send it by hand. A press on Apply at the computer must not send it as well.
+    await db.from("apply_events").insert({ job_id: jobId, user_id: userId, step: "one_click_off", message: "You opened this form yourself" }).throwOnError();
+    return reply({ ok: true });
+  }
   if (action === "sent") {
     // On a phone the user sends a job that is only ready. Nothing goes out from here: this keeps what they did.
     // Or Chrome stopped in the middle, and the user knows from their email that it arrived.
@@ -243,7 +248,16 @@ export async function POST(req: NextRequest) {
           .throwOnError();
       return reply({ ok: true, url: job.job_url });
     }
-    if (job.claimed_by !== device.id) return conflict("This device no longer holds the job.");
+    if (job.claimed_by !== device.id) {
+      // The user let go of this job, and it had gone out after all. The employer's thanks counts, so it is not offered again.
+      const late = body.result as ApplyStatus;
+      if (action === "report" && late?.jobId === jobId && job.status !== "submitted" && queueState(late, job.job_url) === "submitted" &&
+          (await track([late.proofText, late.proofUrl]))) {
+        await db.from("apply_jobs").update({ status: "submitted", confirmation_url: late.proofUrl }).eq("user_id", userId).eq("id", jobId).throwOnError();
+        return reply({ ok: true });
+      }
+      return conflict("This device no longer holds the job.");
+    }
     if (action === "active") {
       const policy = await readControls(db, userId);
       return reply({ ok: job.status === "processing" && claimRetry(job, false) === "live" && policy.active });
@@ -279,6 +293,9 @@ export async function POST(req: NextRequest) {
         result.questions?.join(" · ") ||
         (result.status === "check_needed" ? "We pressed Submit but saw no confirmation" : "Filled and ready to send");
     if (job.status === "processing") {
+      // Apply has said that this run stopped, so the user may have sent the form elsewhere. Going on needs a new press.
+      if (await readStoppedRun(db, userId, job))
+        await db.from("apply_events").insert({ job_id: jobId, user_id: userId, step: "one_click_off", message: "Apply needs a new press" }).throwOnError();
       await db
         .from("apply_events")
         .insert({ job_id: jobId, user_id: userId, step: "extension", message, data: result })

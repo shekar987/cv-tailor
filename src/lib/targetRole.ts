@@ -173,7 +173,9 @@ const WANTS = /(?<!\bnot |n't |n’t |\bnever |\bno longer )\b(?:looking for|see
 
 // Filling software jobs is not the same as doing one.
 const NOT_THE_JOB = /\b(?:recruit\w*|talent acquisition|sales)\b/i;
-const years = (line: string) => (line.match(/\b(?:19|20)\d{2}\b/g) ?? []).map(Number);
+// "2025-27" is two years. "2025-11" is one of them and a month.
+const years = (line: string) => [...line.matchAll(/\b((?:19|20)\d{2})(?:\s*[-–—/]\s*(\d{2})\b(?![-/]\d))?/g)]
+  .flatMap(([, from, to]) => (to && +to > 12 && +(from!.slice(0, 2) + to) >= +from! ? [+from!, +(from!.slice(0, 2) + to)] : [+from!]));
 const lastYear = (header: string) => (/\b(?:present|now|current)\b/i.test(header) ? Infinity : Math.max(0, ...years(header)));
 
 // More names for the jobs students do, and the words of the places they do them in.
@@ -181,7 +183,7 @@ const SIDE_JOB = /\b(?:sales (?:associate|advis[eo]r|executive)|customer (?:advi
 const SHOP_FLOOR = /\b(?:shops?|stores?|retail|supermarkets?|tills?|stock(?:ed|room)?|shel(?:f|ves)|showrooms?|warehouses?|depot|parcels?|picked|packed|bars?|pubs?|restaurants?|caf[eé]s?|coffee|kitchens?|hotels?|hospitality|food|drinks?|care homes?|residents|part[- ]time|weekends?|evenings?|casual|while (?:i )?study(?:ing)?|(?:alongside|around) my)\b/i;
 const DEGREE = /\b(?:b\.?(?:sc|a|ba|com|eng|tech)|ll[bm]|m\.?(?:sc|a|ba|res|eng|phil|ph)|ph\.?d|pg(?:dip|cert|ce)|hn[dc]|degree|diploma|(?:master|bachelor)['’]?s?)\b/i;
 // "2025 - present" is a date. "Now studying computing" is not.
-const lastStudied = (line: string) => (/(?:[-–—]|\bto)\s*(?:present|now|current|date|ongoing)\b/i.test(line) ? Infinity : Math.max(0, ...years(line)));
+const lastStudied = (line: string) => (/(?:[-–—]|\bto)\s*(?:present|now|current|date|ongoing)\b|\bonwards?\b/i.test(line) ? Infinity : Math.max(0, ...years(line)));
 const STUDY = new RegExp(DEGREE.source + "|" + STUDENT.source + String.raw`|\b(?:university|college|school)\b`, "i");
 // "A role in finance" and "MSc Accounting and Finance", for each kind.
 const FIELDS = OFFICE.map((rule) => ({ rule,

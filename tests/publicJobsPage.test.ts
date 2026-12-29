@@ -53,7 +53,7 @@ test("the groups come in order: can sponsor, does not say, internships, and a cl
     "The advert says it can sponsor", "The advert does not say if it can sponsor",
     "Internships and placements: The advert says it can sponsor", "Internships and placements: The advert does not say if it can sponsor",
   ]);
-  assert.match(html, /<details(?! open)[^>]*><summary>2 more jobs whose advert says no sponsorship<\/summary>/);
+  assert.match(html, /<details(?! open)[^>]*><summary>2 more jobs not open to people who need a visa<\/summary>/);
   const closed = html.slice(html.lastIndexOf("<details"));
   assert.match(closed, /Junior Developer/);
   assert.ok(html.indexOf("Junior Developer") > html.indexOf("<details"));
@@ -63,7 +63,7 @@ test("the groups come in order: can sponsor, does not say, internships, and a cl
 
 test("the number at the top and the \"more\" in the closed list add up to the jobs on the page", async () => {
   const { html, text } = await page();
-  const top = Number(/(\d+) jobs, checked/.exec(text)?.[1]), more = Number(/(\d+) more jobs whose advert says no/.exec(text)?.[1]);
+  const top = Number(/(\d+) jobs, checked/.exec(text)?.[1]), more = Number(/(\d+) more jobs not open to people/.exec(text)?.[1]);
   assert.equal(top + more, jobs.length);
   assert.equal(html.match(/class="sjRow"/g)?.length, jobs.length);
   // A screen reader hears the same number after a tab is chosen.
@@ -134,7 +134,7 @@ test("without a list the page says so, offers the same button and is made again 
 test("one job is not \"1 jobs\"", async () => {
   const { text } = await page({ jobs: [job("Junior Developer", { says: "no" })], checked: "2026-12-28" });
   assert.match(text, / 1 job, checked 28 Dec\./);
-  assert.match(text, /1 job whose advert says no sponsorship/);
+  assert.match(text, /1 job not open to people who need a visa/);
 });
 
 test("plain words: no percentages, no promises, no urgency, no long dashes, and the licence of the register", async () => {

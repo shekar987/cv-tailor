@@ -575,6 +575,24 @@ const DUTY_RE =
 const CONDITION_RE =
   /^\W*(?:if|whether|unless|should\s+(?:you|candidates|applicants))\b.{8,}?(?:,\s*(?=(?:we|please|you|this|it|our|unfortunately|then|sponsorship|visa|no|there)\b)|\s(?=(?:we|please|unfortunately)\b)|$)/i;
 
+// A plain no that would be lost when "a sponsor" or "sponsored" is taken out below: "we cannot act as a sponsor", "this role is not sponsored".
+const PLAIN_NO_RE = new RegExp([
+  String.raw`(?:\b(?:not|cannot|unable|never)\b|n't\b)[^.;!?,]{0,40}?\b(?:act\s+as|be|become)\s+(?:(?:a|an|your|their|the)\s+)?(?:visa\s+)?sponsor\b(?!-|\s+(?:of|for\s+(?:the\s+)?(?:project|programme|event)))`,
+  String.raw`(?:\bnot|n't)\s+(?:currently\s+|yet\s+|presently\s+)?an?\s+(?:visa\s+)?sponsor(?:ing)?(?:\s+organi[sz]ation)?\b(?!-)`,
+  String.raw`\b(?:role|position|job|post|vacancy)\s+(?:is|will)\s+not\s+(?:be\s+)?sponsored\b(?!\s+by)`,
+  String.raw`\bno\s+(?:tier\s*\d\s+|t2\s+|skilled\s+worker\s+)?(?:visa\s+)?sponsorship\b(?!\s+(?:restrictions?|limits?|issues?|deals?|experience))|\bno\s+certificates?\s+of\s+sponsorship\b|\bno\s+visas?\s+sponsored\b`,
+  String.raw`\bno\s+(?:ability|capacity|means|budget)\s+to\s+sponsor\b(?!\s+(?:events?|clearance|sc|dv))`,
+  String.raw`\bsponsorships?\b[^.;!?]{0,25}?\b(?:does\s+not|doesn't|will\s+not|not)\s+appl(?:y|icable)\b`,
+  String.raw`\bsponsorships?\b[^.;!:?]{0,40}?(?:[:=]|\s[-\u2013\u2014|])\s*(?:nil\b|no\b(?!\s+(?:problem|restrictions?|limits?))|[\u2717\u2718\u274c])`,
+].join("|"), "iu");
+// A label with its answer: "Visa sponsorship is available: No", "Can sponsor visas: No", "Sponsorship available for this role? \u274c"
+const LABEL_NO_RE = /\bsponsor\w*\b[^.;!:=?]{0,60}(?:[:=?]|\s[-\u2013\u2014|])\s*(?:[-\u2013\u2014|]\s*)?(?:(?:no|none|not|n|nope|false|n\/a|unfortunately|x)\b(?!\s+(?:problem|restrictions?|limits?))|[\u2717\u2718\u274c])/iu;
+// An offer that the same sentence takes back for this job, this level or now. "But we cannot help with housing" takes nothing back.
+const TURN = String.raw`(?:\b(?:but|however|although|though|while|whilst|except|excluding|exception|unfortunately|withdrawn|ended|paused)\b|\((?=\s*(?:not|excluding|except)\b)|,(?=\s*(?:just\s+)?not\b))`;
+const TAKEN_BACK_RE = new RegExp(
+  String.raw`${TURN}[^.;!?]{0,120}?\b(?:this\s+(?:particular\s+|specific\s+)?(?:role|position|post|job|vacancy|one|level|scheme|programme|is|has)|not\s+(?:for\s+)?(?:this|these|yet|now|right|currently|at)|yet|right\s+now|at\s+(?:the|this)\s+(?:moment|time|level|stage)|graduates?|interns?|internships?|placements?|apprentice\w*|juniors?|trainees?|entry[- ]level|eligible|qualif(?:y|ies)|excluded|threshold|(?:can't|cannot|unable\s+to|not\s+able\s+to)(?=\W*$|\s+(?:do\s+so|for|at|on|offer\s+(?:it|this|that))\b))`
+  + String.raw`|^\W*(?:although|though|while|whilst|even\s+though)\b[^.;!?]*,[^.;!?]*(?:\b(?:not|cannot|unable|below|excluded)\b|n't\b)`, "i");
+
 const mainPart = (t: string) => t.replace(CONDITION_RE, "").replace(/\bif\s+(?:you|they|candidates|applicants)\s+(?:do\s+not|don't|will\s+not|won't)\s[^.;,]*\W*$/i, "");
 const plainText = (text: string) => text.replace(/[’‘]/g, "'").replace(/\*+/g, "").replace(/\b([UE])\.([KS])\b\.?/g, "$1$2").replace(/\s+/g, " ");
 const asksPermanent = (sentence: string) => {
@@ -595,6 +613,7 @@ export function sponsorAnswer(sentence: string): "no" | "yes" | "asks" | null {
   if (!/\bsponsor/i.test(sentence)) return /\bvisas? /i.test(sentence) && NO_VISA_HELP_RE.test(plainText(sentence)) ? "no" : null;
   let t = plainText(sentence).replace(EQUAL_RE, " ").replace(/^\W*you (?:do not|don't) (?:need|require) (?:any |visa )*sponsorship to apply\b/i, "sponsorship is asked");
   const visa = VISA_RE.test(t);
+  if (!/\?\W*$/.test(t) && !(ABROAD_RE.test(t) && !HOME_RE.test(t)) && !NOT_ALWAYS_RE.test(t) && PLAIN_NO_RE.test(mainPart(t)) && (visa || !STUDY_RE.test(t))) return "no";
   for (const other of OTHER_SPONSORS) t = t.replace(other, " ");
   if (!/\bsponsor/i.test(t)) return null;
   // Both cost time on a long text, so they wait until they are needed.
@@ -603,10 +622,16 @@ export function sponsorAnswer(sentence: string): "no" | "yes" | "asks" | null {
   if (/\?\W*$/.test(t) || (ABROAD_RE.test(t) && !HOME_RE.test(t) && !RTW_COUNTRY_RE.test(t))) return asks();
   const main = mainPart(t);
   if (VISA_NO_RE.test(main) || NEEDS_IT_NO_RE.test(t)) return NOT_ALWAYS_RE.test(t) || partly() ? "asks" : "no";
-  if (VISA_YES_RE.test(main)) return !visa && STUDY_RE.test(t) ? null : MAYBE_RE.test(main) || partly() ? "asks" : "yes";
+  const yes = VISA_YES_RE.exec(main);
+  if (yes) {
+    if (LABEL_NO_RE.test(main)) return "no";
+    if (TAKEN_BACK_RE.test(main.slice(yes.index)) || /^\W*(?:although|though|while|whilst|even\s+though)\b/i.test(main) && TAKEN_BACK_RE.test(main)) return "asks";
+    return !visa && STUDY_RE.test(t) ? null : MAYBE_RE.test(main) || partly() ? "asks" : "yes";
+  }
   return asks();
 }
 
+const LABEL_RE = /[:?]\W*$/;
 /** `asking` collects the gates that only ask for the right to work: an offer elsewhere in the advert answers them. */
 function detectSponsorship(u: Unit, asking?: Set<Gate>): Gate | null {
   const t = u.text;
@@ -618,7 +643,8 @@ function detectSponsorship(u: Unit, asking?: Set<Gate>): Gate | null {
   if (/^\W*(?:visa )?sponsorship\W*$/i.test(t)) return null; // the name of a topic, in a list of topics
   const answer = sponsorAnswer(t);
   // A short line without a full stop may be a heading ("Sponsorship", "Right to work in the UK"): only a clear answer counts.
-  if (u.heading && answer !== "no" && answer !== "yes" && !turnedAway) return null;
+  // "Visa sponsorship available:" is a label. Its answer stands on the next line, so only a no counts there.
+  if (u.heading && answer !== "no" && (answer !== "yes" || LABEL_RE.test(t)) && !turnedAway) return null;
   const countryMatch = RTW_COUNTRY_RE.exec(t);
   const country = countryMatch ? normalizeCountry(countryMatch[1]) : null;
   const citizenship = asksPermanent(t);
@@ -1020,7 +1046,7 @@ export function detectGates(jd: string): Gate[] {
   const answered = () => (out.some((g) => g.value.kind === "sponsorship" && g.value.sponsorship === "available") ? out.filter((g) => !asking.has(g)) : out);
   for (const u of toUnits(jd || "")) {
     // The same line again, in the same kind of section, says nothing new.
-    const line = [u.text, u.sectionMust, u.sectionPreferred].join("|");
+    const line = [u.text, u.sectionMust, u.sectionPreferred, u.languageList, u.offer, u.heading].join("|");
     if (read.has(line)) continue;
     read.add(line);
     for (const category of GATE_CATEGORIES) {
@@ -1043,7 +1069,7 @@ export function detectGates(jd: string): Gate[] {
 
 /** The same reading for a whole advert, for the public list: "silent" when it only asks for the right to work. A no wins. */
 export function sponsorshipIn(jd: string): "no" | "yes" | "silent" {
-  const answers = new Set(toUnits(jd).map((u) => sponsorAnswer(u.text)));
+  const answers = new Set(toUnits(jd).map((u) => { const says = sponsorAnswer(u.text); return says === "yes" && u.heading && LABEL_RE.test(u.text) ? null : says; }));
   return answers.has("no") ? "no" : answers.has("yes") ? "yes" : "silent";
 }
 
@@ -1061,6 +1087,7 @@ export function mergeModelGates(detected: Gate[], modelGates: unknown, jd: strin
   if (!Array.isArray(modelGates)) return out;
   const seen = new Set(out.map(gateKey));
   const normJd = normalizeForMatch(jd || "");
+  const offers = detected.some((g) => g.value.kind === "sponsorship" && g.value.sponsorship === "available");
   let considered = 0;
   for (const raw of modelGates) {
     if (considered >= 12) break;
@@ -1081,6 +1108,8 @@ export function mergeModelGates(detected: Gate[], modelGates: unknown, jd: strin
     };
     const k = gateKey(gate);
     if (seen.has(k)) continue;
+    // detectGates took this line out because the advert offers to sponsor. The model must not bring it back.
+    if (offers && category === "sponsorship" && gate.value.kind === "sponsorship" && !gate.value.check && !gate.value.future && !gate.value.citizenship && sponsorAnswer(requirement) !== "no") continue;
     // A detector gate whose sentence overlaps this one already covers it.
     const head = norm.slice(0, 40);
     if (out.some((g) => g.category === category && (normalizeForMatch(g.requirement).includes(head) || norm.includes(normalizeForMatch(g.requirement).slice(0, 40))))) continue;

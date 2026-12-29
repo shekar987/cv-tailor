@@ -410,6 +410,7 @@ test("who chose AI sees AI jobs, however they are written, and no other software
     "Machine Learning Engineer", "Applied AI Engineer", "ML Research Engineer", "Software Engineer, Machine Learning", "Forward Deployed AI Engineer", "LLM Engineer", "Computer Vision Engineer",
     "AI Engineer", "Senior AI Engineer", "Graduate Machine Learning Engineer (2027)", "AI/ML Engineer", "AI & ML Engineer", "NLP Engineer", "GenAI Engineer", "Generative AI Developer", "MLOps Engineer", "Deep Learning Engineer",
     "Artificial Intelligence Engineer", "Software Engineer - AI Platform", "Backend Engineer (LLMs)", "Python Developer | AI", "Research Scientist, NLP", "Machine Learning Researcher", "Applied Scientist, Machine Learning", "Full-Stack AI Engineer", "Machine Learning Engineer Intern", "Lead ML Engineer", "Machine-Learning Engineer",
+    "AI Engineering Internship Program (Summer 2027)", "Graduate AI Engineering Programme", "Software Engineering Intern (AI)",
     // The team they join is not the job.
     "Machine Learning Engineer, Sales Intelligence", "AI Engineer (Marketing)", "ML Engineer - Network Engineering", "Neural Network Engineer, Machine Learning",
   ]) assert.ok(ai(advert), advert);
@@ -473,4 +474,12 @@ test("a graded title is still told what it is: a senior job stays a long shot fo
     const { verdict, reason } = decide({ ...job, title });
     assert.deepEqual([verdict, reason], ["Skip", `This looks like a ${level} job.`], title);
   }
+});
+
+test("a job beside a degree is not a career, however the years of the degree are written", () => {
+  for (const years of ["2025-27", "2025/27", "2025 – 27", "2025-2027", "2025 - 2027", "Sept 2025 - present", "2025 onwards"])
+    for (const [title, line] of [["Customer Support Advisor | Just Eat", "Replied to live chat and tickets in Zendesk"], ["Operations Coordinator | DPD", "Planned routes and suppliers"], ["Business Development Executive | PureGym", "Used the CRM"]])
+      assert.equal(guessRole(`Amy Lin\nHard working and reliable\nLondon\n\nEXPERIENCE\n${title} | Feb 2026 - Present\n• ${line}\n\nEDUCATION\nMSc Public Health | UEL | ${years}\n\nSKILLS\nExcel`), null, `${title}, ${years}`);
+  // The degree was over before this job began.
+  assert.equal(guessRole("Amy Lin\nHard working\nLondon\n\nEXPERIENCE\nCustomer Support Associate | Monzo | Aug 2023 - Present\n• Answered live chat and tickets in Zendesk\n\nEDUCATION\nBA History | Exeter | 2019-22\n\nSKILLS\nZendesk, Intercom"), "customer-support");
 });

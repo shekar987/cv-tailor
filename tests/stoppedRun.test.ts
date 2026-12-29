@@ -2,6 +2,7 @@
 // People, employers and links here are made up.
 import test, { mock } from "node:test";
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import * as nodeModule from "node:module";
 import { createElement } from "react";
@@ -175,6 +176,36 @@ test("It was sent: kept with the day it went out, and never for a form that is b
   assert.deepEqual([application.status, application.date_applied], ["applied", day]);
   assert.match(String(application.notes), /You told us that this was sent\./);
   assert.doesNotMatch(String(application.notes), /yourself/);
+});
+
+test("a run that wakes up late sends nothing by itself, and the employer's thanks still counts", async () => {
+  const { POST } = await import("../src/app/api/agent/extension/route.ts");
+  const { NextRequest } = await import("next/server.js");
+  const device = { id: "chrome", token_hash: createHash("sha256").update("made-up").digest("hex"), created_at: ago(120), revoked: false };
+  const report = async (item: ReturnType<typeof row>, events: object[], result: object) => {
+    const tables = queueDb({ apply_jobs: [item], apply_events: events as Record<string, unknown>[], applications: [], agent_devices: [device] });
+    db = tables.db;
+    const answer = await POST(new NextRequest("https://jobhuntz.app/api/agent/extension", { method: "POST", headers: { "x-jh-device": "made-up" },
+      body: JSON.stringify({ jobId: "job", deviceId: "chrome", action: "report", result: { jobId: "job", ...result } }) }));
+    return { status: answer.status, steps: tables.written.filter(one => one.table === "apply_events").flatMap(one => one.insert!.map(made => made.step)),
+      logged: tables.written.filter(one => one.table === "applications" && one.insert).length };
+  };
+  const filled = { status: "filled_dry_run", review: { asks: [], blank: [], blocks: [], sources: true, filled: [], consents: [] } };
+  // The lid was closed for 40 minutes. Meanwhile Apply offered the form on the phone.
+  const late = row(40);
+  const woke = await report(late, [event("one_click", 41), event("extension_start", 40), made()], filled);
+  assert.deepEqual([woke.status, late.status, woke.steps], [200, "dry_run_done", ["one_click_off", "extension"]], "it waits for a new press");
+  const quick = await report(row(3), [event("one_click", 4), event("extension_start", 3), made()], filled);
+  assert.deepEqual([quick.status, quick.steps], [200, ["extension"]], "a normal run keeps its press");
+
+  // They pressed Retry, and then the first run tells us that it had gone out.
+  const thanks = { status: "submitted", proofText: "Thank you for applying", proofUrl: "https://jobs.lever.co/oakline/0881a6eb/thanks" };
+  const again = row(0, { status: "queued", claimed_by: null, claimed_at: null });
+  const known = await report(again, [event("retry_checked", 5), ...SENDING(45)], thanks);
+  assert.deepEqual([known.status, again.status, known.logged], [200, "submitted", 1], "not offered again");
+  const other = row(0, { status: "queued", claimed_by: null, claimed_at: null });
+  assert.equal((await report(other, [event("retry_checked", 5), ...SENDING(45)], filled)).status, 409, "a filled form of an old run is not news");
+  assert.equal(other.status, "queued");
 });
 
 test("Sent says on which day, where that is known", async () => {

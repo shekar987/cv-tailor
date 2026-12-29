@@ -319,8 +319,11 @@ export default function AgentPage() {
       });
       if ((data.queuedCount ?? 0) > 0) setUrls("");
       const rows = await loadJobs();
+      const added = new Set((data.queued ?? []).map((row: { id: string }) => row.id));
+      // The tracker says that they applied before, so it is not on this page. Say where it is.
+      const past = (rows ?? []).filter(row => added.has(row.id) && row.finished);
+      if (past.length) setNotice(past.map(row => `You applied for ${jobTitle(row)} before. It is in Applications.`).join(" "));
       if (policy.oneClick && extConnected && rows) {
-        const added = new Set((data.queued ?? []).map((row: { id: string }) => row.id));
         const made = readyJobs(rows.filter(row => added.has(row.id) && !row.finished)), go = made.filter(job => !asksFirst(job));
         if (made.length) setSetupOpen(false); // What happens next, or what we need to ask, is on the page.
         if (go.length) void applyJobs(go, "pressed");
@@ -592,14 +595,15 @@ export default function AgentPage() {
     }
     const failed = new Set<string>();
     try {
+      // One press for all of them, kept now: a form that is opened by hand meanwhile clears its own.
+      if (how === "press") await pool(list, 4, row => toExtension({ action: "one_click", jobId: row.id }));
       const errors = await pool(list, oneClick ? 1 : 3, async row => {
         try {
-          if (how === "press") await toExtension({ action: "one_click", jobId: row.id });
           let status = await deliver(row.id, row.status === "needs_human", send ? { send, review: row.extension?.review } : {});
           if (oneClick && status === "filled_dry_run") {
             const filled = (await loadJobs())?.find(job => job.id === row.id);
             // Practice, a reopened tab or a question for the user's own eyes: the review waits on the desk.
-            if (filled?.extension && !filled.extension.error && !filled.one_click_stop && clickCounts(filled.one_click_at))
+            if (filled?.extension && !filled.finished && !filled.extension.error && !filled.one_click_stop && clickCounts(filled.one_click_at))
               status = await deliver(row.id, false, { send: true, oneClick: true, review: filled.extension.review });
           }
           if (status === "submitted") sent++;
@@ -801,6 +805,7 @@ export default function AgentPage() {
       {confirmDialog}
       {applicationReturn.prompt}
       {error && <StatusText role="alert">{error}</StatusText>}
+      {policy.blocked && !byHand && <p className="ad-note">{policy.paused ? "Applying is paused. You can switch it on in Setup." : "Your daily limit is reached. You can change it in Setup."}</p>}
       {notice && <div className="limitNotice" role="status">{notice}</div>}
       {needsMigration && (
         <div className="limitNotice" role="status">

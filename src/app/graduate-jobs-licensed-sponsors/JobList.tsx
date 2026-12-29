@@ -77,7 +77,7 @@ export default function JobList({ jobs, checked, path }: { jobs: PublicJob[]; ch
         <Rows jobs={list} today={today} />
       </section>)}
       {refused.length > 0 && <details className="sjGroup sjRefused">
-        <summary>{refused.length} {groups.length > 0 && "more "}{refused.length === 1 ? "job" : "jobs"} whose advert says no sponsorship</summary>
+        <summary>{refused.length} {groups.length > 0 && "more "}{refused.length === 1 ? "job" : "jobs"} not open to people who need a visa</summary>
         <Rows jobs={refused} today={today} />
       </details>}
     </div>

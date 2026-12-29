@@ -233,6 +233,9 @@ test("the page gets no advert text, and days instead of times", async () => {
   assert.equal(jobs[0].title, "Graduate Engineer");
   assert.equal(jobs[0].posted, "2026-12-25");
   assert.equal(checked, "2026-12-28");
+  // One part of last night's refresh failed: the page gives the day on which all of its jobs were seen.
+  const mixed = await readPublicJobs(server([advert("Graduate Engineer"), advert("Trainee Analyst", { refreshed_at: "2026-12-27T05:10:00Z" })]).db, onRegister, NOW);
+  assert.deepEqual([mixed.jobs.length, mixed.checked], [2, "2026-12-27"]);
 });
 
 test("texts are read last, only for the jobs that are left, fifty at a time and 250 at most", async () => {
