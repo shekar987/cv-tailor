@@ -601,7 +601,13 @@ try {
   for (const [width, height] of [[375, 740], [1280, 900]]) {
     const v = await visit(width, height, CV, () => rows);
     v.state.queue = [waits("oakline", "Oakline"), waits("birch", "Birch Labs")];
-    await v.tab.goto("https://jobhuntz.app/agent");
+    await v.tab.goto("https://jobhuntz.app/agent?run=1");
+    await v.tab.getByText("Checking Chrome…").waitFor();
+    await v.tab.getByText(/Software Engineer · Oakline/).first().waitFor();
+    assert.equal(await v.tab.getByText(/Open the form|Add Jobhuntz to Chrome|Apply now|Apply to all|Fill the form/).count(), 0);
+    assert.equal(v.state.kept, undefined);
+    assert.equal(v.state.applied, null);
+    assert.equal(new URL(v.tab.url()).search, "?run=1");
     await v.tab.getByRole("link", { name: "Open the form" }).first().waitFor();
     assert.equal(await v.tab.getByText("Apply in one click is on.").count(), 0);
     assert.equal(await v.tab.getByRole("button", { name: "Switch off" }).count(), 0);

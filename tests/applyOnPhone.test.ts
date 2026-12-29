@@ -211,7 +211,8 @@ test("the list tells the page when a CV has lines that nobody ticked", async () 
 });
 
 test("Chrome without a connection has the same ready card as a phone, connected Chrome can fill", async () => {
-  const {useHandMode} = await import("../src/lib/agent/canUseExtension.ts");
+  const {connectionMode} = await import("../src/lib/agent/canUseExtension.ts");
+  const useHandMode = (connected:boolean) => connectionMode("chrome",connected,!connected,false)==="manual";
   assert.equal(nextStep(job(),now,useHandMode(false)), "by_hand");
   assert.equal(nextStep(job(),now,useHandMode(true)), "send");
   const html = await draw(job(),useHandMode(false));
@@ -263,4 +264,16 @@ test("unknown form questions give only saved general answers",async()=>{
   assert.equal(html.match(/>Copy</g)?.length,2);
   const missing = renderToStaticMarkup(createElement(AnswerList,{known:true,rows:[{label:"Expected salary",value:null}]}));
   assert.match(missing,/You have not answered this yet.*href="\/customize#eligibility"/);
+});
+
+test("Chrome waits for both pairing and devices, including renewal, with a bounded fallback", async () => {
+  const { connectionMode, CHECK_MS } = await import("../src/lib/agent/canUseExtension.ts");
+  assert.equal(CHECK_MS, 2000);
+  for (const browser of ["phone", "computer"] as const)
+    assert.equal(connectionMode(browser,false,false,false),"manual");
+  assert.equal(connectionMode(undefined,false,false,false),"checking");
+  assert.equal(connectionMode("chrome",false,false,false),"checking");
+  assert.equal(connectionMode("chrome",false,false,true),"manual");
+  assert.equal(connectionMode("chrome",false,true,false),"manual");
+  assert.equal(connectionMode("chrome",true,false,true),"connected");
 });

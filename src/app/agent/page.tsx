@@ -9,7 +9,7 @@ import { panelAnswers, formDestination } from "@/lib/agent/sidePanel";
 import { STORE_URL, behind, boardOf, EXTENSION_VERSION, PROTOCOL, readyJobs, sendsInOneClick } from "@/lib/agent/oneClick";
 import { afterSaving, answersByJob, groupOf, jobTitle, mainStep, nextStep, oldCv, onDesk, pool, questions, questionsFirst, sendable, typedValues, unsure } from "@/lib/agent/applyDesk";
 import { ChromeOffer } from "./ChromeOffer";
-import { byHandLine, useHandMode } from "@/lib/agent/canUseExtension";
+import { byHandLine, CHECK_MS, connectionMode } from "@/lib/agent/canUseExtension";
 import AppHeader from "@/components/ui/AppHeader";
 import Skeleton from "@/components/ui/Skeleton";
 import StatusText from "@/components/ui/StatusText";
@@ -96,18 +96,24 @@ export default function AgentPage() {
   // undefined: not asked yet. "": connected, but too old to say.
   const [extVersion, setExtVersion] = useState<string>();
   const [extConnecting, setExtConnecting] = useState(false);
-  const [pairedId, setPairedId] = useState<string | null>(null);
+  const [pairedId, setPairedId] = useState<string | null>();
   // The site takes a connection for a day. The extension renews it when it is asked again.
   const stale = !!devices?.some((d) => d.id === pairedId && now - Date.parse(d.created_at) > 86_400_000);
   const extConnected = !extOld && !stale && !!pairedId && !!devices?.some((d) => d.id === pairedId && !d.revoked);
-  const byHand = useHandMode(extConnected);
+  const [timedOut, setTimedOut] = useState(false);
+  const connection = connectionMode(browser, extConnected, extOld || pairedId === null, timedOut);
+  const checking = connection === "checking";
+  const byHand = connection === "manual";
+  // One deadline for the entire handshake. A later renewal gets its own window.
   useEffect(() => {
-    if (!extId) return;
-    void chrome.runtime
-      .sendMessage(extId, { type: "JH_PAIRED" })
-      .then((r) => setPairedId(r?.ok ? r.deviceId : null))
-      .catch(() => setPairedId(null));
-  }, [extId, stale]);
+    if (extConnected) {
+      setTimedOut(false);
+      return;
+    }
+    if (!checking) return;
+    const timer = setTimeout(() => setTimedOut(true), CHECK_MS);
+    return () => clearTimeout(timer);
+  }, [checking, extConnected]);
 
   // Ask the extension itself, again on every tick: an old job may say "practice" long after
   // the switch went off. An extension older than 0.4.0 does not answer, and we say nothing.
@@ -181,6 +187,20 @@ export default function AgentPage() {
       setDevices([]);
     }
   }, []);
+
+  useEffect(() => {
+    if (!extId || extOld) return;
+    let current = true;
+    void chrome.runtime.sendMessage(extId, { type: "JH_PAIRED" })
+      .then(r => {
+        if (!current) return;
+        setPairedId(r?.ok ? r.deviceId : null);
+        // Renewal keeps the same id. Read its new expiry before showing a button.
+        if (r?.ok && stale) void loadDevices();
+      })
+      .catch(() => { if (current) setPairedId(null); });
+    return () => { current = false; };
+  }, [extId, extOld, stale, loadDevices]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the first read; loadJobs sets state after its fetch
@@ -550,7 +570,7 @@ export default function AgentPage() {
   const left = policy.cap - policy.sent;
   /** Connected, but too old to send on one click. Getting the new one comes before anything else. */
   const tooOld = policy.oneClick && extConnected && extVersion !== undefined && !sendsInOneClick(extVersion);
-  const canRun = extConnected && !tooOld && !policy.blocked;
+  const canRun = connection === "connected" && !tooOld && !policy.blocked;
 
   async function toExtension(body: Record<string, unknown>) {
     const response = await fetch("/api/agent/extension", {
@@ -663,11 +683,11 @@ export default function AgentPage() {
   // "Apply" on the Jobs page queues the jobs, then lands here with ?run=1.
   const [autoRun, setAutoRun] = useState(false);
   useEffect(() => {
-    if (new URLSearchParams(location.search).get("run") !== "1") return;
+    if (checking || new URLSearchParams(location.search).get("run") !== "1") return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the address is known only in the browser
     setAutoRun(true);
     history.replaceState(null, "", location.pathname);
-  }, []);
+  }, [checking]);
   useEffect(() => {
     if (!autoRun || !canRun || extVersion === undefined || !loaded || applying) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- one press runs once, so it is switched off first
@@ -678,6 +698,16 @@ export default function AgentPage() {
     void applyJobs(go.length ? go.filter(job => !asksFirst(job)) : ready, go.length ? "pressed" : "fill");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoRun, canRun, extVersion, loaded, applying]);
+
+  if (checking) return <div className="page applyBoard ad-shell">
+    <AppHeader />
+    <main id="content">
+      <h1 className="ad-h1">Apply</h1>
+      {browser === "chrome" && <p className="ad-note" role="status">Checking Chrome…</p>}
+      {unfinished.filter(job => groupOf(job) === "check" || groupOf(job) === "finish").map(job =>
+        <article className="ad-job" key={job.id}>{jobTitle(job)}</article>)}
+    </main>
+  </div>;
 
   const activeDevices = (devices ?? []).filter((d) => !d.revoked);
   const chromeStatus = devices && !needsMigration ? chromeLine({ connected: extConnected, practice: practiceOn,
