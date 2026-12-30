@@ -68,17 +68,37 @@ export function skillLine(names: string[]) {
   return names.slice(0,4).join(", ") + (names.length > 4 ? " and "+(names.length-4)+" more" : "");
 }
 
-// Return the original substring, including the units. Never turn a rate into yearly pay.
-const money = /(?:\b(?:up to|between|from|starting at|at least)\s+)?(?:£|GBP\s*|\$|USD\s*|€)\s*\d[\d,]*(?:\.\d+)?[kK]?(?:\s*(?:to|and|[-–—])\s*(?:£|GBP|\$|USD|€)?\s*\d[\d,]*(?:\.\d+)?[kK]?)?\+?(?:\s*(?:(?:an?|per|\/)\s*(?:annum|year|month|week|day|hour|hr)|p\.a\.|annually|yearly|hourly))?/gi;
+// Quote only an explicit pay figure. A currency symbol alone is not a pay label.
+const currency = /(?:£|GBP|\$|USD|€)/.source;
+const figure = /(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?k?/.source;
+const unit = /(?:(?:an?|per|\/)\s*(?:annum|year|month|week|day|hour|hr)|p\s*\/\s*h|p\.a\.?|annually|yearly|monthly|weekly|daily|hourly)/.source;
+const payAmount = new RegExp(
+  "^(?:up to |between |from |starting at |at least )?" + currency + "\\s*" + figure +
+  "(\\s*(?:to|and|[-–—])\\s*" + currency + "?\\s*" + figure + ")?\\+?" +
+  "(\\s*" + unit + ")?(?![\\w,.]|\\s*(?:m|mn|bn|million|billion)\\b)", "i");
+const label = /\b(salary|base|pay|wage|rate|compensation|package)\b\s*(?:(?:is|of|at|range|band)\s*)?[:=–—-]?\s*$/i;
+const otherMoney = /\b(?:ote|on[- ]target earnings|commissions?|bonuses|bonus|sav(?:e[ds]?|ing[s]?)|manag(?:e[ds]?|ing)|spend(?:ing)?|revenue|funding|learning|wellness|relocation|referr?als?|refer|fees?|set[ -]?up|equipment|allowances?|salary sacrifice|budget|pension|grant|training|insurance|turnover|expenses?|benefits? package(?! and salary))\b/i;
+
 export function advertPay(text:string) {
-  for (const m of text.matchAll(money)) {
-    const before=text.slice(Math.max(0,m.index-65),m.index);
-    const after=text.slice(m.index+m[0].length,m.index+m[0].length+42);
-    if (/\b(?:salary sacrifice|bonus|budget|allowance|benefits|funding|sales|pension|worth|grant|cost|revenue|commission|insurance|turnover)\b[^.\n]{0,50}$/i.test(before)
-      || /^\s*(?:training|bonus|allowance|budget|pension|commission|million|billion|funding|investment)\b/i.test(after)) continue;
-    if (/\b(?:pay|salary|wage|rate|compensation|earn|paying|salaries|paid)\b[^.\n]{0,45}[:\s]?\s*$/i.test(before)
-      || /(?:annum|year|month|week|day|hour|hr|p\.a\.|annually|yearly|hourly)$/i.test(m[0])
-      || (/(?:[-–—]|\bto\b|\band\b)/.test(m[0]) && /(?:^|\n)\s*$/.test(before))) return m[0];
+  let quoted = "";
+  for (const raw of text.split(/\r?\n/)) {
+    const line = raw.trim();
+    const alone = payAmount.exec(line);
+    if (alone && (alone[1] || alone[2]) && /^\.?$/.test(line.slice(alone[0].length))) quoted ||= alone[0];
+    for (const clause of line.split(/[;|•]|[.!?](?=\s|$)|,(?!\d)/)) {
+      if (otherMoney.test(clause)) continue;
+      const start = clause.search(/(?:\b(?:up to|between|from|starting at|at least) )?(?:£|GBP|\$|USD|€)/i);
+      if (start < 0) continue;
+      const before = clause.slice(0,start);
+      if (!label.test(before)) continue;
+      const value = payAmount.exec(clause.slice(start))?.[0];
+      if (!value) continue;
+      // Never salvage the first number of an unrecognised range or unit.
+      const rest = clause.slice(start+value.length).trim();
+      if (/^(?:[-–—/]|to\b|and\b|per\b|p\/|\d)/i.test(rest) || /[£€$]|\b(?:GBP|USD)\b/i.test(rest)) continue;
+      if (/\bbase\b/i.test(before)) return value;
+      quoted ||= value;
+    }
   }
-  return "";
+  return quoted;
 }

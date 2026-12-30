@@ -291,3 +291,57 @@ test("no town from employers, interests or a skill, and no salary from a perk",a
   assert.equal(advertPay("Pay: up to £15.20 per hour plus tips."),"up to £15.20 per hour");
   assert.equal(advertPay("Salary £30k to £40k depending on experience."),"£30k to £40k");
 });
+
+test("pay needs a label in this clause or a standalone range or rate",async()=>{
+  const {advertPay}=await import("../src/lib/jobPlace.ts");
+  const cases=[
+    ["Our customers earn £2m a year",""],
+    ["£500 per year learning allowance",""],
+    ["manage £50,000 per month in ad spend. Salary: £29,000","£29,000"],
+    ["We help shops save £10,000 per year",""],
+    ["OTE £60,000 per year. Base £30,000","£30,000"],
+    ["competitive pay and £1,500 home office setup",""],
+    ["Refer a friend and earn £500",""],
+    ["£30,000 monthly","£30,000 monthly"],
+    ["£11.44 - £12.60 p/h","£11.44 - £12.60 p/h"],
+    ["Benefits package and salary: £32,000","£32,000"],
+    ["£25,000 to £32,000","£25,000 to £32,000"],
+    ["Base salary £30,000, OTE £60,000","£30,000"],
+    ["Salary: £29,000 plus commission",""],
+    ["Salary: £31,000 plus £1,000 bonus",""],
+    ["Salary: £31,000 with £300 equipment allowance",""],
+    ["Salary: competitive. Paid £300 per day",""],
+    ["Salary: £26,000 - £2m",""],
+    ["Salary: £2 million per year",""],
+  ];
+  for(const [line,expected] of cases) assert.equal(advertPay(line),expected,line);
+  for(const unit of ["m","mn","bn","million","billion"])
+    for(const space of [""," "]) assert.equal(advertPay("Package: £2"+space+unit+" a year"),"");
+});
+
+test("pay across nursing, driving, kitchens, schools, shops and payroll",async()=>{
+  const {advertPay}=await import("../src/lib/jobPlace.ts");
+  const cases=[
+    ["Ward nurse. Salary: £34,000 per annum","£34,000 per annum"],
+    ["Nurse relocation package £2,500",""],
+    ["Nurse pay: £500 in registration fees",""],
+    ["Care assistant. Wage £13.20 hourly","£13.20 hourly"],
+    ["Driver rate: £150 per day","£150 per day"],
+    ["Drivers earn £850 per week",""],
+    ["Van driver. Fuel allowance: £75 a week",""],
+    ["Driver referral pay £450",""],
+    ["Commis chef\n£13 to £16 per hour","£13 to £16 per hour"],
+    ["Chef managing a budget of £90,000 per year",""],
+    ["Chef. Base: £27,500","£27,500"],
+    ["Teacher\nSalary: from £31,650 per annum","from £31,650 per annum"],
+    ["Teacher learning package £950 a year",""],
+    ["School funding package: £240,000",""],
+    ["Shop manager. Revenue of £3mn a year",""],
+    ["Retail assistant. Pay £12.50 an hour","£12.50 an hour"],
+    ["Shop assistant wellness package £300",""],
+    ["Payroll clerk. Compensation: £33k","£33k"],
+    ["Payroll savings package £75,000",""],
+    ["Payroll assistant. Paid £16 per hour",""],
+  ];
+  for(const [line,expected] of cases) assert.equal(advertPay(line),expected,line);
+});
