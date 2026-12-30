@@ -122,14 +122,29 @@ export async function POST(req: NextRequest) {
   let trackedId = job.application_id;
   const track = async (proof: (string | undefined)[], when?: string | null) => {
     if (job.application_id) {
-      // A fresh press after undo reuses the saved row. It predates this press, so cannot be undone again.
-      if (action === "sent") {
-        const {date_applied, followup_date} = trackerDetail("", "", Date.now());
-        await db.from("applications").update({status:"applied",date_applied,followup_date})
-          .eq("user_id",userId).eq("id",job.application_id).eq("tailor_session_id","extension-"+jobId)
-          .eq("status","saved").throwOnError();
+      // Proof can arrive before or after the undo changes the queue. Only touch this job’s own session.
+      const id = job.application_id;
+      const session = "extension-" + jobId;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const {data: row} = await db.from("applications").select("status,notes,updated_at")
+          .eq("user_id",userId).eq("id",id).eq("tailor_session_id",session).maybeSingle().throwOnError();
+        const saved = row?.status === "saved";
+        if (!row || (!saved && (action === "sent" || row.status !== "applied"))) return true;
+        const lines = (row.notes ?? "").split("\n");
+        const extra = proof.filter(line => line && !lines.includes(line));
+        if (!saved && !extra.length) return true;
+        const {date_applied, followup_date} = trackerDetail("", "", when ? Date.parse(when) : Date.now());
+        const {data} = await db.from("applications").update({
+          notes: [...lines,...extra].filter(Boolean).join("\n"),
+          ...(saved && {status:"applied",date_applied,followup_date,cv_reference:cv.cvFileName,
+            sent_cv:null,sent_cover_letter:null}),
+        }).eq("user_id",userId).eq("id",id).eq("tailor_session_id",session)
+          .eq("status",row.status).eq("updated_at",row.updated_at).select("id").maybeSingle().throwOnError();
+        if (!data) continue; // Undo may have moved it to saved while we read the notes.
+        if (saved) await keepFiles(id).catch(() => {});
+        return true;
       }
-      return true;
+      return false;
     }
     // The tracker enforces a unique session per user.
     const key = "extension-" + jobId;
@@ -196,13 +211,14 @@ export async function POST(req: NextRequest) {
     if (!stopped && !["queued", "needs_human", "dry_run_done"].includes(job.status)) return conflict("This job is not waiting for you.");
     const said = stopped === "sending" ? "You told us that this was sent" : "You sent this yourself";
     if (!(await track([said + "."], stopped === "sending" ? job.claimed_at : null))) return reply({ error: "Tracker unavailable." }, { status: 503 });
-    // A stopped browser is not a live claim to restore. Return its form ready for the user.
-    const previous = stopped ? "queued" : job.status;
+    // Preserve the email check without returning control to the device that went quiet.
+    const previous = job.status;
+    const stoppedClaim = stopped ? {stopped,claimed_at:job.claimed_at,heartbeat_at:job.heartbeat_at} : {};
     const {data: saved} = await db.from("apply_jobs").update({status:"submitted",application_id:trackedId,
       heartbeat_at:new Date().toISOString()}).eq("user_id",userId).eq("id",jobId).eq("status",job.status)
       .eq("updated_at",job.updated_at).select("updated_at").maybeSingle().throwOnError();
     if (!saved) return conflict(CHANGED);
-    const receipt = created && {...created,previous,jobVersion:saved.updated_at};
+    const receipt = created && {...created,previous,...stoppedClaim,jobVersion:saved.updated_at};
     await db.from("apply_events").insert({job_id:jobId,user_id:userId,step:"sent_by_user",message:said,data:receipt ?? {}}).throwOnError();
     return reply({ok:true,undo:!!receipt});
   }
@@ -250,10 +266,15 @@ export async function POST(req: NextRequest) {
       return unauthorized();
     // A real confirmation can arrive after the user has recorded the send themselves.
     const lateProof = body.result as ApplyStatus;
-    if (action === "report" && job.status === "submitted" && !job.confirmation_url &&
+    if (action === "report" && (job.status === "submitted" || job.claimed_by !== device.id) &&
         lateProof?.jobId === jobId && queueState(lateProof, job.job_url) === "submitted") {
-      await db.from("apply_jobs").update({confirmation_url:lateProof.proofUrl})
-        .eq("id",jobId).eq("user_id",userId).eq("status","submitted").is("confirmation_url",null).throwOnError();
+      // Mark the queue first so a concurrent undo cannot reopen a confirmed job.
+      if (!job.confirmation_url) {
+        await db.from("apply_jobs").update({status:"submitted", confirmation_url:lateProof.proofUrl,
+          heartbeat_at:new Date().toISOString()}).eq("id",jobId).eq("user_id",userId)
+          .is("confirmation_url",null).throwOnError();
+      }
+      if (!(await track([lateProof.proofText, lateProof.proofUrl]))) return reply({error:"Tracker unavailable."},{status:503});
       return reply({ok:true});
     }
     const { data: previous } = await events().in("step", ["extension", "retry_checked", "send_approved"]).limit(1).maybeSingle().throwOnError();
@@ -301,13 +322,6 @@ export async function POST(req: NextRequest) {
       return reply({ ok: true, url: job.job_url });
     }
     if (job.claimed_by !== device.id) {
-      // The user let go of this job, and it had gone out after all. The employer's thanks counts, so it is not offered again.
-      const late = body.result as ApplyStatus;
-      if (action === "report" && late?.jobId === jobId && job.status !== "submitted" && queueState(late, job.job_url) === "submitted" &&
-          (await track([late.proofText, late.proofUrl]))) {
-        await db.from("apply_jobs").update({ status: "submitted", confirmation_url: late.proofUrl }).eq("user_id", userId).eq("id", jobId).throwOnError();
-        return reply({ ok: true });
-      }
       return conflict("This device no longer holds the job.");
     }
     if (action === "active") {

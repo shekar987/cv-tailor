@@ -235,3 +235,17 @@ test("Sent says on which day, where that is known", async () => {
   assert.deepEqual(line({ sent_on: null }), ["Backend Engineer · Oakline"]);
   assert.deepEqual(line({ confirmation_url: "https://jobs.lever.co/thanks", took: "40 s", sent_on: "4 Nov" }), ["Backend Engineer · Oakline", "View confirmation", "Sent 40 s after you pressed Apply."]);
 });
+
+test("It was sent then Undo restores the email warning for a stopped send",async()=>{
+  const item=row(45);
+  const tables=queueDb({apply_jobs:[item],applications:[],apply_events:SENDING(45)},undefined,true);
+  db=tables.db;
+  const {POST}=await import("../src/app/api/agent/extension/route.ts");
+  const {GET}=await import("../src/app/api/agent/jobs/route.ts");
+  for(const action of ["sent","undo_sent"])
+    assert.equal((await POST(await request("/api/agent/extension","POST",{jobId:"job",action}))).status,200);
+  const [back]=(await (await GET(await request("/api/agent/jobs","GET"))).json()).jobs;
+  assert.equal(back.stopped,"sending");
+  assert.equal(back.by_hand,true);
+  assert.match((await draw(back,false)).shown,/check your email first/);
+});
