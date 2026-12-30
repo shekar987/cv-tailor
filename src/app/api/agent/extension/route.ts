@@ -109,7 +109,7 @@ export async function POST(req: NextRequest) {
       const to = sentCvPath(userId, applicationId, name, "pdf", Date.now(), doc);
       if ((await db.storage.from(SENT_CV_BUCKET).upload(to, file, { contentType: "application/pdf" })).error) continue;
       const text = (await extractPdfText(await file.arrayBuffer()).catch(() => "")).slice(0, MAX_SENT_CV_TEXT);
-      const fileUpdate = db.from("applications").update({ [SENT_DOC_COLUMN[doc]]: { version: 1, path: to, fileName: displayFileName(name, "pdf", doc), size: file.size,
+      const fileUpdate = db.from("applications").update({ ...(doc === "cv" && {cv_reference:name}), [SENT_DOC_COLUMN[doc]]: { version: 1, path: to, fileName: displayFileName(name, "pdf", doc), size: file.size,
         kind: "pdf", uploadedAt: new Date().toISOString(), text } }).eq("user_id", userId).eq("id", applicationId);
       if (created) {
         const {data} = await fileUpdate.eq("updated_at",created.version).select("updated_at").maybeSingle();
@@ -136,12 +136,12 @@ export async function POST(req: NextRequest) {
         const {date_applied, followup_date} = trackerDetail("", "", when ? Date.parse(when) : Date.now());
         const {data} = await db.from("applications").update({
           notes: [...lines,...extra].filter(Boolean).join("\n"),
-          ...(saved && {status:"applied",date_applied,followup_date,cv_reference:cv.cvFileName,
-            sent_cv:null,sent_cover_letter:null}),
+          ...(saved && {status:"applied",date_applied,followup_date}),
         }).eq("user_id",userId).eq("id",id).eq("tailor_session_id",session)
           .eq("status",row.status).eq("updated_at",row.updated_at).select("id").maybeSingle().throwOnError();
         if (!data) continue; // Undo may have moved it to saved while we read the notes.
-        if (saved) await keepFiles(id).catch(() => {});
+        // Late proof belongs to the original documents. Only a fresh manual send can replace them.
+        if (saved && action === "sent") await keepFiles(id).catch(() => {});
         return true;
       }
       return false;

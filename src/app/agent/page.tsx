@@ -541,7 +541,7 @@ export default function AgentPage() {
     try {
       setError("");
       const response = await recordSend(jobId, "undo_sent");
-      if (response?.ok) setNotice("Put back for you to check.");
+      if (response?.ok) setNotice("Put back. It stays in Applications as Saved.");
       else setError((await response?.json().catch(() => null))?.error || "Could not put it back. Try again.");
       if (response?.ok || response?.status === 409) setUndoJob(id => id === jobId ? null : id);
       await loadJobs();

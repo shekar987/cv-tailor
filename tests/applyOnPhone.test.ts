@@ -511,3 +511,22 @@ test("the notice is at the top, clear of the bottom Send all bar",()=>{
   const css=readFileSync("src/app/agent/agent.css","utf8");
   assert.match(css,/\.ad-sent-notice\s*\{[^}]*\btop:/);
 });
+
+for (const late of [true,false]) test(late ? "late proof keeps the CV actually sent before undo" : "a failed new copy retains the stored CV and its name",async()=>{
+  const f=await manualFixture();
+  const original={fileName:"a.pdf",path:"viewer/original.pdf"};
+  f.rows[0].sent_cv=original;
+  assert.equal((await f.press("undo_sent")).status,200);
+  f.events.unshift({user_id:"viewer",job_id:"job",step:"tailored_cv",data:{whole:true,cvPath:"viewer/job/new.pdf",cvFileName:"new.pdf"}});
+  if(late) {
+    const bucket=db.storage.from();
+    Object.assign(bucket,{download:async()=>({data:new Blob(["Changed document"])})});
+    db.storage.from=()=>bucket;
+  }
+  assert.ok((await (late?f.confirm():f.press("sent"))).ok);
+  assert.deepEqual([f.rows[0].status,f.rows[0].cv_reference,f.rows[0].sent_cv],["applied","a.pdf",original]);
+});
+
+test("undo explains where the saved application stays",()=>{
+  assert.ok(readFileSync("src/app/agent/page.tsx","utf8").includes('setNotice("Put back. It stays in Applications as Saved.")'));
+});
