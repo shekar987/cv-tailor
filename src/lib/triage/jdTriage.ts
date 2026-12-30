@@ -394,12 +394,16 @@ export function showsLanguage(name: string, cvText: string): boolean {
 }
 const LOOSE_NAMES: Record<string, string> = { csharp: "C#", "c#": "C#", cpp: "C++", ".net": ".NET", dotnet: ".NET", go: "Go", golang: "Go", rust: "Rust", php: "PHP" };
 
+export function optionList(between: string) {
+  return /\bor\b|\w[#+]*\s*\/\s*[\w.]/i.test(between) && !/\band\b(?!\s*\/)|&/i.test(between);
+}
+
 /** In "Java, Go or similar" one of the named is enough. "Held" when the CV shows one, "open" when it shows none, null when the line gives no choice. */
 export function languageChoice(line: string, name: string, cvText: string): "held" | "open" | null {
   const clause = line.split(/[.;](?:\s|$)|[()]/).find((part) => part.includes(name)) ?? line;
   const named = TECHS.flatMap((t) => { const m = t.re.exec(clause); return m ? [{ t, from: m.index, to: m.index + m[0].length }] : []; });
   const between = clause.slice(Math.min(...named.map((n) => n.from)), Math.max(...named.map((n) => n.to)));
-  if (/\bor\b|\w[#+]*\s*\/\s*[\w.]/i.test(between) && !/\band\b(?!\s*\/)|&/i.test(between) && named.some((n) => inExperience(n.t, cvText))) return "held";
+  if (optionList(between) && named.some((n) => inExperience(n.t, cvText))) return "held";
   return /\bor\b|\bsimilar\b|\bequivalent\b|\bsuch\s+as\b|\be\.g\b|\bcomparable\b/i.test(line) ? "open" : null;
 }
 

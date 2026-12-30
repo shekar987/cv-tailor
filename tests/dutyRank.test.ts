@@ -160,3 +160,17 @@ test("two results in one phrase never become one false result, and a summary is 
   const team = "Engineer with 2 years' experience. Leads a 3-person team. Improved API response times by 25%. Cut query response times by 30%. Cut load time from 8s to 1s.";
   assert.equal(finish({ summary: team }).summary, team);
 });
+
+test("one supported alternative is enough, but both sides of and matter",async()=>{
+  const {coveredOption,advertQuote}=await import("../src/lib/advertTools.ts");
+  for(const [line,tool,held] of [["AWS, Google Cloud or Azure","Azure","AWS"],["Python or PowerShell","PowerShell","Python"],
+    ["Claude Code, Codex, Cursor or similar tools","Cursor","Codex"],["AWS, Google Cloud or Azure","AWS","Google Cloud"]]) {
+    assert.ok(coveredOption(line,tool,"Used "+held,[]),line);
+    assert.equal(coveredOption(line,tool,"",[]),false);
+  }
+  assert.equal(coveredOption("AWS and Azure","Azure","AWS",[]),false);
+  assert.equal(coveredOption("Python or PowerShell. PowerShell is required.","PowerShell","Python",[]),false);
+  assert.equal(advertQuote("Developer\n  Build with Docker.  ","Docker"),"Build with Docker.");
+  const quote=advertQuote("Very long line ".repeat(20)+"Docker is required.","Docker");
+  assert.ok(quote.includes("Docker") && quote.length<=160);
+});

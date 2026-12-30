@@ -324,3 +324,14 @@ test("fact warnings share the download check and only a line that may be right c
   assert.doesNotMatch(render(false),/It is correct/);
   assert.match(render(false),/Check 1 thing before you download/);
 });
+
+test("a waiting question comes before the verdict and writing has its own heading",()=>{
+  const question={name:"Docker",number:1,total:2,quote:"Experience with Docker",saving:false,answer(){},skip(){}};
+  const show=(more:object)=>renderToStaticMarkup(createElement(Checking,{receipt:jobVerdict(checked),choose(){},proceed(){},...more}));
+  const html=show({question});
+  assert.match(html.replace(/\s+/g," "),/2 quick questions.*Question 1 of 2.*THE ADVERT SAYS.*Not found in your CV.*“Experience with Docker”.*Have you used Docker\?.*Used at work.*Used in a project.*Studied it.*Not yet.*Skip, make my CV.*FITS/);
+  assert.match(html,/Saying no is fine\. We only write what is true\./);
+  assert.doesNotMatch(html,/Checking the job|Make it anyway/);
+  assert.match(show({question:{...question,total:1}}),/1 quick question</);
+  assert.match(show({busy:true}),/Writing your CV/);
+});

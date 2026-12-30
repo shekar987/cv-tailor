@@ -1,3 +1,4 @@
+import { optionList, withoutLearning } from "./triage/jdTriage.ts";
 import { TOOLS_LIST } from "./jd/rules.ts";
 import { otherTool } from "./tailorSupport.ts";
 import { skillKey } from "./claims.ts";
@@ -10,6 +11,34 @@ function toolPattern(tool: string) {
   };
 }
 const patterns = tools.map(toolPattern);
+
+const choices = [...patterns, ...["Codex","Google Cloud"].map(toolPattern)];
+
+export function advertQuote(text: string, tool: string) {
+  const {pattern} = toolPattern(tool);
+  const line = text.split(/\r?\n/).find(line => pattern.test(line))?.trim() ?? "";
+  const from = Math.max(0, Math.min(line.search(pattern) - 60, line.length - 160));
+  return line.slice(from, from + 160);
+}
+
+/** Every mention must allow an alternative. A separate requirement still needs an answer. */
+export function coveredOption(text: string, tool: string, cv: string, supported: string[]) {
+  const {pattern} = toolPattern(tool);
+  const clauses = text.split(/[;\n]|[.!?](?=\s|$)/).filter(line => pattern.test(line));
+  if (!clauses.length) return false;
+  const own = withoutLearning(cv)+"\n"+supported.join("\n");
+  return clauses.every(line => {
+    if (!optionList(line) && !/\bor similar\b/i.test(line)) return false;
+    const names = choices.flatMap(item => {
+      const match = item.pattern.exec(line);
+      return match ? [{...item, start:match.index,end:match.index+match[0].length}] : [];
+    }).sort((a,b)=>a.start-b.start || b.end-a.end);
+    const group = names.filter((item,i) => !i || item.start >= names[i-1].end);
+    const between = line.slice(group[0]?.start,group.at(-1)?.end);
+    return (optionList(between) || /^\s*,?\s*or similar\b/i.test(line.slice(group.at(-1)?.end))) &&
+      group.some(item => pattern.test(item.tool)) && group.some(item => item.pattern.test(own));
+  });
+}
 
 /** At most this many "Have you used it?" questions for one job. */
 export const MAX_TOOL_QUESTIONS = 2;

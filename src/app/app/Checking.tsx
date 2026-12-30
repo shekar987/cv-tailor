@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { formGates } from "@/lib/formCheck";
 import { openLanguage } from "@/lib/knockouts";
@@ -74,15 +75,41 @@ export function jobVerdict(view: TailorView) {
     pay: pay ? { note: pay.text === shown ? undefined : pay.text, url: pay.url } : undefined, items: gateExtras?.evidence?.items ?? [] };
 }
 
-export default function Checking({ receipt, choose, proceed, busy }: {
+type Question = {
+  number: number; total: number; name: string; quote: string; saving: boolean;
+  answer: TailorView["answerGap"]; skip: () => void;
+};
+
+function ToolQuestion({question:q}: {question: Question}) {
+  const prompt = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { prompt.current?.focus({preventScroll:true}); }, [q.name]);
+  return <div className="tool-question">
+    {q.total > 1 && <p>Question {q.number} of {q.total}</p>}
+    <div className="tool-source"><strong>THE ADVERT SAYS</strong><span>Not found in your CV</span></div>
+    <blockquote>“{q.quote}”</blockquote>
+    <h2 tabIndex={-1} ref={prompt}>Have you used {q.name}?</h2>
+    <p>Saying no is fine. We only write what is true.</p>
+    <div className="tailor-row">
+      {([["Used at work","production"],["Used in a project","project"],["Studied it","familiar"],["Not yet",null]] as const)
+        .map(([label,level]) => <button key={label} type="button" className="claimChip"
+          disabled={q.saving} onClick={() => void q.answer(q.name,level)}>{label}</button>)}
+    </div>
+    <button type="button" className="inlineLink" disabled={q.saving} onClick={q.skip}>Skip, make my CV</button>
+  </div>;
+}
+
+export default function Checking({ receipt, choose, proceed, busy, idle, question }: {
   receipt: Receipt | null;
   choose: () => void;
   proceed: () => void;
   busy?: boolean;
+  idle?: boolean;
+  question?: Question;
 }) {
   return (
-    <section className="tailor-sheet check-job" aria-live="polite">
-      <h1>Checking the job</h1>
+    <section className="tailor-sheet check-job">
+      <h1 aria-live="polite" aria-atomic="true">{question ? (question.total === 1 ? "1 quick question" : question.total+" quick questions") : busy ? "Writing your CV" : "Checking the job"}</h1>
+      {question && <ToolQuestion question={question} />}
       {!receipt ? <div className="checking-line" role="progressbar" aria-label="Checking" /> : <>
         <div className="job-verdict">
           {receipt.stamp && <strong data-stamp={receipt.stamp}>{receipt.stamp === "Apply" ? "FITS" : receipt.stamp}</strong>}
@@ -97,7 +124,7 @@ export default function Checking({ receipt, choose, proceed, busy }: {
           {receipt.pay.note && <p>{receipt.pay.note}</p>}
           <small>Amounts from <a href={receipt.pay.url} target="_blank" rel="noopener noreferrer">GOV.UK</a>, read on {VISA_PAY_READ_ON}.</small>
         </div>}
-        {!autoContinue(receipt) && !busy && <div className="tailor-row">
+        {!autoContinue(receipt) && !busy && !idle && !question && <div className="tailor-row">
           <button className="tailor-primary" onClick={choose}>Choose another job</button>
           <button className="inlineLink" onClick={proceed}>Make it anyway</button>
         </div>}

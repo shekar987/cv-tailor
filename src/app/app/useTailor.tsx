@@ -42,7 +42,7 @@ import { normalizePreferences, profileForDocument, pageTargetFor, DEFAULT_PREFER
 import { normalizeFormatStyle, SKILLS_SHAPE, STYLE_RULES, FORMAT_STYLE_LABELS, type FormatStyleId } from "@/lib/formatStyles/ids";
 import { checkStyle, type StyleCheckItem } from "@/lib/styleCheck";
 import type { MasterCvNote } from "@/lib/stylePass";
-import { advertTools, notYetTools, rememberNotYet, toolQuestions } from "@/lib/advertTools";
+import { coveredOption, advertTools, notYetTools, rememberNotYet, toolQuestions } from "@/lib/advertTools";
 import { documentLocation } from "@/lib/documentLocation";
 import { projectOrder } from "@/lib/dutyRank";
 import { attachProjectLinks, linksForProject, projectKey } from "@/lib/projectLinks";
@@ -1042,8 +1042,9 @@ export function useTailor() {
   // paid 8-step pipeline runs. Never blocks on a low score — just informs.
   const [dismissedSkills, setDismissedSkills] = useState<string[]>([]);
   const [savingGap, setSavingGap] = useState(false);
+  const [skipQuestions, setSkipQuestions] = useState(false);
   const gaps = useMemo(() => {
-    if (!gateAnalysis) return [];
+    if (!gateAnalysis || skipQuestions) return [];
     const title = (gateAnalysis as Result["analysis"])?.role_title || importedJob?.title || "";
     const employer = (gateAnalysis as Result["analysis"])?.company_name || importedJob?.company || "";
     const terms = advertTools(jobDescription, title, jobTerms(gateAnalysis), employer);
@@ -1051,9 +1052,9 @@ export function useTailor() {
     const covered = supported(masterCvText,claims,terms);
     const open = terms.filter(t => !covered.includes(t) && !exampleLine(masterCvText, t) && !coveredByTool(masterCvText, t) && !dismissedSkills.includes(skillKey(t)) &&
       !notYet.includes(skillKey(t)) && !claims?.skills.some(s => s.confirmed && skillKey(s.name) === skillKey(t)));
-    return toolQuestions(open, dismissedSkills.length);
-  },[gateAnalysis,claims,masterCvText,dismissedSkills,jobDescription,importedJob]);
-  useEffect(() => setDismissedSkills([]), [jobDescription]);
+    return toolQuestions(open.filter(t => !coveredOption(jobDescription,t,masterCvText,covered)), dismissedSkills.length);
+  },[gateAnalysis,claims,masterCvText,dismissedSkills,jobDescription,importedJob,skipQuestions]);
+  useEffect(() => { setDismissedSkills([]); setSkipQuestions(false); }, [jobDescription]);
 
   async function answerGap(name: string, level: "production" | "project" | "familiar" | null) {
     if (level) {
@@ -2589,6 +2590,8 @@ export function useTailor() {
     gaps,
     savingGap,
     answerGap,
+    answeredGaps: dismissedSkills.length,
+    skipGaps: () => setSkipQuestions(true),
     gateInfo,
     researchBinding,
     gateExtras,
