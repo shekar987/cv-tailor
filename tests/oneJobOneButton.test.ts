@@ -93,7 +93,7 @@ test("Today never says Apply for an employer applied to before: the date, and Op
   const row = (list: object[]) => renderToStaticMarkup(createElement(Today, { jobs: list })).split('class="td-row"')[1].split("</li>")[0];
   const html = row([jobs[0]]);
   assert.match(html, /You applied to Lightdash on 4 Nov/);
-  assert.doesNotMatch(html, /APPLY|STRETCH|td-stamp|Tailor CV|Log applied|Check the gap|td-tailor/);
+  assert.doesNotMatch(html, /APPLY|FITS|STRETCH|td-stamp|Tailor CV|Log applied|Check the gap|td-tailor/);
   assert.match(html, /<a class="td-quiet" href="https:\/\/jobs\.lever\.co\/oakline\/0881a6eb-before"[^>]*>Open</);
   assert.equal(html.match(/<a /g)?.length, 1, "Open is the only thing to press");
   assert.doesNotMatch(html, /<button/);

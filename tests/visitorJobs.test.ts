@@ -76,10 +76,10 @@ test("a visitor sees the jobs that pass, newest first among equals, each with it
   assert.equal(found.total, 2);
   assert.deepEqual(found.jobs.map((job) => job.title), ["Junior Software Engineer", "Graduate Software Engineer"]);
   assert.equal(found.jobs[0].company, "Company 7", "the one that will not sponsor is out");
-  assert.match(found.jobs[0].reason, /The role and \d skills match your CV\./);
+  assert.match(found.jobs[0].reason, /Python.*SQL|SQL.*Python/);
   assert.equal(found.jobs[0].sponsor, null);
   assert.match(found.jobs[1].sponsor!, /On the UK sponsor register/);
-  assert.deepEqual(Object.keys(found.jobs[0]).sort(), ["age", "company", "location", "reason", "sponsor", "title", "url"]);
+  assert.deepEqual(Object.keys(found.jobs[0]).sort(), ["age", "company", "location", "pay", "reason", "skills", "sponsor", "title", "url"]);
   assert.deepEqual([...new Set(asked)], ["public_job_feed"]);
 });
 
@@ -226,3 +226,55 @@ test("blank lines containing spaces collapse like empty lines before the checks"
   assert.equal(readable("Ada\n"+" \n".repeat(10000)+"SQL"),"Ada\n\nSQL");
 });
 
+test("contact towns only, including ambiguous names and London boroughs", async () => {
+  const {contactTown,near} = await import("../src/lib/jobPlace.ts");
+  for (const town of ["Bath","Sale","Bury","Reading","Lincoln"]) {
+    assert.equal(contactTown("Robin "+town+" | robin@example.test"),null);
+    assert.equal(contactTown("Robin Oak\nLocation: "+town+", UK"),town);
+    assert.equal(contactTown("Robin Oak\n"+town+" | robin@example.test"),town);
+    assert.equal(near(town+" books",town),false);
+  }
+  assert.equal(contactTown("Ella Brook\nEXPERIENCE\nOrchard, London"),null);
+  assert.equal(contactTown("Ella Brook\nEngineer, Manchester | 2023 to 2026"),null);
+  assert.equal(near("Camden, UK","London"),true);
+  assert.equal(near("Salford","Manchester"),true);
+  assert.equal(near("London, Ontario","London"),false);
+});
+
+test("800 adverts keep their identities when a CV town changes the order", async () => {
+  const {contactTown,orderJobs} = await import("../src/lib/jobPlace.ts");
+  const jobs=Array.from({length:800},(_,id)=>({id,location:["Bristol","Salford","Camden","Bradford","Remote"][id%5]}));
+  for (const [header,first] of [["Manchester",1],["London",2],["Leeds",3],["",0],["Manchester, UK",1]] as const) {
+    const cv="Rowan Elm\n"+header+" | rowan@example.test\nEXPERIENCE\nAssistant, Blue Lane, Bristol";
+    const town=contactTown(cv);
+    const after=orderJobs(jobs,town,"near");
+    assert.equal(after[0].id,first);
+    assert.deepEqual(after.map(r=>r.id).sort((a,b)=>a-b),jobs.map(r=>r.id));
+    assert.equal(orderJobs(jobs,town,"remote")[0].id,4);
+    assert.deepEqual(orderJobs(jobs,town,"anywhere"),jobs);
+  }
+});
+
+test("pay is verbatim and matches name only shared skills, up to four", async()=>{
+  const {advertPay,skillLine}=await import("../src/lib/jobPlace.ts");
+  assert.equal(advertPay("Salary: £30,000 to £36,000 per annum."),"£30,000 to £36,000 per annum");
+  assert.equal(advertPay("Pay: £12.50 an hour"),"£12.50 an hour");
+  assert.equal(advertPay("FTSE 200 with a training budget of £3,000"),"");
+  assert.equal(skillLine(["SQL","AWS","React","Python","Docker","Git"]),"SQL, AWS, React, Python and 2 more");
+  const found=await jobsForVisitor(server([advert(1,"Software Engineer",body+" Salary: £45,000 per year. Also Rust.")]).db,visitor,register);
+  assert.equal(found.jobs[0].pay,"£45,000 per year");
+  assert.match(found.jobs[0].skills!,/Python/);
+  assert.doesNotMatch(found.jobs[0].skills!,/Rust|TypeScript/);
+});
+
+test("visitor ordering is applied before three are shown, without changing the total",async()=>{
+  const local={...visitor,cv:CV.replace("London |","Manchester |")};
+  const jobs=["Bristol","Reading","London","Salford","Remote"].map((location,i)=>({
+    ...advert(201+i,"Software Engineer",body,i+1), location:location+", UK",
+  }));
+  for(const [order,first] of [["near","Salford"],["remote","Remote"],["anywhere","Bristol"]]){
+    const found=await jobsForVisitor(server(jobs).db,local,register,order);
+    assert.equal(found.total,5);
+    assert.equal(found.jobs[0].location,first+", UK");
+  }
+});

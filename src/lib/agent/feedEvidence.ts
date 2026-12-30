@@ -142,5 +142,14 @@ export function feedEvidence(cv: string, targets: readonly string[], only = fals
   if (/\b(?:SwiftUI|Objective-C)\b/i.test(evidence) || shown.has("swift")) shown.add("ios");
   if (shown.has("kotlin")) shown.add("android");
   const missing = (title: string) => titleSkills(title).find(name => !shown.has(techKey(name)));
-  return Object.assign(overlap, {hasRole, missing});
+  // ATS equivalents help ranking. Only literal names shared by both texts are proof.
+  const literal = keywords.flatMap(name => {
+    if (!name.trim() || name.length > 65) return [];
+    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const pattern = new RegExp("(?<![\\p{L}\\d+#])"+escaped+"(?![\\p{L}\\d+#])","iu");
+    const own = evidence.match(pattern)?.[0];
+    return own ? [{own,pattern}] : [];
+  });
+  const shared = (text:string) => literal.filter(({pattern}) => pattern.test(text)).map(({own}) => own);
+  return Object.assign(overlap, {hasRole, missing, shared});
 }

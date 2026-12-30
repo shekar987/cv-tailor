@@ -67,7 +67,7 @@ export async function availableFeed(db: RouteSupabase, userId: string, limit: nu
 }
 
 export async function readFeed(db: RouteSupabase, userId: string, limit: number,
-  board?: {matches:(row: Omit<Posting,"description">) => boolean; stretch:number}, countAll = false): Promise<Feed> {
+  board?: {matches:(row: Omit<Posting,"description">) => boolean; stretch:number; cv?:string}, countAll = false): Promise<Feed> {
   const result = await collectFeed(db,userId,limit,board,countAll);
   if (!board && sourcesEnabled) await annotateReposts(db,[...result.apply,...result.skipped]);
   return result;
@@ -88,7 +88,7 @@ async function collectFeed(db:RouteSupabase, userId:string, limit:number,
     const [settings, past, master, profile, rules] = await Promise.all([
       db.from("user_settings").select("eligibility,variants,preferences").eq("user_id",userId).maybeSingle().throwOnError(),
       recentApplications(db,userId,91,now),
-      db.from("master_cvs").select("text").eq("user_id",userId).maybeSingle().throwOnError(),
+      board?.cv !== undefined ? {data:{text:board.cv}} : db.from("master_cvs").select("text").eq("user_id",userId).maybeSingle().throwOnError(),
       db.from("cv_profiles").select("data").eq("user_id",userId).maybeSingle().throwOnError(),
       db.from("company_rules").select("company_name,rule_type,value,anchor_date,source_text,dismissed_at").eq("user_id",userId)
         .order("created_at",{ascending:false}).range(0,MAX_ACTIVE_RULES-1).throwOnError(),

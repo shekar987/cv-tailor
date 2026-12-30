@@ -28,7 +28,7 @@ export async function POST(req: NextRequest) {
   if (!url || !key) return reply({ error: FAILED }, 503);
   try {
     const server = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
-    return reply(await jobsForVisitor(server as unknown as RouteSupabase, visitor, registerNote));
+    return reply(await jobsForVisitor(server as unknown as RouteSupabase, visitor, registerNote, req.nextUrl.searchParams.get("order")));
   } catch (error) {
     console.error("Try without an account failed:", error instanceof Error ? error.name : "unknown");
     return reply({ error: FAILED }, 503);
