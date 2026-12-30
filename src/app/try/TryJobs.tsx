@@ -5,6 +5,8 @@ import type { FormEvent } from "react";
 import Link from "next/link";
 import type { VisitorCheck } from "../../lib/agent/visitorCheck.ts";
 import type { VisitorJobs } from "../../lib/agent/visitorJobs.ts";
+import {PlaceChoices} from "../PlaceChoices.tsx";
+import type {PlaceOrder} from "../../lib/jobPlace.ts";
 import Button from "../../components/ui/Button.tsx";
 
 export type Found = { state: "looking" } | { state: "failed"; message: string } | ({ state: "found" } & VisitorJobs);
@@ -37,7 +39,9 @@ function Jobs({ jobs, win }: { jobs: VisitorJobs["jobs"]; win?: boolean }) {
       {win && <span className="tryStamp">FITS</span>}
       <a href={job.url} target="_blank" rel="noopener noreferrer">{job.title}</a>
       <p>{job.company} · {job.location} <span>{job.age}</span></p>
-      <p className="tryReason">{job.reason}</p>
+      {job.pay && <p>{job.pay}</p>}
+      {job.skills && <p className="tryReason">{job.skills}</p>}
+      {job.reason!==job.skills && <p className="tryReason">{job.reason}</p>}
       {job.sponsor && <p className="tryNote">{job.sponsor}</p>}
     </li>)}
   </ul>;
@@ -78,7 +82,8 @@ function Answer({ check, signUp, onAnother }: { check: VisitorCheck; signUp: str
   </>;
 }
 
-export default function TryJobs({ found, check, signUp, onRetry, onChange, onRestart, onCheck, onAnother }: {
+export default function TryJobs({ town, order, choose, found, check, signUp, onRetry, onChange, onRestart, onCheck, onAnother }: {
+  town?:string|null; order?:PlaceOrder; choose?:(order:PlaceOrder)=>void;
   found: Found; check: Check; signUp: string; onRetry: () => void; onChange: () => void; onRestart: () => void; onCheck: (job: string) => void; onAnother: () => void;
 }) {
   if (found.state === "looking") return <div className="tryJobs"><h1 className="pageTitle">Finding your jobs</h1><p className="tagline">Checking today&apos;s UK jobs against your CV…</p></div>;
@@ -100,6 +105,7 @@ export default function TryJobs({ found, check, signUp, onRetry, onChange, onRes
       <p className="tagline">{line}</p>
       {!win && check.state !== "checked" && <CheckForm check={check} onCheck={onCheck} />}
       {!win && found.jobs.length > 0 && <h2 className="tryNear">{found.kind === "later" ? "In our list: internships and older adverts" : "The closest in our list"}</h2>}
+      {found.jobs.length > 0 && choose && <PlaceChoices town={town ?? null} order={order ?? "near"} choose={choose}/>}
       {found.jobs.length > 0 && <Jobs jobs={found.jobs} win={win} />}
     </>}
     {win && <div className="tryKeep">

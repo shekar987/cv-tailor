@@ -54,6 +54,7 @@ export type CvLength = "auto" | "one" | "two";
 export const EARLY_CAREER_YEARS = 3;
 
 export type Preferences = FirstDates & {
+  jobOrder?: "near" | "remote" | "anywhere";
   agentPaused?: boolean;
   agentDailySubmitCap?: number;
   version: 1;
@@ -90,6 +91,7 @@ export function normalizePreferences(v: unknown): Preferences {
   return {
     version: 1,
     ...firstDates(o),
+    ...(o.jobOrder==="near" || o.jobOrder==="remote" || o.jobOrder==="anywhere" ? {jobOrder:o.jobOrder} : {}),
     ...(typeof o.agentPaused === "boolean" ? { agentPaused: o.agentPaused } : {}),
     ...(typeof o.agentDailySubmitCap === "number" && Number.isInteger(o.agentDailySubmitCap) &&
       o.agentDailySubmitCap >= 1 && o.agentDailySubmitCap <= 10 ? { agentDailySubmitCap: o.agentDailySubmitCap } : {}),

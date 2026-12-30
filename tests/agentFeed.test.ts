@@ -988,3 +988,14 @@ test("the number on Jobs counts the list under it: no internships, no adverts ov
   const today = await readJobs(jobsFixture().db, "me", new URLSearchParams("today=1"), () => null);
   assert.equal(today.rows.length, 3);
 });
+
+test("Jobs and Today show place, pay and shared skills in order, with a plain FITS label",async()=>{
+  const {JobResults,TodayMatches}=await import("../src/app/jobs/JobResults.tsx");
+  const {readJobs}=await import("../src/lib/agent/jobsBoard.ts");
+  const page=await readJobs(jobsFixture().db,"me",new URLSearchParams(),()=>null);
+  page.rows=[{...page.rows[0],location:"Leeds",pay:"£14 per hour",skills:"SQL, Python",reason:"SQL, Python"}];
+  for(const html of [renderToStaticMarkup(createElement(JobResults,{page,remaining:1,all:false})),renderToStaticMarkup(createElement(TodayMatches,{page}))]){
+    assert.match(html,/Leeds.*£14 per hour.*SQL, Python.*<span class="td-stamp td-stamp--apply">FITS<\/span>/);
+    assert.equal(html.split("SQL, Python").length,2);
+  }
+});

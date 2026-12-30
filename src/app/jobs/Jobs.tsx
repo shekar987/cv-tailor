@@ -8,6 +8,8 @@ import { createClient } from "@/lib/supabase/client";
 import { takeOmissions } from "@/lib/startNotice";
 import { roleLabel, roleSearch, rolesToSave, savedChoices, withTyped } from "@/lib/targetRole";
 import RolePicker from "../start/RolePicker";
+import { PlaceChoices } from "../PlaceChoices";
+import type { PlaceOrder } from "../../lib/jobPlace";
 import { JobResults } from "./JobResults";
 
 /** What "For you" looks for. One line, until there is nothing to look for and nothing found. */
@@ -76,6 +78,15 @@ export default function Jobs() {
     }).catch(()=>{ /* Only a note. The jobs do not wait for it. */ });
     return ()=>{active=false;};
   },[welcome]);
+  const [savingPlace,setSavingPlace]=useState(false);
+  const [placeError,setPlaceError]=useState(false);
+  async function choosePlace(jobOrder:PlaceOrder) {
+    setSavingPlace(true);
+    const saved=await savePreferences({jobOrder});
+    setSavingPlace(false);
+    setPlaceError(!saved.ok);
+    if(saved.ok) setRetry(n=>n+1);
+  }
   async function saveRoles(roles:string[]) {
     const saved=await savePreferences({targetRoles:rolesToSave(roles)});
     if(saved.ok) {
@@ -146,6 +157,8 @@ export default function Jobs() {
             : <a className="jobs-years" href="/jobs?tab=all">See all UK jobs</a>}
           <a className="jobs-years" href="/customize">Add more skills to my CV</a>
         </div>}
+        {!!page.rows.length && <PlaceChoices town={page.town ?? null} order={page.order ?? "near"} choose={choosePlace} busy={savingPlace}/>}
+        {placeError && <p role="alert">Could not save that choice. Try again.</p>}
         <JobResults key={search+retry} page={page} all={all} remaining={page.remaining} paused={page.paused} oneClick={page.oneClick} byHand={browser==="phone" || browser==="computer"} search={search}/></>}
   </>;
 }

@@ -293,3 +293,12 @@ test("the whole logo shows on every page with the paper look", () => {
   const css = readFileSync(new URL("../src/app/design.css", import.meta.url), "utf8");
   assert.match(css, /\[data-look="verdict"\] \.wordmarkMark rect\[stroke\] \{ stroke: var\(--jh-ink\); \}/);
 });
+
+test("place is an order, with no town guessed and one pressed choice",async()=>{
+  const {PlaceChoices}=await import("../src/app/PlaceChoices.tsx");
+  const render=(town:string|null)=>renderToStaticMarkup(createElement(PlaceChoices,{town,order:"near",choose() {}}));
+  assert.match(render("Manchester"),/Near Manchester first\./);
+  assert.equal(render("Manchester").match(/aria-pressed="true"/g)?.length,1);
+  assert.doesNotMatch(render(null),/Near /);
+  assert.match(render(null),/aria-pressed="true"[^>]*>Anywhere in the UK/);
+});

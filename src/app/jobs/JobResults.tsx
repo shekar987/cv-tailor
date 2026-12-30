@@ -11,6 +11,8 @@ export function TodayMatches({page}:{page:BoardPage}) {
     <ul className="td-list">{page.rows.slice(0,3).map(row=><li key={row.url} className="td-row">
       <div className="td-copy"><a className="td-title" href={row.url} target="_blank" rel="noopener noreferrer">{row.title}</a>
         <p className="td-where">{row.company} · {row.location}</p>
+        {row.pay && <p className="td-where">{row.pay}</p>}
+        {row.skills && <p className="td-chip">{row.skills}</p>}
         {row.repost && <p className="td-where">{row.repost}</p>}</div>
       <span className="td-stamp td-stamp--apply">FITS</span>
     </li>)}</ul>
@@ -86,8 +88,10 @@ export function JobResults({page,all,remaining,paused=false,oneClick:switchedOn=
         <div className="jobs-detail">
           <a href={row.url} target="_blank" rel="noopener noreferrer">{row.title}</a>
           <p>{row.company} · {row.location} <span>{row.age}</span></p>
+          {row.pay && <p>{row.pay}</p>}
+          {row.skills && <p>{row.skills}</p>}
+          {row.reason && row.reason!==row.skills && <p>{row.reason}</p>}
           {row.repost && <p>{row.repost}</p>}
-          <p>{row.reason}</p>
           {row.sponsor && <p className="jobs-note">{row.sponsor}</p>}
           {reasons[row.url] && <strong role="alert">{reasons[row.url]}</strong>}
         </div>

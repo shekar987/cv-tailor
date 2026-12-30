@@ -9,6 +9,7 @@ import Link from "next/link";
 import Wordmark from "@/components/ui/Wordmark";
 import CvUpload from "../CvUpload";
 import StartView, { EMPTY_START_FIELDS } from "../start/StartView";
+import {contactTown, placeOrder, type PlaceOrder} from "../../lib/jobPlace";
 import TryJobs, { said, type Check, type Found } from "./TryJobs";
 import { MAX_ADVERT_CHARS, MAX_CV_CHARS } from "@/lib/limits";
 import { stripMarkdown } from "@/lib/markdownText";
@@ -30,6 +31,7 @@ export default function TryPage() {
   const [roles, setRoles] = useState<string[]>([]);
   const [years, setYears] = useState<YearChipId | null>(null);
   const [status, setStatus] = useState<StartRightToWork>("unknown");
+  const [order,setOrder] = useState<PlaceOrder>("near");
   const [found, setFound] = useState<Found>({ state: "looking" });
   const [check, setCheck] = useState<Check>({ state: "empty" });
   const [id, setId] = useState<string>();
@@ -65,7 +67,13 @@ export default function TryPage() {
     return () => clearTimeout(soon);
   }, [step]);
 
-  async function find(visitor: Visitor) {
+  async function find(visitor: Visitor, preference?: PlaceOrder) {
+    let choice=preference ?? "near";
+    try {
+      if (preference) sessionStorage.setItem("jh.try.order",preference);
+      else choice=placeOrder(sessionStorage.getItem("jh.try.order"));
+    } catch { /* Still order the jobs on this visit. */ }
+    setOrder(choice);
     asked.current?.abort();
     noCheck();
     const asking = new AbortController();
@@ -75,7 +83,7 @@ export default function TryPage() {
     setFound({ state: "looking" });
     setStep(3);
     try {
-      const res = await fetch("/api/try", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(visitor), signal: asking.signal });
+      const res = await fetch(choice==="near"?"/api/try":"/api/try?order="+choice, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(visitor), signal: asking.signal });
       const data = await res.json().catch(() => null);
       if (asking.signal.aborted) return;
       if (!res.ok || !Array.isArray(data?.jobs)) return setFound({ state: "failed", message: data?.error || FAILED });
@@ -118,6 +126,7 @@ export default function TryPage() {
       const kept = here ? keptVisitor() : null;
       if (!kept) return;
       const { visitor } = kept;
+      try { setOrder(placeOrder(sessionStorage.getItem("jh.try.order"))); } catch { /* use default */ }
       setId(kept.id); setCv(visitor.cv); setRoles(visitor.roles); setYears(visitor.years); setStatus(visitor.status);
       setFound(kept.found ? { state: "found", ...kept.found } : { state: "failed", message: FAILED });
       setStep(3);
@@ -158,6 +167,8 @@ export default function TryPage() {
         <p className="srOnly" role="status">{step === 3 ? said(found, check) : ""}</p>
         {step === 3 ? (
           <TryJobs
+            town={contactTown(cv)} order={order}
+            choose={choice=>{if (years!==null && status!=="unknown") void find({cv,roles,years,status},choice);}}
             found={found}
             check={check}
             signUp={id ? signUpLink(id) : "/auth/signup"}
