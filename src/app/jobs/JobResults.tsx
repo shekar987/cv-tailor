@@ -38,12 +38,13 @@ export function selectionLabel(count:number, oneClick:boolean) {
 
 export function JobResults({page,all,restart,remaining,paused=false,oneClick:switchedOn=false,byHand=false,search=""}:{page:BoardPage;all:boolean;restart?:()=>void;remaining:number;paused?:boolean;oneClick?:boolean;byHand?:boolean;search?:string}) {
   const oneClick=switchedOn && !byHand;
-  const [paged,setRows]=useState(page.rows);
-  const rows=all ? paged : page.rows;
+  // Keep choices when the first page changes, but discard the old offsets.
+  const [paged,setRows]=useState<{first:JobCard[]; rows:JobCard[]}>();
+  const rows=all && paged?.first===page.rows ? paged.rows : page.rows;
   const limit=Math.min(remaining,10);
   const [picked,setSelected]=useState<string[]>([]);
   // Reordering keeps explicit choices. A job no longer in the results must never be sent.
-  const selected=picked.filter(url=>rows.some(row=>row.url===url));
+  const selected=picked.filter(url=>rows.some(row=>row.url===url && supported(row))).slice(0,limit);
   const top = all ? [] : topJobs(rows,limit);
   const [busy,setBusy]=useState(false);
   const [loading,setLoading]=useState(false);
@@ -63,7 +64,7 @@ export function JobResults({page,all,restart,remaining,paused=false,oneClick:swi
         return;
       }
       if(!next.rows.length) throw Error();
-      setRows([...rows,...next.rows]);
+      setRows({first:page.rows,rows:[...rows,...next.rows]});
     } catch {setError("We could not load more jobs. Refresh the page and try again.");}
     finally {setLoading(false);}
   }
@@ -91,7 +92,7 @@ export function JobResults({page,all,restart,remaining,paused=false,oneClick:swi
         {supported(row) && <label className="jobs-tick">
           <input type="checkbox" checked={checked} disabled={busy||(!checked&&selected.length>=limit)}
             aria-label={"Select "+row.title+" at "+row.company}
-            onChange={()=>{setSelected(checked?selected.filter(url=>url!==row.url):[...selected,row.url]);setError("");}}/>
+            onChange={()=>{setSelected(checked?picked.filter(url=>url!==row.url):[...selected,row.url,...picked.filter(url=>!selected.includes(url) && url!==row.url)]);setError("");}}/>
         </label>}
         <div className="jobs-detail">
           <a href={row.url} target="_blank" rel="noopener noreferrer">{row.title}</a>

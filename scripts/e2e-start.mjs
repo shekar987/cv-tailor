@@ -215,11 +215,14 @@ try {
     v.state.offsets=[];
     await v.tab.goto("https://jobhuntz.app/jobs?tab=all");
     const more=v.tab.getByRole("button",{name:"Show more"});
+    await v.tab.getByRole("checkbox",{name:/Select Software Engineer at Oakline/}).check();
     await more.click();
     await v.tab.locator(".jobs-list li").filter({hasText:rows[1].company}).waitFor({timeout:5000});
+    assert.equal(await v.tab.locator(".jobs-list input:checked").count(),0);
     await more.click();
     await v.tab.locator(".jobs-list li").nth(1).waitFor();
     assert.deepEqual(v.state.offsets,[0,1,0,1]);
+    assert.ok(await v.tab.getByRole("checkbox",{name:/Select Software Engineer at Oakline/}).isChecked(),"a returning row keeps its tick");
     assert.equal(await v.tab.locator(".jobs-list li").count(),2);
     await v.close();
   }

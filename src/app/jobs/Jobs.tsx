@@ -160,6 +160,6 @@ export default function Jobs() {
         </div>}
         {!!page.rows.length && <PlaceChoices town={page.town ?? null} order={page.order ?? "near"} choose={choosePlace} busy={savingPlace}/>}
         {placeError && <p role="alert">Could not save that choice. Try again.</p>}
-        <JobResults key={JSON.stringify([search,retry,all?page.order:null])} page={page} all={all} restart={()=>{setResult(undefined);setRetry(n=>n+1);}} remaining={page.remaining} paused={page.paused} oneClick={page.oneClick} byHand={browser==="phone" || browser==="computer"} search={search}/></>}
+        <JobResults key={JSON.stringify([search,retry])} page={page} all={all} restart={()=>setPlaceRevision(n=>n+1)} remaining={page.remaining} paused={page.paused} oneClick={page.oneClick} byHand={browser==="phone" || browser==="computer"} search={search}/></>}
   </>;
 }
