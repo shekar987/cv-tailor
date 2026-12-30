@@ -346,7 +346,7 @@ test("an unnamed application still saves its tracker row and CV snapshot",()=>{
 });
 
 test("failed answers show an alert and an absent quote has no label",()=>{
-  const question={name:"Go",number:1,total:1,quote:"",saving:false,error:"Could not save this skill. Try again.",answer(){},skip(){}};
+  const question={name:"Go",number:1,total:1,quote:"",saving:false,error:"Could not save this skill. Try again.",async answer(){},skip(){}};
   const html=renderToStaticMarkup(createElement(Checking,{receipt:jobVerdict(checked),choose(){},proceed(){},question}));
   assert.match(html,/role="alert">Could not save this skill/);
   assert.doesNotMatch(html,/blockquote|THE ADVERT SAYS/);
