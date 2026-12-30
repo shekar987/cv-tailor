@@ -13,6 +13,7 @@ const areas: Record<string,string> = {
   Sheffield:"Rotherham|Barnsley", Edinburgh:"Leith|Musselburgh", Glasgow:"Paisley|East Kilbride",
   Reading:"Wokingham|Bracknell", Lincoln:"North Hykeham", Cardiff:"Newport|Barry", Belfast:"Lisburn",
   Cambridge:"Milton|Ely", Oxford:"Abingdon", Southampton:"Eastleigh", Brighton:"Hove",
+  Bournemouth:"", Dundee:"", Exeter:"", Basingstoke:"", Guildford:"", Swindon:"", Cheltenham:"", Portsmouth:"",
   York:"", Coventry:"", Leicester:"", Derby:"", Aberdeen:"", Swansea:"", "Milton Keynes":"",
 };
 const towns = new Map<string,string>();
@@ -26,17 +27,19 @@ export function contactTown(cv:string):string|null {
   const found = new Set<string>();
   const lines = cv.split(/\r?\n/,8).map(line=>line.trim()).filter(Boolean);
   for (const [i,line] of lines.entries()) {
-    if (/^(?:(?:professional|work|employment|career|technical) )?(?:experience|employment|history|skills|summary|profile|education|projects|objective|about me)\b/i.test(line)) break;
+    if (/^(?:(?:professional|work|employment|career|technical|previous|recent|relevant|paid|past) )?(?:experience|employment|history|skills|summary|profile|education|projects|objective|about me|employers?|roles?|interests|hobbies|qualifications|positions?|jobs?)\b/i.test(line)) break;
     if (/\b(?:19|20)\d\d\b|\b(?:ltd|limited|plc|llp)\b/i.test(line)) break;
     if (abroad.test(line)) return null;
     const bits=line.split(/[|•·;]/);
     for(const bit of bits) {
-      const clean=bit.trim().replace(/^(?:location|address|based in|city)\s*:?\s*/i,"");
+      const clean=bit.trim().replace(/^(?:(?:location|address|based in)\b\s*:?\s*|city\s*:\s*)/i,"");
       const parts=clean.split(/,\s*/);
       const town=asTown(parts[0]);
-      if(!town || parts.slice(1).some(p=>! /^(?:UK|United Kingdom|England|Scotland|Wales|Northern Ireland|Greater London|Greater Manchester|West Yorkshire)$/i.test(p))) continue;
+      if(!town || parts.slice(1).some(p=>!/^(?:UK|United Kingdom|England|Scotland|Wales|Northern Ireland|Greater London|Greater Manchester|West Yorkshire)$/i.test(p))) continue;
       // A surname or an isolated word in prose is not a contact address.
-      if(clean!==bit.trim() || parts.length>1 || postcode.test(clean) || /@|\+44|\b07\d{3}/.test(line) ||
+      const contact=/@|\+44|\b07\d{3}/.test(line);
+      if (bits.length>1 && !contact && clean===bit.trim()) continue;
+      if(clean!==bit.trim() || parts.length>1 || postcode.test(clean) || contact ||
         (i>0 && bits.length===1 && !/^(Reading|Bath|Sale|Bury|Lincoln)$/i.test(town))) found.add(town);
     }
   }
@@ -71,7 +74,7 @@ export function advertPay(text:string) {
   for (const m of text.matchAll(money)) {
     const before=text.slice(Math.max(0,m.index-65),m.index);
     const after=text.slice(m.index+m[0].length,m.index+m[0].length+42);
-    if (/\b(?:bonus|budget|allowance|benefits|funding|sales|pension|worth|grant|cost|revenue|commission|insurance|turnover)\b[^.\n]{0,50}$/i.test(before)
+    if (/\b(?:salary sacrifice|bonus|budget|allowance|benefits|funding|sales|pension|worth|grant|cost|revenue|commission|insurance|turnover)\b[^.\n]{0,50}$/i.test(before)
       || /^\s*(?:training|bonus|allowance|budget|pension|commission|million|billion|funding|investment)\b/i.test(after)) continue;
     if (/\b(?:pay|salary|wage|rate|compensation|earn|paying|salaries|paid)\b[^.\n]{0,45}[:\s]?\s*$/i.test(before)
       || /(?:annum|year|month|week|day|hour|hr|p\.a\.|annually|yearly|hourly)$/i.test(m[0])

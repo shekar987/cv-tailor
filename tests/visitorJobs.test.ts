@@ -278,3 +278,16 @@ test("visitor ordering is applied before three are shown, without changing the t
     assert.equal(found.jobs[0].location,first+", UK");
   }
 });
+
+test("no town from employers, interests or a skill, and no salary from a perk",async()=>{
+  const {contactTown,advertPay,near}=await import("../src/lib/jobPlace.ts");
+  assert.equal(contactTown("Lou Pine\nPrevious roles\nMaple House | Manchester, UK"),null);
+  assert.equal(contactTown("Lou Pine\nReading | Bath | Walking"),null);
+  assert.equal(contactTown("Chris Wood\nLocation: City of London"),"City of London");
+  assert.equal(contactTown("Lou Pine\nLondon, UK\nWork Experience\nSalford, UK"),"London");
+  assert.equal(near("Reading, Berkshire","Reading"),true);
+  assert.equal(near("Croydon (hybrid)","London"),true);
+  assert.equal(advertPay("Our salary sacrifice scheme saves up to £200 each year."),"");
+  assert.equal(advertPay("Pay: up to £15.20 per hour plus tips."),"up to £15.20 per hour");
+  assert.equal(advertPay("Salary £30k to £40k depending on experience."),"£30k to £40k");
+});
