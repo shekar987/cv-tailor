@@ -211,7 +211,7 @@ test("the jobs come with their reason, and one button keeps them", () => {
   const html = page({ state: "found", kind: "win", total: 12, jobs: [job, { ...job, url: job.url + "2" }, { ...job, url: job.url + "3", sponsor: "On the UK sponsor register (checked 24 December 2026)" }] });
   const seen = text(html);
   assert.match(seen, /^12 jobs you can win Here are three\. Each one passed our checks against your CV and your answers\./);
-  assert.match(seen, /Fits Software Engineer Oakline · London Posted 3 days ago The role and 5 skills match your CV\./);
+  assert.match(seen, /FITS Software Engineer Oakline · London Posted 3 days ago The role and 5 skills match your CV\./);
   assert.match(seen, /Create a free account to apply No card\. Your CV and answers come with you\. Then we write a CV and letter for each job you choose\./);
   assert.match(seen, /Open Government Licence/);
   assert.equal(html.match(/class="cta/g)?.length, 1, "one main button");
@@ -225,7 +225,7 @@ test("no match is said plainly, and the next step is a job they found themselves
   const near = text(closest);
   assert.match(near, /^No match in our list today Our list is mostly tech employers for now\. Found a job somewhere else\? Check it against your CV\. Paste a job link or the job text Check this job Free\. No account\./);
   assert.match(near, /Free\. No account\. The closest in our list Software Engineer Oakline .* The advert asks for 5 years and you have 1\./, "the closest jobs come after the box");
-  assert.doesNotMatch(near, /you can win| Fits |to apply/);
+  assert.doesNotMatch(near, /you can win| FITS |to apply/);
   assert.match(text(page({ state: "found", kind: "later", total: 0, jobs: [job] })), /^No match in our list today .*Free\. No account\. In our list: internships and older adverts Software Engineer/);
   const none = page({ state: "found", kind: "closest", total: 0, jobs: [] });
   assert.doesNotMatch(none, /<ul|<h2/);

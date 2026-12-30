@@ -85,7 +85,7 @@ export default function Checking({ receipt, choose, proceed, busy }: {
       <h1>Checking the job</h1>
       {!receipt ? <div className="checking-line" role="progressbar" aria-label="Checking" /> : <>
         <div className="job-verdict">
-          {receipt.stamp && <strong data-stamp={receipt.stamp}>{receipt.stamp}</strong>}
+          {receipt.stamp && <strong data-stamp={receipt.stamp}>{receipt.stamp === "Apply" ? "FITS" : receipt.stamp}</strong>}
           <p>{receipt.reason}</p>
         </div>
         {"formNote" in receipt && receipt.formNote && <p className="gateNote" data-form-note>{receipt.formNote}</p>}

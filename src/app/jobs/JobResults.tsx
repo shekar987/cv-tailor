@@ -12,7 +12,7 @@ export function TodayMatches({page}:{page:BoardPage}) {
       <div className="td-copy"><a className="td-title" href={row.url} target="_blank" rel="noopener noreferrer">{row.title}</a>
         <p className="td-where">{row.company} · {row.location}</p>
         {row.repost && <p className="td-where">{row.repost}</p>}</div>
-      <span className="td-stamp td-stamp--apply">APPLY</span>
+      <span className="td-stamp td-stamp--apply">FITS</span>
     </li>)}</ul>
     <a className="td-tailor" href="/jobs">See and apply</a>
   </section>;
@@ -91,7 +91,7 @@ export function JobResults({page,all,remaining,paused=false,oneClick:switchedOn=
           {row.sponsor && <p className="jobs-note">{row.sponsor}</p>}
           {reasons[row.url] && <strong role="alert">{reasons[row.url]}</strong>}
         </div>
-        {row.stamp && <span className={"td-stamp td-stamp--"+row.stamp.toLowerCase()}>{row.stamp.toUpperCase()}</span>}
+        {row.stamp && <span className={"td-stamp td-stamp--"+row.stamp.toLowerCase()}>{row.stamp==="Apply"?"FITS":row.stamp.toUpperCase()}</span>}
       </li>;
     })}</ul>;
   }

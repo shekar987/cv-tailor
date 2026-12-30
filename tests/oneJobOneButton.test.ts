@@ -97,7 +97,7 @@ test("Today never says Apply for an employer applied to before: the date, and Op
   assert.match(html, /<a class="td-quiet" href="https:\/\/jobs\.lever\.co\/oakline\/0881a6eb-before"[^>]*>Open</);
   assert.equal(html.match(/<a /g)?.length, 1, "Open is the only thing to press");
   assert.doesNotMatch(html, /<button/);
-  assert.match(row([jobs[2]]), /APPLY[\s\S]*Tailor CV/, "the others keep their stamp and button");
+  assert.match(row([jobs[2]]), /FITS[\s\S]*Tailor CV/, "the others keep their stamp and button");
 });
 
 test("the list says what is finished, and warns about an employer on every job it still offers", async t => {

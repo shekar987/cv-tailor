@@ -34,7 +34,7 @@ export function said(found: Found, check?: Check): string {
 function Jobs({ jobs, win }: { jobs: VisitorJobs["jobs"]; win?: boolean }) {
   return <ul className="tryList">
     {jobs.map((job) => <li key={job.url}>
-      {win && <span className="tryStamp" aria-hidden="true">Fits</span>}
+      {win && <span className="tryStamp">FITS</span>}
       <a href={job.url} target="_blank" rel="noopener noreferrer">{job.title}</a>
       <p>{job.company} · {job.location} <span>{job.age}</span></p>
       <p className="tryReason">{job.reason}</p>
@@ -62,7 +62,7 @@ function Answer({ check, signUp, onAnother }: { check: VisitorCheck; signUp: str
   const fits = check.answer === "fits";
   const checks = check.checks.length > 0 && <ul className="tryChecks">{check.checks.map((one) => <li key={one}>{one}</li>)}</ul>;
   return <>
-    {fits && <span className="tryStamp" aria-hidden="true">Fits</span>}
+    {fits && <span className="tryStamp">FITS</span>}
     <h1 className="pageTitle">{check.title}</h1>
     {check.job && <p className="tryRead">{check.job}</p>}
     {!fits && checks}

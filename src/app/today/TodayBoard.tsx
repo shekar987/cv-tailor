@@ -91,7 +91,7 @@ function JobRow({
     </li>
   );
   const mode = applied ? "applied" : row.applicationFlags?.referralPending ? "stretch" : kind;
-  const label = applied ? "APPLIED" : row.applicationFlags?.referralPending ? "WAIT" : kind === "apply" ? "APPLY" : "STRETCH";
+  const label = applied ? "APPLIED" : row.applicationFlags?.referralPending ? "WAIT" : kind === "apply" ? "FITS" : "STRETCH";
   return (
     <li className="td-row" style={{ "--td-i": index } as React.CSSProperties}>
       <div className="td-copy">
