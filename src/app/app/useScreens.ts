@@ -31,16 +31,6 @@ export function useScreens(view: TailorView) {
     }
   }, []);
 
-  useEffect(() => {
-    const pop = (event: PopStateEvent) => {
-      const target = event.state?.tailorScreen;
-      request.current++;
-      setPhase("idle");
-      go(target === "ready" || target === "check" ? target : "job", "pop");
-    };
-    window.addEventListener("popstate", pop);
-    return () => window.removeEventListener("popstate", pop);
-  }, [go]);
   const [phase, setPhase] = useState<"idle" | "checking" | "review" | "running">("idle");
   const [checkedText, setCheckedText] = useState("");
   const [saved, setReceipt] = useState<Receipt | null>(null);
@@ -49,6 +39,16 @@ export function useScreens(view: TailorView) {
   const starting = useRef(false);
   const { tailorSessionId, result, loading } = view;
 
+  useEffect(() => {
+    const pop = (event: PopStateEvent) => {
+      const target = event.state?.tailorScreen;
+      request.current++;
+      setPhase(target === "check" && receipt && !loading && !result ? "review" : "idle");
+      go(target === "ready" || target === "check" ? target : "job", "pop");
+    };
+    window.addEventListener("popstate", pop);
+    return () => window.removeEventListener("popstate", pop);
+  }, [go, receipt, loading, result]);
   async function check() {
     const id = ++request.current;
     setCheckedText(view.jobDescription);
