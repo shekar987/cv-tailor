@@ -82,7 +82,7 @@ function Answer({ check, signUp, onAnother }: { check: VisitorCheck; signUp: str
 }
 
 export default function TryJobs({ town, order, ordering, orderFailed, choose, found, check, signUp, onRetry, onChange, onRestart, onCheck, onAnother }: {
-  town?:string|null; order?:PlaceOrder; ordering?:boolean; orderFailed?:boolean; choose?:(order:PlaceOrder)=>void;
+  town?:string|null; order?:PlaceOrder; ordering?:boolean; orderFailed?:string; choose?:(order:PlaceOrder)=>void;
   found: Found; check: Check; signUp: string; onRetry: () => void; onChange: () => void; onRestart: () => void; onCheck: (job: string) => void; onAnother: () => void;
 }) {
   if (found.state === "looking") return <div className="tryJobs"><h1 className="pageTitle">Finding your jobs</h1><p className="tagline">Checking today&apos;s UK jobs against your CV…</p></div>;

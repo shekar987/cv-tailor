@@ -43,7 +43,7 @@ export default function TryPage() {
   const [status, setStatus] = useState<StartRightToWork>("unknown");
   const [order,setOrder] = useState<PlaceOrder>("near");
   const [ordering, setOrdering] = useState(false);
-  const [orderFailed, setOrderFailed] = useState(false);
+  const [orderFailed, setOrderFailed] = useState("");
   const [found, setFound] = useState<Found>({ state: "looking" });
   const [check, setCheck] = useState<Check>({ state: "empty" });
   const [id, setId] = useState<string>();
@@ -86,16 +86,17 @@ export default function TryPage() {
     const asking = new AbortController();
     asked.current = asking;
     setOrdering(true);
-    setOrderFailed(false);
+    setOrderFailed("");
     try {
       const data = await jobsFor(visitor, choice, asking.signal);
       if (asking.signal.aborted) return;
       try { sessionStorage.setItem("jh.try.order",choice); } catch { /* Still order the jobs on this visit. */ }
       setOrder(choice);
-      keepVisitor(visitor, data, id);
+      // Signing out in another tab clears the CV. Do not write it back.
+      if (keptVisitor()) keepVisitor(visitor, data, id);
       setFound({ state: "found", ...data });
-    } catch {
-      if (!asking.signal.aborted) setOrderFailed(true);
+    } catch (error) {
+      if (!asking.signal.aborted) setOrderFailed(error instanceof Refused ? error.message : "We could not change the order. Try again.");
     } finally {
       if (asked.current === asking) setOrdering(false);
     }
@@ -106,7 +107,7 @@ export default function TryPage() {
     try { choice=placeOrder(sessionStorage.getItem("jh.try.order")); } catch { /* use default */ }
     setOrder(choice);
     setOrdering(false);
-    setOrderFailed(false);
+    setOrderFailed("");
     asked.current?.abort();
     noCheck();
     const asking = new AbortController();
@@ -182,6 +183,7 @@ export default function TryPage() {
     asked.current?.abort();
     noCheck();
     forgetVisitor();
+    try { sessionStorage.removeItem("jh.try.order"); } catch { /* Nothing was kept. */ }
     setId(undefined);
     setCv(""); setDraft(""); setPasting(false); setRoles([]); setYears(null); setStatus("unknown"); setError("");
     setStep(1);

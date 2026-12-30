@@ -80,15 +80,18 @@ export default function Jobs() {
   },[welcome]);
   const [placeRevision,setPlaceRevision]=useState(0);
   const [savingPlace,setSavingPlace]=useState(false);
-  const [placeError,setPlaceError]=useState(false);
+  const [placeError,setPlaceError]=useState("");
+  const saving=useRef(false);
   async function choosePlace(jobOrder:PlaceOrder) {
     setSavingPlace(true);
-    setPlaceError(false);
+    setPlaceError("");
+    saving.current=true;
     const saved=await savePreferences({jobOrder});
+    saving.current=false;
     // Busy until the list in the new order is here.
     if(saved.ok) return setPlaceRevision(n=>n+1);
     setSavingPlace(false);
-    setPlaceError(true);
+    setPlaceError("We could not change the order. Try again.");
   }
   async function saveRoles(roles:string[]) {
     const saved=await savePreferences({targetRoles:rolesToSave(roles)});
@@ -106,14 +109,14 @@ export default function Jobs() {
       const page=await res.json();
       if(controller.signal.aborted) return;
       setResult({key:search,page});
-      setPlaceError(false);
+      setPlaceError("");
       if(!search.includes("tab=all") && !page.message) setMine({roles:page.roles??[],empty:!page.rows.length && !search});
     }).catch(()=>{
       if(controller.signal.aborted) return;
       // A new order that did not load leaves the jobs that are on the screen.
       setResult(old=>old?.key===search && old.page ? old : {key:search});
-      setPlaceError(true);
-    }).finally(()=>{if(!controller.signal.aborted) setSavingPlace(false);});
+      setPlaceError("We could not load the jobs again. Try again.");
+    }).finally(()=>{if(!controller.signal.aborted && !saving.current) setSavingPlace(false);});
     return ()=>controller.abort();
   },[search,retry,placeRevision]);
 

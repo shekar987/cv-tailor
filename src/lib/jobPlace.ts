@@ -36,6 +36,7 @@ const region = /^(?:UK|United Kingdom|Great Britain|England|Scotland|Wales|North
 const email = /\S+@\S+/g;
 const phone = /(?:\+44|0)(?:[\s().-]*\d){9,10}\b/g;
 const link = /(?:https?:\/\/|www\.)\S+|\b(?:linkedin|github|gitlab)(?:\.com)?\b\S*/gi;
+const workplace = /\b(?:university|college|school|academy|hospital|trust|council|bank|group|store|hotel|restaurant)\b/i;
 const heading = /^(?:(?:professional|work|employment|career|technical|current|previous|recent|relevant|paid|past) )?(?:experience|employment|history|skills|summary|profile|education|projects|objective|about me|employers?|roles?|interests|hobbies|qualifications|positions?|jobs?|references?|referees?)\b/i;
 
 /** The town on the person's own contact lines, or null. A wrong town is worse than none, so
@@ -50,7 +51,7 @@ export function contactTown(cv:string):string|null {
     if (abroad.test(line)) return null;
     // "@" alone is enough for an email that lost its ending.
     const own=line.includes("@") || new RegExp(phone).test(line);
-    const words=line.replace(link," ").replace(email," ").replace(phone," ")
+    const words=line.replace(/\bU\.K\.?/gi,"UK").replace(/(?<=[a-z]) UK\b/gi,", UK").replace(link," ").replace(email," ").replace(phone," ")
       .replace(/\b(?:tel|telephone|phone|mobile|mob|e-?mail)\b\s*:?/gi," ");
     const parts=words.split(/[|•·;\u{1F4CD}]|\s[-–—]\s/u).map(bit=>bit.trim()
       .replace(/^(?:(?:location|address|based in)\b\s*:?\s*|city\s*:\s*)/i,"").split(/\s*,\s*/).filter(Boolean)).filter(bit=>bit.length);
@@ -71,16 +72,21 @@ export function contactTown(cv:string):string|null {
       if (i===0 && n===0 && bit.length===1 && !coded && !labelled) continue;
       const left=[...bit];
       while (left.length>1 && /^(?:flat|apartment|apt|unit)?\s*\d+[a-z]?\b/i.test(left[0]) && !anyPostcode.test(left[0])) left.shift();
+      // "Headingley, Leeds": a part of a town we do not list, on the person's own line.
+      if (!asTown(left[0]) && (own || street) && left[1] && asTown(left[1]) && !jobLine.test(left[0]) && !workplace.test(left[0])) left.shift();
       const town=asTown(left[0]);
       const rest=left.slice(1).map(p=>p.replace(anyPostcode,"").trim()).filter(p=>p && !region.test(p));
-      if (town && !rest.length && (own || street || coded || left.length>1)) {
+      if (town && !rest.length && (own || street || coded || labelled || left.length>1)) {
         // Without contact details a place counts only when the whole line is a place.
         if (!own && !labelled && parts.length>1 && !street && !coded) return found.size===1 ? [...found][0] : null;
         // "John Lewis | Leeds | 0113 ..." is a shop's line, not the person's.
         if (unknown && i>0) return found.size===1 ? [...found][0] : null;
-        found.add(left.slice(1).some(p=>/^london\b/i.test(p.trim())) ? "London" : town);
+        // "Hackney, London" is London. "Leeds, London" is two towns, so we do not choose.
+        const london=left.slice(1).some(p=>/^london\b/i.test(p.trim()));
+        if (london && town!=="London" && !areas.London.split("|").includes(town)) return null;
+        found.add(london ? "London" : town);
         place=true;
-      } else if (/\p{L}{3}/u.test(bit.join(" ")) && !(i===0 && n===0) && !jobLine.test(bit.join(" "))) unknown=true;
+      } else if (/\p{L}{3}/u.test(bit.join(" ")) && !(i===0 && n===0) && !(i<2 && bit.length===1 && !/:|\bat\b/i.test(bit[0]) && jobLine.test(bit[0]))) unknown=true;
     }
     if (place) continue;
     // Their own line names a place or a word we do not know. The next town could be an employer's.
@@ -95,20 +101,22 @@ const places=(location:string)=>location.slice(0,400).split(";");
 export const near=(location:string,town:string)=>places(location).some(one=>nearOne(one,town));
 const remoteUK=(location:string)=>places(location).some(remoteOne);
 
+// Towns that share a name with one in our groups.
+const otherTown=/\bnewport\b.*\b(?:shropshire|isle of wight)|\bstratford\b.*\bwarwick|\bsutton\b.*\bcambridge|\bnewcastle\b.*\b(?:staffordshire|under)\b/i;
 function nearOne(location:string,town:string) {
-  if(abroad.test(location)) return false;
+  if(abroad.test(location) || otherTown.test(location)) return false;
   const group=Object.entries(areas).find(([city,others])=>city===town || others.split("|").includes(town));
   const local=group ? [group[0],...group[1].split("|")] : [town];
-  return location.replace(/\b(?:central|(?:south|north) (?:east|west)(?= London)|area|city centre)\b/gi,"").replace(/\b(?:hybrid|on[ -]?site|remote|office|HQ|local|GBR?|UK|United Kingdom)\b/gi,"")
-    .split(/[,|/():·–—&]|\s+or\s+|\s*-\s+|\s+-|^\s*-/i)
+  return location.replace(/\b(?:central|(?:south|north) (?:east|west)(?= London)|area|city centre)\b/gi,"").replace(/\b(?:hybrid|on[ -]?site|remote|office|HQ|local|bridge|[- ]?based|\d days? (?:a|per) week|GBR?|UK|United Kingdom)\b/gi,"")
+    .split(/[,|/():·–—&+]|\s+or\s+|\s*-\s+|\s+-|^\s*-/i)
     // Whole names first: "Barking and Dagenham" is one place, "London and Leeds" is two.
     .flatMap(bit=>asTown(bit) ? [bit] : bit.split(/\s+and\s+/i)).some(bit=>local.includes(asTown(bit) ?? (/^(?!new )\S+ london\s*$/i.test(bit.trim()) ? "London" : "?")));
 }
 
 // Only promote an unqualified remote offer or one qualified by a UK place.
 function remoteOne(location:string) {
-  if (!/\bremote\b|\bwork(?:ing)? from home\b/i.test(location)) return false;
-  const rest=location.replace(/\b(?:remote|hybrid|home[ -]based|fully|work|working|from home|friendly|first|based|wide|worker|opportunity|north|south|east|west|within|in|the|and|only|anywhere|UK|United Kingdom|Great Britain|England|Scotland|Wales|Northern Ireland|GBR?|or)\b|100%/gi," ");
+  if (!/\bremote\b|\bwfh\b|\bhome[ -]based\b|\bwork(?:ing)? from home\b/i.test(location)) return false;
+  const rest=location.replace(/\b(?:remote|wfh|flexible|hybrid|home[ -]based|fully|work|working|from home|friendly|first|based|wide|worker|opportunity|north|south|east|west|within|in|the|and|only|anywhere|UK|United Kingdom|Great Britain|England|Scotland|Wales|Northern Ireland|GBR?|or)\b|100%/gi," ");
   return rest.split(/[,|/():·–—&-]/).every(part=>!part.trim() || !!asTown(part));
 }
 
