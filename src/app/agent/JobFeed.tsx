@@ -1,9 +1,10 @@
+import { winnable } from "../../lib/agent/jobGroups.ts";
 import type { ApplyJob } from "@/lib/applyReturn";
 import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
 import type { Feed } from "@/lib/agent/feedStore";
 
-type Advert = Pick<Feed["apply"][number], "title" | "url" | "company" | "location" | "verdict" | "reason" | "repost"> & { posted_at?: string | null };
+type Advert = Pick<Feed["apply"][number], "title" | "url" | "company" | "location" | "verdict" | "reason" | "repost"> & { posted_at?: string | null; first_seen_at?: string };
 export type DailyJobs = { total?: number; apply: Advert[]; skipped: Advert[]; closest?: boolean; message?: string };
 
 function advert(item: Advert, opened?: (job: ApplyJob) => void, closest = false) {
@@ -22,8 +23,8 @@ function advert(item: Advert, opened?: (job: ApplyJob) => void, closest = false)
 export default function JobFeed({data, onOpen}: {
   data: DailyJobs; onOpen?: (job: ApplyJob) => void;
 }) {
-  const count = data.total ?? data.apply.length;
-  if (count) return <Card variant="ruled">
+  const count = data.total ?? data.apply.filter(winnable).length;
+  if (count || data.total === 0 || data.apply.length) return <Card variant="ruled">
     <p>{count} {count === 1 ? "job" : "jobs"} you can win · <a className="inlineLink" href="/jobs">Choose jobs</a></p>
   </Card>;
   if (!data.message) return null;

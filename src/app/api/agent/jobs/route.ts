@@ -38,7 +38,7 @@ import { isRunStep, readStoppedRun, stoppedRun } from "@/lib/agent/stoppedRun";
 
 async function dailyFeed({ supabase, userId }: SignedIn, countAll = false): Promise<Feed> {
   const remaining = await slotsLeft(supabase, userId);
-  return remaining ? readFeed(supabase, userId, remaining, undefined, countAll) : {apply: [], skipped: []};
+  return remaining || countAll ? readFeed(supabase, userId, remaining, undefined, countAll) : {apply: [], skipped: []};
 }
 
 /** The job stopped, so its press is used up: "Apply" on another job must not send this one too. */

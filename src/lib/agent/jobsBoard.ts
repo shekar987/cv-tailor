@@ -9,7 +9,7 @@ import type { Posting } from "./feed.ts";
 import { sourcesEnabled } from "./extraBoards.ts";
 import { annotateReposts } from "./feedHistory.ts";
 import { lightPage, readFeed } from "./feedStore.ts";
-import { winnable } from "./jobGroups.ts";
+import { internship, listingAge, winnable } from "./jobGroups.ts";
 import { savedChoices } from "../targetRole.ts";
 
 type Light = Omit<Posting,"description">;
@@ -65,15 +65,15 @@ export async function readJobs(db:RouteSupabase, userId:string, params:URLSearch
   function matches(row:Light) {
     if (q && ![row.title,row.company].some(named)) return false;
     if (!row.location.toLowerCase().includes(place)) return false;
-    if (level==="intern" && !/\b(?:interns?|internships?|industrial placement|placement year)\b/i.test(row.title)) return false;
+    if (level==="intern" && !internship(row)) return false;
     if (level==="junior" && !/\b(?:graduates?|junior|jr|entry[ -]level|trainee|apprentice)\b/i.test(row.title)) return false;
     return !sponsors || !!note(row.company)?.startsWith(REGISTERED);
   }
   function card(row:Light, stamp:JobCard["stamp"], reason:string):JobCard {
     const {title,company,url,location,board}=row;
-    const days=Math.max(0,Math.floor((Date.now()-Date.parse(row.posted_at ?? row.first_seen_at ?? ""))/86400000));
+    const {days,older}=listingAge(row);
     const age=Number.isFinite(days) ? (row.posted_at?"Posted ":"First seen ")+days+(days===1?" day":" days")+" ago" : "Date unavailable";
-    return {title,company,url,location,board,stamp,reason,age,older:days>60,sponsor:showNote && note(company)?.startsWith(REGISTERED) ? note(company) : null};
+    return {title,company,url,location,board,stamp,reason,age,older,sponsor:showNote && note(company)?.startsWith(REGISTERED) ? note(company) : null};
   }
   if (params.get("tab")==="all") {
     const start = Math.max(0,Math.floor(Number(params.get("offset"))||0));

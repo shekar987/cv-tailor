@@ -1027,3 +1027,38 @@ test("All orders the light list before paging and honours the saved order",async
   assert.equal((await read()).rows[0].url,rows[0].url);
   assert.ok(queries.every(q=>!q.includes("description")&&!q.includes("*")));
 });
+
+test("Apply and Jobs count the same fresh job and keep the other groups on Jobs",async()=>{
+  const { readFeed } = await import("../src/lib/agent/feedStore.ts");
+  const { readJobs } = await import("../src/lib/agent/jobsBoard.ts");
+  const { default: JobFeed } = await import("../src/app/agent/JobFeed.tsx");
+  const { JobResults } = await import("../src/app/jobs/JobResults.tsx");
+  const {db,rows,queue} = jobsFixture();
+  rows.splice(4);
+  rows[0].title = "Software Engineer Internship";
+  (rows[1] as {posted_at:string|null}).posted_at = new Date(Date.now()-90*86400000).toISOString();
+  queue.push({user_id:"me",job_url_norm:rows[3].url});
+  const page = await readJobs(db,"me",new URLSearchParams(),()=>null);
+  assert.equal(page.total,1);
+  const jobs = renderToStaticMarkup(createElement(JobResults,{page,remaining:3,all:false}));
+  assert.match(jobs,/Older, still listed.*River 1/);
+  assert.match(jobs,/Internships.*River 0/);
+  assert.doesNotMatch(jobs,/River 3/);
+  for (const limit of [3,1,0]) {
+    const data = await readFeed(db,"me",limit,undefined,true);
+    assert.equal(data.total,page.total);
+    assert.ok(data.apply.length <= limit);
+    assert.match(renderToStaticMarkup(createElement(JobFeed,{data})),/1 job you can win/);
+    if (limit===3) assert.match(renderToStaticMarkup(createElement(JobFeed,{data:{...data,total:undefined}})),/1 job you can win/);
+  }
+});
+
+test("an internship with no slots left is still listed, not reported as queued",async()=>{
+  const {readFeed}=await import("../src/lib/agent/feedStore.ts");
+  const {db,rows}=jobsFixture();
+  rows.splice(1);
+  rows[0].title="Software Engineer Internship";
+  const data=await readFeed(db,"me",0,undefined,true);
+  assert.equal(data.total,0);
+  assert.doesNotMatch(data.message ?? "",/queue/);
+});
