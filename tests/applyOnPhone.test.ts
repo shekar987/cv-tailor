@@ -327,3 +327,99 @@ test("a question about the UK is never sent to check the country", async () => {
     assert.equal(ask(label, uk).value, null, label);
   }
 });
+
+// The real tables update their timestamps on every write. A retry must recognise only our own change.
+async function manualFixture(url = link, prior = false, status = "queued") {
+  const job = { id:"job", company:"Oakline", role:"Cook", job_url:url, status, user_id:"viewer",
+    updated_at:"original", application_id:null, confirmation_url:null as string|null };
+  const events: Record<string,unknown>[] = [{ job_id:"job", step:"tailored_cv", data:{cvPath:"viewer/job/a.pdf",cvFileName:"a.pdf",whole:true} }];
+  const rows: Record<string,unknown>[] = prior ? [{id:"old",tailor_session_id:"extension-job",status:"applied",updated_at:"old"}] : [];
+  const history: Record<string,unknown>[] = [];
+  let interrupt = false;
+  const store = queueDb({apply_jobs:[job], apply_events:events, applications:rows, application_events:history}, q => {
+    if (interrupt && q.table==="apply_jobs" && q.eq.status==="submitted") return [];
+  },true);
+  db = store.db;
+  const { POST } = await import("../src/app/api/agent/extension/route.ts");
+  const { NextRequest } = await import("next/server.js");
+  const press = (action:string) => POST(new NextRequest("https://example.test/api/agent/extension",
+    {method:"POST",body:JSON.stringify({jobId:"job",action})}));
+  assert.equal((await press("sent")).status,200);
+  return {job,rows,events,history,press,store,interrupt:(on:boolean)=>{interrupt=on;}};
+}
+
+test("undo returns each board and an unsupported site to hand, with one saved row and no follow up", async()=>{
+  const {readControls} = await import("../src/lib/agent/controls.ts");
+  for (const [url,status] of [[link,"queued"],["https://boards.greenhouse.io/fern/jobs/123","dry_run_done"],
+    ["https://jobs.ashbyhq.com/fern/abc","needs_human"],["https://fern.example/jobs/8","queued"]]) {
+    const {job,rows,events,press}=await manualFixture(url,false,status);
+    assert.equal((await readControls(db as never,"viewer")).sent,1);
+    assert.equal((await press("undo_sent")).status,200);
+    assert.equal((await readControls(db as never,"viewer")).sent,0);
+    assert.deepEqual([rows.length,rows[0].status,rows[0].date_applied,rows[0].followup_date], [1,"saved",null,null]);
+    assert.equal(job.status,status);
+    assert.equal(events[0].step,"one_click_off");
+    assert.equal((events[0].data as {byHand:boolean}).byHand,true);
+    assert.equal((await press("claim")).status,409);
+    assert.equal((await press("one_click")).status,409);
+    const snapshot=structuredClone({job,rows,events});
+    await press("undo_sent");
+    assert.deepEqual({job,rows,events},snapshot);
+    assert.equal((await press("sent")).status,200);
+    assert.deepEqual([rows.length,rows[0].status],[1,"applied"]);
+    assert.equal((await press("undo_sent")).status,409,"the row already existed at the second press");
+  }
+});
+
+test("undo refuses a previous row, edits, events, confirmation, another owner and the 24 hour boundary",async()=>{
+  for (const why of ["previous","status","notes","date","event","confirmed","foreign","expired"]) {
+    const {job,rows,events,history,press,store}=await manualFixture(link,why==="previous");
+    if(why==="status") rows[0].status="offer";
+    if(why==="notes" || why==="date") Object.assign(rows[0],{updated_at:"edited",[why==="date"?"date_applied":"notes"]:"changed"});
+    if(why==="event") history.push({application_id:rows[0].id,user_id:"viewer"});
+    if(why==="confirmed") job.confirmation_url="https://example.test/thanks";
+    if(why==="foreign") job.user_id="other";
+    if(why==="expired") events[0].ts=new Date(Date.now()-86400000).toISOString();
+    const before=structuredClone({job,rows,events,history});
+    const res=await press("undo_sent");
+    assert.equal(res.status,409,why);
+    assert.equal((await res.json()).error,"This application has changed. Edit it in Applications.");
+    assert.deepEqual({job,rows,events,history},before,why);
+    assert.ok(store.written.every(w=>!w.update || w.eq?.user_id==="viewer"));
+  }
+});
+
+test("two devices can undo only once, and a failed second update can be finished safely",async()=>{
+  const a=await manualFixture();
+  const result=await Promise.all([a.press("undo_sent"),a.press("undo_sent")]);
+  assert.equal(result.filter(r=>r.ok).length,1);
+  assert.equal(a.events.filter(e=>e.step==="one_click_off").length,1);
+  for(const edit of [false,true]) {
+    const b=await manualFixture();
+    b.interrupt(true);
+    assert.equal((await b.press("undo_sent")).ok,false);
+    assert.deepEqual([b.rows[0].status,b.job.status],["saved","submitted"]);
+    b.interrupt(false);
+    if(edit) b.rows[0].updated_at="different";
+    assert.equal((await b.press("undo_sent")).ok,!edit);
+    assert.equal(b.job.status,edit?"submitted":"queued");
+  }
+});
+
+test("Sent offers the same undo as the live notice until the deadline, and the returned job stays manual",async()=>{
+  const {press}=await manualFixture();
+  const {GET}=await import("../src/app/api/agent/jobs/route.ts");
+  const {NextRequest}=await import("next/server.js");
+  const first=async()=> (await (await GET(new NextRequest("https://example.test/api/agent/jobs"))).json()).jobs[0];
+  const sent=await first();
+  const {SentJob,SentNotice}=await import("../src/app/agent/SentJob.tsx");
+  const undo=()=>{};
+  const render=(now:number)=>renderToStaticMarkup(createElement(SentJob,{job:sent,now,undo}));
+  assert.match(render(Date.now()),/Not sent\? Put it back/);
+  assert.doesNotMatch(render(sent.undo_until),/Put it back/);
+  assert.match(renderToStaticMarkup(createElement(SentNotice,{undo})),/role="status".*Saved as sent\..*Undo/);
+  assert.equal((await press("undo_sent")).status,200);
+  const back=await first();
+  assert.equal(back.by_hand,true);
+  assert.equal(nextStep(back,Date.now()),"by_hand");
+});

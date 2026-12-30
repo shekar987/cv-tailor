@@ -203,6 +203,9 @@ test("a run that wakes up late sends nothing by itself, and the employer's thank
   const again = row(0, { status: "queued", claimed_by: null, claimed_at: null });
   const known = await report(again, [event("retry_checked", 5), ...SENDING(45)], thanks);
   assert.deepEqual([known.status, again.status, known.logged], [200, "submitted", 1], "not offered again");
+  const told = row(0, { status: "submitted", application_id:"manual", confirmation_url:null });
+  assert.equal((await report(told, SENDING(45), thanks)).status,200);
+  assert.equal(told.confirmation_url,thanks.proofUrl,"a late employer confirmation rules out undo");
   const other = row(0, { status: "queued", claimed_by: null, claimed_at: null });
   assert.equal((await report(other, [event("retry_checked", 5), ...SENDING(45)], filled)).status, 409, "a filled form of an old run is not news");
   assert.equal(other.status, "queued");

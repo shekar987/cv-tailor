@@ -1,3 +1,4 @@
+import { undoUntil } from "@/lib/agent/undoSent";
 import { visibleFacts } from "@/lib/agent/visibleFacts";
 import { patchPreferences } from "@/lib/preferenceWrites";
 // Chunk 33: the Local Agent queue, website side. Queue jobs from pasted URLs,
@@ -325,6 +326,13 @@ export async function GET(request: NextRequest) {
       .eq("user_id", userId)
       .order("ts", { ascending: false })
       .limit(1000);
+    // Busy queues can push a recent manual send or hand reservation outside the timeline window.
+    if (events?.length === 1000 && jobs?.length) {
+      const {data} = await supabase.from("apply_events").select("job_id, ts, level, step, message, data")
+        .eq("user_id",userId).in("job_id",jobs.map(job=>job.id)).in("step",["sent_by_user","one_click_off"])
+        .order("ts",{ascending:false}).limit(1000).throwOnError();
+      events.push(...data);
+    }
     const results = new Map<string,unknown>();
     const pressed = new Map<string, string>();
     const reported = new Map<string, string>();
@@ -336,12 +344,12 @@ export async function GET(request: NextRequest) {
     const accepted = new Map<string, boolean>();
     const runStep = new Map<string, string>();
     const manual = new Set<string>();
-    const byHand = new Map<string, string>();
+    const byHand = new Map<string, NonNullable<typeof events>[number]>();
     for (const e of events ?? []) {
       const jid = e.job_id as string;
       if (isRunStep(e.step) && !runStep.has(jid)) runStep.set(jid, e.step);
       if (e.step === "one_click_off" && e.data?.byHand) manual.add(jid);
-      if (e.step === "sent_by_user" && !byHand.has(jid)) byHand.set(jid, e.ts);
+      if (e.step === "sent_by_user" && !byHand.has(jid)) byHand.set(jid, e);
       // Ticked after this CV was made: the same rule as when a form is filled.
       if (["tailored_cv", "honesty_hold", "cv_accepted"].includes(e.step) && !accepted.has(jid)) accepted.set(jid, e.step === "cv_accepted");
       if(e.step==="extension" && !results.has(jid)) { results.set(jid,e.data); reported.set(jid, e.ts); }
@@ -444,10 +452,11 @@ export async function GET(request: NextRequest) {
       applicationFlags: flagsForJob(j, flagged),
       ...j,
       by_hand: manual.has(j.id),
+      undo_until: undoUntil(j, byHand.get(j.id)),
       appliedBefore: warnings.get(j.id),
       finished: finished.get(j.id) ?? null,
       stopped: stoppedRun(j, runStep.get(j.id)),
-      sent_on: sentOn(j, tracked) ?? (j.status === "submitted" && byHand.has(j.id) ? shortDay(byHand.get(j.id)!) : null),
+      sent_on: sentOn(j, tracked) ?? (j.status === "submitted" && byHand.has(j.id) ? shortDay(byHand.get(j.id)!.ts) : null),
       extension: j.status === "queued" ? null : results.get(j.id) ?? null,
       last_event: lastEvent.get(j.id as string) ?? null,
       ask_first: first.get(j.id as string) ?? null,
