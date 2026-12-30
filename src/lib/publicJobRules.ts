@@ -24,11 +24,15 @@ export function publicCounts(jobs: readonly PublicJob[]) {
   const internships = open.filter(job => job.placement).length;
   const yes = open.filter(job => job.says === "yes").length;
   const silent = open.length - yes;
+  const roles = open.length - internships;
+  // The title of the page says "graduate and junior", so the numbers do not say it again.
+  const total = [(roles || !internships) && `${roles} ${roles === 1 ? "job" : "jobs"}`, internships && `${internships} ${internships === 1 ? "internship" : "internships"}`]
+    .filter(Boolean).join(" and ");
   const statement = !open.length ? "" : !yes
     ? silent === 1 ? "The advert does not say if it can sponsor a visa." : "No advert says it can sponsor a visa."
-    : (yes === 1 ? "1 advert says it can sponsor a visa." : yes+" adverts say they can sponsor a visa.") +
-      (silent === 0 ? "" : silent === 1 ? " The other does not say." : " The others do not say.");
-  return {roles:open.length-internships, internships, yes, silent, statement};
+    : (yes === 1 ? "1 advert says it can sponsor" : `${yes} adverts say they can sponsor`) +
+      (silent === 0 ? "." : silent === 1 ? ", the other does not say." : ", the others do not say.");
+  return {roles, internships, yes, silent, total, statement};
 }
 
 // ── Titles ───────────────────────────────────────────────────────────────────

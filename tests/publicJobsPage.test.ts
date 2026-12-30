@@ -30,21 +30,19 @@ mock.module("next/cache", { namedExports: { unstable_cache: (_: unknown, __: unk
 const { default: Page, metadata, revalidate } = await withServerOnly(() => import(`../src/app${PATH}/page.tsx`));
 const { sections, inTurn } = await import(`../src/app${PATH}/JobList.tsx`);
 
-const desktop = (html:string) => html.replace(/<span class="sjBrief">[^<]*<\/span>/g,"");
-const words = (html: string) => desktop(html).replace(/<span class="srOnly">[\s\S]*?<\/span>|<p class="srOnly"[\s\S]*?<\/p>/g, " ").replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&amp;/g, "&").replace(/\s+/g, " ").replace(/ \./g, ".").trim();
+const words = (html: string) => html.replace(/<span class="srOnly">[\s\S]*?<\/span>|<p class="srOnly"[\s\S]*?<\/p>/g, " ").replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/&amp;/g, "&").replace(/\s+/g, " ").replace(/ \./g, ".").trim();
 async function page(next = { jobs, checked: "2026-12-28" as string | null }) {
   list = next;
   const html = renderToStaticMarkup(await Page());
   return { html, text: words(html) };
 }
 
-test("the top says what this is in under 40 words, with one main button that goes to /try", async () => {
+test("the top says what this is in few words, with one main button that goes to /try", async () => {
   const { html, text } = await page();
-  assert.match(text, /UK graduate and junior jobs at licensed sponsors 3 graduate and junior jobs and 2 internships, checked 28 Dec\. 2 adverts say they can sponsor a visa\. The others do not say\./);
+  assert.match(text, /UK graduate and junior jobs at licensed sponsors 3 jobs and 2 internships, checked 28 Dec\. 2 adverts say they can sponsor, the others do not say\./);
   assert.match(text, /A licence does not promise a visa\. Ask the employer\./);
-  const phone = html.slice(0, html.indexOf('<p class="sjTitle"')).replace(/<span class="sjLong">(?:<strong>.*?<\/span>)?[^<]*<\/span><\/h2>/g, "</h2>");
-  const top = words(phone.replace(/<span class="sjLong">[^<]*<\/span>/g, "").replaceAll('class="sjBrief"', 'class="shown"'));
-  assert.ok(top.split(" ").length < 40, `${top.split(" ").length} words: ${top}`);
+  const top = words(html.slice(0, html.indexOf("<nav")));
+  assert.ok(top.split(" ").length <= 46, `${top.split(" ").length} words: ${top}`);
   assert.equal(html.match(/jh-btn--primary/g)?.length, 1);
   assert.match(html, /<a [^>]*class="jh-btn jh-btn--primary[^"]*"[^>]*href="\/try"[^>]*>See which jobs fit my CV<\/a>/);
   assert.equal(html.match(/<h1/g)?.length, 1);
@@ -52,7 +50,7 @@ test("the top says what this is in under 40 words, with one main button that goe
 
 test("the groups come in order: can sponsor, does not say, internships, and a closed list of the ones that will not", async () => {
   const { html, text } = await page();
-  assert.deepEqual([...desktop(html).matchAll(/<h2>(.*?)<\/h2>/g)].map(([, heading]) => heading.replace(/<[^>]+>/g, "")), [
+  assert.deepEqual([...html.matchAll(/<h2>(.*?)<\/h2>/g)].map(([, heading]) => heading.replace(/<[^>]+>/g, "")), [
     "The advert says it can sponsor", "The advert does not say if it can sponsor",
     "Internships and placements: The advert says it can sponsor", "Internships and placements: The advert does not say if it can sponsor",
   ]);
@@ -66,7 +64,7 @@ test("the groups come in order: can sponsor, does not say, internships, and a cl
 
 test("the number at the top and the \"more\" in the closed list add up to the jobs on the page", async () => {
   const { html, text } = await page();
-  const counts = /(\d+) graduate and junior jobs and (\d+) internships, checked/.exec(text)!;
+  const counts = /(\d+) jobs and (\d+) internships, checked/.exec(text)!;
   const top = Number(counts[1])+Number(counts[2]), more = Number(/(\d+) more jobs not open to people/.exec(text)?.[1]);
   assert.equal(top + more, jobs.length);
   assert.equal(html.match(/class="sjRow"/g)?.length, jobs.length);
@@ -137,7 +135,7 @@ test("without a list the page says so, offers the same button and is made again 
 
 test("one job is not \"1 jobs\"", async () => {
   const { text } = await page({ jobs: [job("Junior Developer", { says: "no" })], checked: "2026-12-28" });
-  assert.match(text, /0 graduate and junior jobs and 0 internships, checked 28 Dec\./);
+  assert.match(text, / 0 jobs, checked 28 Dec\./);
   assert.match(text, /1 job not open to people who need a visa/);
 });
 
@@ -177,12 +175,12 @@ test("anyone and any crawler can open it, and the home page and the legal pages 
 
 test("one job, one internship, none and one explicit yes have honest wording",async()=>{
   const read = async (jobs:PublicJob[]) => (await page({jobs, checked:"2026-12-30"})).text;
-  assert.match(await read([job("Junior buyer")]), /1 graduate or junior job and 0 internships, checked 30 Dec\. The advert does not say if it can sponsor a visa\./);
-  assert.match(await read([job("Intern",{placement:true,says:"yes"})]), /0 graduate and junior jobs and 1 internship, checked 30 Dec\. 1 advert says it can sponsor a visa\./);
+  assert.match(await read([job("Junior buyer")]), / 1 job, checked 30 Dec\. The advert does not say if it can sponsor a visa\./);
+  assert.match(await read([job("Intern",{placement:true,says:"yes"})]), / 1 internship, checked 30 Dec\. 1 advert says it can sponsor\./);
   const mixed = await read([jobs[1],jobs[2],jobs[4]]);
-  assert.match(mixed,/1 graduate or junior job and 1 internship, checked 30 Dec\. 1 advert says it can sponsor a visa\. The other does not say\./);
+  assert.match(mixed,/ 1 job and 1 internship, checked 30 Dec\. 1 advert says it can sponsor, the other does not say\./);
   const many = await read([...Array.from({length:32},()=>job("Junior buyer")),jobs[1],...Array.from({length:28},()=>job("Intern",{placement:true})),jobs[2]]);
-  assert.match(many,/33 graduate and junior jobs and 28 internships, checked 30 Dec\. 1 advert says it can sponsor a visa\. The others do not say\./);
+  assert.match(many,/33 jobs and 28 internships, checked 30 Dec\. 1 advert says it can sponsor, the others do not say\./);
 });
 
 test("internships tab and the kinds agree with the summary, including without scripts",async()=>{

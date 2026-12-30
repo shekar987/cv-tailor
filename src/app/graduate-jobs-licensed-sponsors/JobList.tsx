@@ -75,7 +75,7 @@ export default function JobList({ jobs, checked, path, initialKind }: { initialK
       <p className="srOnly" role="status">{count === 1 ? "1 job shown" : `${count} jobs shown`}</p>
       {tab === "internships" && !groups.length && !refused.length && <p>No internships on this list.</p>}
       {groups.map(({ placement, says, jobs: list }) => <section key={String(placement) + says} className="sjGroup">
-        <h2><span className="sjBrief">{placement ? "Internships: " : ""}{says==="yes" ? "Sponsorship offered" : "Sponsorship unstated"}</span><span className="sjLong">{placement && <><strong>Internships and placements</strong><span className="srOnly">: </span></>}{SAYS[says]}</span></h2>
+        <h2>{placement && <><strong>Internships and placements</strong><span className="srOnly">: </span></>}{SAYS[says]}</h2>
         <Rows jobs={list} today={today} />
       </section>)}
       {refused.length > 0 && <details className="sjGroup sjRefused">

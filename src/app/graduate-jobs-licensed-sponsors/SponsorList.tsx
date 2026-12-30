@@ -19,7 +19,7 @@ export async function listProps() {
 }
 
 export default function SponsorList({jobs,checked,kind}:Awaited<ReturnType<typeof listProps>> & {kind?:string}) {
-  const { roles, internships, yes, silent, statement } = publicCounts(jobs);
+  const { total, statement } = publicCounts(jobs);
   const register = registerDate();
   return (
     <div className="page sjPage">
@@ -30,20 +30,17 @@ export default function SponsorList({jobs,checked,kind}:Awaited<ReturnType<typeo
         </header>
         <main id="content">
         <div className="sjTop">
-          <h1>UK <span className="sjLong">graduate and junior jobs at </span>licensed sponsors</h1>
-          {checked ? <>
-            <p className="sjLine">
-              <strong>{roles} graduate {roles===1 ? "or junior job" : "and junior jobs"} and {internships} {internships===1 ? "internship" : "internships"}, checked <time dateTime={checked}>{formatDate(checked, { year: false })}</time>.</strong>{" "}
-              <span className="sjLong">{statement}</span>
-              <span className="sjBrief">Sponsorship: {yes} yes, {silent} unstated.</span>
-            </p>
-            <p className="sjWarning">A licence does not promise a visa. Ask the employer.</p>
-          </> : <p className="sjLine"><strong>Today&apos;s list is not ready yet.</strong></p>}
+          <h1>UK graduate and junior jobs at licensed sponsors</h1>
+          {checked ? <p className="sjLine">
+            <strong className="sjDay">{total}, checked <span><time dateTime={checked}>{formatDate(checked, { year: false })}</time>.</span></strong>{" "}
+            {statement}
+          </p> : <p className="sjLine"><strong>Today&apos;s list is not ready yet.</strong></p>}
+          <div className="sjAct">
+            <Link href="/try" className="jh-btn jh-btn--primary sjCta">See which jobs fit my CV</Link>
+            {checked && <p>A licence does not promise a visa. Ask the employer.</p>}
+          </div>
         </div>
         {checked && <JobList jobs={jobs} checked={checked} path={PATH} initialKind={kind} />}
-        <div className="sjAct">
-          <Link href="/try" className="jh-btn jh-btn--primary sjCta">See which jobs fit my CV</Link>
-        </div>
         <footer className="sjFoot">
           <p>
             Contains public sector information licensed under the Open Government Licence v3.0.
