@@ -18,6 +18,19 @@ export type PublicJob = {
   says: Says; kind: Kind; placement: boolean;
 };
 
+/** Count each displayed advert once, excluding the separate refusals list. */
+export function publicCounts(jobs: readonly PublicJob[]) {
+  const open = jobs.filter(job => job.says !== "no");
+  const internships = open.filter(job => job.placement).length;
+  const yes = open.filter(job => job.says === "yes").length;
+  const silent = open.length - yes;
+  const statement = !open.length ? "" : !yes
+    ? silent === 1 ? "The advert does not say if it can sponsor a visa." : "No advert says it can sponsor a visa."
+    : (yes === 1 ? "1 advert says it can sponsor a visa." : yes+" adverts say they can sponsor a visa.") +
+      (silent === 0 ? "" : silent === 1 ? " The other does not say." : " The others do not say.");
+  return {roles:open.length-internships, internships, yes, silent, statement};
+}
+
 // ── Titles ───────────────────────────────────────────────────────────────────
 
 /** For the database, which can only look for text. The patterns below then read whole words. */

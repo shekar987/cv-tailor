@@ -8,14 +8,9 @@
 .sjTop h1 { margin: 0; font: 700 clamp(2.125rem, 5.4vw, 3.5rem)/1.04 var(--jh-font-body); letter-spacing: -.035em; text-wrap: balance; }
 .sjLine { margin: 20px 0 0; font-size: var(--jh-text-md); color: var(--jh-ink-muted); }
 .sjLine strong { font-weight: 700; color: var(--jh-ink); }
-/* The date is stamped on once, as the page opens. Without motion it is simply there (design.css). */
-.sjDay span { --jh-thump-from: 1.15; --jh-thump-mid: .98; --jh-thump-rotate: 0deg; display: inline-block; font: 900 1.5em/1 var(--jh-font-stamp); letter-spacing: .02em; text-transform: uppercase; white-space: nowrap; transform-origin: left bottom; animation: jh-thump var(--jh-motion-thump) var(--jh-motion-thump-ease) both; }
-@media (min-width: 901px) {
-  .sjDay { position: absolute; top: 2px; left: 0; width: var(--sj-margin); line-height: 1.3; }
-  .sjDay span { display: block; margin-top: 10px; font-size: 4.5rem; line-height: .86; letter-spacing: 0; }
-}
-.sjAct { display: flex; flex-wrap: wrap; align-items: center; gap: var(--jh-space-12) var(--jh-space-24); margin-top: var(--jh-space-24); }
-.sjAct p { margin: 0; color: var(--jh-ink-muted); text-wrap: balance; }
+.sjBrief { display: none; }
+.sjWarning { margin: var(--jh-space-8) 0 0; }
+.sjAct { display: flex; flex-wrap: wrap; align-items: center; margin: var(--jh-space-24) 0 var(--jh-space-32); padding-left: var(--sj-inset); }
 [data-look="verdict"] .sjCta { display: inline-flex; align-items: center; justify-content: center; min-height: 56px; padding-inline: 28px; font-size: var(--jh-text-md); text-decoration: none; }
 
 .sjList { margin-top: var(--jh-space-48); }
@@ -38,7 +33,7 @@
 .sjRow .sjTitle { margin: 0; font: 700 1.1875rem/1.3 var(--jh-font-body); letter-spacing: -.01em; overflow-wrap: anywhere; }
 .sjWhere { color: var(--jh-ink-muted); }
 .sjWhere strong { color: var(--jh-ink); font-weight: 500; }
-.sjRow .sjAge { grid-area: 1 / 2; margin-top: 4px; text-align: right; font: 500 .8125rem/1.4 var(--jh-font-mono); color: var(--jh-ink-muted); white-space: nowrap; }
+.sjRow .sjAge { grid-area: 1 / 2; margin-top: 4px; text-align: right; font: 500 .8125rem/1.4 var(--jh-font-mono); color: var(--jh-ink-muted); max-width: 16rem; white-space: normal; }
 .sjRow > a { grid-area: 2 / 2; justify-self: end; margin-top: 3px; color: var(--jh-ink); font-weight: 500; text-decoration-color: var(--jh-skip-line); text-underline-offset: 4px; }
 /* The whole row is the link, so a thumb cannot miss it. */
 .sjRow > a::after { content: ""; position: absolute; inset: 0; }
@@ -63,13 +58,18 @@
 
 @media (max-width: 900px) {
   .paperPage .sjPage { padding-inline: 0; }
-  .sjTop, .sjTabs, .sjRefused, .sjFoot { padding-left: 0; }
+  .sjTop, .sjAct, .sjTabs, .sjRefused, .sjFoot { padding-left: 0; }
   .sjTop { margin-top: var(--jh-space-24); }
   .sjList { margin-top: 28px; }
   .sjGroup { display: block; padding: 14px 0 var(--jh-space-24); }
   .sjGroup h2 { position: static; margin-bottom: 14px; text-wrap: wrap; }
 }
 @media (max-width: 640px) {
+  .sjLong { display: none; }
+  .sjBrief { display: inline; }
+  .sjList { margin-top: var(--jh-space-12); }
+  .sjTabs { --sj-gap: 12px; font-size: var(--jh-text-sm); }
+  .sjRow > a { white-space: nowrap; }
   .sjMore .sjRows { padding-left: 0; }
   .sjRow p.sjTitle, .sjRow p.sjWhere { grid-column: 1 / -1; }
   .sjRow .sjAge { grid-area: 3 / 1; align-self: center; margin-top: 6px; text-align: left; }

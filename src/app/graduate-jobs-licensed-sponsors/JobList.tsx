@@ -5,8 +5,8 @@
 import { useSyncExternalStore, type MouseEvent } from "react";
 import type { Kind, PublicJob, Says } from "../../lib/publicJobRules.ts";
 
-type Tab = Kind | "all";
-const TABS: readonly (readonly [Tab, string])[] = [["all", "All"], ["software", "Software"], ["data", "Data"], ["business", "Business and other"]];
+type Tab = Kind | "all" | "internships";
+const TABS: readonly (readonly [Tab, string])[] = [["all", "All"], ["software", "Software"], ["data", "Data"], ["business", "Business"], ["internships", "Internships"]];
 const SAYS: Record<Says, string> = {
   yes: "The advert says it can sponsor",
   silent: "The advert does not say if it can sponsor",
@@ -15,7 +15,7 @@ const SAYS: Record<Says, string> = {
 
 /** What one tab shows. Adverts that say no wait in a closed list at the end, whatever kind of job they are. */
 export function sections(jobs: PublicJob[], tab: Tab) {
-  const shown = jobs.filter((job) => tab === "all" || job.kind === tab);
+  const shown = jobs.filter((job) => tab === "all" || (tab === "internships" ? job.placement : job.kind === tab));
   const part = (placement: boolean, says: Says) => ({ placement, says, jobs: shown.filter((job) => job.says === says && job.placement === placement) });
   return {
     groups: [part(false, "yes"), part(false, "silent"), part(true, "yes"), part(true, "silent")].filter((group) => group.jobs.length),
@@ -38,6 +38,7 @@ const never = () => () => {};
 const todayHere = () => new Date().toLocaleDateString("en-CA", { timeZone: "Europe/London" });
 function age(posted: string, today: string) {
   const days = Math.max(0, Math.round((Date.parse(today) - Date.parse(posted)) / 86_400_000));
+  if (days > 60) return `Posted ${days} days ago, check that it is still open`;
   return days ? `Posted ${days} ${days === 1 ? "day" : "days"} ago` : "Posted today";
 }
 
@@ -59,21 +60,22 @@ function choose(event: MouseEvent<HTMLAnchorElement>) {
   window.dispatchEvent(new Event(CHOSEN));
 }
 
-export default function JobList({ jobs, checked, path }: { jobs: PublicJob[]; checked: string; path: string }) {
-  const asked = useSyncExternalStore(onTab, tabHere, () => "all" as const);
+export default function JobList({ jobs, checked, path, initialKind }: { initialKind?:string; jobs: PublicJob[]; checked: string; path: string }) {
+  const asked = useSyncExternalStore(onTab, tabHere, () => initialKind ?? "all");
   const today = useSyncExternalStore(never, todayHere, () => checked);
-  const tabs = TABS.filter(([id]) => id === "all" || jobs.some((job) => job.kind === id));
-  const tab = tabs.some(([id]) => id === asked) ? asked : "all";
+  const tabs = TABS.filter(([id]) => id === "all" || id === asked || jobs.some((job) => id==="internships" ? job.placement : job.kind === id));
+  const tab = tabs.find(([id]) => id === asked)?.[0] ?? "all";
   const { groups, refused } = sections(jobs, tab);
-  const count = groups.reduce((sum, group) => sum + group.jobs.length, 0) || refused.length;
+  const count = groups.reduce((sum, group) => sum + group.jobs.length, 0);
   return (
     <div className="sjList">
-      {tabs.length > 2 && <nav aria-label="Kind of job" className="sjTabs">
+      {(tabs.length > 2 || tabs.some(([id])=>id==="internships")) && <nav aria-label="Kind of job" className="sjTabs">
         {tabs.map(([id, label]) => <a key={id} href={id === "all" ? path : `${path}?kind=${id}`} aria-current={id === tab ? "page" : undefined} onClick={choose}>{label}</a>)}
       </nav>}
       <p className="srOnly" role="status">{count === 1 ? "1 job shown" : `${count} jobs shown`}</p>
+      {tab === "internships" && !groups.length && !refused.length && <p>No internships on this list.</p>}
       {groups.map(({ placement, says, jobs: list }) => <section key={String(placement) + says} className="sjGroup">
-        <h2>{placement && <><strong>Internships and placements</strong><span className="srOnly">: </span></>}{SAYS[says]}</h2>
+        <h2><span className="sjBrief">{placement ? "Internships: " : ""}{says==="yes" ? "Sponsorship offered" : "Sponsorship unstated"}</span><span className="sjLong">{placement && <><strong>Internships and placements</strong><span className="srOnly">: </span></>}{SAYS[says]}</span></h2>
         <Rows jobs={list} today={today} />
       </section>)}
       {refused.length > 0 && <details className="sjGroup sjRefused">
