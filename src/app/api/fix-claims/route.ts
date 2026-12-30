@@ -1,3 +1,4 @@
+import { workplaceReferences } from "@/lib/letterReady";
 import { generatedText } from "@/lib/generatedText";
 // "Fix it" on /app: makes the tailored CV and letter, AS EDITED in the
 // preview, pass the claims check — without another tailor and without
@@ -206,7 +207,7 @@ export async function POST(req: NextRequest) {
 
     // 3. Whatever still fails is removed.
     const dropped = dropUntilClean(cur, claims, sources, jd, grafts, shape);
-    cur = dropped.sections;
+    cur = { ...dropped.sections, coverLetter: workplaceReferences(dropped.sections.coverLetter, coverLetter) };
     changes.push(...dropped.changes);
 
     return NextResponse.json({ sections: cur, claimCheck: checkSections(cur, claims, sources, jd, grafts, shape), changes, model });

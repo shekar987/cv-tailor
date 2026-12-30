@@ -1,3 +1,4 @@
+import { workplaceReferences } from "@/lib/letterReady";
 import { NextRequest, NextResponse } from "next/server";
 import { autoCloseMessage, closesOnConfirmation, confirmationAdded, confirmationIn } from "@/lib/autoClose";
 import { cameFromPage } from "@/lib/pageOnly";
@@ -274,7 +275,7 @@ function cleanTailoredCv(value: unknown, role: string): { snapshot: Record<strin
     if (letter.length > MAX_COVER_LETTER_CHARS) {
       return { error: `Cover letter is too long to store (max ${MAX_COVER_LETTER_CHARS.toLocaleString("en-GB")} characters).` };
     }
-    if (letter) snapshot.coverLetter = letter;
+    if (letter) snapshot.coverLetter = workplaceReferences(letter);
   }
   const ats = scoreSnapshot(snapshot, input.ats);
   if (ats) snapshot.ats = ats;

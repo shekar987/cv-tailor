@@ -641,3 +641,42 @@ it("says a job title without its town", () => {
   assert.equal(sayRole("Software Engineer - (Backend, Python)"), "Software Engineer (Backend, Python)");
   assert.equal(sayRole("Engineer, Oxford Risk Models"), "Engineer, Oxford Risk Models");
 });
+
+it("15 applicants keep the right workplace after each sentence is removed in turn", async () => {
+  const { finishLetter } = await import("../src/lib/letterReady.ts");
+  const work = [
+    ["Nurse", "cared for patients", "checked medicines"],
+    ["Payroll officer", "ran payroll", "checked tax codes"],
+    ["Retail assistant", "served customers", "counted stock"],
+    ["Teacher", "taught maths", "marked homework"],
+    ["Engineer", "built services", "tested releases"],
+  ];
+  for (const [i, name] of "Ada Bo Cora Dan Eve Finn Gia Hugo Ida Jay Kit Lou Mae Nia Oli".split(" ").entries()) {
+    const [role, first, next] = work[i % work.length];
+    const place = name + " Vale";
+    const lines = [`I am applying for the ${role} role.`, `At ${place}, I ${first}.`, `Also at ${place}, I ${next}.`, "Thank you for considering my application."];
+    const placement = `On my industrial placement (${place}), `;
+    for (const omit of [-1,0,1,2,3]) {
+      const keep = (items:string[]) => items.filter((_,j)=>j!==omit).join(i%2 ? " " : "\n\n");
+      const draft = keep(lines);
+      assert.equal(finishLetter(draft), omit===1 ? draft.replace("Also at ", "At ") : draft, name);
+      const placed = keep([lines[0], placement+"I "+first+".", "On the same placement, I "+next+".", lines[3]]);
+      assert.equal(finishLetter(placed, null, placement+"I "+first+". "+placed), omit===1 ? placed.replace("On the same placement, ",placement) : placed, name);
+    }
+  }
+});
+
+it("only a surviving mention of the same employer supports Also at", async () => {
+  const { finishLetter } = await import("../src/lib/letterReady.ts");
+  assert.equal(finishLetter("At Oak Fields, I served customers. Also at Oak, I ran payroll."), "At Oak Fields, I served customers. At Oak, I ran payroll.");
+  assert.equal(finishLetter("Also at Pine Dock, I wrote tests. Also at Pine Dock, I built APIs."), "At Pine Dock, I wrote tests. Also at Pine Dock, I built APIs.");
+  assert.equal(finishLetter("This saved time. Also at Elm Dock, I checked stock."), "At Elm Dock, I checked stock.");
+});
+
+it("a later placement cannot supply an earlier sentence's employer", async () => {
+  const { workplaceReferences } = await import("../src/lib/letterReady.ts");
+  const later = "On my summer placement (Oak Lane), I wrote tests.";
+  const text = "On the same placement, I ran payroll. " + later;
+  assert.equal(workplaceReferences(text, text), "On my placement, I ran payroll. " + later);
+  assert.equal(workplaceReferences("Also at Elm Bank, we checked orders."), "At Elm Bank, we checked orders.");
+});

@@ -117,7 +117,7 @@ export function recoverLetter(sections: Parameters<typeof finishWording>[0], inp
   const finish = (value: typeof sections) => {
     const coverLetter = input.checkLetter ? input.checkLetter(value.coverLetter ?? "") : value.coverLetter;
     const checked = finishWording({...value, coverLetter}, input.rules);
-    checked.coverLetter = finishLetter(checked.coverLetter, input.whyCompany);
+    checked.coverLetter = finishLetter(checked.coverLetter, input.whyCompany, value.coverLetter);
     return checked;
   };
   const draft = finish(sections);

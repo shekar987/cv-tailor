@@ -4,11 +4,44 @@ import { splitSentences } from "./speechText.ts";
 const orphan = /^(?:this|it) (?:saved|cut|reduced|improved|increased|lowered|eliminated|halved|shortened)\b/i;
 const signOff = /^(?:yours (?:sincerely|faithfully|truly)|(?:kind |best |warm )?regards|sincerely|best wishes)\b/i;
 
+// Only earlier work that survived the last edit can introduce a workplace.
+// Keep the original whitespace, including the spacing in an edited letter.
+const placement = /\bOn my [\w -]{0,80}(?:placement|internship|apprenticeship|secondment)(?: \([^\n()]+\))?, /gi;
+export function workplaceReferences(text: string, original = "", reason?: string | null) {
+  if (!/Also at |On the same placement,/i.test(text)) return text;
+
+  const earlier: string[] = [];
+  let signed = false;
+  return text.split(/(\r?\n)/).map(line => {
+    if (signOff.test(line.trim())) signed = true;
+    if (signed || !line.trim() || line.trim() === reason?.trim()) return line;
+    return line.split(/(?<=[.!?])(?=\s+[A-Z])/).map(part => {
+      const sentence = part.trim();
+      let fixed = part;
+      const company = /^Also at (.{1,150}?), (?=I\b|we\b|my\b|our\b)/i.exec(sentence)?.[1];
+      if (/^Also at /i.test(sentence) && !company) fixed = part.replace(/Also at /i, "At ");
+      else if (company) {
+        const escaped = company.replace(/[.*+?^$()|[\]\\]/g, "\\$&");
+        const named = new RegExp("(?:^|\\s|\\()" + escaped + "(?=[,.)!?;:]|$)", "i");
+        if (!earlier.some(s => named.test(s))) fixed = part.replace(/Also at /i, "At ");
+      } else if (/^On the same placement, /i.test(sentence) && !earlier.some(s => s.match(placement))) {
+        // Old edited letters may have lost all detail about the placement.
+        const at = original.indexOf(sentence);
+        const before = at < 0 ? "" : original.slice(0, at);
+        const full = before.match(placement)?.at(-1) ?? "On my placement, ";
+        fixed = part.replace(/On the same placement, /i, () => full);
+      }
+      if (!/^(?:Dear |I am applying for )/i.test(sentence)) earlier.push(sentence);
+      return fixed;
+    }).join("");
+  }).join("");
+}
+
 // This pass is for generated paragraphs only. Reasons added in the editor
 // go through withReason, never through the generated-text cleaner.
-export function finishLetter(text: string, reason?: string | null) {
+export function finishLetter(text: string, reason?: string | null, original = text) {
   let signed = false;
-  return text.split(/\r?\n/).map(line => {
+  const cleaned = text.split(/\r?\n/).map(line => {
     const paragraph = line.trim();
     if (signOff.test(paragraph)) signed = true;
     if (signed || !paragraph || paragraph === reason?.trim()) return line;
@@ -21,6 +54,7 @@ export function finishLetter(text: string, reason?: string | null) {
     // Keep mixed-case names and domains such as iSAM and monday.com.
     return body.replace(/^[a-z](?=[a-z]*(?:[ ,:;!?]|$))/, first=>first.toUpperCase());
   }).join("\n").replace(/\n{3,}/g,"\n\n").trim();
+  return workplaceReferences(cleaned, original, reason);
 }
 
 // Exclude the frame, not unfamiliar ways of describing work. A duration
