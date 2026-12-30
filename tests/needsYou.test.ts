@@ -259,3 +259,10 @@ test("Today reads live rows only, without text, and agrees with Applications on 
   assert.deepEqual(applicationTasks(light,events,now),expected);
   for (const id of ["reply","offer","ready"]) assert.equal(expected.find(n=>n.id===id)?.stamp,id==="reply"?"REPLY":"DEADLINE");
 });
+
+test("both pages pick the same three when priority and date are equal", () => {
+  const rows = ["e","b","d","a","c"].map(id => ({...row, id, company_name:"Fiction "+id}));
+  const ids = (list:typeof rows) => todayList(collect(list)).today.map(n=>n.id);
+  assert.deepEqual(ids(rows),["a","b","c"]);
+  assert.deepEqual(ids([...rows].reverse()),["a","b","c"]);
+});

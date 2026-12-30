@@ -12,9 +12,9 @@ function order(item: Need) {
 /** needsYou owns eligibility. Only reminders compete for the three places. */
 export function todayList(items: readonly Need[]) {
   const tasks = items.filter(n => n.stamp !== "FOLLOW UP").sort((a,b) =>
-    order(a) - order(b) || Date.parse(a.date) - Date.parse(b.date));
+    order(a) - order(b) || Date.parse(a.date) - Date.parse(b.date) || a.id.localeCompare(b.id, "en", {numeric: true}));
   const reminders = items.filter(n => n.stamp === "FOLLOW UP").sort((a,b) =>
-    (b.priority ?? 0) - (a.priority ?? 0) || Date.parse(a.date) - Date.parse(b.date));
+    (b.priority ?? 0) - (a.priority ?? 0) || Date.parse(a.date) - Date.parse(b.date) || a.id.localeCompare(b.id, "en", {numeric: true}));
   return { today: tasks.concat(reminders.slice(0, 3)), later: reminders.slice(3) };
 }
 

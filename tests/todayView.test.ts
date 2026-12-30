@@ -463,3 +463,25 @@ test("a follow up in the plan uses the stored contact and moves its existing tim
   assert.equal(url,"/api/events");
   assert.deepEqual(JSON.parse(String(request?.body)),{id:"f",starts_at:"2027-01-05T10:00:00.000Z",ends_at:"2027-01-05T10:30:00.000Z"});
 });
+
+test("one press settles the row and every due reminder, and keeps a later date of the row", async t => {
+  const {applicationTasks} = await import("../src/lib/todayList.ts");
+  const {saveReminder} = await import("../src/app/today/reminders.ts");
+  const now = Date.parse("2026-12-29T11:00Z");
+  const event = (id:string, day:string, status="scheduled") => ({id,application_id:"a",kind:"follow_up" as const,title:"Write",status:status as "scheduled",starts_at:day+"T10:00Z"});
+  const events = [event("old","2026-12-28"),event("now","2026-12-29"),event("far","2027-02-20"),event("done","2026-12-27","done")];
+  const read = (followup_date:string) => applicationTasks([{id:"a",company_name:"Elm Well",role:"Cook",status:"applied",followup_date}],events,now)[0];
+  const put = t.mock.method(globalThis,"fetch",async(url:string,options:RequestInit)=>
+    Response.json({ok:true,event:{id:JSON.parse(String(options.body)).id}}));
+  await saveReminder(read("2026-12-29"),true,"2026-12-29");
+  let sent = put.mock.calls.map(call=>JSON.parse(String(call.arguments[1]?.body)));
+  assert.deepEqual(sent.slice(1),[{id:"old",status:"done"},{id:"now",status:"done"}]);
+  put.mock.resetCalls();
+  await saveReminder(read("2027-02-20"),true,"2026-12-29");
+  assert.equal(JSON.parse(String(put.mock.calls[0].arguments[1]?.body)).followup_date,"2027-02-20");
+  put.mock.resetCalls();
+  await saveReminder(read("2027-02-20"),false,"2026-12-29");
+  sent = put.mock.calls.map(call=>JSON.parse(String(call.arguments[1]?.body)));
+  assert.equal(sent[0].followup_date,"2027-02-20");
+  assert.deepEqual(sent.slice(1).map(b=>b.starts_at),["2027-01-05T10:00:00.000Z","2027-01-05T10:00:00.000Z"]);
+});

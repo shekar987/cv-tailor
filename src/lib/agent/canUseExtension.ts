@@ -28,7 +28,7 @@ export const byHandLine = (phone: boolean, ready: boolean) => phone
 export const CHECK_MS = 2000;
 export function connectionMode(browser: "chrome" | "computer" | "phone" | undefined,
   connected: boolean, unpaired: boolean, timedOut: boolean) {
+  if (connected) return "connected"; // It answered, whatever we guessed about the browser.
   if (browser === "phone" || browser === "computer") return "manual";
-  if (connected) return "connected";
   return unpaired || timedOut ? "manual" : "checking";
 }

@@ -19,7 +19,10 @@ export type Need = {
   id: string; company: string; role: string; date: string;
   stamp: "REPLY" | "FOLLOW UP" | "PREPARE" | "DEADLINE";
   dateApplied?: string | null; contactName?: string | null;
-  reminder?: Pick<PlanEvent, "id" | "starts_at" | "ends_at" | "due_at">;
+  /** The row's own follow-up date, when it has one. */
+  rowDate?: string | null;
+  /** Every open follow-up in the plan that is due for this job. One press settles them all. */
+  reminders?: Pick<PlanEvent, "id" | "starts_at" | "ends_at" | "due_at">[];
   flags?: ApplicationFlags;
   booking?: string;
   unknownDate?: boolean;
@@ -103,8 +106,11 @@ export function needsYou(rows: readonly NeedRow[], radar: readonly DueItem[], up
     if (item.stamp !== "FOLLOW UP") continue;
     const event = item.eventId ? byEvent.get(item.eventId) : undefined;
     item.dateApplied = row.date_applied;
-    item.reminder = event;
-    item.contactName = event?.contact_name || row.contact_name;
+    item.rowDate = row.followup_date;
+    const due = events.filter(e => e.application_id === item.id && e.kind === "follow_up" && e.status === "scheduled" &&
+      Date.parse(e.starts_at ?? e.due_at ?? "") <= horizon);
+    item.reminders = due;
+    item.contactName = event?.contact_name || due.find(e => e.contact_name)?.contact_name || row.contact_name;
   }
   return [...first.values()].sort(compare);
 }

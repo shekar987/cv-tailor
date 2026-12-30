@@ -104,9 +104,16 @@ export default function AgentPage() {
   const connection = connectionMode(browser, extConnected, extOld || pairedId === null, timedOut);
   const checking = connection === "checking";
   const byHand = connection === "manual";
+  /** The first answer is in. A later check never takes the page, and what is typed on it, away. */
+  const [settled, setSettled] = useState(false);
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- it changes once, after the first answer
+    if (!checking) setSettled(true);
+  }, [checking]);
   // One deadline for the entire handshake. A later renewal gets its own window.
   useEffect(() => {
     if (extConnected) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- the next renewal gets its own window
       setTimedOut(false);
       return;
     }
@@ -182,9 +189,9 @@ export default function AgentPage() {
       if (res.ok) {
         if (data.needsMigration) setNeedsMigration(true);
         setDevices(Array.isArray(data.devices) ? (data.devices as Device[]) : []);
-      } else setDevices([]);
+      } else setDevices(known => known ?? []);
     } catch {
-      setDevices([]);
+      setDevices(known => known ?? []); // One failed read does not disconnect anybody.
     }
   }, []);
 
@@ -699,7 +706,7 @@ export default function AgentPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoRun, canRun, extVersion, loaded, applying]);
 
-  if (checking) return <div className="page applyBoard ad-shell">
+  if (checking && !settled) return <div className="page applyBoard ad-shell">
     <AppHeader />
     <main id="content">
       <h1 className="ad-h1">Apply</h1>

@@ -245,7 +245,7 @@ test("My answers keeps each form's own words, including visa answers, and never 
   const asks = [{label:"Expected salary"},{label:"Do you require visa sponsorship?"},{label:"Why here?",draft:"Made up"},{label:"Do you have the right to work in the UK?"}];
   const saved = {"do you require visa sponsorship?":"Only after my current permission ends."};
   const result = manualAnswers(asks, [{question:asks[3].label,value:"I can work here until March."}], saved,
-    {name:"Jo Lake"}, {salaryExpectation:"GBP 37,000",rightToWork:{status:"time_limited"}});
+    {name:"Jo Lake"}, {salaryExpectation:"GBP 37,000",rightToWork:{status:"time_limited"}}, true);
   assert.deepEqual(result.map(r=>r.value),["GBP 37,000",saved["do you require visa sponsorship?"],null,"I can work here until March."]);
   assert.deepEqual(result.map(r=>r.label),asks.map(a=>a.label));
   assert.deepEqual(manualAnswers([{label:"Expected salary (USD per hour)"}],[],{}, {},{salaryExpectation:"GBP 37,000"})[0].value,null);
@@ -276,4 +276,26 @@ test("Chrome waits for both pairing and devices, including renewal, with a bound
   assert.equal(connectionMode("chrome",false,false,true),"manual");
   assert.equal(connectionMode("chrome",false,true,false),"manual");
   assert.equal(connectionMode("chrome",true,false,true),"connected");
+});
+
+test("My answers never gives a UK visa answer to a question that may be about another country", async () => {
+  const {manualAnswers} = await import("../src/lib/agent/manualAnswers.ts");
+  const ask = (label:string, uk:boolean, saved = {}) =>
+    manualAnswers([{label}],[],saved,{},{rightToWork:{status:"full"}},uk)[0].value;
+  const anywhere = "Are you eligible to work in the country where this role is based?";
+  const future = "Will you now or in the future require sponsorship?";
+  for (const label of [anywhere, future]) {
+    assert.equal(ask(label,false),null,label);
+    assert.equal(ask(label,false,{[label.toLowerCase()]:"No"}),null,label);
+    assert.match(ask(label,true) ?? "",/Full right to work/,label);
+  }
+  assert.match(ask("Do you have the right to work in the UK?",false) ?? "",/Full right to work/);
+  assert.equal(ask("Do you have the right to work in Germany?",true),null);
+  assert.equal(ask("Will you need it now or in the future?",false),null);
+  assert.equal(manualAnswers([{label:future}],[{question:future,value:"No"}],{},{},{},false)[0].value,"No");
+});
+
+test("a connected extension wins over a wrong guess about the browser", async () => {
+  const {connectionMode} = await import("../src/lib/agent/canUseExtension.ts");
+  assert.equal(connectionMode("computer",true,false,false),"connected");
 });

@@ -268,10 +268,15 @@ export async function GET(request: NextRequest) {
         const latest = (step:string) => supabase.from("apply_events").select("data")
           .eq("user_id",userId).eq("job_id",manual).eq("step",step).order("ts",{ascending:false})
           .limit(1).maybeSingle().throwOnError();
-        const [asked,review] = await Promise.all([latest("ask_first"),latest("form_review")]);
+        const ukJob = async () => {
+          const {data:own} = await supabase.from("apply_jobs").select("job_url").eq("user_id",userId).eq("id",manual).maybeSingle().throwOnError();
+          if (!own?.job_url) return false;
+          return !!(await supabase.from("public_job_feed").select("url").eq("url",own.job_url).limit(1).maybeSingle()).data;
+        };
+        const [asked,review,uk] = await Promise.all([latest("ask_first"),latest("form_review"),ukJob()]);
         const asks = savedAsks(asked.data?.data?.asks);
         const rows = manualAnswers(asks,review.data?.data?.decisions ?? [],savedAnswers(saved.data),
-          normalizeProfile(profile.data?.data), normalizeEligibility(settings.data?.eligibility));
+          normalizeProfile(profile.data?.data), normalizeEligibility(settings.data?.eligibility), uk);
         return NextResponse.json({known:!!asks.length,rows},{headers:{"Cache-Control":"private, no-store"}});
       }
       return NextResponse.json({ ...applyRules(normalizeProfile(profile.data?.data), normalizeEligibility(settings.data?.eligibility)),

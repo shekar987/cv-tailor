@@ -27,17 +27,18 @@ async function put(url: string, body: object) {
 }
 
 export async function saveReminder(item: Need, sent: boolean, today: string) {
-  const followup_date = sent ? nextCadenceDate({date_applied:item.dateApplied}, today) : addDays(today, 7);
-  // The applications route stamps last_contact_at when the speaker changes.
+  const target = sent ? nextCadenceDate({date_applied:item.dateApplied}, today) : addDays(today, 7);
+  // Neither press loses a later date the user set.
+  const followup_date = item.rowDate && item.rowDate > (target ?? today) ? item.rowDate : target;
   const saved = await put("/api/applications", {id:item.id, followup_date, ...(sent && {last_contact_from:"me"})});
   if (!saved.ok || saved.applied === false) throw new Error();
-  // Move only the manual reminder shown here. Keep its time and duration.
-  if (item.reminder) {
-    const {id, starts_at, ends_at, due_at} = item.reminder;
+  // Settle every due reminder for this job, or the same line comes back. Each keeps its time and duration.
+  for (const {id, starts_at, ends_at, due_at} of item.reminders ?? []) {
     const patch: Record<string,string> = {id};
     if (sent) patch.status = "done";
     else {
-      const days = Math.round((Date.parse(followup_date!) - Date.parse(item.date.slice(0,10))) / DAY_MS);
+      const day = (starts_at ?? due_at)!.slice(0,10);
+      const days = Math.round((Date.parse(target!) - Date.parse(day)) / DAY_MS);
       for (const [field, value] of Object.entries({starts_at, ends_at, due_at})) {
         if (value) patch[field] = new Date(Date.parse(value) + days * DAY_MS).toISOString();
       }
@@ -45,5 +46,5 @@ export async function saveReminder(item: Need, sent: boolean, today: string) {
     const result = await put("/api/events", patch);
     if (result.event?.id !== id) throw new Error();
   }
-  return followup_date;
+  return target;
 }
