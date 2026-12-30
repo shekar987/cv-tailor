@@ -9,7 +9,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QUIET_MS, stoppedRun } from "../src/lib/agent/stoppedRun.ts";
 import { groupOf, nextStep, type ListedJob } from "../src/lib/agent/applyDesk.ts";
-import { queueDb } from "./support/queueDb.ts";
+import { queueDbFor } from "./support/queueDb.ts";
+const queueDb = queueDbFor("viewer");
 
 const minute = 60_000, now = Date.now();
 const ago = (minutes: number) => new Date(now - minutes * minute).toISOString();

@@ -8,7 +8,8 @@ import { groupOf, mainStep, nextStep, type ListedJob, type Step } from "../src/l
 import { byHandLine, canUseExtension, onPhone } from "../src/lib/agent/canUseExtension.ts";
 import { trackedAs } from "../src/lib/agent/recentApplications.ts";
 import { logAppliedBody } from "../src/lib/todayView.ts";
-import { queueDb } from "./support/queueDb.ts";
+import { queueDbFor } from "./support/queueDb.ts";
+const queueDb = queueDbFor("viewer");
 
 const WINDOWS = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36";
 const MAC_SAFARI = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Safari/605.1.15";
@@ -353,7 +354,7 @@ test("undo returns each board and an unsupported site to hand, with one saved ro
   for (const [url,status] of [[link,"queued"],["https://boards.greenhouse.io/fern/jobs/123","dry_run_done"],
     ["https://jobs.ashbyhq.com/fern/abc","needs_human"],["https://fern.example/jobs/8","queued"]]) {
     const {job,rows,events,press}=await manualFixture(url,false,status);
-    assert.equal((await readControls(db as never,"viewer")).sent,1);
+    assert.equal((await readControls(db as never,"viewer")).sent,0,"manual sends do not count");
     assert.equal((await press("undo_sent")).status,200);
     assert.equal((await readControls(db as never,"viewer")).sent,0);
     assert.deepEqual([rows.length,rows[0].status,rows[0].date_applied,rows[0].followup_date], [1,"saved",null,null]);
@@ -422,4 +423,16 @@ test("Sent offers the same undo as the live notice until the deadline, and the r
   const back=await first();
   assert.equal(back.by_hand,true);
   assert.equal(nextStep(back,Date.now()),"by_hand");
+});
+
+test("extension reports filter on the nested status and missing columns behave as null",async()=>{
+  const f=await manualFixture();
+  f.events.unshift({job_id:"job",user_id:"viewer",step:"extension",data:{status:"needs_you"}});
+  assert.equal((await f.press("undo_sent")).status,200);
+  const other=await manualFixture();
+  other.events.unshift({job_id:"job",user_id:"viewer",step:"extension",data:{status:"submitted"}});
+  assert.equal((await other.press("undo_sent")).status,409);
+  const {db:fake}=queueDb({items:[{}]});
+  const query=fake.from("items") as unknown as {eq:(k:string,v:string)=>Promise<{data:unknown[]}>};
+  assert.deepEqual((await query.eq("missing","absent")).data,[]);
 });

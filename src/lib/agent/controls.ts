@@ -35,11 +35,11 @@ export async function readControls(db: RouteSupabase, userId: string, now = Date
   // heartbeat_at is stamped by update_job_status. Tracker edits can change updated_at.
   const today = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London" });
   const since = new Date(now - 26 * 3600000).toISOString();
-  const { data: rows } = await db.from("apply_jobs").select("status,confirmation_url,application_id,heartbeat_at,claimed_at")
+  const { data: rows } = await db.from("apply_jobs").select("status,confirmation_url,heartbeat_at,claimed_at")
     .eq("user_id", userId)
     .or("status.in.(claimed,processing),and(status.eq.submitted,heartbeat_at.gte." + since + ")")
     .throwOnError();
-  const sent = rows.filter(row => row.status === "submitted" && (row.confirmation_url || row.application_id) && row.heartbeat_at &&
+  const sent = rows.filter(row => row.status === "submitted" && row.confirmation_url &&
     today.format(new Date(row.heartbeat_at)) === today.format(now)).length;
   const prefs = data?.preferences ?? {};
   return {
