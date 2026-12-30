@@ -221,3 +221,8 @@ test("the route: only from our own page, only a whole answer, a limit on tries, 
     }
   }
 });
+
+test("blank lines containing spaces collapse like empty lines before the checks", () => {
+  assert.equal(readable("Ada\n"+" \n".repeat(10000)+"SQL"),"Ada\n\nSQL");
+});
+

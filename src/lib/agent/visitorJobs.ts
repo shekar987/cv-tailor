@@ -18,7 +18,7 @@ const SHOWN = 3;
 // Anyone can send any text here, and the server must not be kept busy by it: long runs of spaces
 // become one, and a line longer than any CV has is read in parts. The words stay the same.
 const LONG = 1000;
-export const readable = (cv: string) => cv.replace(/[^\S\n]+/g, " ").replace(/\n{3,}/g, "\n\n").split("\n")
+export const readable = (cv: string) => cv.replace(/[^\S\n]+/g, " ").replace(/ \n/g, "\n").replace(/\n{3,}/g, "\n\n").split("\n")
   .flatMap((line) => line.length <= LONG ? [line] : line.match(/[\s\S]{1,1000}(?= |$)|[\s\S]{1,1000}/g) ?? []).join("\n");
 
 /** Their three answers, in the shape every check reads. */
