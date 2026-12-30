@@ -989,25 +989,25 @@ test("the number on Jobs counts the list under it: no internships, no adverts ov
   assert.equal(today.rows.length, 3);
 });
 
-test("Jobs and Today show place, pay and shared skills in order, with a plain FITS label",async()=>{
+test("Jobs and Today show place and a match count, with a plain FITS label",async()=>{
   const {JobResults,TodayMatches}=await import("../src/app/jobs/JobResults.tsx");
   const {readJobs}=await import("../src/lib/agent/jobsBoard.ts");
   const page=await readJobs(jobsFixture().db,"me",new URLSearchParams(),()=>null);
-  page.rows=[{...page.rows[0],location:"Leeds",pay:"£14 per hour",skills:"SQL, Python",reason:"SQL, Python"}];
+  page.rows=[{...page.rows[0],location:"Leeds",reason:"The role and 4 skills match your CV."}];
   for(const html of [renderToStaticMarkup(createElement(JobResults,{page,remaining:1,all:false})),renderToStaticMarkup(createElement(TodayMatches,{page}))]){
-    assert.match(html,/Leeds.*£14 per hour.*SQL, Python.*<span class="td-stamp td-stamp--apply">FITS<\/span>/);
-    assert.equal(html.split("SQL, Python").length,2);
+    assert.match(html,/Leeds.*The role and 4 skills match your CV.*<span class="td-stamp td-stamp--apply">FITS<\/span>/);
+
   }
 });
 
-test("only visible URLs get extra facts for unchecked or queued cards, never the full text",async()=>{
+test("queued cards read only the place",async()=>{
   const {visibleFacts}=await import("../src/lib/agent/visibleFacts.ts");
   const {db,rows}=jobsFixture();
   rows[1].description="Salary: £35,000 per year. Python and ClockworkFiction.";
-  const facts=await visibleFacts(db,"me",[rows[1].url]);
+  const facts=await visibleFacts(db,[rows[1].url]);
   assert.equal(facts.size,1);
   const row=facts.get(rows[1].url)!;
-  assert.equal(row.pay,"£35,000 per year");
+  assert.deepEqual(Object.keys(row),["location"]);
   assert.equal(row.location,"Leeds");
   assert.doesNotMatch(JSON.stringify(row),/ClockworkFiction|description/);
 });

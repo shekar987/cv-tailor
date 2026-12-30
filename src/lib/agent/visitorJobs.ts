@@ -9,7 +9,7 @@ import type { Visitor } from "../visitor.ts";
 import { winnable } from "./jobGroups.ts";
 import { readJobs, type JobCard } from "./jobsBoard.ts";
 
-export type VisitorJob = Pick<JobCard, "title" | "company" | "location" | "url" | "age" | "pay" | "skills" | "reason" | "sponsor">;
+export type VisitorJob = Pick<JobCard, "title" | "company" | "location" | "url" | "age" | "reason" | "sponsor">;
 /** `win`: passes every check. `later`: passes, but is an internship or an old advert. `closest`: does not pass, with the reason. */
 export type VisitorJobs = { total: number; kind: "win" | "later" | "closest"; jobs: VisitorJob[] };
 
@@ -62,6 +62,6 @@ export async function jobsForVisitor(server: RouteSupabase, visitor: Visitor, lo
     : (["closest", rows.filter((row) => row.stamp === "Stretch")] as const);
   return {
     total, kind,
-    jobs: list.slice(0, SHOWN).map(({ title, company, location, url, age, pay, skills, reason, sponsor }) => ({ title, company, location, url, age, pay, skills, reason, sponsor })),
+    jobs: list.slice(0, SHOWN).map(({ title, company, location, url, age, reason, sponsor }) => ({ title, company, location, url, age, reason, sponsor })),
   };
 }

@@ -62,7 +62,7 @@ const profile = { name: "Alex Green", email: "alex.green@example.test", phone: "
   education: [{ degree: "MSc Computer Science", institution: "", dates: "2025 - 2027", note: "" }], certifications: [] };
 const companies = ["Oakline", "Elm Studio", "Birch Labs", "Cedar Health", "Larch", "Maple Pay"];
 const rows = companies.map((company, i) => ({ title: i % 2 ? "Full Stack Engineer" : "Software Engineer", company, location: "London",
-  url: `https://jobs.ashbyhq.com/example-${i}/1`, board: "ashby", stamp: "Apply", pay:"£35,000 per year", skills:"Python, SQL, React, Flask", reason:"Python, SQL, React, Flask", sponsor: "On the UK sponsor register", age: `Posted ${i + 2} days ago` }));
+  url: `https://jobs.ashbyhq.com/example-${i}/1`, board: "ashby", stamp: "Apply", reason: `The role and ${8 - i} skills match your CV.`, sponsor: "On the UK sponsor register", age: `Posted ${i + 2} days ago` }));
 
 const lib = (path) => build({ entryPoints: [path], bundle: true, write: false, format: "esm", platform: "node" })
   .then((out) => import("data:text/javascript;base64," + Buffer.from(out.outputFiles[0].contents).toString("base64")));

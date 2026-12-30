@@ -39,9 +39,7 @@ function Jobs({ jobs, win }: { jobs: VisitorJobs["jobs"]; win?: boolean }) {
       {win && <span className="tryStamp">FITS</span>}
       <a href={job.url} target="_blank" rel="noopener noreferrer">{job.title}</a>
       <p>{job.company} · {job.location} <span>{job.age}</span></p>
-      {job.pay && <p>{job.pay}</p>}
-      {job.skills && <p className="tryReason">{job.skills}</p>}
-      {job.reason!==job.skills && <p className="tryReason">{job.reason}</p>}
+      <p className="tryReason">{job.reason}</p>
       {job.sponsor && <p className="tryNote">{job.sponsor}</p>}
     </li>)}
   </ul>;
@@ -70,7 +68,6 @@ function Answer({ check, signUp, onAnother }: { check: VisitorCheck; signUp: str
     <h1 className="pageTitle">{check.title}</h1>
     {check.job && <p className="tryRead">{check.job}</p>}
     {check.location && <p>{check.location}</p>}
-    {check.pay && <p>{check.pay}</p>}
     {!fits && checks}
     <p className="tryLine">{check.line}</p>
     {fits && checks}

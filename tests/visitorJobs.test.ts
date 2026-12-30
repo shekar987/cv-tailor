@@ -76,10 +76,10 @@ test("a visitor sees the jobs that pass, newest first among equals, each with it
   assert.equal(found.total, 2);
   assert.deepEqual(found.jobs.map((job) => job.title), ["Junior Software Engineer", "Graduate Software Engineer"]);
   assert.equal(found.jobs[0].company, "Company 7", "the one that will not sponsor is out");
-  assert.match(found.jobs[0].reason, /Python.*SQL|SQL.*Python/);
+  assert.match(found.jobs[0].reason, /The role and \d skills match your CV\./);
   assert.equal(found.jobs[0].sponsor, null);
   assert.match(found.jobs[1].sponsor!, /On the UK sponsor register/);
-  assert.deepEqual(Object.keys(found.jobs[0]).sort(), ["age", "company", "location", "pay", "reason", "skills", "sponsor", "title", "url"]);
+  assert.deepEqual(Object.keys(found.jobs[0]).sort(), ["age", "company", "location", "reason", "sponsor", "title", "url"]);
   assert.deepEqual([...new Set(asked)], ["public_job_feed"]);
 });
 
@@ -87,7 +87,8 @@ test("a visitor who looks for a job outside software sees that kind only (JH-119
   const text = "You keep employee records and run onboarding and payroll in Excel and BambooHR. This is a permanent role.";
   const cv = CV.replace(/SKILLS\n.*/, "SKILLS\nExcel, Payroll, Onboarding, BambooHR, SQL");
   const list = ["Graduate HR Administrator", "People Operations Associate, UK", "Human Resources Assistant", "HR Manager", "HR Business Partner", "Head of People", "HR Systems Developer", "Operations Associate", "Sales Assistant", "Junior Software Engineer"];
-  const see = (roles: string[]) => jobsForVisitor(server(list.map((title, i) => advert(i + 1, title, text))).db, { ...visitor, cv, roles }, register);
+  const fixtures = list.map((title, i) => advert(i + 1, title, text));
+  const see = (roles: string[]) => jobsForVisitor(server(fixtures).db, { ...visitor, cv, roles }, register);
   const hr = await see(["hr"]);
   assert.equal(hr.total, 3);
   assert.deepEqual(hr.jobs.map((job) => job.title).sort(), list.slice(0, 3).sort());
@@ -255,18 +256,6 @@ test("800 adverts keep their identities when a CV town changes the order", async
   }
 });
 
-test("pay is verbatim and matches name only shared skills, up to four", async()=>{
-  const {advertPay,skillLine}=await import("../src/lib/jobPlace.ts");
-  assert.equal(advertPay("Salary: £30,000 to £36,000 per annum."),"£30,000 to £36,000 per annum");
-  assert.equal(advertPay("Pay: £12.50 an hour"),"£12.50 an hour");
-  assert.equal(advertPay("FTSE 200 with a training budget of £3,000"),"");
-  assert.equal(skillLine(["SQL","AWS","React","Python","Docker","Git"]),"SQL, AWS, React, Python and 2 more");
-  const found=await jobsForVisitor(server([advert(1,"Software Engineer",body+" Salary: £45,000 per year. Also Rust.")]).db,visitor,register);
-  assert.equal(found.jobs[0].pay,"£45,000 per year");
-  assert.match(found.jobs[0].skills!,/Python/);
-  assert.doesNotMatch(found.jobs[0].skills!,/Rust|TypeScript/);
-});
-
 test("visitor ordering is applied before three are shown, without changing the total",async()=>{
   const local={...visitor,cv:CV.replace("London |","Manchester |")};
   const jobs=["Bristol","Reading","London","Salford","Remote"].map((location,i)=>({
@@ -279,105 +268,14 @@ test("visitor ordering is applied before three are shown, without changing the t
   }
 });
 
-test("no town from employers, interests or a skill, and no salary from a perk",async()=>{
-  const {contactTown,advertPay,near}=await import("../src/lib/jobPlace.ts");
+test("no town from employers, interests or a skill",async()=>{
+  const {contactTown,near}=await import("../src/lib/jobPlace.ts");
   assert.equal(contactTown("Lou Pine\nPrevious roles\nMaple House | Manchester, UK"),null);
   assert.equal(contactTown("Lou Pine\nReading | Bath | Walking"),null);
   assert.equal(contactTown("Chris Wood\nLocation: City of London"),"City of London");
   assert.equal(contactTown("Lou Pine\nLondon, UK\nWork Experience\nSalford, UK"),"London");
   assert.equal(near("Reading, Berkshire","Reading"),true);
   assert.equal(near("Croydon (hybrid)","London"),true);
-  assert.equal(advertPay("Our salary sacrifice scheme saves up to £200 each year."),"");
-  assert.equal(advertPay("Pay: up to £15.20 per hour plus tips."),"up to £15.20 per hour");
-  assert.equal(advertPay("Salary £30k to £40k depending on experience."),"£30k to £40k");
-});
-
-test("pay needs a label in this clause or a standalone range or rate",async()=>{
-  const {advertPay}=await import("../src/lib/jobPlace.ts");
-  const cases=[
-    ["Our customers earn £2m a year",""],
-    ["£500 per year learning allowance",""],
-    ["manage £50,000 per month in ad spend. Salary: £29,000","£29,000"],
-    ["We help shops save £10,000 per year",""],
-    ["OTE £60,000 per year. Base £30,000","£30,000"],
-    ["competitive pay and £1,500 home office setup",""],
-    ["Refer a friend and earn £500",""],
-    ["£30,000 monthly","£30,000 monthly"],
-    ["£11.44 - £12.60 p/h","£11.44 - £12.60 p/h"],
-    ["Benefits package and salary: £32,000","£32,000"],
-    ["£25,000 to £32,000","£25,000 to £32,000"],
-    ["Base salary £30,000, OTE £60,000","£30,000"],
-    ["Salary: £29,000 plus commission",""],
-    ["Salary: £31,000 plus £1,000 bonus",""],
-    ["Salary: £31,000 with £300 equipment allowance",""],
-    ["Salary: competitive. Paid £300 per day",""],
-    ["Salary: £26,000 - £2m",""],
-    ["Salary: £2 million per year",""],
-  ];
-  for(const [line,expected] of cases) assert.equal(advertPay(line),expected,line);
-  for(const unit of ["m","mn","bn","million","billion"])
-    for(const space of [""," "]) assert.equal(advertPay("Package: £2"+space+unit+" a year"),"");
-});
-
-test("pay across nursing, driving, kitchens, schools, shops and payroll",async()=>{
-  const {advertPay}=await import("../src/lib/jobPlace.ts");
-  const cases=[
-    ["Ward nurse. Salary: £34,000 per annum","£34,000 per annum"],
-    ["Nurse relocation package £2,500",""],
-    ["Nurse pay: £500 in registration fees",""],
-    ["Care assistant. Wage £13.20 hourly","£13.20 hourly"],
-    ["Driver rate: £150 per day","£150 per day"],
-    ["Drivers earn £850 per week",""],
-    ["Van driver. Fuel allowance: £75 a week",""],
-    ["Driver referral pay £450",""],
-    ["Commis chef\n£13 to £16 per hour","£13 to £16 per hour"],
-    ["Chef managing a budget of £90,000 per year",""],
-    ["Chef. Base: £27,500","£27,500"],
-    ["Teacher\nSalary: from £31,650 per annum","from £31,650 per annum"],
-    ["Teacher learning package £950 a year",""],
-    ["School funding package: £240,000",""],
-    ["Shop manager. Revenue of £3mn a year",""],
-    ["Retail assistant. Pay £12.50 an hour","£12.50 an hour"],
-    ["Shop assistant wellness package £300",""],
-    ["Payroll clerk. Compensation: £33k","£33k"],
-    ["Payroll savings package £75,000",""],
-    ["Payroll assistant. Paid £16 per hour",""],
-  ];
-  for(const [line,expected] of cases) assert.equal(advertPay(line),expected,line);
-});
-
-test("card evidence ignores negation on either side, in either document",async()=>{
-  const {feedEvidence}=await import("../src/lib/agent/feedEvidence.ts");
-  const shared=(cv:string,ad:string)=>feedEvidence("SKILLS\n"+cv,[],true).shared(ad);
-  for(const [name,line] of [
-    ["Java","No Java needed"],["Java","Java is not required"],["Java","We moved away from Java"],
-    ["React","We do not use React"],["Customer service","No prior customer service experience required"],
-    ["Java","no Java used"],["Java","We never use Java"],["Java","Python instead of Java"],
-    ["Java","Java instead of Python"],["Java","Work without Java"],["Java","Java is never used"],
-    ["Java","Java isn't needed"],["Excel","No Excel experience necessary"],
-  ]) {
-    assert.deepEqual(shared(name,line),[],line);
-    assert.deepEqual(shared(line,name),[],line);
-  }
-  assert.deepEqual(shared("Java","No travel needed. We use Java."),["Java"]);
-  assert.deepEqual(shared("Java","Java is required; no previous employment needed."),["Java"]);
-});
-
-test("ambiguous words need capitals and a name context on both sides",async()=>{
-  const {feedEvidence}=await import("../src/lib/agent/feedEvidence.ts");
-  for (const [name,line] of [
-    ["React","react quickly"],["Go","go the extra mile"],["Excel","excel in your career"],
-    ["Express","Express delivery"],["Spring","in the spring"],["Teams","works in teams"],
-    ["Go","Go the extra mile"],["Excel","Excel in your career"],["React","React quickly to complaints"],
-    ["Word","Word of mouth matters"],["Access","Access to a car"],["Swift","Swift service"],
-    ["Rust","Rust removal"],["Spark","Spark a conversation"],["Spring","Spring term"],
-    ["Teams","Teams work together"],["Express","Express yourself"],["Word","Give your word"],
-  ]) {
-    const list=feedEvidence("SKILLS\n"+name,[],true);
-    assert.deepEqual(list.shared(line),[],line);
-    assert.deepEqual(feedEvidence("SKILLS\n"+line,[],true).shared(name),[],line);
-    assert.deepEqual(list.shared("Experience using "+name+" is required."),[name],name);
-  }
 });
 
 test("the contact address can include a postcode but cannot be a surname or workplace",async()=>{
@@ -397,19 +295,4 @@ test("area and alternative towns are local, remote exclusions and overseas work 
   assert.ok(near("Manchester City Centre","Manchester"));
   const labels=["Not fully remote","remote not available","Remote (Germany)","Remote (Canada)","London","UK Remote","Remote (UK)","Remote"];
   assert.deepEqual(orderJobs(labels.map(location=>({location})),"Leeds","remote").map(r=>r.location),[...labels.slice(5),...labels.slice(0,5)]);
-});
-
-test("an explicit base beside OTE is separate from the sales target",async()=>{
-  const {advertPay}=await import("../src/lib/jobPlace.ts");
-  assert.equal(advertPay("Base £30,000 + OTE £60,000"),"£30,000");
-  assert.equal(advertPay("OTE £60k (base £30k)"),"£30k");
-  assert.equal(advertPay("OTE salary £60k"),"");
-  assert.equal(advertPay("Base £31,000 with a bonus"),"");
-});
-
-test("a list prefix or a final capital alone cannot turn prose into a tool",async()=>{
-  const {feedEvidence}=await import("../src/lib/agent/feedEvidence.ts");
-  const list=feedEvidence("SKILLS\nGo, React, Excel, Word, Teams, Spring",[],true);
-  for(const line of ["Skills: Go the extra mile","Starts in the Spring","We have many Teams","Go and Get things done","We need you to React quickly","Experience in the Spring"]) assert.deepEqual(list.shared(line),[],line);
-  assert.deepEqual(list.shared("Microsoft Teams and Excel"),["Excel","Teams"]);
 });

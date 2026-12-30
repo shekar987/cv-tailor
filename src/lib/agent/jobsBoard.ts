@@ -1,5 +1,4 @@
-import { advertPay, contactTown, orderJobs, placeOrder, skillLine, type PlaceOrder } from "../jobPlace.ts";
-import { feedEvidence } from "./feedEvidence.ts";
+import { contactTown, orderJobs, placeOrder, type PlaceOrder } from "../jobPlace.ts";
 import type { RouteSupabase } from "../routeAuth";
 import { fitPerson, runFitGate } from "../fitGate.ts";
 import { compareGates, detectGates, normalizeEligibility } from "../knockouts.ts";
@@ -15,7 +14,7 @@ import { savedChoices } from "../targetRole.ts";
 
 type Light = Omit<Posting,"description">;
 export type JobCard = Pick<Light,"title"|"url"|"company"|"location"|"board"> & {
-  stamp: "Apply"|"Stretch"|null; reason: string; pay?: string; skills?: string; sponsor: string|null; age: string; older?: boolean; repost?: string;
+  stamp: "Apply"|"Stretch"|null; reason: string; sponsor: string|null; age: string; older?: boolean; repost?: string;
 };
 export type BoardPage = { rows: JobCard[]; total: number; town?:string|null; order?:PlaceOrder; message?: string; roles?: string[] };
 type Lookup = (company:string) => string|null;
@@ -53,7 +52,6 @@ export async function readJobs(db:RouteSupabase, userId:string, params:URLSearch
   const town = contactTown(cv);
   const preference = placeOrder(settings.data?.preferences?.jobOrder);
   const order = !town && preference==="near" ? "anywhere" : preference;
-  const evidence = feedEvidence(cv,[],true);
   const status = normalizeEligibility(settings.data?.eligibility).rightToWork.status;
   const showNote = status==="time_limited" || status==="needs_sponsorship";
   const notes = new Map<string,string|null>();
@@ -71,14 +69,11 @@ export async function readJobs(db:RouteSupabase, userId:string, params:URLSearch
     if (level==="junior" && !/\b(?:graduates?|junior|jr|entry[ -]level|trainee|apprentice)\b/i.test(row.title)) return false;
     return !sponsors || !!note(row.company)?.startsWith(REGISTERED);
   }
-  function card(row:Light & {description?:string}, stamp:JobCard["stamp"], reason:string):JobCard {
+  function card(row:Light, stamp:JobCard["stamp"], reason:string):JobCard {
     const {title,company,url,location,board}=row;
     const days=Math.max(0,Math.floor((Date.now()-Date.parse(row.posted_at ?? row.first_seen_at ?? ""))/86400000));
     const age=Number.isFinite(days) ? (row.posted_at?"Posted ":"First seen ")+days+(days===1?" day":" days")+" ago" : "Date unavailable";
-    const text = title+"\n"+(row.description ?? "");
-    const skills = skillLine(evidence.shared(text));
-    const pay = advertPay(text);
-    return {title,company,url,location,board,stamp,pay,skills,reason:stamp==="Apply" ? skills || "The role matches your CV." : reason,age,older:days>60,sponsor:showNote && note(company)?.startsWith(REGISTERED) ? note(company) : null};
+    return {title,company,url,location,board,stamp,reason,age,older:days>60,sponsor:showNote && note(company)?.startsWith(REGISTERED) ? note(company) : null};
   }
   if (params.get("tab")==="all") {
     const start = Math.max(0,Math.floor(Number(params.get("offset"))||0));
@@ -95,7 +90,7 @@ export async function readJobs(db:RouteSupabase, userId:string, params:URLSearch
       if (data.length<500) break;
     }
     const rows=orderJobs(matchesAll,town,order).slice(start,start+30).map(row=>
-      card(row,null,row.board==="teamtailor" ? "Open the advert to check it" : "Not checked against your CV"));
+      card(row,null,row.board==="teamtailor" ? "Open the advert to check it" : "Not checked against your CV yet."));
     await annotateReposts(db,rows);
     return {rows,total:matchesAll.length,town,order};
   }

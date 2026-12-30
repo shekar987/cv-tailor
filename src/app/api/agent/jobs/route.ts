@@ -480,7 +480,7 @@ export async function GET(request: NextRequest) {
       ? withEvents.filter(j=>!j.finished && !["submitted","cancelled"].includes(j.status)) : [];
     const [hasCv, controls, outcomes, history, facts] = await Promise.all([
       savedCv().catch(() => null), policy, readOutcomes(supabase, userId).catch(() => null), hasHistory(),
-      visibleFacts(supabase,userId,visible.map(j=>j.job_url)).catch(()=>null),
+      visibleFacts(supabase,visible.map(j=>j.job_url)).catch(()=>null),
     ]);
     for (const job of visible) Object.assign(job,facts?.get(job.job_url));
     return NextResponse.json({ jobs: withEvents, hasCv, returning: history || controls.hasCheckedJob, controls, outcomes, flaggedApplications }, { headers: { "Cache-Control": "private, no-store" } });

@@ -81,7 +81,6 @@ function JobRow({
       <div className="td-copy">
         <h2 className="td-title">{row.title}</h2>
         <p className="td-where">{whereLine(row)}{row.age && ` · ${row.age}`}</p>
-        {row.pay && <p className="td-where">{row.pay}</p>}
         <ApplicationLabels flags={row.applicationFlags} />
         <p className="td-before">You applied to {row.company} on {row.appliedOn}.</p>
         {/^https?:\/\//i.test(row.jobUrl) && <a className="td-quiet" href={row.jobUrl} target="_blank" rel="noopener noreferrer">Open<span className="srOnly"> {row.title} at {row.company}</span></a>}
@@ -100,7 +99,6 @@ function JobRow({
           <a href={row.jobUrl} target="_blank" rel="noopener noreferrer" onClick={onOpen}>{row.title}</a>
         ) : row.title}</h2>
         <p className="td-where">{whereLine(row)}{row.age && ` · ${row.age}`}</p>
-        {row.pay && <p className="td-where">{row.pay}</p>}
         <ApplicationLabels flags={row.applicationFlags} />
         <p className="td-chip">{row.evidence}</p>
       </div>

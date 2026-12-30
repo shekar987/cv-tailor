@@ -18,13 +18,12 @@ import { visaStretch } from "../visaSalary.ts";
 import { feedEvidence } from "./feedEvidence.ts";
 import { ukOnly } from "./feedMatch.ts";
 import type { Posting } from "./feed.ts";
-import { advertPay, skillLine } from "../jobPlace.ts";
 import { readable, visitorEligibility } from "./visitorJobs.ts";
 
 /** `title` and `location` when a job board gave them; pasted text has neither. */
 export type Advert = { title?: string; location?: string; text: string };
 export type VisitorCheck = {
-  location?: string; pay?: string;
+  location?: string;
   answer: "stop" | "fits" | "open";
   title: string;
   line: string;
@@ -396,10 +395,8 @@ export function visitorCheck(visitor: Visitor, advert: Advert): VisitorCheck {
   // A language the work experience does not show is no match. It is not said to be missing.
   const core = named(flag("UNDEFENDABLE_CORE_SKILL") ?? ""), own = named(cv);
   const matched = skills >= 3 && !hit("tech_required", "languages") && core.every((name) => own.includes(name));
-  const shared = matched ? skillLine(overlap.shared(jobText)) : "";
-  const match = shared ? "Your CV and this job both mention " + shared : "The role matches your CV";
-  const quotedPay=advertPay(jobText);
-  const details = {...(advert.location ? {location:advert.location} : {}), ...(quotedPay ? {pay:quotedPay} : {})};
+  const match = `The role and ${skills} skills match your CV`;
+  const details = advert.location ? {location:advert.location} : {};
   const unseen = skills >= 3 ? notFound(lines, cv) : undefined;
   ask(unseen && quote(unseen), "We did not find that in your CV. Is it true for you?");
   const must = skills >= 3 ? plainMust(lines, cv, gates.filter(({ gate, verdict }) => verdict === "pass" || gate.value.kind === "degree").map(({ gate }) => bare(gate.requirement))) : undefined;

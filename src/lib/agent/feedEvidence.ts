@@ -78,27 +78,6 @@ function techKey(name: string) {
   return name.toLowerCase().replace(/^golang$/, "go").replace(/\.?js$/, "");
 }
 
-// Only names shown as proof use this stricter reading. Ranking still uses the
-// original text and the ATS matcher, including its aliases.
-const negative = /\b(?:no|not|never|without|moved\s+away\s+from|instead\s+of)\b|n['’]t\b/i;
-const ambiguous = /\b(?:go|react|excel|express|spring|teams|word|access|swift|rust|spark)\b/gi;
-const nameBefore = /(?:\b(?:using|use[ds]?|require[ds]?|knowledge of|experience (?:in|with)|proficient in|familiar with|skills in|built (?:in|with)|written in|microsoft|ms|apache|language|framework|stack|tools?)|[|/+•])\s*$/i;
-const nameAfter = /^\s*(?:[,|/+•]|\.js\b|(?:developer|engineer|programming|framework|experience|skills|proficiency|knowledge|expertise|development|application[s]?|screens?|components?|native|boot|spreadsheets?|pivot tables?|formulas?|macros?|required|essential|preferred|is required)\b)/i;
-function positiveEvidence(text:string) {
-  return text.split(/[\n;!?]|\.(?=\s|$)/).filter(clause=>!negative.test(clause))
-    .map(clause=>clause.replace(ambiguous,(word:string,at:number)=>{
-      if (!/^[A-Z]/.test(word)) return " ";
-      const before=clause.slice(Math.max(0,at-80),at).trim();
-      const after=clause.slice(at+word.length,at+word.length+80).trim();
-      if (/^(?:the extra|quickly|in (?:your|this|the)|delivery|yourself|of mouth|to (?:a|an|the)|a conversation|removal|term)\b/i.test(after)) return " ";
-      if (nameBefore.test(before) || nameAfter.test(after)) return word;
-      // Standalone names and the final item in a list.
-      if (!after && (!before || /[:,]$|\b(?:and|or)$/.test(before))) return word;
-      if (/^(?:and|or)\s+[A-Z][\w+#.]*$/.test(after)) return word;
-      return " ";
-    })).join("\n");
-}
-
 // Collect listed skills plus named tools used in work or projects. Keep headings,
 // learning sections, profile prose and qualifications outside the skill evidence.
 // `only`: the user said which job they want, so the titles on the CV no longer decide.
@@ -163,18 +142,5 @@ export function feedEvidence(cv: string, targets: readonly string[], only = fals
   if (/\b(?:SwiftUI|Objective-C)\b/i.test(evidence) || shown.has("swift")) shown.add("ios");
   if (shown.has("kotlin")) shown.add("android");
   const missing = (title: string) => titleSkills(title).find(name => !shown.has(techKey(name)));
-  // ATS equivalents help ranking. Only literal names shared by both texts are proof.
-  const positive = positiveEvidence(evidence);
-  const literal = keywords.flatMap(name => {
-    if (!name.trim() || name.length > 65) return [];
-    const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const pattern = new RegExp("(?<![\\p{L}\\d+#])"+escaped+"(?![\\p{L}\\d+#])","iu");
-    const own = positive.match(pattern)?.[0];
-    return own ? [{own,pattern}] : [];
-  });
-  const shared = (text:string) => {
-    const advert=positiveEvidence(text);
-    return literal.filter(({pattern}) => pattern.test(advert)).map(({own}) => own);
-  };
-  return Object.assign(overlap, {hasRole, missing, shared});
+  return Object.assign(overlap, {hasRole, missing});
 }
