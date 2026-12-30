@@ -316,7 +316,12 @@ test("a question about the UK is never sent to check the country", async () => {
   const ask = (label: string, ukJob: boolean) => manualAnswers([{label}], [], {}, {}, {rightToWork:{status:"full"}}, ukJob)[0];
   for (const label of ["Please confirm you have the right to work in the UK", "I confirm that I have the right to work in the United Kingdom", "Do you agree that you are eligible to work in the UK?",
     "Do you understand that we cannot sponsor visas for this role in the UK?", "Do you have the right to work in Manchester?", "Do you have the right to work in Northern Ireland?", "Is your UK visa a Graduate visa, Student visa or Skilled Worker visa?"])
-    assert.equal(ask(label, true).checkCountry, undefined, label);
+  {
+    const row = ask(label, true);
+    assert.equal(row.checkCountry, undefined, label);
+    assert.match(renderToStaticMarkup(createElement((await import("../src/app/agent/MyAnswers.tsx")).AnswerList, {known:true,rows:[row]})), /Answer this one yourself on the form\./);
+    assert.doesNotMatch(renderToStaticMarkup(createElement((await import("../src/app/agent/MyAnswers.tsx")).AnswerList, {known:true,rows:[row]})), /not answered this yet/);
+  }
   for (const label of ["Do you have the right to work in Germany?", "Are you authorised to work in the US?", "Do you have the right to work in Ireland?"]) for (const uk of [true, false]) {
     assert.equal(ask(label, uk).checkCountry, true, label);
     assert.equal(ask(label, uk).value, null, label);

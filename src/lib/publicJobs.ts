@@ -80,7 +80,12 @@ const sharedList = async (url: string, key: string) => {
     if (!list.checked) { empty = list; throw new Error("The list is empty"); }
     return list;
   }, ["public-jobs-list"], { revalidate: 10800 });
-  try { return await read(); } catch (error) {
+  try {
+    const list = await read();
+    // Next gives the last saved list when a new read fails. After two days without a new one it is not today's list.
+    if (list.checked && Date.now() - Date.parse(list.checked) > 3 * DAY) return { jobs: [], checked: null };
+    return list;
+  } catch (error) {
     if (empty) return empty;
     throw error;
   }
