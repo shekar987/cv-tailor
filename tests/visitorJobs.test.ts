@@ -379,3 +379,22 @@ test("ambiguous words need capitals and a name context on both sides",async()=>{
     assert.deepEqual(list.shared("Experience using "+name+" is required."),[name],name);
   }
 });
+
+test("the contact address can include a postcode but cannot be a surname or workplace",async()=>{
+  const {contactTown}=await import("../src/lib/jobPlace.ts");
+  assert.equal(contactTown("London, SE1 7AB | email"),"London");
+  assert.equal(contactTown("12 High Street, Leeds LS1 4AB"),"Leeds");
+  assert.equal(contactTown("MICHAEL\nBOLTON"),null);
+  assert.equal(contactTown("Michael\nBolton\nmichael@example.test"),null);
+  assert.equal(contactTown("Current role\nBarista, Costa\nLeeds, UK"),null);
+  assert.equal(contactTown("Alex Oak\nLondon, UK\nCurrent role\nBarista, Costa\nLeeds, UK"),"London");
+});
+
+test("area and alternative towns are local, remote exclusions and overseas work are not remote UK",async()=>{
+  const {near,orderJobs}=await import("../src/lib/jobPlace.ts");
+  for(const label of ["Central London","London Area, United Kingdom","London or Leeds"]) assert.ok(near(label,"London"),label);
+  assert.ok(near("London or Leeds","Leeds"));
+  assert.ok(near("Manchester City Centre","Manchester"));
+  const labels=["Not fully remote","remote not available","Remote (Germany)","Remote (Canada)","London","UK Remote","Remote (UK)","Remote"];
+  assert.deepEqual(orderJobs(labels.map(location=>({location})),"Leeds","remote").map(r=>r.location),[...labels.slice(5),...labels.slice(0,5)]);
+});

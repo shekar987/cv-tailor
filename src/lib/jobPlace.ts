@@ -20,27 +20,31 @@ const towns = new Map<string,string>();
 for (const [city,places] of Object.entries(areas)) {
   for (const town of [city,...places.split("|")]) if (town) towns.set(town.toLowerCase(),town);
 }
-const postcode = /\s+[a-z]{1,2}\d[a-z\d]?\s*\d[a-z]{2}$/i;
+const postcode = /(?:^|\s+)[a-z]{1,2}\d[a-z\d]?\s*\d[a-z]{2}$/i;
 const asTown = (part:string) => towns.get(part.trim().replace(postcode,"").toLowerCase());
 const abroad = /\b(?:canada|ontario|usa|united states|australia)\b/i;
 export function contactTown(cv:string):string|null {
   const found = new Set<string>();
   const lines = cv.split(/\r?\n/,8).map(line=>line.trim()).filter(Boolean);
   for (const [i,line] of lines.entries()) {
-    if (/^(?:(?:professional|work|employment|career|technical|previous|recent|relevant|paid|past) )?(?:experience|employment|history|skills|summary|profile|education|projects|objective|about me|employers?|roles?|interests|hobbies|qualifications|positions?|jobs?)\b/i.test(line)) break;
+    if (/^(?:(?:professional|work|employment|career|technical|current|previous|recent|relevant|paid|past) )?(?:experience|employment|history|skills|summary|profile|education|projects|objective|about me|employers?|roles?|interests|hobbies|qualifications|positions?|jobs?)\b/i.test(line)) break;
     if (/\b(?:19|20)\d\d\b|\b(?:ltd|limited|plc|llp)\b/i.test(line)) break;
     if (abroad.test(line)) return null;
     const bits=line.split(/[|•·;]/);
     for(const bit of bits) {
       const clean=bit.trim().replace(/^(?:(?:location|address|based in)\b\s*:?\s*|city\s*:\s*)/i,"");
       const parts=clean.split(/,\s*/);
+      const street = /^\d+[a-z]?\s/i.test(parts[0]);
+      if (street && parts.length > 1 && postcode.test(parts[1])) parts.shift();
+      const hasPostcode = parts.some(value=>postcode.test(value));
+      if (parts.length>1 && postcode.test(parts[1]) && !parts[1].replace(postcode,"")) parts.splice(1,1);
       const town=asTown(parts[0]);
       if(!town || parts.slice(1).some(p=>!/^(?:UK|United Kingdom|England|Scotland|Wales|Northern Ireland|Greater London|Greater Manchester|West Yorkshire)$/i.test(p))) continue;
       // A surname or an isolated word in prose is not a contact address.
       const contact=/@|\+44|\b07\d{3}/.test(line);
-      if (bits.length>1 && !contact && clean===bit.trim()) continue;
-      if(clean!==bit.trim() || parts.length>1 || postcode.test(clean) || contact ||
-        (i>0 && bits.length===1 && !/^(Reading|Bath|Sale|Bury|Lincoln)$/i.test(town))) found.add(town);
+      if (bits.length>1 && !contact && !hasPostcode && clean===bit.trim()) continue;
+      if(clean!==bit.trim() || parts.length>1 || hasPostcode || contact ||
+        (i>0 && !(i===1 && /^\p{L}+$/u.test(lines[0])) && bits.length===1 && !/^(Reading|Bath|Sale|Bury|Lincoln)$/i.test(town))) found.add(town);
     }
   }
   return found.size===1 ? [...found][0] : null;
@@ -50,15 +54,22 @@ export function near(location:string,town:string) {
   if(abroad.test(location)) return false;
   const group=Object.entries(areas).find(([city,others])=>city===town || others.split("|").includes(town));
   const local=group ? [group[0],...group[1].split("|")] : [town];
-  return location.replace(/\b(?:hybrid|on[ -]?site|remote|office|UK|United Kingdom)\b/gi,"")
-    .split(/[,|;/()·–—]|\s+-\s+/).some(bit=>local.includes(asTown(bit) ?? "?"));
+  return location.replace(/\b(?:central|area|city centre)\b/gi,"").replace(/\b(?:hybrid|on[ -]?site|remote|office|UK|United Kingdom)\b/gi,"")
+    .split(/[,|;/()·–—]|\s+(?:-|or)\s+/i).some(bit=>local.includes(asTown(bit) ?? "?"));
+}
+
+// Only promote an unqualified remote offer or one qualified by a UK place.
+function remoteUK(location:string) {
+  if (!/\bremote\b/i.test(location)) return false;
+  const rest=location.replace(/\b(?:remote|fully|work|working|from home|within|in|the|only|anywhere|UK|United Kingdom|England|Scotland|Wales|Northern Ireland|GB|or)\b|100%/gi," ");
+  return rest.split(/[,|;/()·–—-]/).every(part=>!part.trim() || !!asTown(part));
 }
 
 export function orderJobs<T extends {location:string}>(rows:T[],town:string|null,order:PlaceOrder):T[] {
   if(order==="anywhere" || (order==="near" && !town)) return rows;
   const first:T[]=[], rest:T[]=[];
   for(const row of rows) {
-    const remote=/\bremote\b/i.test(row.location) && !/\b(?:not|no|non)[ -]remote\b/i.test(row.location);
+    const remote=remoteUK(row.location);
     (remote || (order==="near" && town && near(row.location,town)) ? first : rest).push(row);
   }
   return first.concat(rest);

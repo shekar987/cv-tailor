@@ -31,7 +31,7 @@ export default function DesignPreview() {
             <span className="jh-meta">of 15 · sample</span>
           </p>
           <div className="jh-stamps">
-            <span className="jh-stamp jh-stamp--apply">Apply</span>
+            <span className="jh-stamp jh-stamp--apply">FITS</span>
             <span className="jh-stamp jh-stamp--skip">Skip</span>
             <span className="jh-stamp jh-stamp--ready">Ready</span>
             <span className="jh-stamp jh-stamp--needs-you">Needs you</span>
