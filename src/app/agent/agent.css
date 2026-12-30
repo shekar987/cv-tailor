@@ -123,3 +123,7 @@
   .ad-rules .ad-quiet { min-height: 44px; margin-block: -10px; }
   [data-sent-job] .ad-note a { display: inline-flex; align-items: center; min-height: 44px; }
 }
+
+.ad-act > .ad-answers { flex-basis: 100%; overflow-wrap: anywhere; }
+.ad-answer { padding-top: 12px; border-top: 1px solid var(--jh-line); }
+.ad-answer p { margin: 4px 0; white-space: pre-wrap; }

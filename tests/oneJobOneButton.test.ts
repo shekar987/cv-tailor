@@ -164,7 +164,7 @@ const KINDS: [string, ListedJob, ReturnType<typeof groupOf>, Step | null][] = [
   ["a stretch", listed(stretch), "finish", "stretch"],
   ["applied there before", listed({ appliedBefore }), "check", "leave"],
   ["applied there before, a stretch", listed({ ...stretch, appliedBefore }), "finish", "leave"],
-  ["applied there before, not complete", listed({ ...old, status: "needs_review", appliedBefore }), "finish", "cv"],
+  ["applied there before, not complete", listed({ ...old, status: "needs_review", appliedBefore }), "finish", "leave"],
   ["a referral is on its way", listed({ applicationFlags: { referralPending: true } }), "check", null],
   ["a site we cannot fill", listed({ ...elsewhere, tailored_cv: null }), "finish", "tailor"],
   ["a site we cannot fill, with a CV", listed(elsewhere), "finish", "form"],
@@ -230,18 +230,18 @@ test("each job card has one button and one More", async () => {
   }
   assert.deepEqual(buttons, { ready: "Apply now", "its CV is not complete": "Make a new CV", "not complete, taken off the queue": "Make a new CV", "no CV after an hour": "Make a new CV",
     "its CV is being made": null, "lines to check": "Use this CV (1 to tick)", "waits for tomorrow": null, "a stretch": "Go ahead anyway", "applied there before": "Take it off this list",
-    "applied there before, a stretch": "Take it off this list", "applied there before, not complete": "Make a new CV", "a referral is on its way": null, "a site we cannot fill": "Open it in Tailor",
+    "applied there before, a stretch": "Take it off this list", "applied there before, not complete": "Take it off this list", "a referral is on its way": null, "a site we cannot fill": "Open it in Tailor",
     "a site we cannot fill, with a CV": "Open the form", "a site we cannot fill, checked and strong": "Open it in Tailor", failed: "Retry", "taken off the list": "Retry", "being filled": null,
     "stopped on the PC worker": "Retry" });
 });
 
-test("the job that once showed seven choices shows one, and the other six are behind More", async () => {
+test("an earlier application takes priority over an incomplete CV", async () => {
   const blocked = listed({ ...old, status: "needs_review", appliedBefore });
   const seen = read(await card(blocked));
-  assert.deepEqual([seen.buttons, seen.more], [["Make a new CV"], ["Read the CV", "Read the letter", "Use my own CV", "Apply anyway", "Retry", "Take it off this list"]]);
+  assert.deepEqual([seen.buttons, seen.more], [["Take it off this list"], ["Read the CV", "Read the letter", "Use my own CV", "Apply anyway", "Retry"]]);
   const html = await card(blocked);
   assert.match(html, /You applied to Oakline on 4 Nov\./);
-  assert.match(html, /is not complete/);
+  assert.doesNotMatch(html, /Make a new CV/);
   assert.match(html, /<summary>More<span class="srOnly"> for Backend Engineer · Oakline<\/span>/);
   assert.deepEqual(read(await card(listed())).more, ["Read the CV", "Read the letter", "Use my own CV", "Take it off this list"]);
   assert.deepEqual(read(await card(listed({ appliedBefore }))).more, ["Read the CV", "Read the letter", "Use my own CV", "Apply anyway"]);
@@ -266,4 +266,27 @@ test("a job on the desk has one button too, and one with no confirmation is list
   assert.deepEqual([filled.more, filled.orange], [["Open the form", "I sent it myself", "Take it off this list"], 1]);
   assert.equal(desk(listed({ status: "dry_run_done", extension: { jobId: "a", status: "filled_dry_run", review } }), { main: "connect" }).orange, 0, "the page keeps its one orange button");
   assert.deepEqual(desk(listed({ status: "dry_run_done", extension: { jobId: "a", status: "filled_dry_run", review }, appliedBefore })).buttons, ["Take it off this list"]);
+});
+
+test("Jobs starts empty and the top five action respects support, employer, verdict, age and cap",async()=>{
+  const {JobResults,topJobs,selectionLabel}=await import("../src/app/jobs/JobResults.tsx");
+  const rows=["Alder","Alder Ltd","Blue","Green","Elm","Oak","Teal","Lake","Birch","Flint","Brook"].map((company,i)=>({
+    company,title:i===3?"Engineering Intern":"Engineer",url:"https://jobs.lever.co/fiction/"+i,
+    board:i===2?"other":"lever",stamp:i===4?"Stretch":"Apply",older:i===5,age:"",reason:"",location:"London",
+  })) as never as Parameters<typeof topJobs>[0];
+  assert.deepEqual(topJobs(rows,10),[0,6,7,8,9].map(i=>rows[i].url));
+  assert.deepEqual(topJobs(rows,2),[rows[0].url,rows[6].url]);
+  assert.deepEqual(topJobs(rows,0),[]);
+  const {createElement} = await import("react");
+  const {renderToStaticMarkup} = await import("react-dom/server");
+  for (const all of [false,true]) {
+    const html=renderToStaticMarkup(createElement(JobResults,{all,remaining:2,page:{rows,total:rows.length} as never}));
+    assert.doesNotMatch(html,/checked=""/);
+    assert.match(html,/disabled="">Select jobs/);
+    if (!all) assert.match(html,/Select the top 2.*jobs-list/);
+  }
+  assert.equal(selectionLabel(0,true),"Select jobs");
+  assert.equal(selectionLabel(1,false),"Prepare 1 application");
+  assert.equal(selectionLabel(5,false),"Prepare 5 applications");
+  assert.equal(selectionLabel(5,true),"Apply to 5 jobs");
 });

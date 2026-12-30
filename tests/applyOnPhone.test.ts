@@ -137,16 +137,17 @@ test("in Chrome on a computer the card offers none of this", async () => {
 });
 
 test("Jobs says Prepare, and does not talk about one click, where nothing can be sent", async () => {
-  const { JobResults } = await import("../src/app/jobs/JobResults.tsx");
+  const { JobResults, selectionLabel } = await import("../src/app/jobs/JobResults.tsx");
   const card = (n: number) => ({ title: "Junior Engineer " + n, company: "Employer " + "abcde"[n], url: "https://job-boards.greenhouse.io/oakline/jobs/" + n, location: "London", board: "greenhouse", stamp: "Apply", reason: "", sponsor: null, age: "Posted 2 days ago" });
   const show = (count: number, more: object) => renderToStaticMarkup(createElement(JobResults, { page: { rows: Array.from({ length: count }, (_, i) => card(i)), total: count } as never, all: false, remaining: 5, ...more }));
-  assert.match(show(1, { oneClick: true, byHand: true }), />Prepare 1 application</);
+  assert.match(show(1, { oneClick: true, byHand: true }), />Select the top 1</);
   const five = show(5, { oneClick: true, byHand: true });
-  assert.match(five, />Prepare 5 applications</);
+  assert.match(five, />Select the top 5</);
+  assert.equal(selectionLabel(5,false),"Prepare 5 applications");
   assert.match(five, /You send each form yourself\./);
   assert.doesNotMatch(five, /one click|Applying needs Chrome|we fill and send/);
   const chrome = show(5, { oneClick: true });
-  assert.match(chrome, />Apply to 5 jobs<[\s\S]*Apply in one click is on: we fill and send each form/);
+  assert.match(chrome, />Select jobs<[\s\S]*Apply in one click is on: we fill and send each form/);
   // JH-140: a narrow Chrome window is not a phone. The browser decides what is said here, never the width.
   for (const said of [chrome, five]) assert.doesNotMatch(said, /needs Chrome|on a computer|finish later/);
 });
@@ -207,4 +208,72 @@ test("the list tells the page when a CV has lines that nobody ticked", async () 
   const { NextRequest } = await import("next/server.js");
   const list = (await (await GET(new NextRequest("https://example.test/api/agent/jobs"))).json()).jobs as { id: string; tailored_cv: { unchecked: boolean; stored: boolean } }[];
   assert.deepEqual(Object.fromEntries(list.map(row => [row.id, row.tailored_cv.unchecked])), { plain: false, waiting: true, ticked: false, newer: true });
+});
+
+test("Chrome without a connection has the same ready card as a phone, connected Chrome can fill", async () => {
+  const {connectionMode} = await import("../src/lib/agent/canUseExtension.ts");
+  const useHandMode = (connected:boolean) => connectionMode("chrome",connected,!connected,false)==="manual";
+  assert.equal(nextStep(job(),now,useHandMode(false)), "by_hand");
+  assert.equal(nextStep(job(),now,useHandMode(true)), "send");
+  const html = await draw(job(),useHandMode(false));
+  assert.match(html,/Open the form.*Download CV.*Copy letter.*I applied/);
+  assert.doesNotMatch(html,/Developer mode|Connect Chrome|Fill the form/);
+});
+
+test("after sleep a job opened by hand cannot be picked up when Chrome connects", async () => {
+  const row = {id:"job",status:"queued",job_url:link,company:null,role:"Writer"};
+  const events = [{job_id:"job",step:"tailored_cv",data:{cvPath:"viewer/job/cv.pdf",cvFileName:"CV.pdf",whole:true}}];
+  ({db}=queueDb({apply_jobs:[row],apply_events:events,applications:[]}));
+  const {POST} = await import("../src/app/api/agent/extension/route.ts");
+  const {GET} = await import("../src/app/api/agent/jobs/route.ts");
+  const {NextRequest} = await import("next/server.js");
+  const post = (action:string)=>POST(new NextRequest("https://example.test/api/agent/extension",{method:"POST",body:JSON.stringify({jobId:"job",action})}));
+  assert.equal((await post("by_hand")).status,200);
+  const [reloaded] = (await (await GET(new NextRequest("https://example.test/api/agent/jobs"))).json()).jobs;
+  const {readyJobs} = await import("../src/lib/agent/oneClick.ts");
+  assert.equal(nextStep(reloaded,now,false),"by_hand");
+  assert.deepEqual(readyJobs([reloaded]),[]);
+  for (const action of ["prepare","claim","active","file","one_click"]) {
+    const result = await post(action);
+    assert.equal(result.status,409,action);
+    assert.match((await result.json()).error,/by hand/);
+  }
+});
+
+test("My answers keeps each form's own words, including visa answers, and never substitutes a draft", async () => {
+  const {manualAnswers} = await import("../src/lib/agent/manualAnswers.ts");
+  const asks = [{label:"Expected salary"},{label:"Do you require visa sponsorship?"},{label:"Why here?",draft:"Made up"},{label:"Do you have the right to work in the UK?"}];
+  const saved = {"do you require visa sponsorship?":"Only after my current permission ends."};
+  const result = manualAnswers(asks, [{question:asks[3].label,value:"I can work here until March."}], saved,
+    {name:"Jo Lake"}, {salaryExpectation:"GBP 37,000",rightToWork:{status:"time_limited"}});
+  assert.deepEqual(result.map(r=>r.value),["GBP 37,000",saved["do you require visa sponsorship?"],null,"I can work here until March."]);
+  assert.deepEqual(result.map(r=>r.label),asks.map(a=>a.label));
+  assert.deepEqual(manualAnswers([{label:"Expected salary (USD per hour)"}],[],{}, {},{salaryExpectation:"GBP 37,000"})[0].value,null);
+  const html = await draw(job({ask_first:{asks,written:[]}}),true);
+  assert.match(html,/<details[^>]*><summary>My answers/);
+  assert.doesNotMatch(html,/Made up/);
+});
+
+test("unknown form questions give only saved general answers",async()=>{
+  const {manualAnswers} = await import("../src/lib/agent/manualAnswers.ts");
+  const result = manualAnswers([],[],{}, {email:"jo@example.test"},{officeDays:"Two days in Leeds"});
+  assert.deepEqual(result.map(r=>r.value),["jo@example.test","Two days in Leeds"]);
+  const {AnswerList} = await import("../src/app/agent/MyAnswers.tsx");
+  const html = renderToStaticMarkup(createElement(AnswerList,{known:false,rows:result}));
+  assert.match(html,/We cannot read this form.*questions/);
+  assert.equal(html.match(/>Copy</g)?.length,2);
+  const missing = renderToStaticMarkup(createElement(AnswerList,{known:true,rows:[{label:"Expected salary",value:null}]}));
+  assert.match(missing,/You have not answered this yet.*href="\/customize#eligibility"/);
+});
+
+test("Chrome waits for both pairing and devices, including renewal, with a bounded fallback", async () => {
+  const { connectionMode, CHECK_MS } = await import("../src/lib/agent/canUseExtension.ts");
+  assert.equal(CHECK_MS, 2000);
+  for (const browser of ["phone", "computer"] as const)
+    assert.equal(connectionMode(browser,false,false,false),"manual");
+  assert.equal(connectionMode(undefined,false,false,false),"checking");
+  assert.equal(connectionMode("chrome",false,false,false),"checking");
+  assert.equal(connectionMode("chrome",false,false,true),"manual");
+  assert.equal(connectionMode("chrome",false,true,false),"manual");
+  assert.equal(connectionMode("chrome",true,false,true),"connected");
 });

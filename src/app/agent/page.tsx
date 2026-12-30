@@ -8,7 +8,8 @@ import { AskFirst } from "./AskFirst";
 import { panelAnswers, formDestination } from "@/lib/agent/sidePanel";
 import { STORE_URL, behind, boardOf, EXTENSION_VERSION, PROTOCOL, readyJobs, sendsInOneClick } from "@/lib/agent/oneClick";
 import { afterSaving, answersByJob, groupOf, jobTitle, mainStep, nextStep, oldCv, onDesk, pool, questions, questionsFirst, sendable, typedValues, unsure } from "@/lib/agent/applyDesk";
-import { byHandLine } from "@/lib/agent/canUseExtension";
+import { ChromeOffer } from "./ChromeOffer";
+import { byHandLine, CHECK_MS, connectionMode } from "@/lib/agent/canUseExtension";
 import AppHeader from "@/components/ui/AppHeader";
 import Skeleton from "@/components/ui/Skeleton";
 import StatusText from "@/components/ui/StatusText";
@@ -90,23 +91,29 @@ export default function AgentPage() {
   const [extId, setExtId] = useState<string | null>(null);
   const [extOld, setExtOld] = useState(false);
   const browser = useBrowser();
-  /** No extension can run here, so the user sends each form (JH-128). One that answers is proof that it can. */
-  const byHand = !extId && (browser === "phone" || browser === "computer");
+  const [sentByHand, setSentByHand] = useState(false);
   const [practiceOn, setPracticeOn] = useState<boolean>();
   // undefined: not asked yet. "": connected, but too old to say.
   const [extVersion, setExtVersion] = useState<string>();
   const [extConnecting, setExtConnecting] = useState(false);
-  const [pairedId, setPairedId] = useState<string | null>(null);
+  const [pairedId, setPairedId] = useState<string | null>();
   // The site takes a connection for a day. The extension renews it when it is asked again.
   const stale = !!devices?.some((d) => d.id === pairedId && now - Date.parse(d.created_at) > 86_400_000);
   const extConnected = !extOld && !stale && !!pairedId && !!devices?.some((d) => d.id === pairedId && !d.revoked);
+  const [timedOut, setTimedOut] = useState(false);
+  const connection = connectionMode(browser, extConnected, extOld || pairedId === null, timedOut);
+  const checking = connection === "checking";
+  const byHand = connection === "manual";
+  // One deadline for the entire handshake. A later renewal gets its own window.
   useEffect(() => {
-    if (!extId) return;
-    void chrome.runtime
-      .sendMessage(extId, { type: "JH_PAIRED" })
-      .then((r) => setPairedId(r?.ok ? r.deviceId : null))
-      .catch(() => setPairedId(null));
-  }, [extId, stale]);
+    if (extConnected) {
+      setTimedOut(false);
+      return;
+    }
+    if (!checking) return;
+    const timer = setTimeout(() => setTimedOut(true), CHECK_MS);
+    return () => clearTimeout(timer);
+  }, [checking, extConnected]);
 
   // Ask the extension itself, again on every tick: an old job may say "practice" long after
   // the switch went off. An extension older than 0.4.0 does not answer, and we say nothing.
@@ -180,6 +187,20 @@ export default function AgentPage() {
       setDevices([]);
     }
   }, []);
+
+  useEffect(() => {
+    if (!extId || extOld) return;
+    let current = true;
+    void chrome.runtime.sendMessage(extId, { type: "JH_PAIRED" })
+      .then(r => {
+        if (!current) return;
+        setPairedId(r?.ok ? r.deviceId : null);
+        // Renewal keeps the same id. Read its new expiry before showing a button.
+        if (r?.ok && stale) void loadDevices();
+      })
+      .catch(() => { if (current) setPairedId(null); });
+    return () => { current = false; };
+  }, [extId, extOld, stale, loadDevices]);
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the first read; loadJobs sets state after its fetch
@@ -492,7 +513,10 @@ export default function AgentPage() {
     const response = await (boardOf(job.job_url) ? fetch("/api/agent/extension", {
       method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "sent", jobId: job.id }),
     }) : postApplied({ jobUrl: job.job_url, company: job.company || "this employer", title: job.role || jobTitle(job) })).catch(() => null);
-    if (response?.ok) setNotice("Saved in your tracker as sent.");
+    if (response?.ok) {
+      setSentByHand(true);
+      setNotice("Saved in your tracker as sent.");
+    }
     await loadJobs();
     return !!response?.ok;
   }
@@ -546,7 +570,7 @@ export default function AgentPage() {
   const left = policy.cap - policy.sent;
   /** Connected, but too old to send on one click. Getting the new one comes before anything else. */
   const tooOld = policy.oneClick && extConnected && extVersion !== undefined && !sendsInOneClick(extVersion);
-  const canRun = extConnected && !tooOld && !policy.blocked;
+  const canRun = connection === "connected" && !tooOld && !policy.blocked;
 
   async function toExtension(body: Record<string, unknown>) {
     const response = await fetch("/api/agent/extension", {
@@ -659,11 +683,11 @@ export default function AgentPage() {
   // "Apply" on the Jobs page queues the jobs, then lands here with ?run=1.
   const [autoRun, setAutoRun] = useState(false);
   useEffect(() => {
-    if (new URLSearchParams(location.search).get("run") !== "1") return;
+    if (checking || new URLSearchParams(location.search).get("run") !== "1") return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- the address is known only in the browser
     setAutoRun(true);
     history.replaceState(null, "", location.pathname);
-  }, []);
+  }, [checking]);
   useEffect(() => {
     if (!autoRun || !canRun || extVersion === undefined || !loaded || applying) return;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- one press runs once, so it is switched off first
@@ -674,6 +698,16 @@ export default function AgentPage() {
     void applyJobs(go.length ? go.filter(job => !asksFirst(job)) : ready, go.length ? "pressed" : "fill");
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoRun, canRun, extVersion, loaded, applying]);
+
+  if (checking) return <div className="page applyBoard ad-shell">
+    <AppHeader />
+    <main id="content">
+      <h1 className="ad-h1">Apply</h1>
+      {browser === "chrome" && <p className="ad-note" role="status">Checking Chrome…</p>}
+      {unfinished.filter(job => groupOf(job) === "check" || groupOf(job) === "finish").map(job =>
+        <article className="ad-job" key={job.id}>{jobTitle(job)}</article>)}
+    </main>
+  </div>;
 
   const activeDevices = (devices ?? []).filter((d) => !d.revoked);
   const chromeStatus = devices && !needsMigration ? chromeLine({ connected: extConnected, practice: practiceOn,
@@ -713,9 +747,9 @@ export default function AgentPage() {
   // Forms that are filled, or that wait for an answer, are on the desk. Every other job has a card.
   const idle = unfinished.filter(job => !working[job.id]);
   // Where no extension runs the desk cannot send anything either, so those jobs are sent by hand like the others.
-  const desk = idle.filter(job => !oldCv(job) && onDesk(job) && (!byHand || unsure(job) || !!job.appliedBefore));
+  const desk = idle.filter(job => !oldCv(job) && onDesk(job) && ((!byHand && !job.by_hand) || unsure(job) || !!job.appliedBefore));
   const cards = (group: ReturnType<typeof groupOf>) => idle.filter(job => !desk.includes(job) && groupOf(job, byHand) === group);
-  const main = !byHand && !extConnected && !needsMigration ? "connect" : tooOld ? "update" : mainStep({
+  const main = tooOld ? "update" : mainStep({
     send: !!sendable(desk).length, answers: !!questions(desk.filter(job => !job.appliedBefore)).length,
     ask: !!first.length, all: policy.oneClick && !byHand && ready.length > 1,
     cards: [...cards("check"), ...cards("finish"), ...desk].map(job => ({ id: job.id, step: nextStep(job, now, byHand) })),
@@ -735,37 +769,10 @@ export default function AgentPage() {
     <div key="all" className="ad-job"><button type="button" className={main === "all" ? "ad-main" : "ad-setup-btn"} disabled={!canRun || applying}
       onClick={() => void applyJobs(ready, "press")}>{plan(ready, true).list.length > 1 ? `Apply to all ${plan(ready, true).list.length}` : "Apply"}</button></div>);
 
-  return (
-    <div className="page applyBoard ad-shell">
-      <AppHeader />
-      <main id="content">
-      <div className="ad-top">
-        <div>
-          <h1 className="ad-h1">Apply</h1>
-          {byHand ? jobs && <p className="ad-note" data-by-hand-line>{byHandLine(browser === "phone", idle.some(job => nextStep(job, now, true) === "by_hand"))}</p>
-            : chromeStatus && <p className={extConnected && practiceOn ? "ad-practice" : "ad-note"} data-chrome-line role="status">{chromeStatus}</p>}
-        </div>
-        {!byHand && <button type="button" className={browser ? "ad-setup-btn" : "ad-setup-btn ad-wait"} onClick={() => setSetupOpen(true)}>Setup</button>}
-      </div>
-      {!byHand && !extConnected && devices && !needsMigration && (
-        <section className="ad-connect" data-connect-first>
-          <p>{autoRun && "Your jobs are ready. "}First: {extOld ? "update the extension." : extId ? "connect Chrome." : "add Jobhuntz to Chrome."}</p>
-          {STORE_URL && (!extId || extOld) ? <ExtensionInstall>{null}</ExtensionInstall> :
-          <button type="button" className="ad-main" disabled={extConnecting}
-            onClick={() => extId && !extOld ? void connectExtension() : setSetupOpen(true)}>
-            {extConnecting ? "Connecting…" : extId && !extOld ? "Connect Chrome" : "Show me how"}
-          </button>}
-        </section>
-      )}
-      {extConnected && extVersion !== undefined && behind(extVersion) && <details className="ad-update" data-ext-update open={tooOld}>
-        <summary>{tooOld ? "Get the new Chrome extension first. Yours is too old to apply in one click, so Apply is off until then." : `A newer Chrome extension is ready (${EXTENSION_VERSION}). It takes a minute.`}</summary>
-        <ExtensionInstall><ol className="ad-steps">
-          <li><a className={tooOld ? "ad-main ad-get" : "inlineLink"} href="/jobhuntz-extension.zip" download>{tooOld ? `Download version ${EXTENSION_VERSION}` : "Download it"}</a> and unzip it over the old folder.</li>
-          <li>Open <strong>chrome://extensions</strong> and press the reload arrow on Jobhuntz.</li>
-          <li>Reload this page. You stay connected.</li>
-        </ol></ExtensionInstall>
-      </details>}
-      {!needsMigration && jobs && <section className="ad-paste" data-queue-form>
+  // Keep the ready forms first. Another link can still be added under More.
+  const foldPaste = browser === "chrome" && byHand && main !== "paste" &&
+    idle.some(job => nextStep(job, now, true) === "by_hand");
+  const paste = !needsMigration && jobs && <section className="ad-paste" data-queue-form>
         <form onSubmit={handleQueue}>
           <label htmlFor="agent-urls">Paste a job link</label>
           <div>
@@ -798,7 +805,34 @@ export default function AgentPage() {
             )}
           </div>
         )}
-      </section>}
+      </section>;
+
+  return (
+    <div className="page applyBoard ad-shell">
+      <AppHeader />
+      <main id="content">
+      <div className="ad-top">
+        <div>
+          <h1 className="ad-h1">Apply</h1>
+          {byHand ? browser && browser !== "chrome" && jobs && <p className="ad-note" data-by-hand-line>{byHandLine(browser === "phone", idle.some(job => nextStep(job, now, true) === "by_hand"))}</p>
+            : chromeStatus && <p className={extConnected && practiceOn ? "ad-practice" : "ad-note"} data-chrome-line role="status">{chromeStatus}</p>}
+        </div>
+        {!byHand && <button type="button" className={browser ? "ad-setup-btn" : "ad-setup-btn ad-wait"} onClick={() => setSetupOpen(true)}>Setup</button>}
+      </div>
+      {browser === "chrome" && byHand && !needsMigration && <div data-connect-first>
+        {extId && !extOld
+          ? <button type="button" className="ad-quiet" disabled={extConnecting} onClick={() => void connectExtension()}>Connect Chrome</button>
+          : <ChromeOffer sent={sentByHand} open={() => setSetupOpen(true)} />}
+      </div>}
+      {extConnected && extVersion !== undefined && behind(extVersion) && <details className="ad-update" data-ext-update open={tooOld}>
+        <summary>{tooOld ? "Get the new Chrome extension first. Yours is too old to apply in one click, so Apply is off until then." : `A newer Chrome extension is ready (${EXTENSION_VERSION}). It takes a minute.`}</summary>
+        <ExtensionInstall><ol className="ad-steps">
+          <li><a className={tooOld ? "ad-main ad-get" : "inlineLink"} href="/jobhuntz-extension.zip" download>{tooOld ? `Download version ${EXTENSION_VERSION}` : "Download it"}</a> and unzip it over the old folder.</li>
+          <li>Open <strong>chrome://extensions</strong> and press the reload arrow on Jobhuntz.</li>
+          <li>Reload this page. You stay connected.</li>
+        </ol></ExtensionInstall>
+      </details>}
+      {!foldPaste && paste}
       {outcomes?.holdStretch && <p className="ad-note">No replies from your last 10 stretch applications, so new ones wait until you confirm them.</p>}
       {policy.oneClick && !byHand && <p className="ad-oneclick" data-one-click-on role="status"><strong>Apply in one click is on.</strong>{extConnected && " Pressing Apply also sends the form."}{" "}
         <button type="button" className="ad-quiet" onClick={() => void patchJob("", "controls", { oneClick: false })}>Switch off</button></p>}
@@ -842,6 +876,7 @@ export default function AgentPage() {
 
       <details className="ad-more">
         <summary>More</summary>
+        {foldPaste && paste}
         <JobFeed onOpen={openedJob} data={{apply: [], skipped: daily.skipped, message: daily.skipped.length ? "Why we skipped these jobs" : undefined}} />
         {!!cards("cancelled").length && <section><h2>Taken off this list</h2>{cards("cancelled").map(card)}</section>}
         {outcomes && <p className="ad-note">Last 30 days · {outcomes.summary}</p>}
@@ -867,7 +902,7 @@ export default function AgentPage() {
           </div>
         )}
 
-        {!byHand && !extConnected && devices && !needsMigration && (
+        {browser === "chrome" && !extConnected && devices && !needsMigration && (
           <section className="ad-part" data-ext-card>
             <h3>{extOld ? "Update the extension" : extId ? "Connect Chrome" : STORE_URL ? "Get the extension" : "Download the extension"}</h3>
             <p className="ad-note">

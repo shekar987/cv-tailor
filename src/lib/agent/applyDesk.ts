@@ -5,6 +5,7 @@ import { heard, normal, oneEmployer, shareable } from "../../../extension/src/li
 import { boardOf, readyJobs } from "./oneClick.ts";
 
 export type DeskJob = {
+  by_hand?: boolean;
   appliedBefore?: {applicationId:string; date:string};
   id: string;
   status: string;
@@ -111,7 +112,7 @@ export function groupOf(listed: ListedJob, byHand = false): "check" | "finish" |
   if (job.status === "submitted" || job.finished === "sent") return "sent";
   if (job.finished) return null;
   if (job.status === "cancelled") return "cancelled";
-  if (byHand && handReady(job)) return "check";
+  if ((byHand || job.by_hand) && handReady(job)) return "check";
   if (job.stopped === "sending") return "finish"; // Only the user can find out if it was sent.
   return !boardOf(job.job_url) || ["needs_human", "needs_review", "failed"].includes(job.status) ? "finish" : "check";
 }
@@ -128,13 +129,13 @@ export function nextStep(listed: ListedJob, now: number, byHand = false): Step |
   if (["processing", "claimed"].includes(job.status)) return null;
   if (["cancelled", "failed"].includes(job.status)) return "retry";
   if (unsure(job)) return "sent";
+  if (job.appliedBefore) return "leave";
   if (oldCv(job) || noCv(job, now) || job.cv_hold?.kind === "needs_check") return "cv";
   // On a computer the server stops such a CV when Apply is pressed. Here it would be a download.
-  if (byHand && job.tailored_cv?.unchecked && OPEN.includes(job.status)) return "cv";
-  if (job.appliedBefore) return "leave";
+  if ((byHand || job.by_hand) && job.tailored_cv?.unchecked && OPEN.includes(job.status)) return "cv";
   if (job.applicationFlags?.referralPending || job.cv_hold || makingCv(job, now)) return null;
   if (job.status === "needs_review" && !job.tailored_cv && job.fit_gate?.verdict === "stretch") return "stretch";
-  if (byHand && handReady(job)) return "by_hand";
+  if ((byHand || job.by_hand) && handReady(job)) return "by_hand";
   if (!boardOf(job.job_url)) return job.tailored_cv?.stored ? "form" : "tailor";
   if (stuck([job]).length) return "form";
   if (waiting([job]).length) return null; // Its question is asked on the desk.

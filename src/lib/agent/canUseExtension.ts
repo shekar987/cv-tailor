@@ -23,3 +23,12 @@ export const canUseExtension = (userAgent: string, hints: Hints = {}) => /chrome
 export const byHandLine = (phone: boolean, ready: boolean) => phone
   ? `On a phone you send each form yourself.${ready ? " Your CV and letter are ready for it." : ""}`
   : `We fill forms only in Chrome or Edge.${ready ? "" : " Here you send each form yourself."}`;
+
+/** Browser support alone does not mean a device is connected. */
+export const CHECK_MS = 2000;
+export function connectionMode(browser: "chrome" | "computer" | "phone" | undefined,
+  connected: boolean, unpaired: boolean, timedOut: boolean) {
+  if (browser === "phone" || browser === "computer") return "manual";
+  if (connected) return "connected";
+  return unpaired || timedOut ? "manual" : "checking";
+}
