@@ -21,7 +21,7 @@ import { formatDate } from "@/lib/formatDate";
 import ApplyDesk from "./ApplyDesk";
 import type { Job } from "./job";
 import { JobCard, type CardActions } from "./JobCard";
-import { SentJob } from "./SentJob";
+import { SentJob, SentNotice, sentMessage } from "./SentJob";
 import { OneClickSetup } from "./OneClickSetup";
 import { clickCounts, onePerEmployer, runSummary } from "@/lib/agent/oneClickSend";
 import { companyNamesMatch } from "@/lib/companyMatch";
@@ -91,6 +91,8 @@ export default function AgentPage() {
   const [extId, setExtId] = useState<string | null>(null);
   const [extOld, setExtOld] = useState(false);
   const browser = useBrowser();
+  const [undoSaving, setUndoSaving] = useState(false);
+  const [undoJob, setUndoJob] = useState<string | null>(null);
   const [sentByHand, setSentByHand] = useState(false);
   const [practiceOn, setPracticeOn] = useState<boolean>();
   // undefined: not asked yet. "": connected, but too old to say.
@@ -515,17 +517,37 @@ export default function AgentPage() {
     // With one-click on, "Save and send" is the press for these jobs.
     await applyJobs(next ?? (jobs ?? []).filter(job => answers.has(job.id)), policy.oneClick ? "press" : "fill");
   }
-  /** The user sent this one. A site we cannot fill is only logged: our own record of a sent form needs a form we know. */
+  function recordSend(jobId: string, action: "sent" | "undo_sent") {
+    return fetch("/api/agent/extension", {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({action, jobId}),
+    }).catch(() => null);
+  }
   async function keepAsSent(job: Job) {
-    const response = await (boardOf(job.job_url) ? fetch("/api/agent/extension", {
-      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ action: "sent", jobId: job.id }),
-    }) : postApplied({ jobUrl: job.job_url, company: job.company || "this employer", title: job.role || jobTitle(job) })).catch(() => null);
+    const response = await recordSend(job.id, "sent");
     if (response?.ok) {
+      const receipt = await response.json().catch(() => null);
+      const reversible = receipt?.undo === true;
       setSentByHand(true);
-      setNotice("Saved in your tracker as sent.");
+      setNotice(reversible ? "" : sentMessage(receipt));
+      setError("");
+      setUndoJob(reversible ? job.id : null);
     }
     await loadJobs();
     return !!response?.ok;
+  }
+  async function undoSent(jobId: string) {
+    if (undoSaving) return;
+    setUndoSaving(true);
+    try {
+      setError("");
+      const response = await recordSend(jobId, "undo_sent");
+      if (response?.ok) setNotice("Put back. It stays in Applications as Saved.");
+      else setError((await response?.json().catch(() => null))?.error || "Could not put it back. Try again.");
+      if (response?.ok || response?.status === 409) setUndoJob(id => id === jobId ? null : id);
+      await loadJobs();
+    } finally {
+      setUndoSaving(false);
+    }
   }
   async function sentMyself(jobId: string) {
     const job = jobs?.find(row => row.id === jobId);
@@ -719,7 +741,7 @@ export default function AgentPage() {
   const activeDevices = (devices ?? []).filter((d) => !d.revoked);
   const chromeStatus = devices && !needsMigration ? chromeLine({ connected: extConnected, practice: practiceOn,
     lastSeen: extId ? null : chromeLastSeen(() => localStorage, now) }) : "";
-  const sentItems = (jobs ?? []).filter(j => groupOf(j) === "sent").map(j => <SentJob key={j.id} job={j} />);
+  const sentItems = (jobs ?? []).filter(j => groupOf(j) === "sent").map(j => <SentJob saving={undoSaving} key={j.id} job={j} now={now} undo={() => void undoSent(j.id)} />);
   const first = byHand ? [] : ready.filter(job => (asksFirst(job) || job.ask_first?.written.length) && !working[job.id]);
   const answered = answersByJob(questionsFirst(first), typedValues(questionsFirst(first), typed));
   /** Goes on with these jobs. Anything typed for them is saved first. */
@@ -847,6 +869,7 @@ export default function AgentPage() {
       {applicationReturn.prompt}
       {error && <StatusText role="alert">{error}</StatusText>}
       {policy.blocked && !byHand && <p className="ad-note">{policy.paused ? "Applying is paused. You can switch it on in Setup." : "Your daily limit is reached. You can change it in Setup."}</p>}
+      {undoJob && <SentNotice saving={undoSaving} key={undoJob} undo={() => void undoSent(undoJob)} />}
       {notice && <div className="limitNotice" role="status">{notice}</div>}
       {needsMigration && (
         <div className="limitNotice" role="status">
