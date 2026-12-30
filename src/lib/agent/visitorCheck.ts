@@ -23,6 +23,7 @@ import { readable, visitorEligibility } from "./visitorJobs.ts";
 /** `title` and `location` when a job board gave them; pasted text has neither. */
 export type Advert = { title?: string; location?: string; text: string };
 export type VisitorCheck = {
+  location?: string;
   answer: "stop" | "fits" | "open";
   title: string;
   line: string;
@@ -395,6 +396,7 @@ export function visitorCheck(visitor: Visitor, advert: Advert): VisitorCheck {
   const core = named(flag("UNDEFENDABLE_CORE_SKILL") ?? ""), own = named(cv);
   const matched = skills >= 3 && !hit("tech_required", "languages") && core.every((name) => own.includes(name));
   const match = `The role and ${skills} skills match your CV`;
+  const details = advert.location ? {location:advert.location} : {};
   const unseen = skills >= 3 ? notFound(lines, cv) : undefined;
   ask(unseen && quote(unseen), "We did not find that in your CV. Is it true for you?");
   const must = skills >= 3 ? plainMust(lines, cv, gates.filter(({ gate, verdict }) => verdict === "pass" || gate.value.kind === "degree").map(({ gate }) => bare(gate.requirement))) : undefined;
@@ -402,8 +404,8 @@ export function visitorCheck(visitor: Visitor, advert: Advert): VisitorCheck {
 
   if (matched && !checks.length) {
     const offered = status !== "needs_sponsorship" || gates.some(({ gate }) => gate.value.kind === "sponsorship" && gate.value.sponsorship === "available");
-    return { answer: "fits", title: "This job looks right for your CV", line: match + ", and we found nothing that rules you out. Read the whole advert before you apply.", job,
+    return { ...details, answer: "fits", title: "This job looks right for your CV", line: match + ", and we found nothing that rules you out. Read the whole advert before you apply.", job,
       checks: offered ? [] : [/sponsor|\bvisas?\b/i.test(jobText) ? "Ask if they can sponsor your visa before you apply." : "The advert does not say if they sponsor visas. Ask them before you apply."] };
   }
-  return { answer: "open", title: checks.length ? "Check this first" : "We found nothing that rules you out", line: matched ? match + "." : NO_MATCH, checks: checks.slice(0, MAX_CHECKS), job };
+  return { ...details, answer: "open", title: checks.length ? "Check this first" : "We found nothing that rules you out", line: matched ? match + "." : NO_MATCH, checks: checks.slice(0, MAX_CHECKS), job };
 }

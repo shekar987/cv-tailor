@@ -5779,22 +5779,14 @@ button.startChoice[data-selected="true"]:disabled { opacity: 1; }
   margin-top: 2px;
 }
 
-/* The verdict stamp button. Kept inside the card: a 375px row used to clip it. */
+/* The verdict label. Kept inside the card: a 375px row used to clip it. */
 [data-look="verdict"] .vb-card .jh-stamp {
   flex-shrink: 0;
   max-width: 100%;
   animation-fill-mode: forwards;
 }
-.vb-card button.jh-stamp { cursor: pointer; }
-@media (prefers-reduced-motion: no-preference) {
-  .vb-card button.jh-stamp { transition: transform 80ms ease; }
-  .vb-card button.jh-stamp:hover { transform: scale(1.05) rotate(-7deg); }
-  .vb-card button.jh-stamp:active { transform: scale(0.97) rotate(-7deg); }
-}
-.vb-card .jh-stamp:focus-visible {
-  outline: 2px solid var(--jh-stamp);
-  outline-offset: 3px;
-}
+.vb-card .jh-stamp, .tryStamp, .td-stamp, .job-verdict [data-stamp] { cursor: default; }
+.vb-proof { align-self: flex-start; padding: 8px 0; color: var(--jh-ink); background: none; border: 0; font: inherit; text-decoration: underline; cursor: pointer; }
 
 /* Evidence panel */
 .vb-because {
@@ -5968,3 +5960,10 @@ button.startChoice[data-selected="true"]:disabled { opacity: 1; }
   .hp-footer { row-gap: 0; }
   .hp-footer a { display: inline-flex; align-items: center; }
 }
+
+.placeChoices { margin: 16px 0; color: var(--jh-ink); font-size: 1rem; overflow-wrap: anywhere; }
+.placeChoices p { margin: 0; font-weight: 600; }
+.placeChoices [role="group"] { display:flex; gap: 0 14px; flex-wrap:wrap; }
+.placeChoices button { color:inherit; font:inherit; background:none; cursor:pointer; border:0; border-bottom:2px solid transparent; padding:8px 0; min-height:44px; }
+.placeChoices button[aria-pressed="true"] { border-color:currentColor; font-weight:700; }
+.placeChoices button:focus-visible, .vb-proof:focus-visible { outline: 2px solid var(--jh-ink); outline-offset: 2px; }

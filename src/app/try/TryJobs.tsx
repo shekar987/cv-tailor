@@ -5,6 +5,8 @@ import type { FormEvent } from "react";
 import Link from "next/link";
 import type { VisitorCheck } from "../../lib/agent/visitorCheck.ts";
 import type { VisitorJobs } from "../../lib/agent/visitorJobs.ts";
+import {PlaceChoices} from "../PlaceChoices.tsx";
+import type {PlaceOrder} from "../../lib/jobPlace.ts";
 import Button from "../../components/ui/Button.tsx";
 
 export type Found = { state: "looking" } | { state: "failed"; message: string } | ({ state: "found" } & VisitorJobs);
@@ -34,7 +36,7 @@ export function said(found: Found, check?: Check): string {
 function Jobs({ jobs, win }: { jobs: VisitorJobs["jobs"]; win?: boolean }) {
   return <ul className="tryList">
     {jobs.map((job) => <li key={job.url}>
-      {win && <span className="tryStamp" aria-hidden="true">Fits</span>}
+      {win && <span className="tryStamp">FITS</span>}
       <a href={job.url} target="_blank" rel="noopener noreferrer">{job.title}</a>
       <p>{job.company} · {job.location} <span>{job.age}</span></p>
       <p className="tryReason">{job.reason}</p>
@@ -62,9 +64,10 @@ function Answer({ check, signUp, onAnother }: { check: VisitorCheck; signUp: str
   const fits = check.answer === "fits";
   const checks = check.checks.length > 0 && <ul className="tryChecks">{check.checks.map((one) => <li key={one}>{one}</li>)}</ul>;
   return <>
-    {fits && <span className="tryStamp" aria-hidden="true">Fits</span>}
+    {fits && <span className="tryStamp">FITS</span>}
     <h1 className="pageTitle">{check.title}</h1>
     {check.job && <p className="tryRead">{check.job}</p>}
+    {check.location && <p>{check.location}</p>}
     {!fits && checks}
     <p className="tryLine">{check.line}</p>
     {fits && checks}
@@ -78,7 +81,8 @@ function Answer({ check, signUp, onAnother }: { check: VisitorCheck; signUp: str
   </>;
 }
 
-export default function TryJobs({ found, check, signUp, onRetry, onChange, onRestart, onCheck, onAnother }: {
+export default function TryJobs({ town, order, ordering, orderFailed, choose, found, check, signUp, onRetry, onChange, onRestart, onCheck, onAnother }: {
+  town?:string|null; order?:PlaceOrder; ordering?:boolean; orderFailed?:string; choose?:(order:PlaceOrder)=>void;
   found: Found; check: Check; signUp: string; onRetry: () => void; onChange: () => void; onRestart: () => void; onCheck: (job: string) => void; onAnother: () => void;
 }) {
   if (found.state === "looking") return <div className="tryJobs"><h1 className="pageTitle">Finding your jobs</h1><p className="tagline">Checking today&apos;s UK jobs against your CV…</p></div>;
@@ -100,6 +104,7 @@ export default function TryJobs({ found, check, signUp, onRetry, onChange, onRes
       <p className="tagline">{line}</p>
       {!win && check.state !== "checked" && <CheckForm check={check} onCheck={onCheck} />}
       {!win && found.jobs.length > 0 && <h2 className="tryNear">{found.kind === "later" ? "In our list: internships and older adverts" : "The closest in our list"}</h2>}
+      {found.jobs.length > 0 && choose && <PlaceChoices town={town ?? null} order={order ?? "near"} choose={choose} busy={ordering} failed={orderFailed}/>}
       {found.jobs.length > 0 && <Jobs jobs={found.jobs} win={win} />}
     </>}
     {win && <div className="tryKeep">

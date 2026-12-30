@@ -18,9 +18,9 @@ export function AnswerList({known,rows}: Answers) {
   }
   return <>
     {!known && <p>We cannot read this form's questions</p>}
-    {rows.map(({label,value,fix},index)=><div className="ad-answer" key={index}>
+    {rows.map(({label,value,fix,checkCountry,declare},index)=><div className="ad-answer" key={index}>
       <strong>{label}</strong>
-      {value ? <><p>{value}</p>
+      {checkCountry ? <p>Check which country this is about, then answer it yourself.</p> : declare ? <p>Answer this one yourself on the form.</p> : value ? <><p>{value}</p>
         <button className="ad-quiet" type="button" aria-label={"Copy " + label} onClick={()=>void copy(value)}>Copy</button></>
         : <p>You have not answered this yet. <a href={fix ?? "/customize#eligibility"}>Go to My CV</a></p>}
     </div>)}

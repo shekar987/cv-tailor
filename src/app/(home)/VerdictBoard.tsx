@@ -61,18 +61,13 @@ function CardItem({
             </span>
           )}
         </div>
-        {card.evidence?.length ? <button
-          type="button"
-          className={stampClass}
-          style={{ animationDelay: stampDelay(index) }}
-          aria-expanded={open}
-          aria-label={`${card.verdict}: ${open ? "Hide" : "Show"} CV evidence for ${card.title}`}
-          onClick={() => setOpen((v) => !v)}
-        >
-          {card.verdict}
-        </button> : <span className={stampClass}>{card.verdict}</span>}
+        <span className={stampClass} style={{ animationDelay: stampDelay(index) }}>{isApply ? "FITS" : card.verdict}</span>
       </div>
       <p className="vb-reason">{card.reason}</p>
+      {!!card.evidence?.length && <button type="button" className="vb-proof"
+        aria-expanded={open} onClick={() => setOpen(v => !v)}>
+        {open ? "Hide" : "Show"} CV evidence<span className="srOnly"> for {card.title}</span>
+      </button>}
       {open && <EvidencePanel card={card} />}
     </li>
   );

@@ -11,8 +11,9 @@ export function TodayMatches({page}:{page:BoardPage}) {
     <ul className="td-list">{page.rows.slice(0,3).map(row=><li key={row.url} className="td-row">
       <div className="td-copy"><a className="td-title" href={row.url} target="_blank" rel="noopener noreferrer">{row.title}</a>
         <p className="td-where">{row.company} · {row.location}</p>
+        {row.reason && <p className="td-chip">{row.reason}</p>}
         {row.repost && <p className="td-where">{row.repost}</p>}</div>
-      <span className="td-stamp td-stamp--apply">APPLY</span>
+      <span className="td-stamp td-stamp--apply">FITS</span>
     </li>)}</ul>
     <a className="td-tailor" href="/jobs">See and apply</a>
   </section>;
@@ -35,11 +36,15 @@ export function selectionLabel(count:number, oneClick:boolean) {
     "Prepare "+count+(count===1?" application":" applications");
 }
 
-export function JobResults({page,all,remaining,paused=false,oneClick:switchedOn=false,byHand=false,search=""}:{page:BoardPage;all:boolean;remaining:number;paused?:boolean;oneClick?:boolean;byHand?:boolean;search?:string}) {
+export function JobResults({page,all,restart,remaining,paused=false,oneClick:switchedOn=false,byHand=false,search=""}:{page:BoardPage;all:boolean;restart?:()=>void;remaining:number;paused?:boolean;oneClick?:boolean;byHand?:boolean;search?:string}) {
   const oneClick=switchedOn && !byHand;
-  const [rows,setRows]=useState(page.rows);
+  // Keep choices when the first page changes, but discard the old offsets.
+  const [paged,setRows]=useState<{first:JobCard[]; rows:JobCard[]}>();
+  const rows=all && paged?.first===page.rows ? paged.rows : page.rows;
   const limit=Math.min(remaining,10);
-  const [selected,setSelected]=useState<string[]>([]);
+  const [picked,setSelected]=useState<string[]>([]);
+  // Reordering keeps explicit choices. A job no longer in the results must never be sent.
+  const selected=picked.filter(url=>rows.some(row=>row.url===url && supported(row))).slice(0,limit);
   const top = all ? [] : topJobs(rows,limit);
   const [busy,setBusy]=useState(false);
   const [loading,setLoading]=useState(false);
@@ -52,8 +57,14 @@ export function JobResults({page,all,remaining,paused=false,oneClick:switchedOn=
       const res=await fetch("/api/jobs?"+search+"&offset="+rows.length,{cache:"no-store"});
       if(!res.ok) throw Error();
       const next:BoardPage=await res.json();
+      // A changed preference or contact town changes the meaning of every offset.
+      if(next.order!==page.order || next.town!==page.town) {
+        if (restart) restart();
+        else window.location.reload();
+        return;
+      }
       if(!next.rows.length) throw Error();
-      setRows([...rows,...next.rows]);
+      setRows({first:page.rows,rows:[...rows,...next.rows]});
     } catch {setError("We could not load more jobs. Refresh the page and try again.");}
     finally {setLoading(false);}
   }
@@ -81,7 +92,7 @@ export function JobResults({page,all,remaining,paused=false,oneClick:switchedOn=
         {supported(row) && <label className="jobs-tick">
           <input type="checkbox" checked={checked} disabled={busy||(!checked&&selected.length>=limit)}
             aria-label={"Select "+row.title+" at "+row.company}
-            onChange={()=>{setSelected(checked?selected.filter(url=>url!==row.url):[...selected,row.url]);setError("");}}/>
+            onChange={()=>{setSelected(checked?picked.filter(url=>url!==row.url):[...selected,row.url,...picked.filter(url=>!selected.includes(url) && url!==row.url)]);setError("");}}/>
         </label>}
         <div className="jobs-detail">
           <a href={row.url} target="_blank" rel="noopener noreferrer">{row.title}</a>
@@ -91,7 +102,7 @@ export function JobResults({page,all,remaining,paused=false,oneClick:switchedOn=
           {row.sponsor && <p className="jobs-note">{row.sponsor}</p>}
           {reasons[row.url] && <strong role="alert">{reasons[row.url]}</strong>}
         </div>
-        {row.stamp && <span className={"td-stamp td-stamp--"+row.stamp.toLowerCase()}>{row.stamp.toUpperCase()}</span>}
+        {row.stamp && <span className={"td-stamp td-stamp--"+row.stamp.toLowerCase()}>{row.stamp==="Apply"?"FITS":row.stamp.toUpperCase()}</span>}
       </li>;
     })}</ul>;
   }
@@ -126,7 +137,7 @@ export function JobResults({page,all,remaining,paused=false,oneClick:switchedOn=
           {busy?"Preparing CVs…":selectionLabel(selected.length,oneClick)}
         </button>
       </div>
-      <small>{oneClick?"Apply in one click is on: we fill and send each form, and stop when one needs you.":byHand?"You send each form yourself.":"You check each one before it is sent."}</small>
+      <small>{oneClick?"Apply in one click is on. In Chrome with our extension we fill and send each form. Without it, you send each one yourself.":byHand?"You send each form yourself.":"You check each one before it is sent."}</small>
       {paused ? <small>Apply is paused.</small> : capped && <small role="status">You can apply to {remaining} more today.</small>}
     </div>
   </>;

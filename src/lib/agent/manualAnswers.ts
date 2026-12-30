@@ -1,12 +1,19 @@
-import { answer, normal, VISA } from "../../../extension/src/lib/questions.ts";
+import { answer, elsewhere, normal, UK, VISA } from "../../../extension/src/lib/questions.ts";
 import { normaliseQuestion, QUESTION_BANK } from "../answerBank.ts";
 import { normalizeEligibility, type Eligibility } from "../knockouts.ts";
 import type { Profile } from "../profile.ts";
 
-export type ManualAnswer = {label:string; value:string|null; fix?:string};
+export type ManualAnswer = {label:string; value:string|null; fix?:string; checkCountry?:boolean; /** A statement to confirm in the form itself. My CV cannot answer it. */ declare?:boolean};
 /** A visa answer is about the UK. The extension's own reading says when a question may be about another country. */
 const aboutUk = (label: string, ukJob: boolean) =>
   !!answer(label, {[normal(label)]:"saved"}, normalizeEligibility({}), ukJob);
+
+/** Another country is named, or none is and the job may be anywhere. Not every question we cannot answer. */
+const HERE = /\b(?:Northern Ireland|Student|Manchester|Birmingham|Leeds|Liverpool|Bristol|Sheffield|Newcastle|Nottingham|Leicester|Edinburgh|Glasgow|Aberdeen|Cardiff|Belfast|Cambridge|Oxford|Reading|Brighton|York)\b/g;
+const countryUnclear = (label: string, ukJob: boolean) => {
+  const plain = label.replace(HERE, "London");
+  return elsewhere(plain) || (!ukJob && !UK.test(plain));
+};
 
 type Facts = Partial<Omit<Eligibility,"rightToWork">> & {rightToWork?:Pick<Eligibility["rightToWork"],"status">};
 
@@ -41,8 +48,9 @@ export function manualAnswers(asks: {label:string; own?:boolean}[], decisions: {
   return asks.map(({label,own}) => {
     const key = normal(label);
     const exact = decisions.find(d=>normal(d.question)===key)?.value;
-    if (own || exact) return {label,value:exact || null};
-    if (VISA.test(label) && !aboutUk(label, ukJob)) return {label,value:null,fix:"/customize#eligibility"};
+    if (exact) return {label,value:exact};
+    if (VISA.test(label) && !aboutUk(label, ukJob)) return countryUnclear(label, ukJob) ? {label,value:null,checkCountry:true} : {label,value:null,declare:true};
+    if (own) return {label,value:null};
     // Parenthetical qualifiers can change units, country or duration.
     const kind = /[()]/.test(label) ? null : QUESTION_BANK[normaliseQuestion(label)];
     const fallback = kind === "salary_expectation" ? facts.salaryExpectation :

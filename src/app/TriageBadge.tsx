@@ -19,7 +19,7 @@ export default function TriageBadge({ triage }: { triage: JdTriage | null }) {
     <div className={`triage triage--${verdict}`} data-triage={verdict}>
       <p className="triage__line" role="status">
         <span className="triage__label">Job check</span>{" "}
-        <span className="triage__verdict">{TRIAGE_LABELS[verdict]}{reasons.length ? ":" : ""}</span>
+        <span className="triage__verdict">{verdict === "apply" ? "FITS" : TRIAGE_LABELS[verdict]}{reasons.length ? ":" : ""}</span>
         {reasons.length > 0 ? <span className="triage__reasons" data-triage-reasons="true"> {reasons.join("; ")}</span> : <span className="triage__note"> {APPLY_NOTE}</span>}
       </p>
       {hits.length > 0 && (

@@ -1,3 +1,4 @@
+import { winnable } from "./jobGroups.ts";
 import { recentApplications } from "./recentApplications.ts";
 import type { RouteSupabase } from "../routeAuth";
 import { normaliseJobUrl } from "./ats.ts";
@@ -67,7 +68,7 @@ export async function availableFeed(db: RouteSupabase, userId: string, limit: nu
 }
 
 export async function readFeed(db: RouteSupabase, userId: string, limit: number,
-  board?: {matches:(row: Omit<Posting,"description">) => boolean; stretch:number}, countAll = false): Promise<Feed> {
+  board?: {matches:(row: Omit<Posting,"description">) => boolean; stretch:number; cv?:string}, countAll = false): Promise<Feed> {
   const result = await collectFeed(db,userId,limit,board,countAll);
   if (!board && sourcesEnabled) await annotateReposts(db,[...result.apply,...result.skipped]);
   return result;
@@ -84,11 +85,11 @@ async function collectFeed(db:RouteSupabase, userId:string, limit:number,
   try {
     let rows = (await page(0)).data as Omit<Posting,"description">[];
     if (!rows.length) return hidden;
-    if (limit <= 0) return {apply, skipped, message: "You’ve used today’s free application allowance."};
+    if (!countAll && limit <= 0) return {apply, skipped, message: "You’ve used today’s free application allowance."};
     const [settings, past, master, profile, rules] = await Promise.all([
       db.from("user_settings").select("eligibility,variants,preferences").eq("user_id",userId).maybeSingle().throwOnError(),
       recentApplications(db,userId,91,now),
-      db.from("master_cvs").select("text").eq("user_id",userId).maybeSingle().throwOnError(),
+      board?.cv !== undefined ? {data:{text:board.cv}} : db.from("master_cvs").select("text").eq("user_id",userId).maybeSingle().throwOnError(),
       db.from("cv_profiles").select("data").eq("user_id",userId).maybeSingle().throwOnError(),
       db.from("company_rules").select("company_name,rule_type,value,anchor_date,source_text,dismissed_at").eq("user_id",userId)
         .order("created_at",{ascending:false}).range(0,MAX_ACTIVE_RULES-1).throwOnError(),
@@ -161,8 +162,9 @@ async function collectFeed(db:RouteSupabase, userId:string, limit:number,
     const posted = (job: Posting) => Date.parse(job.posted_at ?? job.first_seen_at ?? "");
     ranked.sort((a, b) => b.score - a.score || posted(b) - posted(a) || a.url.localeCompare(b.url));
 
-    // The agent summary counts every unqueued match but still returns only a capped preview.
+    // The agent summary counts the same unqueued jobs as the Jobs heading but still returns only a capped preview.
     let total = 0;
+    let hasUnqueued = false;
     for (let offset = 0; offset < ranked.length; offset += 50) {
       const batch = ranked.slice(offset, offset + 50);
       const { data: queued } = await db.from("apply_jobs").select("job_url_norm").eq("user_id", userId)
@@ -170,7 +172,8 @@ async function collectFeed(db:RouteSupabase, userId:string, limit:number,
       const existing = new Set(queued.map(row => row.job_url_norm));
       for (const job of batch) {
         if (existing.has(normaliseJobUrl(job.url))) continue;
-        total++;
+        hasUnqueued = true;
+        if (countAll && winnable(job)) total++;
         if (countAll && apply.length >= Math.min(limit, 10)) continue;
         apply.push(job);
         if (!board && !countAll && apply.length >= Math.min(limit, 10)) return {apply, skipped};
@@ -193,7 +196,7 @@ async function collectFeed(db:RouteSupabase, userId:string, limit:number,
       }
       return {apply, skipped:stretch};
     }
-    if (apply.length) return countAll ? {apply, skipped, total} : {apply, skipped};
+    if (hasUnqueued) return countAll ? {apply, skipped, total} : {apply, skipped};
     const message = ranked.length ? "Your matching jobs are already in the queue."
       : "No new UK jobs match your CV and preferences today.";
     if (ranked.length) return {apply, skipped, message};

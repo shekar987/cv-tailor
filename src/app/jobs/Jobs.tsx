@@ -8,6 +8,8 @@ import { createClient } from "@/lib/supabase/client";
 import { takeOmissions } from "@/lib/startNotice";
 import { roleLabel, roleSearch, rolesToSave, savedChoices, withTyped } from "@/lib/targetRole";
 import RolePicker from "../start/RolePicker";
+import { PlaceChoices } from "../PlaceChoices";
+import type { PlaceOrder } from "../../lib/jobPlace";
 import { JobResults } from "./JobResults";
 
 /** What "For you" looks for. One line, until there is nothing to look for and nothing found. */
@@ -76,6 +78,21 @@ export default function Jobs() {
     }).catch(()=>{ /* Only a note. The jobs do not wait for it. */ });
     return ()=>{active=false;};
   },[welcome]);
+  const [placeRevision,setPlaceRevision]=useState(0);
+  const [savingPlace,setSavingPlace]=useState(false);
+  const [placeError,setPlaceError]=useState("");
+  const saving=useRef(false);
+  async function choosePlace(jobOrder:PlaceOrder) {
+    setSavingPlace(true);
+    setPlaceError("");
+    saving.current=true;
+    const saved=await savePreferences({jobOrder});
+    saving.current=false;
+    // Busy until the list in the new order is here.
+    if(saved.ok) return setPlaceRevision(n=>n+1);
+    setSavingPlace(false);
+    setPlaceError("We could not change the order. Try again.");
+  }
   async function saveRoles(roles:string[]) {
     const saved=await savePreferences({targetRoles:rolesToSave(roles)});
     if(saved.ok) {
@@ -92,10 +109,16 @@ export default function Jobs() {
       const page=await res.json();
       if(controller.signal.aborted) return;
       setResult({key:search,page});
+      setPlaceError("");
       if(!search.includes("tab=all") && !page.message) setMine({roles:page.roles??[],empty:!page.rows.length && !search});
-    }).catch(()=>{if(!controller.signal.aborted) setResult({key:search});});
+    }).catch(()=>{
+      if(controller.signal.aborted) return;
+      // A new order that did not load leaves the jobs that are on the screen.
+      setResult(old=>old?.key===search && old.page ? old : {key:search});
+      setPlaceError("We could not load the jobs again. Try again.");
+    }).finally(()=>{if(!controller.signal.aborted && !saving.current) setSavingPlace(false);});
     return ()=>controller.abort();
-  },[search,retry]);
+  },[search,retry,placeRevision]);
 
   const current=result?.key===search ? result : null;
   const page=current?.page;
@@ -146,6 +169,7 @@ export default function Jobs() {
             : <a className="jobs-years" href="/jobs?tab=all">See all UK jobs</a>}
           <a className="jobs-years" href="/customize">Add more skills to my CV</a>
         </div>}
-        <JobResults key={search+retry} page={page} all={all} remaining={page.remaining} paused={page.paused} oneClick={page.oneClick} byHand={browser==="phone" || browser==="computer"} search={search}/></>}
+        {!!page.rows.length && <PlaceChoices town={page.town ?? null} order={page.order ?? "near"} choose={choosePlace} busy={savingPlace} failed={placeError}/>}
+        <JobResults key={JSON.stringify([search,retry])} page={page} all={all} restart={()=>setPlaceRevision(n=>n+1)} remaining={page.remaining} paused={page.paused} oneClick={page.oneClick} byHand={browser==="phone" || browser==="computer"} search={search}/></>}
   </>;
 }

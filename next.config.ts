@@ -28,6 +28,18 @@ const nextConfig: NextConfig = {
   async headers() {
     return securityHeaders({ supabaseUrl: process.env.NEXT_PUBLIC_SUPABASE_URL, dev: process.env.NODE_ENV !== "production" });
   },
+  async rewrites() {
+    const path = "/graduate-jobs-licensed-sponsors";
+    return {
+      beforeFiles: ["software", "data", "business", "internships"].map((kind) => ({
+        source: path,
+        has: [{ type: "query" as const, key: "kind", value: kind }],
+        destination: path + "/" + kind,
+      })),
+      afterFiles: [],
+      fallback: [],
+    };
+  },
   async redirects() {
     if (process.env.VERCEL_ENV !== "production") return authRedirects;
     return [

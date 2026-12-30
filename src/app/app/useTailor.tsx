@@ -321,7 +321,7 @@ const EVIDENCE_LABEL: Record<EvidenceItem["status"], string> = {
 };
 
 const READ_LABEL: Record<GateRead, string> = {
-  apply: "Apply",
+  apply: "FITS",
   long_shot: "Low chance",
   skip: "Likely to be rejected automatically",
 };

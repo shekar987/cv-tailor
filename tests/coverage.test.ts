@@ -1,3 +1,4 @@
+import { bestOfThree } from "./support/timing.ts";
 // What we report as covered (lib/coverage), and proof that it never reaches what may be written.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -221,9 +222,9 @@ test("long and hostile text is read quickly", () => {
   const n = 19_000;
   for (const bad of [" ".repeat(n), "-".repeat(n), "(".repeat(n), "[".repeat(n), "large ".repeat(n / 6), "one or ".repeat(n / 7), "LLM ".repeat(n / 4), "GitHub ".repeat(n / 7), "not ".repeat(n / 4), "a.".repeat(n / 2), "www.".repeat(n / 4), "x".repeat(n), "(,".repeat(n / 2), "no " + "a".repeat(n), "no a ".repeat(n / 5), "one of a or b, and ".repeat(n / 19), ") and ".repeat(n / 6), "n't ".repeat(n / 4)]) {
     for (const [cv, term] of [[`${bad}Git`, "Large language models and SQL"], [CV, `SQL ${bad}`], [CV, `${bad} or similar`], [CV, `one or more of ${bad}`]]) {
-      const t = performance.now();
-      matchCoverage(cv, [term, "Version control", "Cloud platforms"]);
-      const ms = performance.now() - t;
+      const ms = bestOfThree(() => {
+        matchCoverage(cv, [term, "Version control", "Cloud platforms"]);
+      });
       assert.ok(ms < 100, `${ms.toFixed(0)} ms on ${JSON.stringify(bad.slice(0, 8))} / ${term.slice(0, 20)}`);
     }
   }

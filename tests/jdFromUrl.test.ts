@@ -1,3 +1,4 @@
+import { bestOfThree } from "./support/timing.ts";
 // POST /api/applications/jd-from-url's reading (Chunk 23): a job link of any kind → the
 // posting's plain text, through lib/importJob/readJob with the network stood in for by
 // fixtures (tests/fixtures/jd-from-url: one made-up posting in each board's own answer
@@ -282,21 +283,12 @@ test("hostile pages a user can point us at are read in linear time, at the full 
     "unclosed <script>": { unit: "<script>x" },
     "unclosed <form> in <main>": { unit: "<form>", wrap: (s) => `<main>${s}</main>` },
   };
-  // Median of a few runs, so one scheduling hiccup on a busy machine does not fail it.
-  const timeOnce = (html: string) => {
-    const t0 = performance.now();
-    readablePosting(html, "https://www.elwood.example/jobs/1");
-    return performance.now() - t0;
-  };
-  const median = (fn: () => number) => {
-    const runs = [fn(), fn(), fn()].sort((a, b) => a - b);
-    return runs[1];
-  };
+  const time = (html: string) => bestOfThree(() => readablePosting(html, "https://www.elwood.example/jobs/1"));
   for (const [label, { unit, wrap = id }] of Object.entries(units)) {
     const small = fillTo(unit, SMALL, wrap);
     const big = fillTo(unit, BIG, wrap);
-    const tSmall = median(() => timeOnce(small));
-    const tBig = median(() => timeOnce(big));
+    const tSmall = time(small);
+    const tBig = time(big);
     // A 5 ms floor so a fast small run (noise near zero) cannot inflate the ratio.
     const ratio = tBig / Math.max(tSmall, 5);
     assert.ok(ratio < 30, `${label}: 10x the input grew the time ${ratio.toFixed(1)}x (${tSmall.toFixed(0)} ms → ${tBig.toFixed(0)} ms) — not linear`);

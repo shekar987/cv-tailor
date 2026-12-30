@@ -147,7 +147,7 @@ test("Jobs says Prepare, and does not talk about one click, where nothing can be
   assert.match(five, /You send each form yourself\./);
   assert.doesNotMatch(five, /one click|Applying needs Chrome|we fill and send/);
   const chrome = show(5, { oneClick: true });
-  assert.match(chrome, />Select jobs<[\s\S]*Apply in one click is on: we fill and send each form/);
+  assert.match(chrome, />Select jobs<[\s\S]*Apply in one click is on\. In Chrome with our extension we fill and send each form\. Without it, you send each one yourself\./);
   // JH-140: a narrow Chrome window is not a phone. The browser decides what is said here, never the width.
   for (const said of [chrome, five]) assert.doesNotMatch(said, /needs Chrome|on a computer|finish later/);
 });
@@ -298,4 +298,32 @@ test("My answers never gives a UK visa answer to a question that may be about an
 test("a connected extension wins over a wrong guess about the browser", async () => {
   const {connectionMode} = await import("../src/lib/agent/canUseExtension.ts");
   assert.equal(connectionMode("computer",true,false,false),"connected");
+});
+
+test("My answers asks for the country without a UK answer or a My CV link", async () => {
+  const { manualAnswers } = await import("../src/lib/agent/manualAnswers.ts");
+  const { AnswerList } = await import("../src/app/agent/MyAnswers.tsx");
+  for (const label of ["Do you have the right to work in Germany?", "Will you now or in the future require sponsorship?"]) {
+    const rows = manualAnswers([{label}], [], {[label.toLowerCase()]:"Saved UK answer"}, {}, {rightToWork:{status:"full"}}, false);
+    const html = renderToStaticMarkup(createElement(AnswerList,{known:true,rows}));
+    assert.match(html,/Check which country this is about, then answer it yourself\./);
+    assert.doesNotMatch(html,/Saved UK answer|Full right|not answered|My CV|href=|Copy/);
+  }
+});
+
+test("a question about the UK is never sent to check the country", async () => {
+  const { manualAnswers } = await import("../src/lib/agent/manualAnswers.ts");
+  const ask = (label: string, ukJob: boolean) => manualAnswers([{label}], [], {}, {}, {rightToWork:{status:"full"}}, ukJob)[0];
+  for (const label of ["Please confirm you have the right to work in the UK", "I confirm that I have the right to work in the United Kingdom", "Do you agree that you are eligible to work in the UK?",
+    "Do you understand that we cannot sponsor visas for this role in the UK?", "Do you have the right to work in Manchester?", "Do you have the right to work in Northern Ireland?", "Is your UK visa a Graduate visa, Student visa or Skilled Worker visa?"])
+  {
+    const row = ask(label, true);
+    assert.equal(row.checkCountry, undefined, label);
+    assert.match(renderToStaticMarkup(createElement((await import("../src/app/agent/MyAnswers.tsx")).AnswerList, {known:true,rows:[row]})), /Answer this one yourself on the form\./);
+    assert.doesNotMatch(renderToStaticMarkup(createElement((await import("../src/app/agent/MyAnswers.tsx")).AnswerList, {known:true,rows:[row]})), /not answered this yet/);
+  }
+  for (const label of ["Do you have the right to work in Germany?", "Are you authorised to work in the US?", "Do you have the right to work in Ireland?"]) for (const uk of [true, false]) {
+    assert.equal(ask(label, uk).checkCountry, true, label);
+    assert.equal(ask(label, uk).value, null, label);
+  }
 });

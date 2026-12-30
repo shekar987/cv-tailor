@@ -1,3 +1,4 @@
+import { workplaceReferences } from "./letterReady.ts";
 import { generatedText } from "./generatedText.ts";
 import { splitSentences } from "./speechText.ts";
 import { bestWork, letterPoints } from "./letterPoints.ts";
@@ -308,16 +309,19 @@ export function buildLetterFromEvidence(input: LetterFromEvidenceInput): LetterF
         const said = first ? [`I have ${years.text}, where ${first.lines[0]}`, ...first.lines.slice(1)] : [`I have ${years.text}.`];
         sentences.push(...said.map((text) => ({ text, kind: "evidence" as const, evidenceId: first?.id ?? "summary" })));
         paragraphs[paragraphs.length - 1] += " " + said.join(" ");
-        if (first) told.add(first.employer);
+        if (first && said.some(line => line.includes(first.employer))) told.add(first.employer);
       }
       for (const { id, employer, opens: at, lines } of work) {
         // The workplace is not named twice in one sentence, nor said in full twice.
         const twice = !!employer && lines[0].includes(employer);
         let opens = !twice ? at : at.startsWith("On my ") ? at.replace(/ \([^)]*\), $/, ", ") : "";
-        if (opens && employer && told.has(employer)) opens = opens.startsWith("On my ") ? "On the same placement, " : opens.replace(/^At /, "Also at ");
-        if (employer) told.add(employer);
+        // A second example names the placement again, in fewer words. It stays true when the first one is
+        // cut, or when another job stands between them. "On the same placement" did not.
+        if (employer && told.has(employer)) opens = opens.replace(/^At /, "Also at ")
+          .replace(/^On my .*?\b(placement|internship|apprenticeship|secondment)\b[^(]*\((.+)\), $/, "On my $1 at $2, ");
         const said = [(/^I /.test(lines[0]) ? opens : "") + lines[0], ...lines.slice(1)];
         sentences.push(...said.map((text) => ({ text, kind: "evidence" as const, evidenceId: id })));
+        if (employer && said.some(line => line.includes(employer))) told.add(employer);
         paragraphs.push(said.join(" "));
       }
     } else if (validEvidence.length > 0) {
@@ -359,7 +363,7 @@ export function buildLetterFromEvidence(input: LetterFromEvidenceInput): LetterF
   }
 
   const clean = (text: string) => generatedText(text, cvText);
-  const letter = paragraphs.map(clean).filter(Boolean).join("\n\n");
+  const letter = workplaceReferences(paragraphs.map(clean).filter(Boolean).join("\n\n"));
 
   return {
     letter,

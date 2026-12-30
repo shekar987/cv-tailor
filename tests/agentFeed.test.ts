@@ -610,7 +610,7 @@ test("a missing language or framework in the title prevents Apply and explains w
   assert.equal(rate(advert("Software Engineer - React")).verdict,"Apply");
 });
 
-function jobsFixture(){
+function jobsFixture(cv=software){
   const rows=Array.from({length:65},(_,i)=>({...advert(i<40?title:"Software Engineer - Rust"),
     company:"River "+i, external_id:String(i), url:"https://jobs.lever.co/demo/"+i,
     location:i===1?"Leeds":"Bristol", refreshed_at:new Date().toISOString()}));
@@ -629,7 +629,7 @@ function jobsFixture(){
       maybeSingle(){single=true;return this;},
       get data(){return values;},
       insert(records:Record<string,unknown>[]){values=records;return this;},
-      throwOnError(){return {count:values.length,data:single?(table==="user_settings"?settings:table==="master_cvs"?{text:software}:{}):values};}
+      throwOnError(){return {count:values.length,data:single?(table==="user_settings"?settings:table==="master_cvs"?{text:cv}:{}):values};}
     };
   }};
   return {db:db as never,rows,queries,queue,settings};
@@ -987,4 +987,78 @@ test("the number on Jobs counts the list under it: no internships, no adverts ov
   assert.equal(page.rows.filter(row => row.stamp === "Apply").length, 40, "both are still listed in their own groups");
   const today = await readJobs(jobsFixture().db, "me", new URLSearchParams("today=1"), () => null);
   assert.equal(today.rows.length, 3);
+});
+
+test("Jobs and Today show place and a match count, with a plain FITS label",async()=>{
+  const {JobResults,TodayMatches}=await import("../src/app/jobs/JobResults.tsx");
+  const {readJobs}=await import("../src/lib/agent/jobsBoard.ts");
+  const page=await readJobs(jobsFixture().db,"me",new URLSearchParams(),()=>null);
+  page.rows=[{...page.rows[0],location:"Leeds",reason:"The role and 4 skills match your CV."}];
+  for(const html of [renderToStaticMarkup(createElement(JobResults,{page,remaining:1,all:false})),renderToStaticMarkup(createElement(TodayMatches,{page}))]){
+    assert.match(html,/Leeds.*The role and 4 skills match your CV.*<span class="td-stamp td-stamp--apply">FITS<\/span>/);
+
+  }
+});
+
+test("queued cards read only the place",async()=>{
+  const {visibleFacts}=await import("../src/lib/agent/visibleFacts.ts");
+  const {db,rows}=jobsFixture();
+  rows[1].description="Salary: £35,000 per year. Python and ClockworkFiction.";
+  const facts=await visibleFacts(db,[rows[1].url]);
+  assert.equal(facts.size,1);
+  const row=facts.get(rows[1].url)!;
+  assert.deepEqual(Object.keys(row),["location"]);
+  assert.equal(row.location,"Leeds");
+  assert.doesNotMatch(JSON.stringify(row),/ClockworkFiction|description/);
+});
+
+test("All orders the light list before paging and honours the saved order",async()=>{
+  const {readJobs}=await import("../src/lib/agent/jobsBoard.ts");
+  const {db,rows,settings,queries}=jobsFixture("Robin Oak\nManchester | robin@example.test");
+  rows[63].location="Remote, UK";
+  rows[64].location="Salford, UK";
+  const read=()=>readJobs(db,"me",new URLSearchParams("tab=all"),()=>null);
+  const near=await read();
+  assert.equal(near.total,65);
+  assert.deepEqual(near.rows.slice(0,2).map(job=>job.location),["Remote, UK","Salford, UK"]);
+  Object.assign(settings.preferences,{jobOrder:"remote"});
+  assert.deepEqual((await read()).rows.slice(0,2).map(job=>job.location),["Remote, UK","Bristol"]);
+  Object.assign(settings.preferences,{jobOrder:"anywhere"});
+  assert.equal((await read()).rows[0].url,rows[0].url);
+  assert.ok(queries.every(q=>!q.includes("description")&&!q.includes("*")));
+});
+
+test("Apply and Jobs count the same fresh job and keep the other groups on Jobs",async()=>{
+  const { readFeed } = await import("../src/lib/agent/feedStore.ts");
+  const { readJobs } = await import("../src/lib/agent/jobsBoard.ts");
+  const { default: JobFeed } = await import("../src/app/agent/JobFeed.tsx");
+  const { JobResults } = await import("../src/app/jobs/JobResults.tsx");
+  const {db,rows,queue} = jobsFixture();
+  rows.splice(4);
+  rows[0].title = "Software Engineer Internship";
+  (rows[1] as {posted_at:string|null}).posted_at = new Date(Date.now()-90*86400000).toISOString();
+  queue.push({user_id:"me",job_url_norm:rows[3].url});
+  const page = await readJobs(db,"me",new URLSearchParams(),()=>null);
+  assert.equal(page.total,1);
+  const jobs = renderToStaticMarkup(createElement(JobResults,{page,remaining:3,all:false}));
+  assert.match(jobs,/Older, still listed.*River 1/);
+  assert.match(jobs,/Internships.*River 0/);
+  assert.doesNotMatch(jobs,/River 3/);
+  for (const limit of [3,1,0]) {
+    const data = await readFeed(db,"me",limit,undefined,true);
+    assert.equal(data.total,page.total);
+    assert.ok(data.apply.length <= limit);
+    assert.match(renderToStaticMarkup(createElement(JobFeed,{data})),/1 job you can win/);
+    if (limit===3) assert.match(renderToStaticMarkup(createElement(JobFeed,{data:{...data,total:undefined}})),/1 job you can win/);
+  }
+});
+
+test("an internship with no slots left is still listed, not reported as queued",async()=>{
+  const {readFeed}=await import("../src/lib/agent/feedStore.ts");
+  const {db,rows}=jobsFixture();
+  rows.splice(1);
+  rows[0].title="Software Engineer Internship";
+  const data=await readFeed(db,"me",0,undefined,true);
+  assert.equal(data.total,0);
+  assert.doesNotMatch(data.message ?? "",/queue/);
 });

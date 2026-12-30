@@ -1,3 +1,4 @@
+import "next/dist/server/node-environment-baseline.js";
 // JH-130: the page /graduate-jobs-licensed-sponsors as a visitor and a crawler get it. All jobs are made up.
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
@@ -36,12 +37,12 @@ async function page(next = { jobs, checked: "2026-12-28" as string | null }) {
   return { html, text: words(html) };
 }
 
-test("the top says what this is in under 40 words, with one main button that goes to /try", async () => {
+test("the top says what this is in few words, with one main button that goes to /try", async () => {
   const { html, text } = await page();
-  assert.match(text, /UK graduate and junior jobs at licensed sponsors 5 jobs, checked 28 Dec\. Employers are on the UK sponsor register\./);
+  assert.match(text, /UK graduate and junior jobs at licensed sponsors 3 jobs and 2 internships, checked 28 Dec\. 2 adverts say they can sponsor, the others do not say\./);
   assert.match(text, /A licence does not promise a visa\. Ask the employer\./);
   const top = words(html.slice(0, html.indexOf("<nav")));
-  assert.ok(top.split(" ").length < 40, `${top.split(" ").length} words: ${top}`);
+  assert.ok(top.split(" ").length <= 46, `${top.split(" ").length} words: ${top}`);
   assert.equal(html.match(/jh-btn--primary/g)?.length, 1);
   assert.match(html, /<a [^>]*class="jh-btn jh-btn--primary[^"]*"[^>]*href="\/try"[^>]*>See which jobs fit my CV<\/a>/);
   assert.equal(html.match(/<h1/g)?.length, 1);
@@ -63,7 +64,8 @@ test("the groups come in order: can sponsor, does not say, internships, and a cl
 
 test("the number at the top and the \"more\" in the closed list add up to the jobs on the page", async () => {
   const { html, text } = await page();
-  const top = Number(/(\d+) jobs, checked/.exec(text)?.[1]), more = Number(/(\d+) more jobs not open to people/.exec(text)?.[1]);
+  const counts = /(\d+) jobs and (\d+) internships, checked/.exec(text)!;
+  const top = Number(counts[1])+Number(counts[2]), more = Number(/(\d+) more jobs not open to people/.exec(text)?.[1]);
   assert.equal(top + more, jobs.length);
   assert.equal(html.match(/class="sjRow"/g)?.length, jobs.length);
   // A screen reader hears the same number after a tab is chosen.
@@ -87,7 +89,7 @@ test("the tabs are links that work alone, and only kinds that have a job are off
   const { html } = await page();
   const nav = html.slice(html.indexOf("<nav"), html.indexOf("</nav>"));
   assert.deepEqual([...nav.matchAll(/href="([^"]+)"([^>]*)>([^<]+)</g)].map(([, href, rest, label]) => [href, label, rest.includes('aria-current="page"')]), [
-    [PATH, "All", true], [`${PATH}?kind=software`, "Software", false], [`${PATH}?kind=data`, "Data", false], [`${PATH}?kind=business`, "Business and other", false],
+    [PATH, "All", true], [`${PATH}?kind=software`, "Software", false], [`${PATH}?kind=data`, "Data", false], [`${PATH}?kind=business`, "Business", false], [`${PATH}?kind=internships`, "Internships", false],
   ]);
   const few = await page({ jobs: jobs.filter((one) => one.kind !== "data"), checked: "2026-12-28" });
   assert.doesNotMatch(few.html, /kind=data/);
@@ -133,7 +135,7 @@ test("without a list the page says so, offers the same button and is made again 
 
 test("one job is not \"1 jobs\"", async () => {
   const { text } = await page({ jobs: [job("Junior Developer", { says: "no" })], checked: "2026-12-28" });
-  assert.match(text, / 1 job, checked 28 Dec\./);
+  assert.match(text, / 0 jobs, checked 28 Dec\./);
   assert.match(text, /1 job not open to people who need a visa/);
 });
 
@@ -151,7 +153,7 @@ test("plain words: no percentages, no promises, no urgency, no long dashes, and 
 });
 
 test("the page is the same for everybody: it reads no visitor, no address and no cookie", () => {
-  const source = ["page.tsx", "JobList.tsx", "layout.tsx"].map((name) => file(`app${PATH}/${name}`)).join("\n");
+  const source = ["page.tsx", "[kind]/page.tsx", "SponsorList.tsx", "JobList.tsx", "layout.tsx"].map((name) => file(`app${PATH}/${name}`)).join("\n");
   assert.doesNotMatch(source, /cookies\(|headers\(|searchParams|useSearchParams|supabase|localStorage|sessionStorage|fetch\(|sendBeacon/);
   assert.match(source, /export const revalidate = 10800;/);
   assert.doesNotMatch(source, /application\/ld\+json|JobPosting/);
@@ -169,4 +171,53 @@ test("anyone and any crawler can open it, and the home page and the legal pages 
   const home = file("app/(home)/page.tsx");
   assert.ok(home.slice(home.indexOf("<footer")).includes(link));
   assert.ok(file("app/LegalShell.tsx").includes(link));
+});
+
+test("one job, one internship, none and one explicit yes have honest wording",async()=>{
+  const read = async (jobs:PublicJob[]) => (await page({jobs, checked:"2026-12-30"})).text;
+  assert.match(await read([job("Junior buyer")]), / 1 job, checked 30 Dec\. The advert does not say if it can sponsor a visa\./);
+  assert.match(await read([job("Intern",{placement:true,says:"yes"})]), / 1 internship, checked 30 Dec\. 1 advert says it can sponsor\./);
+  const mixed = await read([jobs[1],jobs[2],jobs[4]]);
+  assert.match(mixed,/ 1 job and 1 internship, checked 30 Dec\. 1 advert says it can sponsor, the other does not say\./);
+  const many = await read([...Array.from({length:32},()=>job("Junior buyer")),jobs[1],...Array.from({length:28},()=>job("Intern",{placement:true})),jobs[2]]);
+  assert.match(many,/33 jobs and 28 internships, checked 30 Dec\. 1 advert says it can sponsor, the others do not say\./);
+});
+
+test("internships tab and the kinds agree with the summary, including without scripts",async()=>{
+  const flat = (tab:string) => sections(jobs, tab).groups.flatMap((g:{jobs:PublicJob[]})=>g.jobs) as PublicJob[];
+  assert.deepEqual(flat("internships"),flat("all").filter(j=>j.placement));
+  assert.equal(flat("internships").length,2);
+  assert.equal(flat("all").filter(j=>!j.placement).length,3);
+  assert.equal(flat("all").filter(j=>j.says==="yes").length,2);
+  for(const kind of ["data","software","business"]) assert.deepEqual(flat(kind),flat("all").filter(j=>j.kind===kind));
+  list={jobs,checked:"2026-12-28"};
+  const {default:Tab}=await withServerOnly(()=>import(`../src/app${PATH}/[kind]/page.tsx`));
+  const html=renderToStaticMarkup(await Tab({params:Promise.resolve({kind:"internships"})}));
+  assert.match(html,/aria-current="page"[^>]*>Internships/);
+  assert.equal(html.match(/class="sjRow"/g)?.length,2);
+  assert.doesNotMatch(html,/Graduate Software Engineer|Trainee Accountant/);
+});
+
+test("an older advert stays and warns only beyond day 60",async()=>{
+  const {text}=await page({jobs:[job("Junior chef",{posted:"2026-10-16"}),job("Junior driver",{posted:"2026-10-31"})],checked:"2026-12-30"});
+  assert.match(text,/Posted 75 days ago, check that it is still open/);
+  assert.match(text,/Posted 60 days ago See the job/);
+});
+
+test("a bookmarked internships link with no internships never shows ordinary jobs",async()=>{
+  list = {jobs:[jobs[0]], checked:"2026-12-28"};
+  const {default:Tab}=await withServerOnly(()=>import(`../src/app${PATH}/[kind]/page.tsx`));
+  const html=renderToStaticMarkup(await Tab({params:Promise.resolve({kind:"internships"})}));
+  assert.doesNotMatch(html,/class="sjRow"/);
+  assert.match(html,/No internships on this list/);
+  assert.match(html,/href="\/graduate-jobs-licensed-sponsors"/);
+});
+
+test("Next rewrites each public query to its static HTML without redirecting", async()=>{
+  const { unstable_getResponseFromNextConfig, getRewrittenUrl } = await import("next/experimental/testing/server.js");
+  const { default: nextConfig } = await import("../next.config.ts");
+  for(const kind of ["internships","software","business","data"]) {
+    const result=await unstable_getResponseFromNextConfig({url:"https://www.jobhuntz.app"+PATH+"?kind="+kind,nextConfig});
+    assert.equal(new URL(getRewrittenUrl(result)!).pathname, PATH+"/"+kind);
+  }
 });

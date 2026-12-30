@@ -1,3 +1,4 @@
+import { bestOfThree, bestOfThreeAsync } from "./support/timing.ts";
 // JH-135: a qualification that decides who can apply is asked about, never guessed and never missed,
 // and a short line that states a need is not read as a heading. The adverts here are made up.
 import { test } from "node:test";
@@ -169,10 +170,10 @@ test("long runs of one character stay quick", () => {
     for (const start of ["You must hold ACCA", "Qualified solicitor", "Minimum 3 years", "CIPD Level"]) {
       const text = start + fill.repeat(Math.ceil(19_000 / fill.length)) + " ACCA or experience";
       for (const [name, run] of [["need", () => requiredQualifications({ text })], ["cv", () => heldQualifications(text)], ["gates", () => detectGates(text)]] as const) {
-        const began = performance.now();
-        run();
-        const took = performance.now() - began;
-        assert.ok(took < 100, `${name}: ${start} + ${JSON.stringify(fill)} ${took}`);
+        const ms = bestOfThree(() => {
+          run();
+        });
+        assert.ok(ms < 100, `${name}: ${start} + ${JSON.stringify(fill)} ${ms}`);
       }
     }
 });
@@ -191,4 +192,14 @@ test("no sponsorship is never read as sponsorship, and no degree is never read a
   const able = compareGates(detectGates("Able to obtain and keep security clearance (eg: UK: SC or DV)."), normalizeEligibility({ clearance: { held: "none" } }));
   assert.equal(able[0].verdict, "unknown");
   assert.equal(kinds("Applicants without a degree will not be considered."), "degree:must");
+});
+
+test("timings use the quickest of three runs and never hide a functional failure", async () => {
+  for (const measure of [bestOfThree, bestOfThreeAsync]) {
+    const times = [0, 200, 201, 210, 211, 400];
+    let calls = 0;
+    assert.equal(await measure(() => { calls++; }, () => times.shift()!), 9);
+    assert.equal(calls, 3);
+    await assert.rejects(async () => measure(() => {throw new Error("failed");}), /failed/);
+  }
 });

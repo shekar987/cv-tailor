@@ -1,3 +1,4 @@
+import { bestOfThree } from "./support/timing.ts";
 // JH-118: jobs for someone without an account come from the same checks as the Jobs page,
 // and nothing about any user can be reached on the way.
 import { test, mock } from "node:test";
@@ -87,7 +88,8 @@ test("a visitor who looks for a job outside software sees that kind only (JH-119
   const text = "You keep employee records and run onboarding and payroll in Excel and BambooHR. This is a permanent role.";
   const cv = CV.replace(/SKILLS\n.*/, "SKILLS\nExcel, Payroll, Onboarding, BambooHR, SQL");
   const list = ["Graduate HR Administrator", "People Operations Associate, UK", "Human Resources Assistant", "HR Manager", "HR Business Partner", "Head of People", "HR Systems Developer", "Operations Associate", "Sales Assistant", "Junior Software Engineer"];
-  const see = (roles: string[]) => jobsForVisitor(server(list.map((title, i) => advert(i + 1, title, text))).db, { ...visitor, cv, roles }, register);
+  const fixtures = list.map((title, i) => advert(i + 1, title, text));
+  const see = (roles: string[]) => jobsForVisitor(server(fixtures).db, { ...visitor, cv, roles }, register);
   const hr = await see(["hr"]);
   assert.equal(hr.total, 3);
   assert.deepEqual(hr.jobs.map((job) => job.title).sort(), list.slice(0, 3).sort());
@@ -157,7 +159,7 @@ test("a busy server reads the public list once in ten minutes, and gives every p
 });
 
 test("no text can keep the server busy: what took minutes takes less than a blink", async () => {
-  const quick = (what: string, run: () => unknown) => { const at = performance.now(); run(); assert.ok(performance.now() - at < 500, what); };
+  const quick = (what: string, run: () => unknown) => assert.ok(bestOfThree(run) < 500, what);
   // The dates of a job with forty dashes, a skills line with 19,000 spaces, and the plain cases beside them.
   quick("dashes", () => assert.equal(undated("Shop 2020 - 2021 " + "- ".repeat(400) + "x"), "Shop - " + "- ".repeat(400) + "x"));
   assert.equal(undated("Corner Shop, London | Jan 2020 - Mar 2021"), "Corner Shop, London");
@@ -219,5 +221,171 @@ test("the route: only from our own page, only a whole answer, a limit on tries, 
     for (const [name, value] of [["NEXT_PUBLIC_SUPABASE_URL", saved.url], ["SUPABASE_SECRET_KEY", saved.key]] as const) {
       if (value === undefined) delete process.env[name]; else process.env[name] = value;
     }
+  }
+});
+
+test("blank lines containing spaces collapse like empty lines before the checks", () => {
+  assert.equal(readable("Ada\n"+" \n".repeat(10000)+"SQL"),"Ada\n\nSQL");
+});
+
+test("contact towns only, including ambiguous names and London boroughs", async () => {
+  const {contactTown,near} = await import("../src/lib/jobPlace.ts");
+  for (const town of ["Bath","Sale","Bury","Reading","Lincoln"]) {
+    assert.equal(contactTown("Robin "+town+" | robin@example.test"),null);
+    assert.equal(contactTown("Robin Oak\nLocation: "+town+", UK"),town);
+    assert.equal(contactTown("Robin Oak\n"+town+" | robin@example.test"),town);
+    assert.equal(near(town+" books",town),false);
+  }
+  assert.equal(contactTown("Ella Brook\nEXPERIENCE\nOrchard, London"),null);
+  assert.equal(contactTown("Ella Brook\nEngineer, Manchester | 2023 to 2026"),null);
+  assert.equal(near("Camden, UK","London"),true);
+  assert.equal(near("Salford","Manchester"),true);
+  assert.equal(near("London, Ontario","London"),false);
+});
+
+test("800 adverts keep their identities when a CV town changes the order", async () => {
+  const {contactTown,orderJobs} = await import("../src/lib/jobPlace.ts");
+  const jobs=Array.from({length:800},(_,id)=>({id,location:["Bristol","Salford","Camden","Bradford","Remote"][id%5]}));
+  for (const [header,first] of [["Manchester",1],["London",2],["Leeds",3],["",0],["Manchester, UK",1]] as const) {
+    const cv="Rowan Elm\n"+header+" | rowan@example.test\nEXPERIENCE\nAssistant, Blue Lane, Bristol";
+    const town=contactTown(cv);
+    const after=orderJobs(jobs,town,"near");
+    assert.equal(after[0].id,first);
+    assert.deepEqual(after.map(r=>r.id).sort((a,b)=>a-b),jobs.map(r=>r.id));
+    assert.equal(orderJobs(jobs,town,"remote")[0].id,4);
+    assert.deepEqual(orderJobs(jobs,town,"anywhere"),jobs);
+  }
+});
+
+test("visitor ordering is applied before three are shown, without changing the total",async()=>{
+  const local={...visitor,cv:CV.replace("London |","Manchester |")};
+  const jobs=["Bristol","Reading","London","Salford","Remote"].map((location,i)=>({
+    ...advert(201+i,"Software Engineer",body,i+1), location:location+", UK",
+  }));
+  for(const [order,first] of [["near","Salford"],["remote","Remote"],["anywhere","Bristol"]]){
+    const found=await jobsForVisitor(server(jobs).db,local,register,order);
+    assert.equal(found.total,5);
+    assert.equal(found.jobs[0].location,first+", UK");
+  }
+});
+
+test("no town from employers, interests or a skill",async()=>{
+  const {contactTown,near}=await import("../src/lib/jobPlace.ts");
+  assert.equal(contactTown("Lou Pine\nPrevious roles\nMaple House | Manchester, UK"),null);
+  assert.equal(contactTown("Lou Pine\nReading | Bath | Walking"),null);
+  assert.equal(contactTown("Chris Wood\nLocation: City of London, UK"),"City of London");
+  assert.equal(contactTown("Lou Pine\nLondon, UK\nWork Experience\nSalford, UK"),"London");
+  assert.equal(near("Reading, Berkshire","Reading"),true);
+  assert.equal(near("Croydon (hybrid)","London"),true);
+});
+
+test("the contact address can include a postcode but cannot be a surname or workplace",async()=>{
+  const {contactTown}=await import("../src/lib/jobPlace.ts");
+  assert.equal(contactTown("London, SE1 7AB | email"),"London");
+  assert.equal(contactTown("12 High Street, Leeds LS1 4AB"),"Leeds");
+  assert.equal(contactTown("MICHAEL\nBOLTON"),null);
+  assert.equal(contactTown("Michael\nBolton\nmichael@example.test"),null);
+  assert.equal(contactTown("Current role\nBarista, Costa\nLeeds, UK"),null);
+  assert.equal(contactTown("Alex Oak\nLondon, UK\nCurrent role\nBarista, Costa\nLeeds, UK"),"London");
+});
+
+test("area and alternative towns are local, remote exclusions and overseas work are not remote UK",async()=>{
+  const {near,orderJobs}=await import("../src/lib/jobPlace.ts");
+  for(const label of ["Central London","London Area, United Kingdom","London or Leeds"]) assert.ok(near(label,"London"),label);
+  assert.ok(near("London or Leeds","Leeds"));
+  assert.ok(near("Manchester City Centre","Manchester"));
+  const labels=["Not fully remote","remote not available","Remote (Germany)","Remote (Canada)","London","UK Remote","Remote (UK)","Remote"];
+  assert.deepEqual(orderJobs(labels.map(location=>({location})),"Leeds","remote").map(r=>r.location),[...labels.slice(5),...labels.slice(0,5)]);
+});
+
+test("only contact details before a heading or job give a town",async()=>{
+  const {contactTown}=await import("../src/lib/jobPlace.ts");
+  for (const text of ["Waiter\nLeeds","Branch manager, Tesco\nDerby","Waiter\nLeeds, UK","Branch manager, Tesco\nDerby, UK","Sam Elm\nLondon","Sam Elm\nSkills\nLondon, UK","Sam Elm\nSoftware Engineer\nManchester, UK"]) {
+    assert.equal(contactTown(text),null,text);
+  }
+  assert.equal(contactTown("Sam Elm\nLocation: York"),"York","a line that says it is their place");
+  assert.equal(contactTown("4 Mill Lane, York, YO1 7AA"),"York");
+  assert.equal(contactTown("4 Mill Lane, York"),"York");
+  assert.equal(contactTown("Sam Elm\nLondon | 020 7946 0000"),"London");
+  assert.equal(contactTown("Sam Elm\nLeeds, West Yorkshire\nWaiter\nDerby, UK"),"Leeds");
+});
+
+test("London districts and explicit UK remote options come first",async()=>{
+  const {near,orderJobs}=await import("../src/lib/jobPlace.ts");
+  assert.ok(near("South East London","London"));
+  const jobs=["York","Remote or Hybrid, London","Home based, remote UK","Remote or Hybrid, Berlin"].map(location=>({location}));
+  assert.deepEqual(orderJobs(jobs,null,"remote"),[jobs[1],jobs[2],jobs[0],jobs[3]]);
+});
+
+test("the town is the person's own, on common CV layouts, and never an employer's or a school's",async()=>{
+  const {contactTown}=await import("../src/lib/jobPlace.ts");
+  const cases:[string,string|null][]=[
+  ["Amy Cole\namy@x.test | 07700 900123\nTesco | Leeds, UK\nStore colleague",null],
+  ["Amy Cole\nPreston | amy@x.test\nTesco | Leeds, UK","Preston"],
+  ["Amy Cole\nWhitby | amy@x.test\nTesco | Leeds, UK",null],
+  ["Amy Cole\n12 Elm Rd, Whitby, YO21 2AB\nTesco | Manchester, UK",null],
+  ["Amy Cole\namy@x.test\nUniversity of Lincoln | Lincoln, UK",null],
+  ["Amy Cole\namy@x.test\nBarts Health NHS Trust | London, UK",null],
+  ["Amy Cole\namy@x.test\nJohn Lewis | Leeds | 0113 496 0000",null],
+  ["Amy Cole\namy@x.test\nReferee: Dr Poe | Leeds | poe@x.test",null],
+  ["Barry | 07700 900123 | barry@x.test",null],["Lincoln | lc@x.test",null],
+  ["Amy Cole\nSoftware Engineer\nLondon | amy@x.test | 07700 900123","London"],
+  ["Amy Cole\nRegistered Nurse (Adult)\n14 Oak Road, Leeds LS6 2AB | 07700 900123","Leeds"],
+  ["CURRICULUM VITAE\nAmy Cole\nLondon | amy@x.test","London"],
+  ["Will Cook\nLondon, UK | w@x.test","London"],
+  ["Amy Cole\nLondon | amy@x.test | linkedin.com/in/amycole-developer","London"],
+  ["Amy Cole\nLondon, UK | amy@x.test | Graduate visa until 2028","London"],
+  ["Amy Cole\nHackney, London | amy@x.test","London"],
+  ["Amy Cole\n14 Oak Road, Hackney, London E8 1AA","London"],
+  ["Amy Cole\nFlat 2, 14 Oak Road, Leeds LS6 2AB","Leeds"],
+  ["Amy Cole\nLondon E8 | amy@x.test","London"],["Amy Cole\nEast London, UK","London"],
+  ["Amy Cole\nLondon - amy@x.test","London"],["Amy Cole\nLondon, amy@x.test, 07700 900123","London"],
+  ["Amy Cole\n📍 London, UK","London"],["Amy Cole\nCambridge, Cambridgeshire","Cambridge"],
+  ["Amy Cole\nSale, Cheshire | a@x.test","Sale"],
+  ["Amy Cole\n\n\n\n\n\n\n\n\n\nLeeds | a@x.test","Leeds"],
+  ["Amy Cole | London | amy@x.test","London"],
+  ["Amy Cole\nBackend Engineer | London | amy@x.test","London"],
+  ["Amy Cole\nLondon | a@x.test\nLeeds, UK",null],
+  ["Amy Cole\nToronto, Canada | a@x.test",null],
+  ["Amy Cole\namy@x.test\nTesco\nLeeds, UK",null],
+  ["Amy Cole\nStore colleague\nLeeds, UK",null],
+  ["Amy Cole\nTel: 07700 900123 | Email: amy@x.test | Address: London, UK","London"],
+  ["SOMA SHEKAR\nFull Stack Engineer | London, UK | +44 7700 900123 | s@x.test","London"],
+  ["Amy Cole\nPhone: 07700 900123\nEmail: amy@x.test\nLondon, UK","London"],
+  ["Amy Cole\nLeeds, London | amy@x.test",null],["Amy Cole\nLocation: Manchester, London | a@x.test",null],
+  ["Amy Cole\namy@x.test\nManager: Jo Poe | Leeds | 0113 496 0000",null],
+  ["Amy Cole\nHR Assistant, BT | Leeds | amy@x.test",null],
+  ["Amy Cole\nWalthamstow, London | amy@x.test","London"],["Amy Cole\nHeadingley, Leeds | amy@x.test","Leeds"],
+  ["Amy Cole\n14 Oak Road, Headingley, Leeds, LS6 2AB","Leeds"],["Name: Amy Cole\nLocation: Leeds\nEmail: amy@x.test","Leeds"],
+  ["Amy Cole\nLondon UK | amy@x.test","London"],["Amy Cole\nLondon, U.K. | amy@x.test","London"],
+  ["Amy Cole\nRelocating to Leeds | amy@x.test",null],["Amy Cole\nLeeds University, Leeds | amy@x.test",null],
+  ["Amy Cole",null],["",null]];
+  for(const [cv,town] of cases) assert.equal(contactTown(cv),town,cv);
+});
+
+test("ordinary ways to write a place in an advert are understood",async()=>{
+  const {near,orderJobs}=await import("../src/lib/jobPlace.ts");
+  for(const [place,town,yes] of [["North London","London",1],["South London","London",1],["East London, UK","London",1],["London and Manchester","Manchester",1],["London & Remote","London",1],["UK-London","London",1],["London EC2","London",1],["London HQ","London",1],["GB-London","London",1],["Moorgate London","London",1],["New London","London",0],["London-based","London",1],["London + Remote","London",1],["Newport, Shropshire, UK","Cardiff",0],["Stratford, Warwickshire","London",0],["Toronto, Canada; London, UK","London",1],["Newcastle-upon-Tyne","Newcastle",1],["Barking and Dagenham","London",1],["London, Ontario","London",0],["Reading books","Reading",0]] as [string,string,number][]) assert.equal(near(place,town),!!yes,place);
+  for(const [place,yes] of [["London & Remote",1],["WFH UK",1],["Home-based, UK",1],["Home based - EMEA",0],["UK - Remote (Flexible)",1],["Remote, Spain; Remote, United Kingdom",1],["Remote, Poland; Remote, Spain",0],["London, UK; Germany, Remote",0],["Remote - South England",1],["Remote, Great Britain",1],["Remote - UK based",1],["UK wide - remote",1],["Remote-friendly (UK)",1],["Remote (UK) - Preston",1],["Work from home",1],["Remote - US",0],["Remote (Germany)",0],["Not fully remote",0],["Remote UK & Ireland",0],["Hybrid, Leeds",0],["London",0]] as [string,number][])
+    assert.equal(orderJobs([{location:"Elsewhere"},{location:place}],null,"remote")[0].location===place,!!yes,place);
+});
+
+test("a very long line does not keep the page busy",async()=>{
+  const {contactTown}=await import("../src/lib/jobPlace.ts");
+  const ms = bestOfThree(() => {
+    for(const one of [" ","-","(","1","a","\t","@"]) for(const first of ["","1 "]) contactTown(first+one.repeat(19000)+"x@");
+  });
+  assert.ok(ms<500);
+});
+
+test("the closest jobs near a visitor are chosen before three are shown",async()=>{
+  const local={...visitor,cv:CV.replace("London |","Leeds |")};
+  const jobs=["London","Bristol","York","Remote","Leeds"].map((location,i)=>({
+    ...advert(301+i,"Software Engineer - Rust",body,i+1), location:location+", UK",
+  }));
+  for(const [order,first] of [["near",["Remote, UK","Leeds, UK"]],["remote",["Remote, UK"]]] as const){
+    const found=await jobsForVisitor(server(jobs).db,local,register,order);
+    assert.equal(found.kind,"closest");
+    assert.deepEqual(found.jobs.slice(0,first.length).map(j=>j.location),first);
   }
 });

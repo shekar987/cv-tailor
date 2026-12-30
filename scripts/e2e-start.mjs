@@ -107,10 +107,15 @@ async function visit(width, height, cv, matching, device = {}) {
     if (/^\/(start|try|signup|jobs|agent)\.js$/.test(path)) return route.fulfill({ contentType: "application/javascript", body: scripts[path.slice(1, -3)] });
     if (path === "/api/parse-cv") return json({ text: cv, characters: cv.length });
     if (path === "/api/extract-profile") return json({ profile, skills: [] });
+    if (path === "/api/jobs" && state.pages) {
+      state.offsets.push(Number(url.searchParams.get("offset")));
+      return json({remaining:5,total:2,...state.pages.shift()});
+    }
     if (path === "/api/jobs") {
       const saved = await route.request().frame().evaluate(() => JSON.parse(localStorage.db || "{}").preferences?.targetRoles ?? []);
       const found = matching(saved, url.searchParams);
-      return json({ rows: found, total: found.length, roles: choices(saved), remaining: 5, oneClick: !!state.queue });
+      const order = await route.request().frame().evaluate(() => JSON.parse(localStorage.db || "{}").preferences?.jobOrder ?? "near");
+      return json({ town:"London",order,rows: found, total: found.length, roles: choices(saved), remaining: 5, oneClick: !!state.queue });
     }
     if (path === "/api/agent/jobs" && url.searchParams.has("rules")) return json({ lines: [], missing: [], saved: [] });
     if (path === "/api/agent/jobs" && route.request().method() === "GET") return json(state.queue
@@ -197,6 +202,30 @@ const files = {
 const upload = (tab) => tab.locator("input[type=file]").setInputFiles({ name: "Alex_Green_CV.pdf", mimeType: "application/pdf", buffer: Buffer.from("x") });
 
 try {
+  for (const change of [{town:"Leeds"},{order:"remote"}]) {
+    const v=await visit(375,740,CV,()=>[]);
+    const initial={town:"London",order:"near"};
+    const changed={...initial,...change};
+    v.state.pages=[
+      {...initial,rows:[rows[0]]},
+      {...changed,rows:[rows[0]]},
+      {...changed,rows:[rows[1]]},
+      {...changed,rows:[rows[0]]},
+    ];
+    v.state.offsets=[];
+    await v.tab.goto("https://jobhuntz.app/jobs?tab=all");
+    const more=v.tab.getByRole("button",{name:"Show more"});
+    await v.tab.getByRole("checkbox",{name:/Select Software Engineer at Oakline/}).check();
+    await more.click();
+    await v.tab.locator(".jobs-list li").filter({hasText:rows[1].company}).waitFor({timeout:5000});
+    assert.equal(await v.tab.locator(".jobs-list input:checked").count(),0);
+    await more.click();
+    await v.tab.locator(".jobs-list li").nth(1).waitFor();
+    assert.deepEqual(v.state.offsets,[0,1,0,1]);
+    assert.ok(await v.tab.getByRole("checkbox",{name:/Select Software Engineer at Oakline/}).isChecked(),"a returning row keeps its tick");
+    assert.equal(await v.tab.locator(".jobs-list li").count(),2);
+    await v.close();
+  }
   for (const [width, height] of [[375, 740], [1280, 860]]) {
     console.log(`${width}px`);
     const v = await visit(width, height, CV, (saved) => saved.length ? rows : []);
@@ -217,7 +246,12 @@ try {
     assert.ok(await v.tab.getByRole("button", { name: "Select jobs" }).isDisabled());
     await v.click(pick);
     await v.tab.getByRole("button", { name: "Prepare 5 applications" }).waitFor();
+    await v.tab.getByText("Near London first.").waitFor();
+    await v.tab.getByRole("button",{name:"Remote",exact:true}).press("Enter");
+    await v.tab.getByText("Remote first.").waitFor();
+    assert.equal(await v.tab.locator("input:checked").count(),5,"sorting keeps explicit choices");
     const saved = await v.tab.evaluate(() => JSON.parse(localStorage.db));
+    assert.equal(saved.preferences.jobOrder,"remote");
     assert.deepEqual(saved.preferences.targetRoles, ["Software Engineer"]);
     assert.equal(saved.eligibility.rightToWork.status, "time_limited");
     assert.equal(saved.eligibility.yearsExperience, 0);
@@ -355,6 +389,12 @@ try {
     await v.tab.reload();
     await v.tab.getByRole("heading", { name: "6 jobs you can win" }).waitFor();
     assert.deepEqual(sent, ["/api/try"]);
+    await v.tab.getByRole("button",{name:"Remote",exact:true}).press("Enter");
+    await v.tab.getByText("Remote first.").waitFor();
+    await v.tab.reload();
+    await v.tab.getByText("Remote first.").waitFor();
+    assert.equal(await v.tab.evaluate(()=>sessionStorage.getItem("jh.try.order")),"remote");
+    await v.narrow();
     // Only the links on this page carry the CV to an account: they hold an id that nobody else has.
     const { id } = await kept(v.tab);
     assert.match(id, /^[a-z0-9]{32}$/);

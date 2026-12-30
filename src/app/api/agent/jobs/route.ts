@@ -1,3 +1,4 @@
+import { visibleFacts } from "@/lib/agent/visibleFacts";
 import { patchPreferences } from "@/lib/preferenceWrites";
 // Chunk 33: the Local Agent queue, website side. Queue jobs from pasted URLs,
 // list them with their latest event, and cancel / retry / switch a job's mode.
@@ -37,7 +38,7 @@ import { isRunStep, readStoppedRun, stoppedRun } from "@/lib/agent/stoppedRun";
 
 async function dailyFeed({ supabase, userId }: SignedIn, countAll = false): Promise<Feed> {
   const remaining = await slotsLeft(supabase, userId);
-  return remaining ? readFeed(supabase, userId, remaining, undefined, countAll) : {apply: [], skipped: []};
+  return remaining || countAll ? readFeed(supabase, userId, remaining, undefined, countAll) : {apply: [], skipped: []};
 }
 
 /** The job stopped, so its press is used up: "Apply" on another job must not send this one too. */
@@ -475,9 +476,13 @@ export async function GET(request: NextRequest) {
       const {data} = await supabase.from("applications").select("id").eq("user_id",userId).limit(1);
       return !!data?.length;
     }
-    const [hasCv, controls, outcomes, history] = await Promise.all([
+    const visible = request.nextUrl.searchParams.has("today")
+      ? withEvents.filter(j=>!j.finished && !["submitted","cancelled"].includes(j.status)) : [];
+    const [hasCv, controls, outcomes, history, facts] = await Promise.all([
       savedCv().catch(() => null), policy, readOutcomes(supabase, userId).catch(() => null), hasHistory(),
+      visibleFacts(supabase,visible.map(j=>j.job_url)).catch(()=>null),
     ]);
+    for (const job of visible) Object.assign(job,facts?.get(job.job_url));
     return NextResponse.json({ jobs: withEvents, hasCv, returning: history || controls.hasCheckedJob, controls, outcomes, flaggedApplications }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (err) {
     console.error("GET /api/agent/jobs error:", err instanceof Error ? err.message : "unknown");

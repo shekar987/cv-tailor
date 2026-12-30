@@ -38,7 +38,7 @@
 .sjRow .sjTitle { margin: 0; font: 700 1.1875rem/1.3 var(--jh-font-body); letter-spacing: -.01em; overflow-wrap: anywhere; }
 .sjWhere { color: var(--jh-ink-muted); }
 .sjWhere strong { color: var(--jh-ink); font-weight: 500; }
-.sjRow .sjAge { grid-area: 1 / 2; margin-top: 4px; text-align: right; font: 500 .8125rem/1.4 var(--jh-font-mono); color: var(--jh-ink-muted); white-space: nowrap; }
+.sjRow .sjAge { grid-area: 1 / 2; margin-top: 4px; text-align: right; font: 500 .8125rem/1.4 var(--jh-font-mono); color: var(--jh-ink-muted); max-width: 16rem; }
 .sjRow > a { grid-area: 2 / 2; justify-self: end; margin-top: 3px; color: var(--jh-ink); font-weight: 500; text-decoration-color: var(--jh-skip-line); text-underline-offset: 4px; }
 /* The whole row is the link, so a thumb cannot miss it. */
 .sjRow > a::after { content: ""; position: absolute; inset: 0; }
@@ -70,6 +70,7 @@
   .sjGroup h2 { position: static; margin-bottom: 14px; text-wrap: wrap; }
 }
 @media (max-width: 640px) {
+  .sjRow > a { white-space: nowrap; }
   .sjMore .sjRows { padding-left: 0; }
   .sjRow p.sjTitle, .sjRow p.sjWhere { grid-column: 1 / -1; }
   .sjRow .sjAge { grid-area: 3 / 1; align-self: center; margin-top: 6px; text-align: left; }

@@ -80,6 +80,19 @@ it("every completed example shows its reason without opening the stamp", () => {
 it("all examples have a verdict and reason from first paint, with no perpetual loading label", () => {
   const html = renderToStaticMarkup(createElement(VerdictBoard));
   assert.equal(html.match(/class="vb-reason"/g)?.length, SAMPLE_CARDS.length);
-  assert.equal(html.match(/>(APPLY|SKIP|STRETCH)</g)?.length, SAMPLE_CARDS.length);
+  assert.equal(html.match(/>(FITS|SKIP|STRETCH)</g)?.length, SAMPLE_CARDS.length);
   assert.doesNotMatch(html, /Checking your CV|Reading .*…/);
+});
+
+it("shows a mix of jobs and keeps the stamp separate from the evidence button",()=>{
+  assert.equal(SAMPLE_CARDS.filter(c=>/engineer/i.test(c.title)).length,2);
+  for(const kind of [/customer service/i,/marketing/i]) assert.ok(SAMPLE_CARDS.some(c=>kind.test(c.title)));
+  const html=renderToStaticMarkup(createElement(VerdictBoard));
+  assert.doesNotMatch(html,/<button[^>]+jh-stamp/);
+  assert.match(html,/Show CV evidence/);
+});
+
+it("the design sample shows FITS as a plain label",async()=>{
+  const {readFileSync}=await import("node:fs");
+  assert.match(readFileSync("src/app/design/page.tsx","utf8"),/<span className="jh-stamp jh-stamp--apply">FITS<\/span>/);
 });

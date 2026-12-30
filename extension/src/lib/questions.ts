@@ -123,7 +123,7 @@ export function stillShared({ key, value, list }: { key: string; value: string; 
   return shareable(key, true) && (!!list || (!OWN_WORDS.test(key) && value.trim().split(/\s+/).length < 9));
 }
 
-const UK = /\b(uk|u\.k\.?|united kingdom|britain|england|london)\b/i;
+export const UK = /\b(uk|u\.k\.?|united kingdom|britain|england|london)\b/i;
 /** Every country Chrome knows by name, except ours, plus the usual short forms. */
 const ELSEWHERE = (() => {
   const region = new Intl.DisplayNames(["en"], { type: "region", fallback: "none" });
@@ -134,7 +134,7 @@ const ELSEWHERE = (() => {
   return new RegExp("(?<![a-z])(?:" + [...names, ...short].map(escape).join("|") + ")(?![a-z])");
 })();
 /** Another country is named, so a UK answer would be wrong. "Tell us" is not the US. */
-function elsewhere(label: string) {
+export function elsewhere(label: string) {
   if (ELSEWHERE.test(label.replace(/\bUS\b/g, "usa").toLowerCase())) return true;
   const places = [...label.matchAll(/(?:\b(?:in|within|or|and|for)\s+(?:the\s+)?|[/,&]\s*)([A-Z][a-z]\w*)/g)].map(m => m[1]);
   return places.some(place => !/^(?:United|Kingdom|Great|Britain|England|London|Scotland|Wales|Visa|Skilled|Worker|Graduate|Yes|No|Please|If)$/.test(place));

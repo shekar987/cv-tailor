@@ -91,7 +91,7 @@ function JobRow({
     </li>
   );
   const mode = applied ? "applied" : row.applicationFlags?.referralPending ? "stretch" : kind;
-  const label = applied ? "APPLIED" : row.applicationFlags?.referralPending ? "WAIT" : kind === "apply" ? "APPLY" : "STRETCH";
+  const label = applied ? "APPLIED" : row.applicationFlags?.referralPending ? "WAIT" : kind === "apply" ? "FITS" : "STRETCH";
   return (
     <li className="td-row" style={{ "--td-i": index } as React.CSSProperties}>
       <div className="td-copy">
@@ -190,7 +190,7 @@ export default function TodayBoard({ jobs, hasApplications: initialHistory = fal
     });
     (async () => {
       try {
-        const res = await fetch("/api/agent/jobs");
+        const res = await fetch("/api/agent/jobs?today=1");
         if (res.status === 401) {
           window.location.assign("/auth/login?next=/today");
           return;

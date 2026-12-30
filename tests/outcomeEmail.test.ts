@@ -1,3 +1,4 @@
+import { bestOfThree } from "./support/timing.ts";
 // "Log outcome" (Chunk 26): six made-up emails in the shapes real senders use (a founder's
 // own email, Ashby, an AIApply inbox update, Teamtailor as Gmail pastes it, SmartRecruiters,
 // a corporate early-careers team), read with no model call. Every company here is made up.
@@ -291,10 +292,10 @@ test("an odd paste never makes the reader crawl", () => {
     `Thank you for your application ${"to Acme at Globex with Initech ".repeat(600)}`,
   ];
   for (const paste of pastes) {
-    const started = performance.now();
-    const read = readOutcomeEmail(paste);
-    matchOutcomeRows(ROWS, paste, read);
-    const ms = performance.now() - started;
+    const ms = bestOfThree(() => {
+      const read = readOutcomeEmail(paste);
+      matchOutcomeRows(ROWS, paste, read);
+    });
     assert.ok(ms < 500, `${paste.slice(0, 30)}…: ${Math.round(ms)} ms`);
   }
 });

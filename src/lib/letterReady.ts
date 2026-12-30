@@ -4,11 +4,23 @@ import { splitSentences } from "./speechText.ts";
 const orphan = /^(?:this|it) (?:saved|cut|reduced|improved|increased|lowered|eliminated|halved|shortened)\b/i;
 const signOff = /^(?:yours (?:sincerely|faithfully|truly)|(?:kind |best |warm )?regards|sincerely|best wishes)\b/i;
 
+/** "Also at X" needs X earlier in the letter. When that sentence was cut, it becomes "At X".
+ *  Only for text we wrote: what the user typed is never changed. */
+export function workplaceReferences(text: string) {
+  return text.replace(/(^|[\n.!?]\s*)Also at ([A-Z0-9][^\n]{0,150}?), (?=I |we |my |our )/g, (all, start: string, name: string, at: number) => {
+    // Not the employer the letter is written to: "Dear Oak team" and "the role at Oak".
+    const before = text.slice(0, at + start.length).replace(/^(?:Dear |I am applying for )[^\n]*?(?:,$|\.(?= |$))/gm, "");
+    for (let i = before.indexOf(name); i !== -1; i = before.indexOf(name, i + 1))
+      if (!/[\w]/.test(before[i - 1] ?? "") && /^(?:$|['’]s\b|[^\w\s]|\s(?![A-Z&(]))/.test(before.slice(i + name.length))) return all;
+    return start + "At " + name + ", ";
+  });
+}
+
 // This pass is for generated paragraphs only. Reasons added in the editor
 // go through withReason, never through the generated-text cleaner.
 export function finishLetter(text: string, reason?: string | null) {
   let signed = false;
-  return text.split(/\r?\n/).map(line => {
+  return workplaceReferences(text.split(/\r?\n/).map(line => {
     const paragraph = line.trim();
     if (signOff.test(paragraph)) signed = true;
     if (signed || !paragraph || paragraph === reason?.trim()) return line;
@@ -20,7 +32,7 @@ export function finishLetter(text: string, reason?: string | null) {
     }
     // Keep mixed-case names and domains such as iSAM and monday.com.
     return body.replace(/^[a-z](?=[a-z]*(?:[ ,:;!?]|$))/, first=>first.toUpperCase());
-  }).join("\n").replace(/\n{3,}/g,"\n\n").trim();
+  }).join("\n").replace(/\n{3,}/g,"\n\n").trim());
 }
 
 // Exclude the frame, not unfamiliar ways of describing work. A duration

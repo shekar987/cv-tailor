@@ -641,3 +641,41 @@ it("says a job title without its town", () => {
   assert.equal(sayRole("Software Engineer - (Backend, Python)"), "Software Engineer (Backend, Python)");
   assert.equal(sayRole("Engineer, Oxford Risk Models"), "Engineer, Oxford Risk Models");
 });
+
+it("15 applicants keep the right workplace after each sentence is removed in turn", async () => {
+  const { finishLetter } = await import("../src/lib/letterReady.ts");
+  const work = [["Nurse", "cared for patients", "checked medicines"], ["Payroll officer", "ran payroll", "checked tax codes"],
+    ["Retail assistant", "served customers", "counted stock"], ["Teacher", "taught maths", "marked homework"], ["Engineer", "built services", "tested releases"]];
+  const places = ["J. P. Morgan", "St. Mary's Hospital", "Smith & Co. Ltd", "Shell (UK)", "Oak {Labs}", "Brane Group"];
+  for (const [i, name] of "Ada Bo Cora Dan Eve Finn Gia Hugo Ida Jay Kit Lou Mae Nia Oli".split(" ").entries()) {
+    const [role, first, next] = work[i % work.length];
+    const place = places[i] ?? name + " Vale";
+    const lines = [`I am applying for the ${role} role.`, `At ${place}, I ${first}.`, `Also at ${place}, I ${next}.`, "Thank you for considering my application."];
+    for (const omit of [-1,0,1,2,3]) {
+      const draft = lines.filter((_,j)=>j!==omit).join(i%2 ? " " : "\n\n");
+      assert.equal(finishLetter(draft), omit===1 ? draft.replace("Also at ", "At ") : draft, place);
+    }
+  }
+});
+
+it("only an earlier mention of the same employer supports Also at", async () => {
+  const { finishLetter, workplaceReferences } = await import("../src/lib/letterReady.ts");
+  assert.equal(finishLetter("At Oak Fields, I served customers. Also at Oak, I ran payroll."), "At Oak Fields, I served customers. At Oak, I ran payroll.");
+  assert.equal(finishLetter("Also at Pine Dock, I wrote tests. Also at Pine Dock, I built APIs."), "At Pine Dock, I wrote tests. Also at Pine Dock, I built APIs.");
+  assert.equal(finishLetter("This saved time. Also at Elm Dock, I checked stock."), "At Elm Dock, I checked stock.");
+  assert.equal(workplaceReferences("Dear Oak team,\n\nI am applying for the Buyer role at Oak. Also at Oak, I ran payroll."), "Dear Oak team,\n\nI am applying for the Buyer role at Oak. At Oak, I ran payroll.");
+  for (const kept of ["I have worked at Tesco for two years. Also at Tesco, I trained staff.", "I led the day shift. Also at night, I ran the tills.",
+    "On my internship at Zeta, I ran payroll. On the same placement, I trained 4 staff."]) assert.equal(workplaceReferences(kept), kept);
+});
+
+it("a second example from a placement names it again, also with another job in between", () => {
+  const cv = (jobs: string[]) => "Ada Vale\nada@x.test\n\nEXPERIENCE\n" + jobs.join("\n\n");
+  const placed = "Software Developer | Acme (Industrial Placement) | 2022\n- Built Python APIs that served 40 schools\n- Wrote SQL reports that cut month end by 2 days";
+  const other = "Data Analyst | Oak Fields | 2021 - 2022\n- Built Python dashboards for 12 shops";
+  for (const text of [cv([placed]), cv([placed, other]), cv([other, placed])]) {
+    const evidence = text.split("\n").filter(l => l.startsWith("- ")).map((l, i) => ({ id: "e" + i, bulletText: l.slice(2), roleTitle: "", employer: "" }));
+    const { letter } = buildLetterFromEvidence({ evidence, cvText: text, roleTitle: "Developer", companyName: "Kite", profileName: "Ada Vale", template: "corporate", jobDescription: "Developer\nPython APIs, SQL reports and dashboards" } as never);
+    assert.doesNotMatch(letter, /On the same placement/);
+    for (const sentence of letter.split("\n\n").filter(p => /40 schools|month end/.test(p))) assert.match(sentence, /placement[^.]*Acme/, letter);
+  }
+});

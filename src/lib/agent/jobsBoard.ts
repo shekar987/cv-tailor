@@ -1,3 +1,4 @@
+import { contactTown, orderJobs, placeOrder, type PlaceOrder } from "../jobPlace.ts";
 import type { RouteSupabase } from "../routeAuth";
 import { fitPerson, runFitGate } from "../fitGate.ts";
 import { compareGates, detectGates, normalizeEligibility } from "../knockouts.ts";
@@ -8,14 +9,14 @@ import type { Posting } from "./feed.ts";
 import { sourcesEnabled } from "./extraBoards.ts";
 import { annotateReposts } from "./feedHistory.ts";
 import { lightPage, readFeed } from "./feedStore.ts";
-import { winnable } from "./jobGroups.ts";
+import { internship, listingAge, winnable } from "./jobGroups.ts";
 import { savedChoices } from "../targetRole.ts";
 
 type Light = Omit<Posting,"description">;
 export type JobCard = Pick<Light,"title"|"url"|"company"|"location"|"board"> & {
   stamp: "Apply"|"Stretch"|null; reason: string; sponsor: string|null; age: string; older?: boolean; repost?: string;
 };
-export type BoardPage = { rows: JobCard[]; total: number; message?: string; roles?: string[] };
+export type BoardPage = { rows: JobCard[]; total: number; town?:string|null; order?:PlaceOrder; message?: string; roles?: string[] };
 type Lookup = (company:string) => string|null;
 // Trading names often differ from the register, so a missing name proves nothing. Show only a find.
 const REGISTERED = "On the UK sponsor register";
@@ -43,7 +44,14 @@ export async function readJobs(db:RouteSupabase, userId:string, params:URLSearch
   const place = params.get("place")?.trim().toLowerCase() || "";
   const level = params.get("level");
   const sponsors = params.get("sponsor")==="1";
-  const settings = await db.from("user_settings").select("eligibility,preferences").eq("user_id",userId).maybeSingle().throwOnError();
+  const [settings,master] = await Promise.all([
+    db.from("user_settings").select("eligibility,preferences").eq("user_id",userId).maybeSingle().throwOnError(),
+    db.from("master_cvs").select("text").eq("user_id",userId).maybeSingle().throwOnError(),
+  ]);
+  const cv = master.data?.text ?? "";
+  const town = contactTown(cv);
+  const preference = placeOrder(settings.data?.preferences?.jobOrder);
+  const order = !town && preference==="near" ? "anywhere" : preference;
   const status = normalizeEligibility(settings.data?.eligibility).rightToWork.status;
   const showNote = status==="time_limited" || status==="needs_sponsorship";
   const notes = new Map<string,string|null>();
@@ -57,42 +65,44 @@ export async function readJobs(db:RouteSupabase, userId:string, params:URLSearch
   function matches(row:Light) {
     if (q && ![row.title,row.company].some(named)) return false;
     if (!row.location.toLowerCase().includes(place)) return false;
-    if (level==="intern" && !/\b(?:interns?|internships?|industrial placement|placement year)\b/i.test(row.title)) return false;
+    if (level==="intern" && !internship(row)) return false;
     if (level==="junior" && !/\b(?:graduates?|junior|jr|entry[ -]level|trainee|apprentice)\b/i.test(row.title)) return false;
     return !sponsors || !!note(row.company)?.startsWith(REGISTERED);
   }
   function card(row:Light, stamp:JobCard["stamp"], reason:string):JobCard {
     const {title,company,url,location,board}=row;
-    const days=Math.max(0,Math.floor((Date.now()-Date.parse(row.posted_at ?? row.first_seen_at ?? ""))/86400000));
+    const {days,older}=listingAge(row);
     const age=Number.isFinite(days) ? (row.posted_at?"Posted ":"First seen ")+days+(days===1?" day":" days")+" ago" : "Date unavailable";
-    return {title,company,url,location,board,stamp,reason,age,older:days>60,sponsor:showNote && note(company)?.startsWith(REGISTERED) ? note(company) : null};
+    return {title,company,url,location,board,stamp,reason,age,older,sponsor:showNote && note(company)?.startsWith(REGISTERED) ? note(company) : null};
   }
   if (params.get("tab")==="all") {
     const start = Math.max(0,Math.floor(Number(params.get("offset"))||0));
-    const rows:JobCard[]=[];
+    const matchesAll:Light[]=[];
     const cutoff=fresh();
-    let total=0;
+
     for (let i=0;;i+=500) {
       const {data}=await lightPage(db,cutoff,i);
       for (const row of data as Light[]) {
         if (!sourcesEnabled && (row.board==="teamtailor" || row.board==="pinpoint")) continue;
         if (!matches(row)) continue;
-        if (total++ >= start && rows.length<30) rows.push(card(row,null,row.board==="teamtailor" ? "Open the advert to check it" : "Not checked against your CV yet."));
+        matchesAll.push(row);
       }
       if (data.length<500) break;
     }
+    const rows=orderJobs(matchesAll,town,order).slice(start,start+30).map(row=>
+      card(row,null,row.board==="teamtailor" ? "Open the advert to check it" : "Not checked against your CV yet."));
     await annotateReposts(db,rows);
-    return {rows,total};
+    return {rows,total:matchesAll.length,town,order};
   }
   const today=params.get("today")==="1";
-  const feed=await readFeed(db,userId,Infinity,{matches, stretch:today?0:stretch});
-  const matched=feed.apply.map(r=>card(r,"Apply",r.reason));
+  const feed=await readFeed(db,userId,Infinity,{matches, cv, stretch:today?0:stretch});
+  const matched=orderJobs(feed.apply,town,order).map(r=>card(r,"Apply",r.reason));
   // Someone who filters for internships came for them, so there the number counts them too.
   const counted=level==="intern" ? matched.filter(row=>!row.older) : matched.filter(winnable);
   const rows=today ? counted.slice(0,3) : matched;
-  if (!today) for(const r of feed.skipped) rows.push(card(r,"Stretch",r.reason));
+  if (!today) for(const r of orderJobs(feed.skipped,town,order)) rows.push(card(r,"Stretch",r.reason));
   await annotateReposts(db,rows);
-  return {rows,total:counted.length,message:feed.message,roles:savedChoices(settings.data?.preferences)};
+  return {rows,town,order,total:counted.length,message:feed.message,roles:savedChoices(settings.data?.preferences)};
 }
 
 type Checked = {jobs?:Posting[]; error?:string; rejected?:{url:string;reason:string}[]};

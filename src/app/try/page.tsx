@@ -4,11 +4,13 @@
 // browser, two taps say what the visitor wants, and real jobs follow with their reasons.
 // Four in ten people who made an account stopped at "Add your CV", so now the CV comes first.
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import Wordmark from "@/components/ui/Wordmark";
 import CvUpload from "../CvUpload";
 import StartView, { EMPTY_START_FIELDS } from "../start/StartView";
+import {contactTown, placeOrder, type PlaceOrder} from "../../lib/jobPlace";
+import type { VisitorJobs } from "../../lib/agent/visitorJobs";
 import TryJobs, { said, type Check, type Found } from "./TryJobs";
 import { MAX_ADVERT_CHARS, MAX_CV_CHARS } from "@/lib/limits";
 import { stripMarkdown } from "@/lib/markdownText";
@@ -20,6 +22,15 @@ import { forgetVisitor, keepVisitor, keptVisitor, lockedCopy, offerVisitor, sign
 const FAILED = "We could not load jobs. Check your connection and try again.";
 const NOT_CHECKED = "We could not check that job. Check your connection and try again.";
 
+/** What our server said, in words for the visitor. */
+class Refused extends Error {}
+async function jobsFor(visitor: Visitor, order: PlaceOrder, signal: AbortSignal): Promise<VisitorJobs> {
+  const res = await fetch(order==="near"?"/api/try":"/api/try?order="+order, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(visitor), signal });
+  const data = await res.json().catch(() => null);
+  if (!res.ok || !Array.isArray(data?.jobs)) throw new Refused(data?.error || FAILED);
+  return data;
+}
+
 export default function TryPage() {
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [cv, setCv] = useState("");
@@ -30,9 +41,13 @@ export default function TryPage() {
   const [roles, setRoles] = useState<string[]>([]);
   const [years, setYears] = useState<YearChipId | null>(null);
   const [status, setStatus] = useState<StartRightToWork>("unknown");
+  const [order,setOrder] = useState<PlaceOrder>("near");
+  const [ordering, setOrdering] = useState(false);
+  const [orderFailed, setOrderFailed] = useState("");
   const [found, setFound] = useState<Found>({ state: "looking" });
   const [check, setCheck] = useState<Check>({ state: "empty" });
   const [id, setId] = useState<string>();
+  const town = useMemo(() => contactTown(cv), [cv]);
   const main = useRef<HTMLElement>(null);
   const asked = useRef<AbortController | null>(null);
   const checking = useRef<AbortController | null>(null);
@@ -65,7 +80,34 @@ export default function TryPage() {
     return () => clearTimeout(soon);
   }, [step]);
 
+  // Another order for the same person. The jobs on the screen stay until the new ones are here.
+  async function reorder(visitor: Visitor, choice: PlaceOrder) {
+    asked.current?.abort();
+    const asking = new AbortController();
+    asked.current = asking;
+    setOrdering(true);
+    setOrderFailed("");
+    try {
+      const data = await jobsFor(visitor, choice, asking.signal);
+      if (asking.signal.aborted) return;
+      try { sessionStorage.setItem("jh.try.order",choice); } catch { /* Still order the jobs on this visit. */ }
+      setOrder(choice);
+      // Signing out in another tab clears the CV. Do not write it back.
+      if (keptVisitor()) keepVisitor(visitor, data, id);
+      setFound({ state: "found", ...data });
+    } catch (error) {
+      if (!asking.signal.aborted) setOrderFailed(error instanceof Refused ? error.message : "We could not change the order. Try again.");
+    } finally {
+      if (asked.current === asking) setOrdering(false);
+    }
+  }
+
   async function find(visitor: Visitor) {
+    let choice: PlaceOrder = "near";
+    try { choice=placeOrder(sessionStorage.getItem("jh.try.order")); } catch { /* use default */ }
+    setOrder(choice);
+    setOrdering(false);
+    setOrderFailed("");
     asked.current?.abort();
     noCheck();
     const asking = new AbortController();
@@ -75,14 +117,12 @@ export default function TryPage() {
     setFound({ state: "looking" });
     setStep(3);
     try {
-      const res = await fetch("/api/try", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(visitor), signal: asking.signal });
-      const data = await res.json().catch(() => null);
+      const data = await jobsFor(visitor, choice, asking.signal);
       if (asking.signal.aborted) return;
-      if (!res.ok || !Array.isArray(data?.jobs)) return setFound({ state: "failed", message: data?.error || FAILED });
       keepVisitor(visitor, data, mine);
       setFound({ state: "found", ...data });
-    } catch {
-      if (!asking.signal.aborted) setFound({ state: "failed", message: FAILED });
+    } catch (error) {
+      if (!asking.signal.aborted) setFound({ state: "failed", message: error instanceof Refused ? error.message : FAILED });
     }
   }
 
@@ -118,6 +158,7 @@ export default function TryPage() {
       const kept = here ? keptVisitor() : null;
       if (!kept) return;
       const { visitor } = kept;
+      try { setOrder(placeOrder(sessionStorage.getItem("jh.try.order"))); } catch { /* use default */ }
       setId(kept.id); setCv(visitor.cv); setRoles(visitor.roles); setYears(visitor.years); setStatus(visitor.status);
       setFound(kept.found ? { state: "found", ...kept.found } : { state: "failed", message: FAILED });
       setStep(3);
@@ -142,6 +183,7 @@ export default function TryPage() {
     asked.current?.abort();
     noCheck();
     forgetVisitor();
+    try { sessionStorage.removeItem("jh.try.order"); } catch { /* Nothing was kept. */ }
     setId(undefined);
     setCv(""); setDraft(""); setPasting(false); setRoles([]); setYears(null); setStatus("unknown"); setError("");
     setStep(1);
@@ -158,6 +200,8 @@ export default function TryPage() {
         <p className="srOnly" role="status">{step === 3 ? said(found, check) : ""}</p>
         {step === 3 ? (
           <TryJobs
+            town={town} order={order} ordering={ordering} orderFailed={orderFailed}
+            choose={choice=>{if (years!==null && status!=="unknown") void reorder({cv,roles,years,status},choice);}}
             found={found}
             check={check}
             signUp={id ? signUpLink(id) : "/auth/signup"}
