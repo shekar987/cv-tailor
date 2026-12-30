@@ -345,3 +345,37 @@ test("pay across nursing, driving, kitchens, schools, shops and payroll",async()
   ];
   for(const [line,expected] of cases) assert.equal(advertPay(line),expected,line);
 });
+
+test("card evidence ignores negation on either side, in either document",async()=>{
+  const {feedEvidence}=await import("../src/lib/agent/feedEvidence.ts");
+  const shared=(cv:string,ad:string)=>feedEvidence("SKILLS\n"+cv,[],true).shared(ad);
+  for(const [name,line] of [
+    ["Java","No Java needed"],["Java","Java is not required"],["Java","We moved away from Java"],
+    ["React","We do not use React"],["Customer service","No prior customer service experience required"],
+    ["Java","no Java used"],["Java","We never use Java"],["Java","Python instead of Java"],
+    ["Java","Java instead of Python"],["Java","Work without Java"],["Java","Java is never used"],
+    ["Java","Java isn't needed"],["Excel","No Excel experience necessary"],
+  ]) {
+    assert.deepEqual(shared(name,line),[],line);
+    assert.deepEqual(shared(line,name),[],line);
+  }
+  assert.deepEqual(shared("Java","No travel needed. We use Java."),["Java"]);
+  assert.deepEqual(shared("Java","Java is required; no previous employment needed."),["Java"]);
+});
+
+test("ambiguous words need capitals and a name context on both sides",async()=>{
+  const {feedEvidence}=await import("../src/lib/agent/feedEvidence.ts");
+  for (const [name,line] of [
+    ["React","react quickly"],["Go","go the extra mile"],["Excel","excel in your career"],
+    ["Express","Express delivery"],["Spring","in the spring"],["Teams","works in teams"],
+    ["Go","Go the extra mile"],["Excel","Excel in your career"],["React","React quickly to complaints"],
+    ["Word","Word of mouth matters"],["Access","Access to a car"],["Swift","Swift service"],
+    ["Rust","Rust removal"],["Spark","Spark a conversation"],["Spring","Spring term"],
+    ["Teams","Teams work together"],["Express","Express yourself"],["Word","Give your word"],
+  ]) {
+    const list=feedEvidence("SKILLS\n"+name,[],true);
+    assert.deepEqual(list.shared(line),[],line);
+    assert.deepEqual(feedEvidence("SKILLS\n"+line,[],true).shared(name),[],line);
+    assert.deepEqual(list.shared("Experience using "+name+" is required."),[name],name);
+  }
+});

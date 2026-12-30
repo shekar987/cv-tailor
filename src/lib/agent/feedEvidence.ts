@@ -78,6 +78,26 @@ function techKey(name: string) {
   return name.toLowerCase().replace(/^golang$/, "go").replace(/\.?js$/, "");
 }
 
+// Only names shown as proof use this stricter reading. Ranking still uses the
+// original text and the ATS matcher, including its aliases.
+const negative = /\b(?:no|not|never|without|moved\s+away\s+from|instead\s+of)\b|n['’]t\b/i;
+const ambiguous = /\b(?:go|react|excel|express|spring|teams|word|access|swift|rust|spark)\b/gi;
+const nameBefore = /(?:\b(?:using|use[ds]?|require[ds]?|knowledge of|experience (?:in|with)|proficient in|familiar with|skills in|built (?:in|with)|written in|microsoft|ms|apache|language|framework|stack|tools?)|[:,|/+•])\s*$/i;
+const nameAfter = /^\s*(?:$|[,|/+•]|\.js\b|(?:developer|engineer|programming|framework|experience|skills|proficiency|knowledge|expertise|development|application[s]?|screens?|components?|native|boot|spreadsheets?|pivot tables?|formulas?|macros?|required|essential|preferred|is required)\b)/i;
+function positiveEvidence(text:string) {
+  return text.split(/[\n;!?]|\.(?=\s|$)/).filter(clause=>!negative.test(clause))
+    .map(clause=>clause.replace(ambiguous,(word:string,at:number)=>{
+      if (!/^[A-Z]/.test(word)) return " ";
+      const before=clause.slice(0,at).trim();
+      const after=clause.slice(at+word.length);
+      if (nameBefore.test(before) || nameAfter.test(after)) return word;
+      // A short list of named tools, such as "React and TypeScript".
+      if (/\b(?:and|or)$/.test(before) && !after.trim()) return word;
+      if (/^\s+(?:and|or)\s+[A-Z]/.test(after)) return word;
+      return " ";
+    })).join("\n");
+}
+
 // Collect listed skills plus named tools used in work or projects. Keep headings,
 // learning sections, profile prose and qualifications outside the skill evidence.
 // `only`: the user said which job they want, so the titles on the CV no longer decide.
@@ -143,13 +163,17 @@ export function feedEvidence(cv: string, targets: readonly string[], only = fals
   if (shown.has("kotlin")) shown.add("android");
   const missing = (title: string) => titleSkills(title).find(name => !shown.has(techKey(name)));
   // ATS equivalents help ranking. Only literal names shared by both texts are proof.
+  const positive = positiveEvidence(evidence);
   const literal = keywords.flatMap(name => {
     if (!name.trim() || name.length > 65) return [];
     const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     const pattern = new RegExp("(?<![\\p{L}\\d+#])"+escaped+"(?![\\p{L}\\d+#])","iu");
-    const own = evidence.match(pattern)?.[0];
+    const own = positive.match(pattern)?.[0];
     return own ? [{own,pattern}] : [];
   });
-  const shared = (text:string) => literal.filter(({pattern}) => pattern.test(text)).map(({own}) => own);
+  const shared = (text:string) => {
+    const advert=positiveEvidence(text);
+    return literal.filter(({pattern}) => pattern.test(advert)).map(({own}) => own);
+  };
   return Object.assign(overlap, {hasRole, missing, shared});
 }

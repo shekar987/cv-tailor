@@ -444,3 +444,10 @@ test("a pasted advert names common skills and quotes pay without a skill count",
   assert.match(found.line,/Python/);
   assert.doesNotMatch(found.line,/\d skills|Docker/);
 });
+
+test("a visitor's proof omits a negated tool while the job still fits",()=>{
+  const result=check(developer,devAd().replace("Ship React screens with the team","We do not use React"));
+  assert.equal(result.answer,"fits");
+  assert.match(result.line,/Python/);
+  assert.doesNotMatch(result.line,/React/);
+});
