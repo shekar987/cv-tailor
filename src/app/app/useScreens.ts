@@ -140,5 +140,5 @@ export function useScreens(view: TailorView) {
     quote: advertQuote(view.jobDescription,name), saving:view.savingGap, error:view.gapError,
     answer:view.answerGap, skip:() => void proceed(true),
   } : undefined;
-  return { screen, check, receipt, question, choose, proceed: () => void proceed(), busy: phase === "running", idle: phase === "idle", go };
+  return { screen, check, receipt, question, choose, proceed: () => void proceed(), busy: phase === "running" || loading, idle: phase === "idle", go };
 }

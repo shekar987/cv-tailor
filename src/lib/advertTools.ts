@@ -18,7 +18,7 @@ const ordinaryWords = ["Go","Excel","Spring","Swift","Rust","Spark","Notion","Ex
 export function advertQuote(text: string, tool: string) {
   const word = ordinaryWords.find(name => name.toLowerCase() === tool.toLowerCase());
   const pattern = word ? new RegExp(toolPattern(word).pattern.source) : toolPattern(tool).pattern;
-  const line = text.split(/\r?\n/).find(line => pattern.test(line))?.trim() ?? "";
+  const line = text.split(/\r?\n/).find(line => pattern.test(line) && !(word === "Go" && /^\s*Go the extra mile\b/i.test(line)))?.trim() ?? "";
   const from = Math.max(0, Math.min(line.search(pattern) - 60, line.length - 160));
   return line.slice(from, from + 160);
 }
@@ -35,10 +35,25 @@ export function coveredOption(text: string, tool: string, cv: string, supported:
       const match = item.pattern.exec(line);
       return match ? [{...item, start:match.index,end:match.index+match[0].length}] : [];
     }).sort((a,b)=>a.start-b.start || b.end-a.end);
-    const group = names.filter((item,i) => !i || item.start >= names[i-1].end);
-    const between = line.slice(group[0]?.start,group.at(-1)?.end);
-    return (optionList(between) || /^\s*,?\s*or similar\b/i.test(line.slice(group.at(-1)?.end))) &&
-      group.some(item => pattern.test(item.tool)) && group.some(item => item.pattern.test(own));
+    const distinct = names.filter((item,i) => !i || item.start >= names[i-1].end);
+    // A comma before "or" continues a list. A comma after it starts a new requirement.
+    let start = 0;
+    let choice = false;
+    for (let i=0; i<distinct.length; i++) {
+      const end = distinct[i].end;
+      const gap = line.slice(end, distinct[i+1]?.start).trim();
+      if (i+1 < distinct.length) {
+        if (/^,?\s*(?:or|\/)$/i.test(gap)) { choice = true; continue; }
+        if (gap === "," && !choice) continue;
+      }
+      const group = distinct.slice(start,i+1);
+      if (group.some(item => pattern.test(item.tool))) {
+        return (choice || /^,?\s*or similar\b/i.test(gap)) && group.some(item => item.pattern.test(own));
+      }
+      start = i+1;
+      choice = false;
+    }
+    return false;
   });
 }
 

@@ -107,9 +107,14 @@ export default function Checking({ receipt, choose, proceed, busy, idle, questio
   idle?: boolean;
   question?: Question;
 }) {
+  const heading = question ? (question.total === 1 ? "1 quick question" : question.total+" quick questions")
+    : busy ? "Writing your CV"
+    : idle ? "Your CV is ready"
+    : receipt && !autoContinue(receipt) ? "Choose another job or make your CV"
+    : "Checking the job";
   return (
     <section className="tailor-sheet check-job">
-      <h1 aria-live="polite" aria-atomic="true">{question ? (question.total === 1 ? "1 quick question" : question.total+" quick questions") : busy ? "Writing your CV" : receipt && !autoContinue(receipt) && !idle ? "Choose another job or make your CV" : "Checking the job"}</h1>
+      <h1 aria-live="polite" aria-atomic="true">{heading}</h1>
       {question && <ToolQuestion question={question} />}
       {!receipt ? <div className="checking-line" role="progressbar" aria-label="Checking" /> : <>
         <div className="job-verdict">
