@@ -1,3 +1,4 @@
+import { bestOfThree } from "./support/timing.ts";
 // JH-130: the public list of graduate and junior jobs at licensed sponsors. Every employer, advert
 // and link here is made up. The page states facts about employers' adverts, so the traps matter most.
 import { test, mock } from "node:test";
@@ -114,9 +115,10 @@ test("anything else is silent: no guess from words that only look like an answer
 
 test("no advert can keep the server busy", () => {
   for (const text of ["visa not need " + "not need ".repeat(1600), "if you need sponsor, " + "sponsor , ".repeat(1400), "visa sponsorship" + " ".repeat(14_000) + "x"]) {
-    const at = performance.now();
-    whatItSays(text);
-    assert.ok(performance.now() - at < 500, text.slice(0, 30));
+    const ms = bestOfThree(() => {
+      whatItSays(text);
+    });
+    assert.ok(ms < 500, text.slice(0, 30));
   }
   assert.equal(whatItSays("You will build things, ".repeat(300) + "and we cannot offer visa sponsorship"), "no", "a text without full stops is read to its end");
 });

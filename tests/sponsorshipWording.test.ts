@@ -1,3 +1,4 @@
+import { bestOfThree } from "./support/timing.ts";
 // JH-138: what an advert says about sponsoring a visa (lib/knockouts). One rule for a user's own checks and for the
 // public list. The sentences are made up after real adverts, without any employer's name.
 import { test } from "node:test";
@@ -183,8 +184,7 @@ test("no advert can keep the server busy", () => {
     long("right to work "), long("you will work with sponsors and we do not have visas or the right to work now and "), long("if you need sponsorship, "), long("cannot offer, need visa sponsorship if "),
     long("sponsorship,"), long("British citizen or "), "visa sponsorship" + " ".repeat(200_000) + "x",
   ]) {
-    let best = Infinity;
-    for (let i = 0; i < 3; i++) { const at = performance.now(); detectGates(text); best = Math.min(best, performance.now() - at); }
+    const best = bestOfThree(() => detectGates(text));
     // About 30 ms on a laptop. The old rule needed 1,500 for the second text.
     assert.ok(best < 300, `${Math.round(best)} ms: ${text.slice(0, 30)}`);
   }

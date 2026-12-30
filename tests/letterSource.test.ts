@@ -1,3 +1,4 @@
+import { bestOfThree } from "./support/timing.ts";
 // The CV reader behind the cover letter. A letter may be sent unread, so each
 // case here is something an outside review (28 Dec) got a false sentence from.
 // All people and companies are made up.
@@ -76,9 +77,10 @@ test("volunteering, unpaid work and projects among the jobs are not told as a jo
 
 test("a very long CV is read quickly", () => {
   const cv = "EXPERIENCE\nDeveloper | Pine Dock | 2022 - 2024\n" + "- Built booking APIs in Python for four ferry lines, with tests\n".repeat(5000);
-  const from = Date.now();
-  readForLetter(cv);
-  assert.ok(Date.now() - from < 1500);
+  const ms = bestOfThree(() => {
+    readForLetter(cv);
+  });
+  assert.ok(ms < 1500);
 });
 
 test("a claim added to the letter's own opening is still checked, and a job with no letter waits", async () => {

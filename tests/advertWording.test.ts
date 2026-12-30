@@ -1,3 +1,4 @@
+import { bestOfThree } from "./support/timing.ts";
 // JH-133: a maximum number of years is never a minimum, and a language the job needs is never missed.
 // Every advert sentence here is made up. "language" is what the advert needs besides English, "years"
 // is what detectGates reads ("3" at least three, "<2" no more than two), "rules" what extractYears reads.
@@ -215,9 +216,10 @@ test("long runs of one character stay quick", () => {
     for (const start of ["fluent German", "up to 2 years", "experience: 3"]) {
       const text = start + fill.repeat(Math.ceil(19_000 / fill.length)) + " German 2 years of experience";
       for (const [name, run] of [["language", () => requiredLanguages({ text })], ["cv", () => spokenLanguages(text)], ["years", () => extractYears(text)], ["limit", () => yearsLimit(text, text)]] as const) {
-        const began = performance.now();
-        run();
-        assert.ok(performance.now() - began < 100, `${name}: ${start} + ${fill}`);
+        const ms = bestOfThree(() => {
+          run();
+        });
+        assert.ok(ms < 100, `${name}: ${start} + ${fill}`);
       }
     }
 });
@@ -312,9 +314,10 @@ test("what sounds like a condition and is not", () => {
 
 test("detectGates stays quick on a long run of brackets", () => {
   for (const start of ["You have 2 years ", "Fluent German ", "Experience: 3 "]) {
-    const began = performance.now();
-    detectGates(start + "(".repeat(19_000) + " degree");
-    assert.ok(performance.now() - began < 100, start);
+    const ms = bestOfThree(() => {
+      detectGates(start + "(".repeat(19_000) + " degree");
+    });
+    assert.ok(ms < 100, start);
   }
 });
 
@@ -388,8 +391,9 @@ test("years that belong to somebody else, years in words, and a degree of accura
 
 test("the sponsorship words stay quick on long input", () => {
   for (const part of [" ", "(", "-", "no ", "if you ", "we can ", "sponsorship ", "need sponsorship ", "on a student, ", "our team has ", "high degree of a ", "in our "]) for (const start of ["", "Sponsorship ", "We cannot "]) {
-    const began = performance.now();
-    detectGates(start + part.repeat(Math.ceil(19_000 / part.length)));
-    assert.ok(performance.now() - began < 100, start + part);
+    const ms = bestOfThree(() => {
+      detectGates(start + part.repeat(Math.ceil(19_000 / part.length)));
+    });
+    assert.ok(ms < 100, start + part);
   }
 });

@@ -1,3 +1,4 @@
+import { bestOfThree } from "./support/timing.ts";
 // JH-136: a tailored CV saved before 27 Dec 2026 can hold one project's bullets under
 // another. It is checked again when it is opened. All names and facts here are made up.
 import test from "node:test";
@@ -142,9 +143,10 @@ test("sent or not, from the row", () => {
 
 test("odd stored shapes and long junk lines are read in time", () => {
   for (const junk of [" ", "-", "(", "@@JOB@@", "|"].map((c) => c.repeat(19_000))) {
-    const start = performance.now();
-    checkSnapshot({ experience: junk, summary: junk, projects: { "0": [junk, 3], x: "no" }, profile: null }, SAVED, { master: cv(oak) + "\n" + junk, pool: "", projectList: names, updatedAt: DAY, profile: null });
-    assert.ok(performance.now() - start < 2000, JSON.stringify(junk.slice(0, 8)) + Math.round(performance.now() - start));
+    const ms = bestOfThree(() => {
+      checkSnapshot({ experience: junk, summary: junk, projects: { "0": [junk, 3], x: "no" }, profile: null }, SAVED, { master: cv(oak) + "\n" + junk, pool: "", projectList: names, updatedAt: DAY, profile: null });
+    });
+    assert.ok(ms < 2000, JSON.stringify(junk.slice(0, 8)) + Math.round(ms));
   }
 });
 

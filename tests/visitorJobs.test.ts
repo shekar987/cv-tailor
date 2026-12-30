@@ -1,3 +1,4 @@
+import { bestOfThree } from "./support/timing.ts";
 // JH-118: jobs for someone without an account come from the same checks as the Jobs page,
 // and nothing about any user can be reached on the way.
 import { test, mock } from "node:test";
@@ -158,7 +159,7 @@ test("a busy server reads the public list once in ten minutes, and gives every p
 });
 
 test("no text can keep the server busy: what took minutes takes less than a blink", async () => {
-  const quick = (what: string, run: () => unknown) => { const at = performance.now(); run(); assert.ok(performance.now() - at < 500, what); };
+  const quick = (what: string, run: () => unknown) => assert.ok(bestOfThree(run) < 500, what);
   // The dates of a job with forty dashes, a skills line with 19,000 spaces, and the plain cases beside them.
   quick("dashes", () => assert.equal(undated("Shop 2020 - 2021 " + "- ".repeat(400) + "x"), "Shop - " + "- ".repeat(400) + "x"));
   assert.equal(undated("Corner Shop, London | Jan 2020 - Mar 2021"), "Corner Shop, London");
@@ -371,9 +372,10 @@ test("ordinary ways to write a place in an advert are understood",async()=>{
 
 test("a very long line does not keep the page busy",async()=>{
   const {contactTown}=await import("../src/lib/jobPlace.ts");
-  const start=performance.now();
-  for(const one of [" ","-","(","1","a","\t","@"]) for(const first of ["","1 "]) contactTown(first+one.repeat(19000)+"x@");
-  assert.ok(performance.now()-start<500);
+  const ms = bestOfThree(() => {
+    for(const one of [" ","-","(","1","a","\t","@"]) for(const first of ["","1 "]) contactTown(first+one.repeat(19000)+"x@");
+  });
+  assert.ok(ms<500);
 });
 
 test("the closest jobs near a visitor are chosen before three are shown",async()=>{

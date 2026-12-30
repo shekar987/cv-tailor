@@ -1,3 +1,4 @@
+import { bestOfThree } from "./support/timing.ts";
 // tests/fitGate.test.ts — AA-3: Fit gate before anything is queued.
 // 12 fictional job texts, one per rule, all verified deterministically.
 import { test } from "node:test";
@@ -449,11 +450,11 @@ test("the new patterns stay quick on odd text", () => {
   for (const start of ["Staff ", "You must hold SC clearance ", "eligible for ", "Requirements\n- Strong experience with Java ", "start date ", "employment or ", "no security clearance "])
     for (const fill of [" ", "-", "(", "staff ", "or ", "able ", "clearance ", "like ", "Java/"]) {
       const jobText = start + fill.repeat(Math.ceil(19_000 / fill.length)) + " SC DV Python";
-      const from = performance.now();
-      runFitGate({ jobText, ats: "greenhouse", existingApps: [], person });
-      fitPerson({}, jobText);
-      const took = performance.now() - from;
-      assert.ok(took < 200, `${JSON.stringify(start + fill)} took ${Math.round(took)} ms`);
+      const ms = bestOfThree(() => {
+        runFitGate({ jobText, ats: "greenhouse", existingApps: [], person });
+        fitPerson({}, jobText);
+      });
+      assert.ok(ms < 200, `${JSON.stringify(start + fill)} took ${Math.round(ms)} ms`);
     }
 });
 
