@@ -272,7 +272,7 @@ test("no town from employers, interests or a skill",async()=>{
   const {contactTown,near}=await import("../src/lib/jobPlace.ts");
   assert.equal(contactTown("Lou Pine\nPrevious roles\nMaple House | Manchester, UK"),null);
   assert.equal(contactTown("Lou Pine\nReading | Bath | Walking"),null);
-  assert.equal(contactTown("Chris Wood\nLocation: City of London"),"City of London");
+  assert.equal(contactTown("Chris Wood\nLocation: City of London, UK"),"City of London");
   assert.equal(contactTown("Lou Pine\nLondon, UK\nWork Experience\nSalford, UK"),"London");
   assert.equal(near("Reading, Berkshire","Reading"),true);
   assert.equal(near("Croydon (hybrid)","London"),true);
@@ -295,4 +295,15 @@ test("area and alternative towns are local, remote exclusions and overseas work 
   assert.ok(near("Manchester City Centre","Manchester"));
   const labels=["Not fully remote","remote not available","Remote (Germany)","Remote (Canada)","London","UK Remote","Remote (UK)","Remote"];
   assert.deepEqual(orderJobs(labels.map(location=>({location})),"Leeds","remote").map(r=>r.location),[...labels.slice(5),...labels.slice(0,5)]);
+});
+
+test("only contact details before a heading or job give a town",async()=>{
+  const {contactTown}=await import("../src/lib/jobPlace.ts");
+  for (const text of ["Waiter\nLeeds","Branch manager, Tesco\nDerby","Waiter\nLeeds, UK","Branch manager, Tesco\nDerby, UK","Sam Elm\nLondon","Sam Elm\nSkills\nLondon, UK","Sam Elm\nSoftware Engineer\nManchester, UK","Sam Elm\nLocation: York"]) {
+    assert.equal(contactTown(text),null,text);
+  }
+  assert.equal(contactTown("4 Mill Lane, York, YO1 7AA"),"York");
+  assert.equal(contactTown("4 Mill Lane, York"),"York");
+  assert.equal(contactTown("Sam Elm\nLondon | 020 7946 0000"),"London");
+  assert.equal(contactTown("Sam Elm\nLeeds, West Yorkshire\nWaiter\nDerby, UK"),"Leeds");
 });
