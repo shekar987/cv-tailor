@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 // JH-128: where no extension can run, Apply gives the user the form, the CV and the letter.
 // People, employers and links here are made up. The browser names are real ones.
 import test, { mock } from "node:test";
@@ -435,4 +436,23 @@ test("extension reports filter on the nested status and missing columns behave a
   const {db:fake}=queueDb({items:[{}]});
   const query=fake.from("items") as unknown as {eq:(k:string,v:string)=>Promise<{data:unknown[]}>};
   assert.deepEqual((await query.eq("missing","absent")).data,[]);
+});
+test("only a reversible send offers undo",async()=>{
+  const {sentMessage}=await import("../src/app/agent/SentJob.tsx");
+  assert.equal(sentMessage({undo:false}),"Saved in your tracker as sent.");
+  assert.equal(sentMessage({}),"Saved in your tracker as sent.");
+  assert.equal(sentMessage({undo:true}),"Saved as sent.");
+});
+
+test("both undo buttons are disabled while saving",async()=>{
+  const {SentJob,SentNotice}=await import("../src/app/agent/SentJob.tsx");
+  const props={saving:true,undo:()=>{}};
+  const sent={...job(),status:"submitted",undo_until:Date.now()+5000} as never;
+  for(const element of [createElement(SentJob,{...props,job:sent}),createElement(SentNotice,props)])
+    assert.match(renderToStaticMarkup(element),/<button[^>]*disabled/);
+});
+
+test("the notice is at the top, clear of the bottom Send all bar",()=>{
+  const css=readFileSync("src/app/agent/agent.css","utf8");
+  assert.match(css,/\.ad-sent-notice\s*\{[^}]*\btop:/);
 });

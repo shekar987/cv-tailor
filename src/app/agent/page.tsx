@@ -21,7 +21,7 @@ import { formatDate } from "@/lib/formatDate";
 import ApplyDesk from "./ApplyDesk";
 import type { Job } from "./job";
 import { JobCard, type CardActions } from "./JobCard";
-import { SentJob, SentNotice } from "./SentJob";
+import { SentJob, SentNotice, sentMessage } from "./SentJob";
 import { OneClickSetup } from "./OneClickSetup";
 import { clickCounts, onePerEmployer, runSummary } from "@/lib/agent/oneClickSend";
 import { companyNamesMatch } from "@/lib/companyMatch";
@@ -91,6 +91,7 @@ export default function AgentPage() {
   const [extId, setExtId] = useState<string | null>(null);
   const [extOld, setExtOld] = useState(false);
   const browser = useBrowser();
+  const [undoSaving, setUndoSaving] = useState(false);
   const [undoJob, setUndoJob] = useState<string | null>(null);
   const [sentByHand, setSentByHand] = useState(false);
   const [practiceOn, setPracticeOn] = useState<boolean>();
@@ -524,21 +525,29 @@ export default function AgentPage() {
   async function keepAsSent(job: Job) {
     const response = await recordSend(job.id, "sent");
     if (response?.ok) {
+      const receipt = await response.json().catch(() => null);
+      const reversible = receipt?.undo === true;
       setSentByHand(true);
-      setNotice("");
+      setNotice(reversible ? "" : sentMessage(receipt));
       setError("");
-      setUndoJob(job.id);
+      setUndoJob(reversible ? job.id : null);
     }
     await loadJobs();
     return !!response?.ok;
   }
   async function undoSent(jobId: string) {
-    setError("");
-    const response = await recordSend(jobId, "undo_sent");
-    if (response?.ok) setNotice("Put back for you to send by hand.");
-    else setError((await response?.json().catch(() => null))?.error || "Could not put it back. Try again.");
-    setUndoJob(id => id === jobId ? null : id);
-    await loadJobs();
+    if (undoSaving) return;
+    setUndoSaving(true);
+    try {
+      setError("");
+      const response = await recordSend(jobId, "undo_sent");
+      if (response?.ok) setNotice("Put back for you to check.");
+      else setError((await response?.json().catch(() => null))?.error || "Could not put it back. Try again.");
+      if (response?.ok || response?.status === 409) setUndoJob(id => id === jobId ? null : id);
+      await loadJobs();
+    } finally {
+      setUndoSaving(false);
+    }
   }
   async function sentMyself(jobId: string) {
     const job = jobs?.find(row => row.id === jobId);
@@ -732,7 +741,7 @@ export default function AgentPage() {
   const activeDevices = (devices ?? []).filter((d) => !d.revoked);
   const chromeStatus = devices && !needsMigration ? chromeLine({ connected: extConnected, practice: practiceOn,
     lastSeen: extId ? null : chromeLastSeen(() => localStorage, now) }) : "";
-  const sentItems = (jobs ?? []).filter(j => groupOf(j) === "sent").map(j => <SentJob key={j.id} job={j} now={now} undo={() => void undoSent(j.id)} />);
+  const sentItems = (jobs ?? []).filter(j => groupOf(j) === "sent").map(j => <SentJob saving={undoSaving} key={j.id} job={j} now={now} undo={() => void undoSent(j.id)} />);
   const first = byHand ? [] : ready.filter(job => (asksFirst(job) || job.ask_first?.written.length) && !working[job.id]);
   const answered = answersByJob(questionsFirst(first), typedValues(questionsFirst(first), typed));
   /** Goes on with these jobs. Anything typed for them is saved first. */
@@ -860,7 +869,7 @@ export default function AgentPage() {
       {applicationReturn.prompt}
       {error && <StatusText role="alert">{error}</StatusText>}
       {policy.blocked && !byHand && <p className="ad-note">{policy.paused ? "Applying is paused. You can switch it on in Setup." : "Your daily limit is reached. You can change it in Setup."}</p>}
-      {undoJob && <SentNotice key={undoJob} undo={() => void undoSent(undoJob)} />}
+      {undoJob && <SentNotice saving={undoSaving} key={undoJob} undo={() => void undoSent(undoJob)} />}
       {notice && <div className="limitNotice" role="status">{notice}</div>}
       {needsMigration && (
         <div className="limitNotice" role="status">
