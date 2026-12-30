@@ -137,7 +137,7 @@ export function useScreens(view: TailorView) {
   const name = view.gaps[0];
   const question = screen === "check" && phase === "review" && receipt && name ? {
     name, number: view.answeredGaps + 1, total: view.answeredGaps + view.gaps.length,
-    quote: advertQuote(view.jobDescription,name), saving:view.savingGap,
+    quote: advertQuote(view.jobDescription,name), saving:view.savingGap, error:view.gapError,
     answer:view.answerGap, skip:() => void proceed(true),
   } : undefined;
   return { screen, check, receipt, question, choose, proceed: () => void proceed(), busy: phase === "running", idle: phase === "idle", go };

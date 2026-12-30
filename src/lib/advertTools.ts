@@ -14,8 +14,10 @@ const patterns = tools.map(toolPattern);
 
 const choices = [...patterns, ...["Codex","Google Cloud"].map(toolPattern)];
 
+const ordinaryWords = ["Go","Excel","Spring","Swift","Rust","Spark","Notion","Express","Cursor","React"];
 export function advertQuote(text: string, tool: string) {
-  const {pattern} = toolPattern(tool);
+  const word = ordinaryWords.find(name => name.toLowerCase() === tool.toLowerCase());
+  const pattern = word ? new RegExp(toolPattern(word).pattern.source) : toolPattern(tool).pattern;
   const line = text.split(/\r?\n/).find(line => pattern.test(line))?.trim() ?? "";
   const from = Math.max(0, Math.min(line.search(pattern) - 60, line.length - 160));
   return line.slice(from, from + 160);

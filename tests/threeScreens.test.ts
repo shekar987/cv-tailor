@@ -344,3 +344,18 @@ test("an unnamed application still saves its tracker row and CV snapshot",()=>{
   assert.match(save,/company_name: employer/);
   assert.match(save,/tailored_cv:/);
 });
+
+test("failed answers show an alert and an absent quote has no label",()=>{
+  const question={name:"Go",number:1,total:1,quote:"",saving:false,error:"Could not save this skill. Try again.",answer(){},skip(){}};
+  const html=renderToStaticMarkup(createElement(Checking,{receipt:jobVerdict(checked),choose(){},proceed(){},question}));
+  assert.match(html,/role="alert">Could not save this skill/);
+  assert.doesNotMatch(html,/blockquote|THE ADVERT SAYS/);
+});
+
+test("finished checks that need a decision say what to do next",()=>{
+  for(const receipt of [jobVerdict({...checked,gateRead:"skip"}),{...jobVerdict(checked)!,ask:true}]) {
+    const html=renderToStaticMarkup(createElement(Checking,{receipt,choose(){},proceed(){}}));
+    assert.doesNotMatch(html,/Checking the job/);
+    assert.match(html,/Choose another job or make your CV/);
+  }
+});

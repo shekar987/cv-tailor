@@ -174,3 +174,19 @@ test("one supported alternative is enough, but both sides of and matter",async()
   const quote=advertQuote("Very long line ".repeat(20)+"Docker is required.","Docker");
   assert.ok(quote.includes("Docker") && quote.length<=160);
 });
+
+test("abbreviations with a slash do not make the requirements alternatives",async()=>{
+  const {coveredOption}=await import("../src/lib/advertTools.ts");
+  for(const pair of ["CI/CD","UI/UX","TCP/IP"])
+    assert.equal(coveredOption("Docker, "+pair+", Kubernetes","Kubernetes","Docker",[]),false,pair);
+  assert.equal(coveredOption("Docker/Kubernetes","Kubernetes","Docker",[]),true);
+});
+
+test("a quote skips ordinary lower case words",async()=>{
+  const {advertQuote}=await import("../src/lib/advertTools.ts");
+  for(const term of ["Go","Excel","Spring","Swift","Rust","Spark","Notion","Express","Cursor","React"]) {
+    const line="We go the extra mile. You will excel. We "+term.toLowerCase()+" here.";
+    assert.equal(advertQuote(line,term),"");
+    assert.equal(advertQuote(line+"\nExperience with "+term,term),"Experience with "+term);
+  }
+});

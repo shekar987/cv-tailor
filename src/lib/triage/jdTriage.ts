@@ -336,7 +336,7 @@ const TECH_EXAMPLES = /\betc\b|\bsimilar\b|\bequiv(?:alent)?\b|\bcomparable\b|\b
 const TECH_INTRODUCED = /\bsuch\s+as\b|\be\.g\b|\bfor\s+(?:example|instance)\b|\blike\b|\bincluding\b/i;
 // A trailing comma: the list carries on past the line, so it is not read whole.
 const TECH_EITHER = /\bor\b|\w[#+]*\s*\/\s*[\w.]|,\s*$/i;
-const NOT_TECH_SLASH = /\b[A-Z]{1,4}\/[A-Z]{1,4}\b/g; // CI/CD, UI/UX, TCP/IP
+const NOT_TECH_SLASH = /\b(?:CI\s*\/\s*CD|UI\s*\/\s*UX|TCP\s*\/\s*IP)\b/gi; // CI/CD, UI/UX, TCP/IP
 
 function startingOut(text: string) {
   const lines = text.trim().split(/[.!?]\s+|\n/);
@@ -397,6 +397,7 @@ export function showsLanguage(name: string, cvText: string): boolean {
 const LOOSE_NAMES: Record<string, string> = { csharp: "C#", "c#": "C#", cpp: "C++", ".net": ".NET", dotnet: ".NET", go: "Go", golang: "Go", rust: "Rust", php: "PHP" };
 
 export function optionList(between: string) {
+  between = between.replace(NOT_TECH_SLASH, " ");
   return /\bor\b|\w[#+]*\s*\/\s*[\w.]/i.test(between) && !/\band\b(?!\s*\/)|&/i.test(between);
 }
 

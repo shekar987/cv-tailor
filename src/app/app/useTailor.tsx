@@ -1035,6 +1035,7 @@ export function useTailor() {
   // check against the raw CV, so the user sees a rough fit estimate before the
   // paid 8-step pipeline runs. Never blocks on a low score — just informs.
   const [dismissedSkills, setDismissedSkills] = useState<string[]>([]);
+  const [gapError, setGapError] = useState("");
   const [savingGap, setSavingGap] = useState(false);
   const [skipQuestions, setSkipQuestions] = useState(false);
   const gaps = useMemo(() => {
@@ -1048,18 +1049,21 @@ export function useTailor() {
       !notYet.includes(skillKey(t)) && !claims?.skills.some(s => s.confirmed && skillKey(s.name) === skillKey(t)));
     return toolQuestions(open.filter(t => !coveredOption(jobDescription,t,masterCvText,covered)), dismissedSkills.length);
   },[gateAnalysis,claims,masterCvText,dismissedSkills,jobDescription,importedJob,skipQuestions]);
-  useEffect(() => { setDismissedSkills([]); setSkipQuestions(false); }, [jobDescription]);
+  useEffect(() => { setDismissedSkills([]); setSkipQuestions(false); setGapError(""); }, [jobDescription]);
 
   async function answerGap(name: string, level: "production" | "project" | "familiar" | null) {
+    setGapError("");
     if (level) {
       const next = confirmSkill(claims ?? seedClaimsFromCv(masterCvText), name, level);
-      if (next.skills.length > 120) return setError("Your saved skills list is full.");
+      if (next.skills.length > 120) return setGapError("Your saved skills list is full.");
       setSavingGap(true);
       try {
-        if (!(await saveClaims(next)).ok) return setError("Could not save this skill. Try again.");
+        if (!(await saveClaims(next)).ok) return setGapError("Could not save this skill. Try again.");
         setClaims(next);
         setPreCheck(matchCoverage(masterCvText+"\n"+supported(masterCvText,next,jobTerms(gateAnalysis)).join("\n"),
           (gateAnalysis as Result["analysis"])?.top_15_ats_keywords));
+      } catch {
+        return setGapError("Could not save this skill. Try again.");
       } finally { setSavingGap(false); }
     }
     else rememberNotYet(name);
@@ -2591,6 +2595,7 @@ export function useTailor() {
     runFullTailor,
     gaps,
     savingGap,
+    gapError,
     answerGap,
     answeredGaps: dismissedSkills.length,
     skipGaps: () => setSkipQuestions(true),

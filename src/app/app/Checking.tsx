@@ -76,7 +76,7 @@ export function jobVerdict(view: TailorView) {
 }
 
 type Question = {
-  number: number; total: number; name: string; quote: string; saving: boolean;
+  number: number; total: number; name: string; quote: string; saving: boolean; error?: string;
   answer: TailorView["answerGap"]; skip: () => void;
 };
 
@@ -85,8 +85,8 @@ function ToolQuestion({question:q}: {question: Question}) {
   useEffect(() => { prompt.current?.focus({preventScroll:true}); }, [q.name]);
   return <div className="tool-question">
     {q.total > 1 && <p>Question {q.number} of {q.total}</p>}
-    <div className="tool-source"><strong>THE ADVERT SAYS</strong><span>Not found in your CV</span></div>
-    <blockquote>“{q.quote}”</blockquote>
+    <div className="tool-source">{q.quote && <strong>THE ADVERT SAYS</strong>}<span>Not found in your CV</span></div>
+    {q.quote && <blockquote>“{q.quote}”</blockquote>}
     <h2 tabIndex={-1} ref={prompt}>Have you used {q.name}?</h2>
     <p>Saying no is fine. We only write what is true.</p>
     <div className="tailor-row">
@@ -94,6 +94,7 @@ function ToolQuestion({question:q}: {question: Question}) {
         .map(([label,level]) => <button key={label} type="button" className="claimChip"
           disabled={q.saving} onClick={() => void q.answer(q.name,level)}>{label}</button>)}
     </div>
+    {q.error && <p role="alert">{q.error}</p>}
     <button type="button" className="inlineLink" disabled={q.saving} onClick={q.skip}>Skip, make my CV</button>
   </div>;
 }
@@ -108,7 +109,7 @@ export default function Checking({ receipt, choose, proceed, busy, idle, questio
 }) {
   return (
     <section className="tailor-sheet check-job">
-      <h1 aria-live="polite" aria-atomic="true">{question ? (question.total === 1 ? "1 quick question" : question.total+" quick questions") : busy ? "Writing your CV" : "Checking the job"}</h1>
+      <h1 aria-live="polite" aria-atomic="true">{question ? (question.total === 1 ? "1 quick question" : question.total+" quick questions") : busy ? "Writing your CV" : receipt && !autoContinue(receipt) && !idle ? "Choose another job or make your CV" : "Checking the job"}</h1>
       {question && <ToolQuestion question={question} />}
       {!receipt ? <div className="checking-line" role="progressbar" aria-label="Checking" /> : <>
         <div className="job-verdict">
