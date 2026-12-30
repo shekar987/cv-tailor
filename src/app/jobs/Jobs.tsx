@@ -83,10 +83,12 @@ export default function Jobs() {
   const [placeError,setPlaceError]=useState(false);
   async function choosePlace(jobOrder:PlaceOrder) {
     setSavingPlace(true);
+    setPlaceError(false);
     const saved=await savePreferences({jobOrder});
+    // Busy until the list in the new order is here.
+    if(saved.ok) return setPlaceRevision(n=>n+1);
     setSavingPlace(false);
-    setPlaceError(!saved.ok);
-    if(saved.ok) setPlaceRevision(n=>n+1);
+    setPlaceError(true);
   }
   async function saveRoles(roles:string[]) {
     const saved=await savePreferences({targetRoles:rolesToSave(roles)});
@@ -104,8 +106,14 @@ export default function Jobs() {
       const page=await res.json();
       if(controller.signal.aborted) return;
       setResult({key:search,page});
+      setPlaceError(false);
       if(!search.includes("tab=all") && !page.message) setMine({roles:page.roles??[],empty:!page.rows.length && !search});
-    }).catch(()=>{if(!controller.signal.aborted) setResult({key:search});});
+    }).catch(()=>{
+      if(controller.signal.aborted) return;
+      // A new order that did not load leaves the jobs that are on the screen.
+      setResult(old=>old?.key===search && old.page ? old : {key:search});
+      setPlaceError(true);
+    }).finally(()=>{if(!controller.signal.aborted) setSavingPlace(false);});
     return ()=>controller.abort();
   },[search,retry,placeRevision]);
 
@@ -158,8 +166,7 @@ export default function Jobs() {
             : <a className="jobs-years" href="/jobs?tab=all">See all UK jobs</a>}
           <a className="jobs-years" href="/customize">Add more skills to my CV</a>
         </div>}
-        {!!page.rows.length && <PlaceChoices town={page.town ?? null} order={page.order ?? "near"} choose={choosePlace} busy={savingPlace}/>}
-        {placeError && <p role="alert">Could not save that choice. Try again.</p>}
+        {!!page.rows.length && <PlaceChoices town={page.town ?? null} order={page.order ?? "near"} choose={choosePlace} busy={savingPlace} failed={placeError}/>}
         <JobResults key={JSON.stringify([search,retry])} page={page} all={all} restart={()=>setPlaceRevision(n=>n+1)} remaining={page.remaining} paused={page.paused} oneClick={page.oneClick} byHand={browser==="phone" || browser==="computer"} search={search}/></>}
   </>;
 }

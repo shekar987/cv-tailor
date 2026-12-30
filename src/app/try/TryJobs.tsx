@@ -81,8 +81,8 @@ function Answer({ check, signUp, onAnother }: { check: VisitorCheck; signUp: str
   </>;
 }
 
-export default function TryJobs({ town, order, choose, found, check, signUp, onRetry, onChange, onRestart, onCheck, onAnother }: {
-  town?:string|null; order?:PlaceOrder; choose?:(order:PlaceOrder)=>void;
+export default function TryJobs({ town, order, ordering, orderFailed, choose, found, check, signUp, onRetry, onChange, onRestart, onCheck, onAnother }: {
+  town?:string|null; order?:PlaceOrder; ordering?:boolean; orderFailed?:boolean; choose?:(order:PlaceOrder)=>void;
   found: Found; check: Check; signUp: string; onRetry: () => void; onChange: () => void; onRestart: () => void; onCheck: (job: string) => void; onAnother: () => void;
 }) {
   if (found.state === "looking") return <div className="tryJobs"><h1 className="pageTitle">Finding your jobs</h1><p className="tagline">Checking today&apos;s UK jobs against your CV…</p></div>;
@@ -104,7 +104,7 @@ export default function TryJobs({ town, order, choose, found, check, signUp, onR
       <p className="tagline">{line}</p>
       {!win && check.state !== "checked" && <CheckForm check={check} onCheck={onCheck} />}
       {!win && found.jobs.length > 0 && <h2 className="tryNear">{found.kind === "later" ? "In our list: internships and older adverts" : "The closest in our list"}</h2>}
-      {found.jobs.length > 0 && choose && <PlaceChoices town={town ?? null} order={order ?? "near"} choose={choose}/>}
+      {found.jobs.length > 0 && choose && <PlaceChoices town={town ?? null} order={order ?? "near"} choose={choose} busy={ordering} failed={orderFailed}/>}
       {found.jobs.length > 0 && <Jobs jobs={found.jobs} win={win} />}
     </>}
     {win && <div className="tryKeep">

@@ -9,11 +9,8 @@ export async function GET(request: NextRequest) {
   const {supabase, userId} = caller;
   const params = request.nextUrl.searchParams;
   try {
-    // All ranks its light rows before paging.
-    const all=params.get("tab")==="all";
-    const cv=all ? (await supabase.from("master_cvs").select("text").eq("user_id",userId).maybeSingle()).data?.text ?? "" : undefined;
     const [page, capacity] = await Promise.all([
-      readJobs(supabase, userId, params, registerNote, undefined, cv),
+      readJobs(supabase, userId, params, registerNote),
       params.has("today") ? undefined : boardCapacity(supabase, userId),
     ]);
     return NextResponse.json({...page, ...capacity}, {headers: {"Cache-Control":"private, no-store"}});

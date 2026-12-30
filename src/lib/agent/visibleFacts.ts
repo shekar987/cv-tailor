@@ -2,7 +2,7 @@ import type { RouteSupabase } from "../routeAuth";
 
 type Facts = { location:string };
 
-// Only for rows without a verdict read. Keep advert text server side.
+// Where each waiting job is. The advert text stays on the server.
 export async function visibleFacts(db:RouteSupabase,urls:string[]) {
   const facts=new Map<string,Facts>();
   const unique=[...new Set(urls.filter(Boolean))];

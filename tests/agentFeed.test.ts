@@ -610,7 +610,7 @@ test("a missing language or framework in the title prevents Apply and explains w
   assert.equal(rate(advert("Software Engineer - React")).verdict,"Apply");
 });
 
-function jobsFixture(){
+function jobsFixture(cv=software){
   const rows=Array.from({length:65},(_,i)=>({...advert(i<40?title:"Software Engineer - Rust"),
     company:"River "+i, external_id:String(i), url:"https://jobs.lever.co/demo/"+i,
     location:i===1?"Leeds":"Bristol", refreshed_at:new Date().toISOString()}));
@@ -629,7 +629,7 @@ function jobsFixture(){
       maybeSingle(){single=true;return this;},
       get data(){return values;},
       insert(records:Record<string,unknown>[]){values=records;return this;},
-      throwOnError(){return {count:values.length,data:single?(table==="user_settings"?settings:table==="master_cvs"?{text:software}:{}):values};}
+      throwOnError(){return {count:values.length,data:single?(table==="user_settings"?settings:table==="master_cvs"?{text:cv}:{}):values};}
     };
   }};
   return {db:db as never,rows,queries,queue,settings};
@@ -1014,10 +1014,10 @@ test("queued cards read only the place",async()=>{
 
 test("All orders the light list before paging and honours the saved order",async()=>{
   const {readJobs}=await import("../src/lib/agent/jobsBoard.ts");
-  const {db,rows,settings,queries}=jobsFixture();
+  const {db,rows,settings,queries}=jobsFixture("Robin Oak\nManchester | robin@example.test");
   rows[63].location="Remote, UK";
   rows[64].location="Salford, UK";
-  const read=()=>readJobs(db,"me",new URLSearchParams("tab=all"),()=>null,20,"Robin Oak\nManchester | robin@example.test");
+  const read=()=>readJobs(db,"me",new URLSearchParams("tab=all"),()=>null);
   const near=await read();
   assert.equal(near.total,65);
   assert.deepEqual(near.rows.slice(0,2).map(job=>job.location),["Remote, UK","Salford, UK"]);

@@ -55,7 +55,7 @@ export function visitorDb(server: RouteSupabase, visitor: Visitor, order?: unkno
 }
 
 export async function jobsForVisitor(server: RouteSupabase, visitor: Visitor, lookup: (company: string) => string | null, order?: unknown): Promise<VisitorJobs> {
-  const { rows, total } = await readJobs(visitorDb(server, visitor, order), "visitor", new URLSearchParams(), lookup, SHOWN);
+  const { rows, total } = await readJobs(visitorDb(server, visitor, order), "visitor", new URLSearchParams(), lookup);
   const win = rows.filter(winnable);
   const later = rows.filter((row) => row.stamp === "Apply" && !winnable(row));
   const [kind, list] = win.length ? (["win", win] as const) : later.length ? (["later", later] as const)
