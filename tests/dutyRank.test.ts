@@ -190,3 +190,15 @@ test("a quote skips ordinary lower case words",async()=>{
     assert.equal(advertQuote(line+"\nExperience with "+term,term),"Experience with "+term);
   }
 });
+
+test("Go the extra mile is not a technology quote",async()=>{
+  const {advertQuote}=await import("../src/lib/advertTools.ts");
+  assert.equal(advertQuote("Go the extra mile","Go"),"");
+  assert.equal(advertQuote("Go the extra mile\nUse Go daily","Go"),"Use Go daily");
+});
+
+test("a separate tool after alternatives is still required",async()=>{
+  const {coveredOption}=await import("../src/lib/advertTools.ts");
+  assert.equal(coveredOption("AWS or Azure, Terraform","Terraform","AWS",[]),false);
+  assert.equal(coveredOption("AWS or Azure, Terraform","Azure","AWS",[]),true);
+});

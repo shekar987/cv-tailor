@@ -140,3 +140,16 @@ test("an unnamed advert gives no negative register verdict", async () => {
     assert.equal(advertSponsorNote("",status),"The employer is not named. We cannot check the sponsor register.");
   assert.equal(advertSponsorNote("","full"),null);
 });
+
+test("a board address never overrides the advert name for the sponsor check",async()=>{
+  const {advertEmployer}=await import("../src/lib/advertEmployer.ts");
+  const {boardDisplayName}=await import("../src/lib/importJob/parse.ts");
+  for(const [slug,name] of [["starlingbank","Starling Bank"],["fundingcircle","Funding Circle"],["octoenergy","Octopus Energy"]]){
+    const fallback=boardDisplayName(slug), text="Engineer at Elm\nJoin "+name;
+    const picked=advertEmployer(fallback,name,text,"Engineer",true);
+    assert.equal(picked,name);
+    assert.equal(sponsorNote(picked,"needs_sponsorship"),sponsorNote(name,"needs_sponsorship"));
+    assert.equal(advertEmployer(fallback,"Not disclosed",text,"Engineer",true),fallback);
+    assert.equal(advertEmployer("Oak",name,text,"Engineer",false),"Oak");
+  }
+});

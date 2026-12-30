@@ -279,3 +279,11 @@ test("project title stacks count, frameworks lists and online learning do not",(
   for (const term of ["Next.js","Node.js","Java"]) assert.ok(profile.projects?.includes(term),term);
   assert.doesNotMatch(profile.projects!,/Kotlin|Ruby/);
 });
+
+test("negative invitations and reporting lines are distinct from title grades",()=>{
+  const check=(title:string)=>triageJd(title+"\nRequirements\n- Experience with Node.js",OWNER).verdict;
+  for(const line of ["This role isn’t open to graduates","We aren’t looking for a junior developer"])
+    assert.equal(check(line),"review",line);
+  for(const title of ["Developer (Graduate)","Junior Developer (no experience needed)","Junior Developer\nReporting to the Lead Engineer"])
+    assert.equal(check(title),"apply",title);
+});

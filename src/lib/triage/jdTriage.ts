@@ -339,12 +339,14 @@ const TECH_EITHER = /\bor\b|\w[#+]*\s*\/\s*[\w.]|,\s*$/i;
 const NOT_TECH_SLASH = /\b(?:CI\s*\/\s*CD|UI\s*\/\s*UX|TCP\s*\/\s*IP)\b/gi; // CI/CD, UI/UX, TCP/IP
 
 function startingOut(text: string) {
-  const lines = text.trim().split(/[.!?]\s+|\n/);
-  const titles = lines.map(line=>line.trim()).filter(Boolean).slice(0,2);
+  const lines = text.trim().replace(/[’‘]/g,"'").split(/[.!?]\s+|\n/);
+  const titles = lines.map(line=>line.trim()).filter(Boolean).slice(0,2)
+    .filter(line => !/^(?:you (?:will )?)?report(?:s|ing)? to\b/i.test(line))
+    .map(line => line.replace(/\(no experience (?:needed|required)\)/i,"").trim());
   if (titles.some(line => /\b(?:senior|lead|principal|staff)\b/i.test(line))) return false;
   const negative = /\b(?:no|not|never|isn't|aren't|don't|mentor(?:ing)?|supporting|graduates? of|graduate degree|junior\s+(?:to|through|[-–])\s*senior)\b/i;
   const grade = /\b(?:junior|graduates?|entry[ -]level|early[ -]career)\b/i;
-  if (titles.some(line => !negative.test(line) && /^(?:(?:job title|role)\s*:\s*)?(?:junior|graduate|entry[ -]level|early[ -]career)\s+(?!visa\b|scheme eligibility\b)\w/i.test(line))) return true;
+  if (titles.some(line => !negative.test(line) && (/^(?:(?:job title|role)\s*:\s*)?(?:junior|graduate|entry[ -]level|early[ -]career)\s+(?!visa\b|scheme eligibility\b)\w/i.test(line) || /\(graduate\)$/i.test(line)))) return true;
   return lines.some(line => {
     if (negative.test(line)) return false;
     if (/\b(?:side|personal) projects? (?:also |are |will be )?(?:count|accepted|welcome|considered|qualify)\b/i.test(line)) return true;

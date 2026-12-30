@@ -359,3 +359,10 @@ test("finished checks that need a decision say what to do next",()=>{
     assert.match(html,/Choose another job or make your CV/);
   }
 });
+
+test("history navigation shows the finished CV or the active run",()=>{
+  const heading=(busy:boolean)=>renderToStaticMarkup(createElement(Checking,{receipt:jobVerdict(checked),idle:true,busy,choose(){},proceed(){}}));
+  assert.match(heading(false),/Your CV is ready/);
+  assert.match(heading(true),/Writing your CV/);
+  assert.match(readFileSync("src/app/app/useScreens.ts","utf8"),/busy: phase === "running" \|\| loading/);
+});

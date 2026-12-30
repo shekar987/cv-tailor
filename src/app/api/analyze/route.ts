@@ -215,7 +215,7 @@ export async function POST(req: NextRequest) {
     const verdicts = compareGates(gates, eligibility, undefined, cvText);
     const duplicateOf = await duplicatesPromise;
     const windowRead = await windowPromise;
-    const companyName = advertEmployer(body.companyName, analysis.company_name, jobDescription, analysis.role_title);
+    const companyName = advertEmployer(body.companyName, analysis.company_name, jobDescription, analysis.role_title, body.companyFromAddress === true);
     analysis.company_name = companyName;
     const roleTitle = typeof analysis.role_title === "string" ? analysis.role_title.trim() : "";
     const today = dayKey(Date.now(), DEFAULT_TIMEZONE);
