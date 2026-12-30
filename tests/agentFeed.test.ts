@@ -1011,3 +1011,19 @@ test("only visible URLs get extra facts for unchecked or queued cards, never the
   assert.equal(row.location,"Leeds");
   assert.doesNotMatch(JSON.stringify(row),/ClockworkFiction|description/);
 });
+
+test("All orders the light list before paging and honours the saved order",async()=>{
+  const {readJobs}=await import("../src/lib/agent/jobsBoard.ts");
+  const {db,rows,settings,queries}=jobsFixture();
+  rows[63].location="Remote, UK";
+  rows[64].location="Salford, UK";
+  const read=()=>readJobs(db,"me",new URLSearchParams("tab=all"),()=>null,20,"Robin Oak\nManchester | robin@example.test");
+  const near=await read();
+  assert.equal(near.total,65);
+  assert.deepEqual(near.rows.slice(0,2).map(job=>job.location),["Remote, UK","Salford, UK"]);
+  Object.assign(settings.preferences,{jobOrder:"remote"});
+  assert.deepEqual((await read()).rows.slice(0,2).map(job=>job.location),["Remote, UK","Bristol"]);
+  Object.assign(settings.preferences,{jobOrder:"anywhere"});
+  assert.equal((await read()).rows[0].url,rows[0].url);
+  assert.ok(queries.every(q=>!q.includes("description")&&!q.includes("*")));
+});

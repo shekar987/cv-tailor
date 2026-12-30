@@ -40,14 +40,14 @@ export async function boardCapacity(db:RouteSupabase, userId:string) {
   return {remaining, paused:policy.paused, oneClick:policy.oneClick};
 }
 
-export async function readJobs(db:RouteSupabase, userId:string, params:URLSearchParams, lookup:Lookup, stretch=20):Promise<BoardPage> {
+export async function readJobs(db:RouteSupabase, userId:string, params:URLSearchParams, lookup:Lookup, stretch=20, allCv=""):Promise<BoardPage> {
   const q = params.get("q")?.trim().toLowerCase() || "";
   const place = params.get("place")?.trim().toLowerCase() || "";
   const level = params.get("level");
   const sponsors = params.get("sponsor")==="1";
   const [settings,master] = await Promise.all([
     db.from("user_settings").select("eligibility,preferences").eq("user_id",userId).maybeSingle().throwOnError(),
-    db.from("master_cvs").select("text").eq("user_id",userId).maybeSingle().throwOnError(),
+    params.get("tab")==="all" ? {data:{text:allCv}} : db.from("master_cvs").select("text").eq("user_id",userId).maybeSingle().throwOnError(),
   ]);
   const cv = master.data?.text ?? "";
   const town = contactTown(cv);

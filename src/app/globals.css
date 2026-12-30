@@ -5966,4 +5966,4 @@ button.startChoice[data-selected="true"]:disabled { opacity: 1; }
 .placeChoices [role="group"] { display:flex; gap: 0 14px; flex-wrap:wrap; }
 .placeChoices button { color:inherit; font:inherit; background:none; cursor:pointer; border:0; border-bottom:2px solid transparent; padding:8px 0; min-height:44px; }
 .placeChoices button[aria-pressed="true"] { border-color:currentColor; font-weight:700; }
-.placeChoices button:focus-visible, .vb-proof:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+.placeChoices button:focus-visible, .vb-proof:focus-visible { outline: 2px solid var(--jh-ink); outline-offset: 2px; }
