@@ -335,3 +335,12 @@ test("a waiting question comes before the verdict and writing has its own headin
   assert.match(show({question:{...question,total:1}}),/1 quick question</);
   assert.match(show({busy:true}),/Writing your CV/);
 });
+
+test("an unnamed application still saves its tracker row and CV snapshot",()=>{
+  const source=readFileSync("src/app/app/useTailor.tsx","utf8");
+  const save=source.slice(source.indexOf("async function handleApplied"),source.indexOf("function clearPolish"));
+  assert.match(save,/const employer = .*\|\| "Unknown company"/);
+  assert.doesNotMatch(save,/if \(!employer\)/);
+  assert.match(save,/company_name: employer/);
+  assert.match(save,/tailored_cv:/);
+});

@@ -2159,12 +2159,7 @@ export function useTailor() {
     // The import's company and title stand in only for the posting it read.
     const importedFor = importedJob && importedJob.description.trim() === jdForRow.trim() ? importedJob : null;
 
-    const employer = advertEmployer(importedFor?.company, analysis?.company_name, jdForRow, analysis?.role_title);
-    if (!employer) {
-      setAppliedState("error");
-      setAppliedError("The employer is not named. Add this job in Applications with the employer’s name.");
-      return;
-    }
+    const employer = advertEmployer(importedFor?.company, analysis?.company_name, jdForRow, analysis?.role_title) || "Unknown company";
 
     // Snapshot the document AS EDITED in the preview — the tracker should hold
     // the CV that was actually sent, not the raw pipeline output. The @@JOB@@

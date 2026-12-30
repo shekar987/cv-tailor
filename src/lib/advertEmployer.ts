@@ -5,7 +5,7 @@ import { ROLE_NOUN_RE } from "./roleTitle.ts";
 // phrase ("Not specified", "Unknown", "N/A") instead of an empty string.
 // Treat those as absent everywhere — a filename, the gate card, or a tracker
 // row must never carry "Not_specified" as if it were a company.
-const PLACEHOLDER_RE = /^(not\s+(specified|mentioned|provided|stated|available|found|given|applicable)|unspecified|unknown( company| role)?|n\/?a|none|null|undefined|nan|-+)$/i;
+const PLACEHOLDER_RE = /^(not\s+(disclosed|specified|mentioned|provided|stated|available|found|given|applicable)|confidential|our client|unspecified|unknown( company| role)?|n\/?a|none|null|undefined|nan|-+)$/i;
 export function realValue(text: unknown): string {
   const t = typeof text === "string" ? text.trim() : "";
   return PLACEHOLDER_RE.test(t) ? "" : t;
@@ -14,6 +14,7 @@ export function realValue(text: unknown): string {
 function clean(value: unknown) {
   const name = realValue(value);
   if (name.length > 120 || /[\r\n]/.test(name)) return "";
+  if (/\(UK\)$/i.test(name)) return name;
   return realValue(name.replace(/\s*(?:\([^()]*\)|\[[^\]]*\])$/, ""));
 }
 
@@ -24,25 +25,32 @@ function fromHeading(jd: string, role: unknown) {
   if (/^(?:as|our|we|you|the successful)\b/i.test(match[1]) || /\b(?:you|will|must|should|we)\b/i.test(match[2])) return "";
   const name = clean(match[2]);
   if (asTown(name) || /^(?:UK|United Kingdom|England|Scotland|Wales|Northern Ireland|Remote|Hybrid|Full time|Part time)$/i.test(name)) return "";
+  if (first.includes(",") && (!name || employerMention(name, jd.trim().slice(first.length)) !== "employer")) return "";
   return name;
 }
 
-// Look at each mention separately. An employer can also describe its clients.
+// Compare mentions without rewriting the display name. A missing literal match
+// is not evidence that the employer is somebody else's client.
+function comparable(text: string) {
+  return text.toLowerCase().replace(/[’‘]/g,"'").replace(/&/g," and ")
+    .replace(/[^\S\n]+/g," ").replace(/,? (?:ltd|limited|plc|inc|llp)\b\.?/g,"");
+}
+
 function employerMention(name: string, jd: string) {
-  if (/\b(?:preferred services partner|certification)\b/i.test(name)) return false;
-  const text = jd.toLowerCase(), key = name.toLowerCase();
+  const text = comparable(jd), key = comparable(name);
+  if (!key) return "absent";
+  let seen = false;
   for (let i = text.indexOf(key); i >= 0; i = text.indexOf(key, i + key.length)) {
-    const before = text.slice(Math.max(0,i-100),i);
-    const after = text.slice(i+key.length,i+key.length+100).split(/\r?\n/,1)[0];
+    const before = text.slice(Math.max(0,i-100),i).split("\n").pop()!;
+    const after = text.slice(i+key.length,i+key.length+100).split("\n",1)[0];
     if (/\w$/.test(before) || /^\w/.test(after)) continue;
-    if (/\b(?:clients?|customers?|investors?|partners?|partnered|certification|certified)(?:\s+(?:is|include|including|with|by|from|at|for|of|called))*[:,\s]+$/i.test(before) ||
-        /\b(?:clients|customers|investors|partners)\s+(?:include|are|including)\b[^.!?\n]*(?:,|\band)\s+$/i.test(before) ||
-        /^\s+(?:(?:is|are|as|an?|our|preferred|services|official|technology|delivery|strategic|certified)\s+)*(?:partners?|clients?|customers?|investors?|certification|certified)\b/i.test(after)) {
-      continue;
-    }
-    return true;
+    seen = true;
+    if (/\b(?:our |a |the )?(?:clients?|customers?|investors?|partners?|partnered|certification)(?: (?:is|include|including|with|by|from|for|of|called))*[:, ]+$/.test(before) ||
+        /\b(?:clients|customers|investors|partners) (?:include|are|including)\b[^.!?]*(?:,|\band) $/.test(before) ||
+        /^ (?:preferred services partners?|certifications?|(?:is|are) (?:an? |our )(?:partner|client|customer|investor)|partner of)\b/.test(after)) continue;
+    return "employer";
   }
-  return false;
+  return seen ? "third party" : "absent";
 }
 
 /** Only a board or a person's explicit choice outranks the advert. */
@@ -50,7 +58,7 @@ export function advertEmployer(given: unknown, detected: unknown, jd: string, ro
   const supplied = clean(given);
   if (supplied) return supplied;
   const name = clean(detected);
-  if (name && employerMention(name,jd)) return name;
+  if (name && !/\bpreferred services partners?$/i.test(name) && employerMention(name,jd) !== "third party") return name;
   const heading = fromHeading(jd,role);
-  return heading && employerMention(heading,jd) ? heading : "";
+  return heading && employerMention(heading,jd) === "employer" ? heading : "";
 }
