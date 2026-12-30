@@ -680,3 +680,23 @@ it("a later placement cannot supply an earlier sentence's employer", async () =>
   assert.equal(workplaceReferences(text, text), "On my placement, I ran payroll. " + later);
   assert.equal(workplaceReferences("Also at Elm Bank, we checked orders."), "At Elm Bank, we checked orders.");
 });
+
+it("only consecutive work on the same placement uses the short opening", async () => {
+  const {workplaceReferences} = await import("../src/lib/letterReady.ts");
+  const opening = "On my MSc industrial placement (Tide Mill), ";
+  const first = opening+"I built the service.";
+  const second = opening+"I checked orders.";
+  const short = "On the same placement, I checked orders.";
+  const other = "At Willow Bank, I ran payroll.";
+  const join = (...lines:string[])=>lines.join("\n\n");
+  assert.equal(workplaceReferences(join(first, second)), join(first, short));
+  assert.equal(workplaceReferences(join(first, other, second)), join(first, other, second));
+  assert.equal(workplaceReferences(join(first, other, short)), join(first, other, second));
+  assert.equal(workplaceReferences(short, join(first, short)), second);
+  assert.equal(workplaceReferences(second), second);
+  const different = second.replace("Tide Mill","Oak Wood");
+  assert.equal(workplaceReferences(join(first, different)), join(first, different));
+  assert.equal(workplaceReferences(join(first,short,second)), join(first,short,short));
+  assert.equal(workplaceReferences(join(first,other,short,short)),join(first,other,second,short));
+  assert.equal(workplaceReferences(join(first, "This saved time.", second)),join(first, "This saved time.", short));
+});

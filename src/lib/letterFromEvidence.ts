@@ -222,7 +222,7 @@ export function sayRole(title: string): string {
  * Every sentence is tagged with its source kind.
  * Evidence bullets that fail the CV check are added to rejectedIds and skipped.
  */
-export function buildLetterFromEvidence(input: LetterFromEvidenceInput): LetterFromEvidenceResult {
+export function buildLetterFromEvidence(input: LetterFromEvidenceInput, draft = false): LetterFromEvidenceResult {
   const {
     profileName,
     roleTitle,
@@ -361,7 +361,7 @@ export function buildLetterFromEvidence(input: LetterFromEvidenceInput): LetterF
   }
 
   const clean = (text: string) => generatedText(text, cvText);
-  const letter = workplaceReferences(paragraphs.map(clean).filter(Boolean).join("\n\n"), "", whyCompany);
+  const letter = workplaceReferences(paragraphs.map(clean).filter(Boolean).join("\n\n"), "", whyCompany, !draft);
 
   return {
     letter,

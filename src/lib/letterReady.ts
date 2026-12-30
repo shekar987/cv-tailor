@@ -7,10 +7,13 @@ const signOff = /^(?:yours (?:sincerely|faithfully|truly)|(?:kind |best |warm )?
 // Only earlier work that survived the last edit can introduce a workplace.
 // Keep the original whitespace, including the spacing in an edited letter.
 const placement = /\bOn my [\w -]{0,80}(?:placement|internship|apprenticeship|secondment)(?: \([^\n()]+\))?, /gi;
-export function workplaceReferences(text: string, original = "", reason?: string | null) {
-  if (!/Also at |On the same placement,/i.test(text)) return text;
+export function workplaceReferences(text: string, original = "", reason?: string | null, shorten = true) {
+  if (!/Also at |On my |On the same placement,/i.test(text)) return text;
 
   const earlier: string[] = [];
+  let previous = "";
+  let cursor = 0;
+  let lastOpening = "";
   let signed = false;
   return text.split(/(\r?\n)/).map(line => {
     if (signOff.test(line.trim())) signed = true;
@@ -24,12 +27,25 @@ export function workplaceReferences(text: string, original = "", reason?: string
         const escaped = company.replace(/[.*+?^$()|[\]\\]/g, "\\$&");
         const named = new RegExp("(?:^|\\s|\\()" + escaped + "(?=[,.)!?;:]|$)", "i");
         if (!earlier.some(s => named.test(s))) fixed = part.replace(/Also at /i, "At ");
-      } else if (/^On the same placement, /i.test(sentence) && !earlier.some(s => s.match(placement))) {
-        // Old edited letters may have lost all detail about the placement.
-        const at = original.indexOf(sentence);
-        const before = at < 0 ? "" : original.slice(0, at);
-        const full = before.match(placement)?.at(-1) ?? "On my placement, ";
-        fixed = part.replace(/On the same placement, /i, () => full);
+      }
+      const full = sentence.match(placement)?.find(open => sentence.startsWith(open));
+      if (full) {
+        if (shorten && previous === full && /\([^)]+\), $/.test(full)) {
+          fixed = part.replace(full, "On the same placement, ");
+        }
+        previous = lastOpening = full;
+      } else if (/^On the same placement, /i.test(sentence)) {
+        // An earlier sentence may have been cut or separated by another job.
+        const at = original.indexOf(sentence, cursor);
+        if (at >= 0) cursor = at + sentence.length;
+        const source = at < 0 ? undefined : original.slice(0, at).match(placement)?.at(-1);
+        const opening = source ?? lastOpening;
+        if (!previous || previous !== opening) {
+          fixed = part.replace(/On the same placement, /i, () => opening || "On my placement, ");
+        }
+        previous = lastOpening = opening;
+      } else if (!/^(?:This|It|That)\b/i.test(sentence)) {
+        previous = "";
       }
       if (!/^(?:Dear |I am applying for )/i.test(sentence)) earlier.push(sentence);
       return fixed;
@@ -39,7 +55,7 @@ export function workplaceReferences(text: string, original = "", reason?: string
 
 // This pass is for generated paragraphs only. Reasons added in the editor
 // go through withReason, never through the generated-text cleaner.
-export function finishLetter(text: string, reason?: string | null, original = text) {
+export function finishLetter(text: string, reason?: string | null, original = text, shorten = true) {
   let signed = false;
   const cleaned = text.split(/\r?\n/).map(line => {
     const paragraph = line.trim();
@@ -54,7 +70,7 @@ export function finishLetter(text: string, reason?: string | null, original = te
     // Keep mixed-case names and domains such as iSAM and monday.com.
     return body.replace(/^[a-z](?=[a-z]*(?:[ ,:;!?]|$))/, first=>first.toUpperCase());
   }).join("\n").replace(/\n{3,}/g,"\n\n").trim();
-  return workplaceReferences(cleaned, original, reason);
+  return workplaceReferences(cleaned, original, reason, shorten);
 }
 
 // Exclude the frame, not unfamiliar ways of describing work. A duration

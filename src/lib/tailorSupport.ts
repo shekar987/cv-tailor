@@ -112,12 +112,13 @@ export function plainLetter(text: string, known: string[], selected: string[]) {
 export function recoverLetter(sections: Parameters<typeof finishWording>[0], input: Omit<LetterFromEvidenceInput, "evidence"> & {
   known: string[]; selected?: string[]; rules: readonly RetiredClaim[];
   evidence?: LetterFromEvidenceInput["evidence"];
+  keepPlacementNames?: boolean;
   checkLetter?: (letter: string) => string;
 }) {
   const finish = (value: typeof sections) => {
     const coverLetter = input.checkLetter ? input.checkLetter(value.coverLetter ?? "") : value.coverLetter;
     const checked = finishWording({...value, coverLetter}, input.rules);
-    checked.coverLetter = finishLetter(checked.coverLetter, input.whyCompany, value.coverLetter);
+    checked.coverLetter = finishLetter(checked.coverLetter, input.whyCompany, value.coverLetter, !input.keepPlacementNames);
     return checked;
   };
   const draft = finish(sections);
@@ -126,7 +127,7 @@ export function recoverLetter(sections: Parameters<typeof finishWording>[0], inp
     role.bullets.map(b => ({id:b.id, bulletText:b.text, roleTitle:roleNames(role.header).title, employer:roleNames(role.header).employer}))
   )).filter(b => plainLetter(b.bulletText, input.known, input.selected ?? []));
   if (!evidence.length) return draft;
-  const built = buildLetterFromEvidence({...input, evidence});
+  const built = buildLetterFromEvidence({...input, evidence}, true);
   if (!built.sentences.some(s => s.kind === "evidence")) return draft;
   let filtered = plainLetter(built.letter, input.known, input.selected ?? []);
   const reason = input.whyCompany?.trim();

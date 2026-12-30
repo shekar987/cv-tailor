@@ -900,7 +900,7 @@ async function runPipeline(opts: {
         id: b.id, bulletText: b.text, roleTitle: names.title, employer: names.employer,
       }));
     }),
-  }).letter;
+  }, true).letter;
   const atsInput = JSON.stringify({
     score: {
       keyword_coverage: `${coverage.matched}/${coverage.total}`,
@@ -1474,6 +1474,7 @@ async function runPipeline(opts: {
     cvText: cv, jobDescription: jd, roleTitle: advertTitle, companyName: company, profileName: (profile as { name?: string } | null)?.name ?? "",
     known: [...projectNames, ...projectFacts(cv, projectsPool).projects.map(p => p.name)], selected: letterProjects,
     rules: retiredClaims, rtwStatement: rightToWork.statement,
+    keepPlacementNames: true,
     checkLetter: coverLetter => finishEvidence({skills:"",coverLetter}, cv, claims ?? null, jd).coverLetter,
   }), cv, claims ?? null, jd, advertTitle);
   // Restoring measured facts can bring back wording from an older master CV.
