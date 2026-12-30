@@ -454,7 +454,7 @@ function buildFileBaseName(profile: Profile | null, analysis: Result["analysis"]
 // the JD box. Applied falls back to its company and title when the analysis
 // named none — only while the box still holds the imported text.
 // `questions` is the application form as the board gave it, read by lib/formCheck.
-type ImportedJob = { company: string; title: string; location: string; description: string; applyUrl: string; source: string; questions?: unknown };
+type ImportedJob = { company: string; companyFromAddress?: boolean; title: string; location: string; description: string; applyUrl: string; source: string; questions?: unknown };
 const IMPORT_FAILED = "We couldn't read that link — paste the description instead.";
 
 // Only consume a link once the workspace is restored and setup has finished.
@@ -479,7 +479,7 @@ export function useTailor() {
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState<{ message: string; detail: string } | null>(null);
   const [importedJob, setImportedJob] = useState<ImportedJob | null>(null);
-  const boardCompany = (text: string) => importedJob?.description.trim() === text.trim() ? importedJob.company : undefined;
+  const boardFor = (text: string) => importedJob?.description.trim() === text.trim() ? importedJob : undefined;
   // The in-page confirm (components/ConfirmDialog) — never window.confirm.
   const [confirm, confirmDialog] = useConfirm();
   const router = useRouter();
@@ -1140,7 +1140,8 @@ export function useTailor() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           jobDescription,
-          companyName: boardCompany(jobDescription),
+          companyName: boardFor(jobDescription)?.company,
+          companyFromAddress: boardFor(jobDescription)?.companyFromAddress,
           cvText: masterCvText,
           ...(eligibility ? { eligibility } : {}),
           ...(projectsPool ? { projectsPool } : {}),
@@ -1393,7 +1394,8 @@ export function useTailor() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           jobDescription: jdText,
-          companyName: source === "outreach" ? researchToSend?.company_name : boardCompany(jdText),
+          companyName: source === "outreach" ? researchToSend?.company_name : boardFor(jdText)?.company,
+          companyFromAddress: source === "jd" && boardFor(jdText)?.companyFromAddress,
           cvText: masterCvText,
           projectNames: (profile?.projects || []).map((p) => p.name),
           // Advanced customization: when a pool is saved, the pipeline selects
@@ -1551,7 +1553,8 @@ export function useTailor() {
         body: JSON.stringify({
           cvText: masterCvText,
           jobDescription: jdText,
-          companyName: boardCompany(jdText),
+          companyName: boardFor(jdText)?.company,
+          companyFromAddress: boardFor(jdText)?.companyFromAddress,
           detectedCompany: companyOf(gateAnalysis),
           projects: (profile?.projects ?? []).map((p) => ({
             name: p.name,
@@ -2029,6 +2032,7 @@ export function useTailor() {
         return;
       }
       const job: ImportedJob = {
+        companyFromAddress: data.companyFromAddress === true,
         company: typeof data.company === "string" ? data.company : "",
         title: typeof data.title === "string" ? data.title : "",
         location: typeof data.location === "string" ? data.location : "",
@@ -2075,7 +2079,8 @@ export function useTailor() {
           evidenceIds: Array.isArray(result.evidenceIds) ? result.evidenceIds : [],
           roleTitle: realValue(result.analysis?.role_title) || "",
           companyName: realValue(result.analysis?.company_name) || "",
-          boardCompany: boardCompany(resultJd ?? jobDescription),
+          boardCompany: boardFor(resultJd ?? jobDescription)?.company,
+          companyFromAddress: boardFor(resultJd ?? jobDescription)?.companyFromAddress,
           profileName: displayProfile?.name || "",
           whyCompany: null,
           rtwStatement: result.rightToWork?.statement ?? null,
@@ -2163,7 +2168,7 @@ export function useTailor() {
     // The import's company and title stand in only for the posting it read.
     const importedFor = importedJob && importedJob.description.trim() === jdForRow.trim() ? importedJob : null;
 
-    const employer = advertEmployer(importedFor?.company, analysis?.company_name, jdForRow, analysis?.role_title) || "Unknown company";
+    const employer = advertEmployer(importedFor?.company, analysis?.company_name, jdForRow, analysis?.role_title, importedFor?.companyFromAddress) || "Unknown company";
 
     // Snapshot the document AS EDITED in the preview — the tracker should hold
     // the CV that was actually sent, not the raw pipeline output. The @@JOB@@

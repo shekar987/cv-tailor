@@ -453,3 +453,17 @@ test("comma title needs a second employer mention",async()=>{
   assert.equal(advertEmployer(null,"","Engineer, Elm\nJoin Elm Ltd"),"Elm");
   assert.equal(advertEmployer(null,"","Engineer at Elm"),"Elm");
 });
+
+test("generic descriptions and technology headings do not supply an employer",async()=>{
+  const {advertEmployer}=await import("../src/lib/advertEmployer.ts");
+  for(const text of ["Undisclosed","Confidential company","Not Specified.","a fintech startup"])
+    assert.equal(advertEmployer(null,text,text),"",text);
+  assert.equal(advertEmployer(null,"","Software Engineer, Python\nWe write Python."),"");
+});
+
+test("long spaces in the title are read in linear time",async()=>{
+  const {advertEmployer}=await import("../src/lib/advertEmployer.ts");
+  const {bestOfThree}=await import("./support/timing.ts");
+  const text="Developer"+" ".repeat(30000)+"requirements";
+  assert.ok(bestOfThree(()=>advertEmployer(null,"",text))<50);
+});

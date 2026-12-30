@@ -10,6 +10,7 @@ import { formQuestions, type FormQuestion } from "../formCheck.ts";
 
 export type ImportedJob = {
   company: string;
+  companyFromAddress?: boolean;
   title: string;
   location: string;
   /** The text for the JD box: title and company on top, then the posting. */
@@ -50,14 +51,16 @@ export function composeJobText(job: { title: string; company: string; location: 
   return capText([head, job.body].filter(Boolean).join("\n\n"), max);
 }
 
-function finish(ref: JobRef, parts: { title: string; company: string; location: string; body: string; applyUrl: string }): ImportedJob | null {
+function finish(ref: JobRef, parts: { title: string; company?: string; location: string; body: string; applyUrl: string }): ImportedJob | null {
   const body = tidyPlainText(parts.body);
   if (body.length < 40) return null; // nothing worth tailoring against
   const title = oneLine(parts.title);
-  const company = oneLine(parts.company, 120);
+  const named = oneLine(parts.company ?? "", 120);
+  const company = named || boardDisplayName(ref.board);
   const location = oneLine(parts.location, 120);
   return {
     company,
+    ...(!named && company ? { companyFromAddress: true } : {}),
     title,
     location,
     description: composeJobText({ title, company, location, body }),
@@ -85,7 +88,6 @@ export function fromLever(ref: JobRef, data: unknown): ImportedJob | null {
   const categories = obj(job.categories);
   return finish(ref, {
     title: str(job.text),
-    company: boardDisplayName(ref.board),
     location: str(categories?.location),
     body: sections.filter((s) => s.trim()).join("\n\n"),
     applyUrl: cleanLink(job.hostedUrl) || cleanLink(job.applyUrl),
@@ -149,7 +151,6 @@ export function fromAshby(ref: JobRef, data: unknown): ImportedJob | null {
   const html = str(job.descriptionHtml, MAX_HTML);
   return finish(ref, {
     title: str(job.title),
-    company: boardDisplayName(ref.board),
     location: str(job.location),
     body: html ? htmlToPlainText(html) : str(job.descriptionPlain, MAX_HTML),
     applyUrl: cleanLink(job.jobUrl) || cleanLink(job.applyUrl),
@@ -162,7 +163,7 @@ export function fromGreenhouse(ref: JobRef, data: unknown): ImportedJob | null {
   if (!job) return null;
   const posting = finish(ref, {
     title: decodeEntities(str(job.title)),
-    company: decodeEntities(str(job.company_name)) || boardDisplayName(ref.board),
+    company: decodeEntities(str(job.company_name)),
     location: decodeEntities(str(obj(job.location)?.name)),
     body: htmlToPlainText(unescapeHtml(str(job.content, MAX_HTML))),
     applyUrl: cleanLink(job.absolute_url),
@@ -225,7 +226,6 @@ export function fromWorkable(ref: JobRef, data: unknown): ImportedJob | null {
   const remote = job.remote === true ? "Remote" : "";
   return finish(ref, {
     title: str(job.title),
-    company: boardDisplayName(ref.board),
     location: placeOf(loc?.city, loc?.region, loc?.country) || remote,
     body: sections.filter((s) => s.trim()).join("\n\n"),
     applyUrl: postingPageUrl(ref),
@@ -251,7 +251,7 @@ export function fromSmartRecruiters(ref: JobRef, data: unknown): ImportedJob | n
   const loc = obj(job.location);
   return finish(ref, {
     title: decodeEntities(str(job.name)),
-    company: decodeEntities(str(obj(job.company)?.name)) || boardDisplayName(ref.board),
+    company: decodeEntities(str(obj(job.company)?.name)),
     location: str(loc?.fullLocation) || placeOf(loc?.city, loc?.region, loc?.country),
     body,
     applyUrl: cleanLink(job.postingUrl) || cleanLink(job.applyUrl),
@@ -268,7 +268,6 @@ export function fromBambooHr(ref: JobRef, data: unknown): ImportedJob | null {
   const level = str(job.minimumExperience).trim();
   return finish(ref, {
     title: decodeEntities(str(job.jobOpeningName)),
-    company: boardDisplayName(ref.board),
     location: placeOf(loc?.city, loc?.state, loc?.addressCountry),
     body: `${level && level.length <= 40 ? `Minimum experience: ${decodeEntities(level)}\n\n` : ""}${htmlToPlainText(str(job.description, MAX_HTML))}`,
     applyUrl: cleanLink(job.jobOpeningShareUrl),
@@ -288,7 +287,6 @@ export function fromGem(ref: JobRef, data: unknown): ImportedJob | null {
   const remote = str(job.location_type) === "remote" && !/remote/i.test(place) ? "Remote" : "";
   return finish(ref, {
     title: decodeEntities(str(job.title)),
-    company: boardDisplayName(ref.board),
     location: [place, remote].filter(Boolean).join(" · "),
     body: html ? htmlToPlainText(unescapeHtml(html)) : str(job.content_plain, MAX_HTML),
     applyUrl: cleanLink(job.absolute_url),
@@ -302,7 +300,7 @@ export function fromTeamtailor(ref: JobRef, html: unknown): ImportedJob | null {
   if (!posting) return null;
   return finish(ref, {
     title: posting.title,
-    company: posting.company || boardDisplayName(ref.board),
+    company: posting.company,
     location: posting.location,
     body: posting.body,
     applyUrl: postingPageUrl(ref),
@@ -338,7 +336,7 @@ export function extractJob(ref: JobRef, body: string): ImportedJob | null {
         const rows = pinpoint(data,new URL(applyUrl).origin).filter(row=>row.url===applyUrl);
         if (rows.length !== 1) return null;
         const {title,location,description} = rows[0];
-        return finish(ref,{title,location,body:description,company:boardDisplayName(ref.board),applyUrl});
+        return finish(ref,{title,location,body:description,applyUrl});
       } catch { return null; }
     }
     case "gem":

@@ -34,6 +34,7 @@ test("Tailor selects just the requested public Pinpoint posting",()=>{
   const body=readFileSync("tests/fixtures/pinpoint.json","utf8");
   const ad=extractJob(ref,body)!;
   assert.equal(ad.applyUrl,job);
+  assert.equal(ad.companyFromAddress,true);
   assert.match(ad.description,/Python and SQL/);
   assert.equal(extractJob(ref,body.replaceAll("000001","000002")),null);
   assert.equal(extractJob(ref,body.replace(".com/",".com.fake/")),null);

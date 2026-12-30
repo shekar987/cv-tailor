@@ -43,7 +43,7 @@ export async function POST(req: NextRequest) {
   const cvText = typeof body.cvText === "string" ? body.cvText.slice(0, MAX_CV) : "";
   const roleTitle = typeof body.roleTitle === "string" ? body.roleTitle.slice(0, 100) : "";
   const jobDescription = typeof body.jobDescription === "string" ? body.jobDescription.slice(0,30000) : undefined;
-  const companyName = advertEmployer(body.boardCompany, body.companyName, jobDescription ?? "", roleTitle);
+  const companyName = advertEmployer(body.boardCompany, body.companyName, jobDescription ?? "", roleTitle, body.companyFromAddress === true);
   const profileName = typeof body.profileName === "string" ? body.profileName.slice(0, 100) : "";
   const whyCompany = typeof body.whyCompany === "string" ? body.whyCompany.slice(0, MAX_WHY) : null;
   const rtwStatement = typeof body.rtwStatement === "string" ? body.rtwStatement : null;

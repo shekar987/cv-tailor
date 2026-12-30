@@ -94,7 +94,7 @@ export async function POST(req: NextRequest) {
     // Smart Match extras:
     keywordUsage: usage(finished.skills,terms),
     isFreeMatch: true,
-    analysis: {role_title: title, company_name: advertEmployer(body.companyName, body.detectedCompany, jdText, title)},
+    analysis: {role_title: title, company_name: advertEmployer(body.companyName, body.detectedCompany, jdText, title, body.companyFromAddress === true)},
     coverage: result.coverage,
     gaps: result.gaps,
     evidenceIds: result.evidenceIds,
