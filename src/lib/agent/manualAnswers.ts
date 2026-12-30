@@ -3,7 +3,7 @@ import { normaliseQuestion, QUESTION_BANK } from "../answerBank.ts";
 import { normalizeEligibility, type Eligibility } from "../knockouts.ts";
 import type { Profile } from "../profile.ts";
 
-export type ManualAnswer = {label:string; value:string|null; fix?:string};
+export type ManualAnswer = {label:string; value:string|null; fix?:string; checkCountry?:boolean};
 /** A visa answer is about the UK. The extension's own reading says when a question may be about another country. */
 const aboutUk = (label: string, ukJob: boolean) =>
   !!answer(label, {[normal(label)]:"saved"}, normalizeEligibility({}), ukJob);
@@ -41,8 +41,9 @@ export function manualAnswers(asks: {label:string; own?:boolean}[], decisions: {
   return asks.map(({label,own}) => {
     const key = normal(label);
     const exact = decisions.find(d=>normal(d.question)===key)?.value;
-    if (own || exact) return {label,value:exact || null};
-    if (VISA.test(label) && !aboutUk(label, ukJob)) return {label,value:null,fix:"/customize#eligibility"};
+    if (exact) return {label,value:exact};
+    if (VISA.test(label) && !aboutUk(label, ukJob)) return {label,value:null,checkCountry:true};
+    if (own) return {label,value:null};
     // Parenthetical qualifiers can change units, country or duration.
     const kind = /[()]/.test(label) ? null : QUESTION_BANK[normaliseQuestion(label)];
     const fallback = kind === "salary_expectation" ? facts.salaryExpectation :

@@ -299,3 +299,14 @@ test("a connected extension wins over a wrong guess about the browser", async ()
   const {connectionMode} = await import("../src/lib/agent/canUseExtension.ts");
   assert.equal(connectionMode("computer",true,false,false),"connected");
 });
+
+test("My answers asks for the country without a UK answer or a My CV link", async () => {
+  const { manualAnswers } = await import("../src/lib/agent/manualAnswers.ts");
+  const { AnswerList } = await import("../src/app/agent/MyAnswers.tsx");
+  for (const label of ["Do you have the right to work in Germany?", "Will you now or in the future require sponsorship?"]) {
+    const rows = manualAnswers([{label}], [], {[label.toLowerCase()]:"Saved UK answer"}, {}, {rightToWork:{status:"full"}}, false);
+    const html = renderToStaticMarkup(createElement(AnswerList,{known:true,rows}));
+    assert.match(html,/Check which country this is about, then answer it yourself\./);
+    assert.doesNotMatch(html,/Saved UK answer|Full right|not answered|My CV|href=|Copy/);
+  }
+});
