@@ -1,4 +1,5 @@
 "use client";
+import { realValue, advertEmployer } from "@/lib/advertEmployer";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { readMasterCV, readProfile, getUserSettings, importFromLocalStorageIfNeeded, saveClaims, type Profile } from "@/lib/cvStore";
 import { checkOutcome } from "./Checking";
@@ -421,15 +422,7 @@ const FIT_COMPONENT_META: { key: string; label: string }[] = [
   { key: "product", label: "Product empathy" },
 ];
 
-// Step 1 sometimes answers a missing company or role with a placeholder
-// phrase ("Not specified", "Unknown", "N/A") instead of an empty string.
-// Treat those as absent everywhere — a filename, the gate card, or a tracker
-// row must never carry "Not_specified" as if it were a company.
-const PLACEHOLDER_RE = /^(not\s+(specified|mentioned|provided|stated|available|found|given|applicable)|unspecified|unknown( company| role)?|n\/?a|none|null|undefined|nan|-+)$/i;
-function realValue(text: string | undefined): string {
-  const t = (text || "").trim();
-  return PLACEHOLDER_RE.test(t) ? "" : t;
-}
+
 
 // Download filename, e.g. Jane_Doe_Acme_Backend_Engineer_CV. Also stored as
 // the tracker row's cv_reference, so the two always name the same document.
@@ -486,6 +479,7 @@ export function useTailor() {
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState<{ message: string; detail: string } | null>(null);
   const [importedJob, setImportedJob] = useState<ImportedJob | null>(null);
+  const boardCompany = (text: string) => importedJob?.description.trim() === text.trim() ? importedJob.company : undefined;
   // The in-page confirm (components/ConfirmDialog) — never window.confirm.
   const [confirm, confirmDialog] = useConfirm();
   const router = useRouter();
@@ -1142,6 +1136,7 @@ export function useTailor() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           jobDescription,
+          companyName: boardCompany(jobDescription),
           cvText: masterCvText,
           ...(eligibility ? { eligibility } : {}),
           ...(projectsPool ? { projectsPool } : {}),
@@ -1198,7 +1193,7 @@ export function useTailor() {
           knockouts: data.knockouts ?? null,
           fallback: data.fallback ?? null,
           duplicateOf: Array.isArray(data.duplicateOf) && data.duplicateOf.length > 0 ? data.duplicateOf : null,
-          sponsorNote: company && typeof data.sponsorNote === "string" ? data.sponsorNote : null,
+          sponsorNote: typeof data.sponsorNote === "string" ? data.sponsorNote : null,
           companyHits: { jd: jobDescription, hits: companyHits },
           companyWindow: fromServer ?? localWindow,
           seniority: data.seniority && typeof data.seniority === "object" && typeof data.seniority.reason === "string" ? (data.seniority as SeniorityFit) : null,
@@ -1394,6 +1389,7 @@ export function useTailor() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           jobDescription: jdText,
+          companyName: source === "outreach" ? researchToSend?.company_name : boardCompany(jdText),
           cvText: masterCvText,
           projectNames: (profile?.projects || []).map((p) => p.name),
           // Advanced customization: when a pool is saved, the pipeline selects
@@ -1551,6 +1547,8 @@ export function useTailor() {
         body: JSON.stringify({
           cvText: masterCvText,
           jobDescription: jdText,
+          companyName: boardCompany(jdText),
+          detectedCompany: companyOf(gateAnalysis),
           projects: (profile?.projects ?? []).map((p) => ({
             name: p.name,
             tech: typeof p.tech === "string" ? p.tech.split(/,\s*/) : [],
@@ -2073,6 +2071,7 @@ export function useTailor() {
           evidenceIds: Array.isArray(result.evidenceIds) ? result.evidenceIds : [],
           roleTitle: realValue(result.analysis?.role_title) || "",
           companyName: realValue(result.analysis?.company_name) || "",
+          boardCompany: boardCompany(resultJd ?? jobDescription),
           profileName: displayProfile?.name || "",
           whyCompany: null,
           rtwStatement: result.rightToWork?.statement ?? null,
@@ -2160,6 +2159,13 @@ export function useTailor() {
     // The import's company and title stand in only for the posting it read.
     const importedFor = importedJob && importedJob.description.trim() === jdForRow.trim() ? importedJob : null;
 
+    const employer = advertEmployer(importedFor?.company, analysis?.company_name, jdForRow, analysis?.role_title);
+    if (!employer) {
+      setAppliedState("error");
+      setAppliedError("The employer is not named. Add this job in Applications with the employer’s name.");
+      return;
+    }
+
     // Snapshot the document AS EDITED in the preview — the tracker should hold
     // the CV that was actually sent, not the raw pipeline output. The @@JOB@@
     // wire markers go back to plain "Role | Company | Date" lines, the format
@@ -2182,7 +2188,7 @@ export function useTailor() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          company_name: realValue(analysis?.company_name) || importedFor?.company || "Unknown company",
+          company_name: employer,
           role: realValue(analysis?.role_title) || importedFor?.title || "Unknown role",
           cv_reference: buildFileBaseName(displayProfile, analysis, "CV"),
           tailor_session_id: sid,
@@ -2269,7 +2275,7 @@ export function useTailor() {
       if (savedId) {
         writeJustSaved(userId, {
           id: savedId,
-          company: realValue(analysis?.company_name) || importedFor?.company || "Unknown company",
+          company: employer,
           role: realValue(analysis?.role_title) || importedFor?.title || "Unknown role",
           status: "Applied",
           at: today.getTime(),
@@ -2570,6 +2576,7 @@ export function useTailor() {
     importedJob,
     jobDescription,
     changeJobDescription,
+    setImportedJob,
     shownTriage,
     usage,
     preCheck,

@@ -1,3 +1,4 @@
+import { advertEmployer } from "@/lib/advertEmployer";
 // /api/tailor/letter-smart — Free cover letter from CV evidence.
 // No AI call. No credit spent. Signed-in users only, burst-rate-limited.
 import { recoverLetter } from "@/lib/tailorSupport";
@@ -41,7 +42,8 @@ export async function POST(req: NextRequest) {
 
   const cvText = typeof body.cvText === "string" ? body.cvText.slice(0, MAX_CV) : "";
   const roleTitle = typeof body.roleTitle === "string" ? body.roleTitle.slice(0, 100) : "";
-  const companyName = typeof body.companyName === "string" ? body.companyName.slice(0, 100) : "";
+  const jobDescription = typeof body.jobDescription === "string" ? body.jobDescription.slice(0,30000) : undefined;
+  const companyName = advertEmployer(body.boardCompany, body.companyName, jobDescription ?? "", roleTitle);
   const profileName = typeof body.profileName === "string" ? body.profileName.slice(0, 100) : "";
   const whyCompany = typeof body.whyCompany === "string" ? body.whyCompany.slice(0, MAX_WHY) : null;
   const rtwStatement = typeof body.rtwStatement === "string" ? body.rtwStatement : null;
@@ -53,10 +55,6 @@ export async function POST(req: NextRequest) {
   if (!roleTitle.trim()) {
     return NextResponse.json({ error: "Role title is required." }, { status: 400 });
   }
-  if (!companyName.trim()) {
-    return NextResponse.json({ error: "Company name is required." }, { status: 400 });
-  }
-
   const rawIds = Array.isArray(body.evidenceIds) ? body.evidenceIds : [];
   const evidenceIds = rawIds
     .filter((id: unknown): id is string => typeof id === "string")
@@ -93,7 +91,7 @@ export async function POST(req: NextRequest) {
     companyName,
     evidence,
     cvText,
-    jobDescription: typeof body.jobDescription === "string" ? body.jobDescription.slice(0,30000) : undefined,
+    jobDescription,
     selected: Array.isArray(body.selected) ? body.selected.filter((s: unknown) => typeof s === "string").slice(0,50) : undefined,
     whyCompany: whyCompany || null,
     rtwStatement: rtwStatement || null,

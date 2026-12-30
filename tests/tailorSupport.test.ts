@@ -388,3 +388,35 @@ test("job titles are not skills in flat or grouped layouts unless listed as skil
     assert.ok(clean("SKILLS\nData Engineering").includes("Customer Success Champion"),"never assume the first line is a title");
   }
 });
+
+test("an unnamed employer still gets a complete letter without an invented name", () => {
+  const letter = support.recoverLetter({}, {
+    cvText:"Work Experience\nSoftware Developer | Oak Lane | Jan 2022 - Dec 2023\n- Built REST APIs in Python\n- Automated releases with GitHub Actions\n- Mentored three junior developers",
+    roleTitle:"Software Engineer", companyName:"", profileName:"Jo Example", known:[], rules:[],
+  }).coverLetter;
+  assert.match(letter,/Dear recruitment team,/);
+  assert.match(letter,/the Software Engineer role\./i);
+  assert.ok(support.letterIsComplete(letter));
+});
+
+test("a board name wins, otherwise clean the employer and reject third parties", async () => {
+  const {advertEmployer} = await import("../src/lib/advertEmployer.ts");
+  const employer = (name:string, text:string, given = "") => advertEmployer(given,name,text,"Engineer");
+  assert.equal(employer("Not specified","Engineer"),"");
+  assert.equal(employer("",""),"");
+  assert.equal(employer("AIDA Recruitment (venture-backed AI startup client)","AIDA Recruitment is hiring"),"AIDA Recruitment");
+  assert.equal(employer("Acme (UK) Ltd","At Acme (UK) Ltd we build boats"),"Acme (UK) Ltd");
+  assert.equal(employer("Partnerize","Partnerize is recruiting"),"Partnerize");
+  assert.equal(employer("Elm Agency","Elm Agency is hiring for our own client services team."),"Elm Agency");
+  assert.equal(employer("Other","Engineer","O'Brien's [UK office]"),"O'Brien's");
+  const line = "We are one of six Anthropic Preferred Services Partners.";
+  for (const name of ["Anthropic","Anthropic Preferred Services Partner"]) {
+    assert.equal(employer(name,line),"");
+    for (const title of ["Engineer, Version 1","Engineer at Version 1"])
+      assert.equal(employer(name,title+"\n"+line),"Version 1");
+  }
+  for (const ref of ["Our client Oak","Our investor is Oak","Our customer Oak","We partner with Oak","Oak certification required","Oak is our partner"])
+    assert.equal(employer("Oak",ref),"",ref);
+  assert.equal(employer("Oak","Engineer at O'Brien's\nOur partner Oak"),"O'Brien's");
+  assert.equal(employer("Unknown","Engineer, London"),"");
+});

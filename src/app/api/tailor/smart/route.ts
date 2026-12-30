@@ -1,3 +1,4 @@
+import { advertEmployer } from "@/lib/advertEmployer";
 import { firstCv } from "@/lib/firstCv";
 // /api/tailor/smart — Smart Match: deterministic CV reordering.
 // No AI call. No credit spent. Signed-in users only, burst-rate-limited.
@@ -93,6 +94,7 @@ export async function POST(req: NextRequest) {
     // Smart Match extras:
     keywordUsage: usage(finished.skills,terms),
     isFreeMatch: true,
+    analysis: {role_title: title, company_name: advertEmployer(body.companyName, body.detectedCompany, jdText, title)},
     coverage: result.coverage,
     gaps: result.gaps,
     evidenceIds: result.evidenceIds,

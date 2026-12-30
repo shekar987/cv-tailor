@@ -407,6 +407,7 @@ async function produce(
       apiKeyOverride: route.apiKeyOverride,
       startedAt: Date.now(),
       jd: posting.text,
+      companyName: posting.company,
       cv: ctx.masterCv,
       projectNames: ctx.projects.map((project) => project.name).filter(Boolean),
       omitRightToWork: !ctx.preferences.includeRightToWorkOnCv,

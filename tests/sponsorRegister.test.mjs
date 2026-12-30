@@ -133,3 +133,10 @@ test("a long company name costs no time", () => {
     assert.ok(ms < 200, JSON.stringify(part));
   }
 });
+
+test("an unnamed advert gives no negative register verdict", async () => {
+  const {advertSponsorNote} = await import("../src/lib/sponsorRegister.ts");
+  for (const status of ["time_limited","needs_sponsorship"])
+    assert.equal(advertSponsorNote("",status),"The employer is not named. We cannot check the sponsor register.");
+  assert.equal(advertSponsorNote("","full"),null);
+});

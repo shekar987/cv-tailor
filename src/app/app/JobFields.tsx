@@ -83,7 +83,11 @@ export default function JobFields({ view, check }: { view: TailorView; check?: (
         <small>Using your CV saved on {new Date(view.masterCvUpdatedAt).toLocaleDateString("en-GB", {
           day:"numeric", month:"short", year:"numeric", timeZone:"Europe/London",
         })}</small>}
-      <ExampleLink view={view} example={example} choose={job => edit(exampleText(job))} />
+      <ExampleLink view={view} example={example} choose={job => {
+        const description = exampleText(job);
+        edit(description);
+        view.setImportedJob({...job,description,location:"",applyUrl:"",source:"example"});
+      }} />
       {example && jobDescription === exampleText(example) && <p role="status" style={{overflowWrap:"anywhere"}}>
         Example from {example.company}. Nothing is sent.
       </p>}

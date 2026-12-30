@@ -1,3 +1,4 @@
+import { advertEmployer } from "@/lib/advertEmployer";
 import { firstCv } from "@/lib/firstCv";
 import { generatedText, generatedProjects, formatGeneratedDashes } from "@/lib/generatedText";
 import { guardFacts, guardRoleStatus } from "@/lib/factGuard";
@@ -188,6 +189,7 @@ async function runPipeline(opts: {
   // the whole point of the gate: the user already paid for this exact call
   // when they saw the "X/15 keywords" preview, so it must not run twice.
   precomputedAnalysis?: unknown;
+  companyName?: unknown;
   // Sanitized Stage 3 research. When present, the wave-1 synthetic
   // company-research call is SKIPPED (real scraped facts beat a model's
   // guesses, and the research run already paid for itself by saving this
@@ -263,6 +265,9 @@ async function runPipeline(opts: {
         expectJson: true,
       });
   const analysis = withoutCompanyOnlyTerms(rawAnalysis, jd);
+  const fields = analysis as Record<string, unknown> | null;
+  const company = advertEmployer(opts.companyName, fields?.company_name, jd, fields?.role_title);
+  if (fields && typeof fields === "object") fields.company_name = company;
   // The tailoring steps read the analysis JSON; when real research exists it
   // rides along inside it, grounding emphasis choices in the company's actual
   // stack and product rather than JD inference alone.
@@ -442,10 +447,6 @@ async function runPipeline(opts: {
   // draft; a flagged section is regenerated once with its rejected bullets
   // passed back as constraints, and the retry is kept only when it is
   // non-empty and carries fewer flags than the draft. Capped at one retry.
-  const company =
-    analysis && typeof analysis === "object" && typeof (analysis as Record<string, unknown>).company_name === "string"
-      ? ((analysis as Record<string, unknown>).company_name as string)
-      : "";
   let experienceFinal = experienceOut;
   let projectsFinal: unknown = projectsOut;
   let selectedFinal = selectedProjects;
@@ -1762,6 +1763,7 @@ export async function POST(req: NextRequest) {
         cv,
         projectNames: safeProjectNames,
         precomputedAnalysis: bodyAnalysis,
+        companyName: body.companyName,
         companyResearch: bodyResearch,
         ...(projectsPool ? { projectsPool } : {}),
         claims: bodyClaims,

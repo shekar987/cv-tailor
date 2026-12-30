@@ -1,7 +1,8 @@
+import { advertEmployer } from "@/lib/advertEmployer";
 import { firstCv } from "@/lib/firstCv";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { sponsorNote } from "@/lib/sponsorRegister";
+import { advertSponsorNote } from "@/lib/sponsorRegister";
 import { signedIn, unauthorized, readJsonBody, invalidBody } from "@/lib/routeAuth";
 import { callClaude, callLLM, ProviderCreditError, ProviderRateLimitError } from "@/lib/claude";
 import { loadOwnOpenRouterKey } from "@/lib/llmRouting";
@@ -214,7 +215,8 @@ export async function POST(req: NextRequest) {
     const verdicts = compareGates(gates, eligibility, undefined, cvText);
     const duplicateOf = await duplicatesPromise;
     const windowRead = await windowPromise;
-    const companyName = typeof analysis.company_name === "string" ? analysis.company_name.trim() : "";
+    const companyName = advertEmployer(body.companyName, analysis.company_name, jobDescription, analysis.role_title);
+    analysis.company_name = companyName;
     const roleTitle = typeof analysis.role_title === "string" ? analysis.role_title.trim() : "";
     const today = dayKey(Date.now(), DEFAULT_TIMEZONE);
     const recentCompanies = !windowRead.error && companyName
@@ -270,7 +272,7 @@ export async function POST(req: NextRequest) {
         requiredPreCheck,
         evidence,
         gapCheck,
-        sponsorNote: sponsorNote(companyName, eligibility.rightToWork.status),
+        sponsorNote: advertSponsorNote(companyName, eligibility.rightToWork.status),
         knockouts: { profileSet: isEligibilitySet(eligibility), verdicts, read },
         seniority,
         jdQuality: quality,
@@ -284,7 +286,7 @@ export async function POST(req: NextRequest) {
     firstCv(caller,"first_verdict_at");
     return NextResponse.json({
       result,
-      sponsorNote: sponsorNote(companyName, eligibility.rightToWork.status),
+      sponsorNote: advertSponsorNote(companyName, eligibility.rightToWork.status),
       knockouts: { profileSet: isEligibilitySet(eligibility), verdicts, read },
       seniority,
       jdQuality: quality,

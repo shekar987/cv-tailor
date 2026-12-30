@@ -26,7 +26,7 @@ const postcode = /(?:^|\s+)[a-z]{1,2}\d[a-z\d]?\s*\d[a-z]{2}$/i;
 // "London E8" and "Leeds LS6 2AB" name the same towns as "London" and "Leeds".
 const anyPostcode = /(?:^|\s+)[a-z]{1,2}\d[a-z\d]?(?:\s*\d[a-z]{2})?$/i;
 const compass = /^(?:(?:north|south|east|west|central|inner|outer|greater)(?:[- ](?:east|west))?)\s+(?=london$)/i;
-const asTown = (part:string) => {
+export const asTown = (part:string) => {
   const name=part.trim().replace(anyPostcode,"").replace(/^newcastle-upon-tyne$/i,"Newcastle upon Tyne");
   return towns.get(name.toLowerCase()) ?? towns.get(name.replace(compass,"").toLowerCase());
 };
