@@ -340,13 +340,15 @@ const NOT_TECH_SLASH = /\b[A-Z]{1,4}\/[A-Z]{1,4}\b/g; // CI/CD, UI/UX, TCP/IP
 
 function startingOut(text: string) {
   const lines = text.trim().split(/[.!?]\s+|\n/);
+  const titles = lines.map(line=>line.trim()).filter(Boolean).slice(0,2);
+  if (titles.some(line => /\b(?:senior|lead|principal|staff)\b/i.test(line))) return false;
+  const negative = /\b(?:no|not|never|isn't|aren't|don't|mentor(?:ing)?|supporting|graduates? of|graduate degree|junior\s+(?:to|through|[-–])\s*senior)\b/i;
   const grade = /\b(?:junior|graduates?|entry[ -]level|early[ -]career)\b/i;
-  return lines.some((line,index) => {
-    if (/\b(?:mentor(?:ing)?|graduates? of|junior\s+(?:to|through|[-–])\s*senior)\b/i.test(line)) return false;
+  if (titles.some(line => !negative.test(line) && /^(?:(?:job title|role)\s*:\s*)?(?:junior|graduate|entry[ -]level|early[ -]career)\s+(?!visa\b|scheme eligibility\b)\w/i.test(line))) return true;
+  return lines.some(line => {
+    if (negative.test(line)) return false;
     if (/\b(?:side|personal) projects? (?:also |are |will be )?(?:count|accepted|welcome|considered|qualify)\b/i.test(line)) return true;
-    if (!grade.test(line)) return false;
-    return (index === 0 && line.length < 160 && !/\b(?:visa|scheme eligibility)\b/i.test(line)) ||
-      /\b(?:we welcome|open to|applications? from|may apply|can apply|(?:graduates?|candidates?|applicants?) (?:are )?welcome|encouraged to apply|welcome to apply|looking for (?:an? )?(?:junior|graduate|entry|early))\b/i.test(line);
+    return grade.test(line) && /\b(?:we welcome|open to|applications? from|ideal for (?:recent )?graduates?|this is an? (?:entry[ -]level|junior|graduate|early[ -]career) (?:role|job|position)|may apply|can apply|(?:graduates?|candidates?|applicants?) (?:are )?welcome|encouraged to apply|welcome to apply|looking for (?:an? )?(?:junior|graduate|entry|early))\b/i.test(line);
   });
 }
 
@@ -706,7 +708,7 @@ export function triageJd(text: string, profile?: TriageProfile): JdTriage {
 
       // With the CV's experience known, the language rule below it is whatever
       // a title names and the CV lacks; the requirement lists are techHits'.
-      if ((experience !== undefined || projects) && !isTitle) techHits(ctx, experience ?? "", projects, junior, add);
+      if (experience && !isTitle) techHits(ctx, experience, projects, junior, add);
       const core = isTitle || (experience === undefined && lineSection !== "nice" && !NICE_CUE.test(sentence) && (lineSection === "req" || REQ_CUE.test(sentence)));
       if (core && !OTHER_LANG_OPTION.test(sentence)) {
         for (const lang of CORE_LANGS) {
@@ -779,12 +781,15 @@ function projectText(cvText: unknown) {
   const lines = cvText.split(/\r?\n/).map(tidyGlyph);
   const sections = sectionsOf(lines);
   const selected = lines.flatMap((line,i) => sections[i] === "projects" && line.trim() ? [line.trim()] : []);
+  let online = false;
   return withoutLearning(selected.map((line,i) => {
+    if (/^online learning:?$/i.test(line)) online = true;
+    if (online) return "";
     const content = line.replace(BULLET,"");
-    if (/^(?:(?:technical|core|key) )?(?:skills|courses?|coursework|technologies|tech stack|tools|languages|modules)\s*:/i.test(content)) return "";
+    if (/^(?:(?:technical|core|key) )?(?:skills|courses?|coursework|technologies|tech stack|tools|languages(?:\s*(?:&|and)\s*frameworks)?|modules)\s*:/i.test(content)) return "";
     if (BULLET.test(line) || LEARNING_LINE.test(line)) return line;
     // A heading belongs to the bullets below it. A separate stack list is not evidence.
-    return BULLET.test(selected[i+1] ?? "") && !/[,;]|^https?:/i.test(line) ? line.split("|")[0] : "";
+    return BULLET.test(selected[i+1] ?? "") && !/^https?:/i.test(line) ? line : "";
   }).join("\n")).trim();
 }
 
