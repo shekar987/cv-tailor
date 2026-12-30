@@ -147,7 +147,7 @@ test("Jobs says Prepare, and does not talk about one click, where nothing can be
   assert.match(five, /You send each form yourself\./);
   assert.doesNotMatch(five, /one click|Applying needs Chrome|we fill and send/);
   const chrome = show(5, { oneClick: true });
-  assert.match(chrome, />Select jobs<[\s\S]*Apply in one click is on: we fill and send each form/);
+  assert.match(chrome, />Select jobs<[\s\S]*Apply in one click is on\. In Chrome with our extension we fill and send each form\. Without it, you send each one yourself\./);
   // JH-140: a narrow Chrome window is not a phone. The browser decides what is said here, never the width.
   for (const said of [chrome, five]) assert.doesNotMatch(said, /needs Chrome|on a computer|finish later/);
 });

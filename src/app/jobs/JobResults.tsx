@@ -137,7 +137,7 @@ export function JobResults({page,all,restart,remaining,paused=false,oneClick:swi
           {busy?"Preparing CVs…":selectionLabel(selected.length,oneClick)}
         </button>
       </div>
-      <small>{oneClick?"Apply in one click is on: we fill and send each form, and stop when one needs you.":byHand?"You send each form yourself.":"You check each one before it is sent."}</small>
+      <small>{oneClick?"Apply in one click is on. In Chrome with our extension we fill and send each form. Without it, you send each one yourself.":byHand?"You send each form yourself.":"You check each one before it is sent."}</small>
       {paused ? <small>Apply is paused.</small> : capped && <small role="status">You can apply to {remaining} more today.</small>}
     </div>
   </>;
