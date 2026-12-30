@@ -78,6 +78,7 @@ export default function Jobs() {
     }).catch(()=>{ /* Only a note. The jobs do not wait for it. */ });
     return ()=>{active=false;};
   },[welcome]);
+  const [placeRevision,setPlaceRevision]=useState(0);
   const [savingPlace,setSavingPlace]=useState(false);
   const [placeError,setPlaceError]=useState(false);
   async function choosePlace(jobOrder:PlaceOrder) {
@@ -85,7 +86,7 @@ export default function Jobs() {
     const saved=await savePreferences({jobOrder});
     setSavingPlace(false);
     setPlaceError(!saved.ok);
-    if(saved.ok) setRetry(n=>n+1);
+    if(saved.ok) setPlaceRevision(n=>n+1);
   }
   async function saveRoles(roles:string[]) {
     const saved=await savePreferences({targetRoles:rolesToSave(roles)});
@@ -106,7 +107,7 @@ export default function Jobs() {
       if(!search.includes("tab=all") && !page.message) setMine({roles:page.roles??[],empty:!page.rows.length && !search});
     }).catch(()=>{if(!controller.signal.aborted) setResult({key:search});});
     return ()=>controller.abort();
-  },[search,retry]);
+  },[search,retry,placeRevision]);
 
   const current=result?.key===search ? result : null;
   const page=current?.page;
@@ -159,6 +160,6 @@ export default function Jobs() {
         </div>}
         {!!page.rows.length && <PlaceChoices town={page.town ?? null} order={page.order ?? "near"} choose={choosePlace} busy={savingPlace}/>}
         {placeError && <p role="alert">Could not save that choice. Try again.</p>}
-        <JobResults key={search+retry} page={page} all={all} remaining={page.remaining} paused={page.paused} oneClick={page.oneClick} byHand={browser==="phone" || browser==="computer"} search={search}/></>}
+        <JobResults key={JSON.stringify([search,retry,all?page.order:null])} page={page} all={all} remaining={page.remaining} paused={page.paused} oneClick={page.oneClick} byHand={browser==="phone" || browser==="computer"} search={search}/></>}
   </>;
 }

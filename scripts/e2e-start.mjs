@@ -62,7 +62,7 @@ const profile = { name: "Alex Green", email: "alex.green@example.test", phone: "
   education: [{ degree: "MSc Computer Science", institution: "", dates: "2025 - 2027", note: "" }], certifications: [] };
 const companies = ["Oakline", "Elm Studio", "Birch Labs", "Cedar Health", "Larch", "Maple Pay"];
 const rows = companies.map((company, i) => ({ title: i % 2 ? "Full Stack Engineer" : "Software Engineer", company, location: "London",
-  url: `https://jobs.ashbyhq.com/example-${i}/1`, board: "ashby", stamp: "Apply", reason: `The role and ${8 - i} skills match your CV.`, sponsor: "On the UK sponsor register", age: `Posted ${i + 2} days ago` }));
+  url: `https://jobs.ashbyhq.com/example-${i}/1`, board: "ashby", stamp: "Apply", pay:"£35,000 per year", skills:"Python, SQL, React, Flask", reason:"Python, SQL, React, Flask", sponsor: "On the UK sponsor register", age: `Posted ${i + 2} days ago` }));
 
 const lib = (path) => build({ entryPoints: [path], bundle: true, write: false, format: "esm", platform: "node" })
   .then((out) => import("data:text/javascript;base64," + Buffer.from(out.outputFiles[0].contents).toString("base64")));
@@ -110,7 +110,8 @@ async function visit(width, height, cv, matching, device = {}) {
     if (path === "/api/jobs") {
       const saved = await route.request().frame().evaluate(() => JSON.parse(localStorage.db || "{}").preferences?.targetRoles ?? []);
       const found = matching(saved, url.searchParams);
-      return json({ rows: found, total: found.length, roles: choices(saved), remaining: 5, oneClick: !!state.queue });
+      const order = await route.request().frame().evaluate(() => JSON.parse(localStorage.db || "{}").preferences?.jobOrder ?? "near");
+      return json({ town:"London",order,rows: found, total: found.length, roles: choices(saved), remaining: 5, oneClick: !!state.queue });
     }
     if (path === "/api/agent/jobs" && url.searchParams.has("rules")) return json({ lines: [], missing: [], saved: [] });
     if (path === "/api/agent/jobs" && route.request().method() === "GET") return json(state.queue
@@ -217,7 +218,12 @@ try {
     assert.ok(await v.tab.getByRole("button", { name: "Select jobs" }).isDisabled());
     await v.click(pick);
     await v.tab.getByRole("button", { name: "Prepare 5 applications" }).waitFor();
+    await v.tab.getByText("Near London first.").waitFor();
+    await v.tab.getByRole("button",{name:"Remote",exact:true}).press("Enter");
+    await v.tab.getByText("Remote first.").waitFor();
+    assert.equal(await v.tab.locator("input:checked").count(),5,"sorting keeps explicit choices");
     const saved = await v.tab.evaluate(() => JSON.parse(localStorage.db));
+    assert.equal(saved.preferences.jobOrder,"remote");
     assert.deepEqual(saved.preferences.targetRoles, ["Software Engineer"]);
     assert.equal(saved.eligibility.rightToWork.status, "time_limited");
     assert.equal(saved.eligibility.yearsExperience, 0);
@@ -355,6 +361,12 @@ try {
     await v.tab.reload();
     await v.tab.getByRole("heading", { name: "6 jobs you can win" }).waitFor();
     assert.deepEqual(sent, ["/api/try"]);
+    await v.tab.getByRole("button",{name:"Remote",exact:true}).press("Enter");
+    await v.tab.getByText("Remote first.").waitFor();
+    await v.tab.reload();
+    await v.tab.getByText("Remote first.").waitFor();
+    assert.equal(await v.tab.evaluate(()=>sessionStorage.getItem("jh.try.order")),"remote");
+    await v.narrow();
     // Only the links on this page carry the CV to an account: they hold an id that nobody else has.
     const { id } = await kept(v.tab);
     assert.match(id, /^[a-z0-9]{32}$/);

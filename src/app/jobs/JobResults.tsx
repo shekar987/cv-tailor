@@ -39,9 +39,12 @@ export function selectionLabel(count:number, oneClick:boolean) {
 
 export function JobResults({page,all,remaining,paused=false,oneClick:switchedOn=false,byHand=false,search=""}:{page:BoardPage;all:boolean;remaining:number;paused?:boolean;oneClick?:boolean;byHand?:boolean;search?:string}) {
   const oneClick=switchedOn && !byHand;
-  const [rows,setRows]=useState(page.rows);
+  const [paged,setRows]=useState(page.rows);
+  const rows=all ? paged : page.rows;
   const limit=Math.min(remaining,10);
-  const [selected,setSelected]=useState<string[]>([]);
+  const [picked,setSelected]=useState<string[]>([]);
+  // Reordering keeps explicit choices. A job no longer in the results must never be sent.
+  const selected=picked.filter(url=>rows.some(row=>row.url===url));
   const top = all ? [] : topJobs(rows,limit);
   const [busy,setBusy]=useState(false);
   const [loading,setLoading]=useState(false);
