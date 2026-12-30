@@ -62,14 +62,14 @@ export function near(location:string,town:string) {
   if(abroad.test(location)) return false;
   const group=Object.entries(areas).find(([city,others])=>city===town || others.split("|").includes(town));
   const local=group ? [group[0],...group[1].split("|")] : [town];
-  return location.replace(/\b(?:central|area|city centre)\b/gi,"").replace(/\b(?:hybrid|on[ -]?site|remote|office|UK|United Kingdom)\b/gi,"")
+  return location.replace(/\b(?:central|(?:south|north) (?:east|west)(?= London)|area|city centre)\b/gi,"").replace(/\b(?:hybrid|on[ -]?site|remote|office|UK|United Kingdom)\b/gi,"")
     .split(/[,|;/()·–—]|\s+(?:-|or)\s+/i).some(bit=>local.includes(asTown(bit) ?? "?"));
 }
 
 // Only promote an unqualified remote offer or one qualified by a UK place.
 function remoteUK(location:string) {
   if (!/\bremote\b/i.test(location)) return false;
-  const rest=location.replace(/\b(?:remote|fully|work|working|from home|within|in|the|only|anywhere|UK|United Kingdom|England|Scotland|Wales|Northern Ireland|GB|or)\b|100%/gi," ");
+  const rest=location.replace(/\b(?:remote|hybrid|home[ -]based|fully|work|working|from home|within|in|the|only|anywhere|UK|United Kingdom|England|Scotland|Wales|Northern Ireland|GB|or)\b|100%/gi," ");
   return rest.split(/[,|;/()·–—-]/).every(part=>!part.trim() || !!asTown(part));
 }
 

@@ -307,3 +307,10 @@ test("only contact details before a heading or job give a town",async()=>{
   assert.equal(contactTown("Sam Elm\nLondon | 020 7946 0000"),"London");
   assert.equal(contactTown("Sam Elm\nLeeds, West Yorkshire\nWaiter\nDerby, UK"),"Leeds");
 });
+
+test("London districts and explicit UK remote options come first",async()=>{
+  const {near,orderJobs}=await import("../src/lib/jobPlace.ts");
+  assert.ok(near("South East London","London"));
+  const jobs=["York","Remote or Hybrid, London","Home based, remote UK","Remote or Hybrid, Berlin"].map(location=>({location}));
+  assert.deepEqual(orderJobs(jobs,null,"remote"),[jobs[1],jobs[2],jobs[0],jobs[3]]);
+});
