@@ -25,14 +25,15 @@ test("one due matches Today, remembered and linked views take priority", () => {
   assert.equal(openInitially("closed",0,false),false);
   assert.equal(openInitially("closed",1,true),true);
 });
-test("12 due show five, newest first, with the real total", () => {
+test("12 due keep the newest first in needsYou and split into three today and nine later", () => {
   const rows = Array.from({length:12},(_,i)=>({...row,id:String(i),followup_date:"2026-12-"+(10+i%10)}));
   const items = collect(rows.reverse());
   assert.equal(items.length,todayCount([],rows.map(r=>r.id)));
   assert.equal(items[0].date,"2026-12-19");
-  const html = renderToStaticMarkup(createElement(NeedsYou,{items,onOpen(){}}));
-  assert.equal(html.match(/data-need=/g)?.length,5);
-  assert.match(html,/Show all 12/);
+  const html = renderToStaticMarkup(createElement(NeedsYou,{items:todayList(items).today,later:todayList(items).later,onOpen(){}}));
+  assert.equal(html.match(/data-need=/g)?.length,3);
+  assert.match(html,/Today · 3/);
+  assert.match(html,/Later \(9\)/);
 });
 test("an older reply sorts before a follow-up, with one action per job", () => {
   const reply = {...row,last_contact_from:"them",last_contact_at:"2026-12-12T12:00:00Z"};
@@ -81,9 +82,9 @@ test("bookings win over 583 old reminders, then deadlines, replies and recent re
   const radar = dueWithin(jobs,now,48,"Europe/London",events,new Set(PANEL_KINDS));
   const items = needsYou(jobs,radar,upcomingInterviews(jobs,events,now),now,day,events);
   assert.deepEqual(items.filter(i=>!i.older).map(i=>i.id),["1","2","0","deadline","reply","recent","edge"]);
-  const html = renderToStaticMarkup(createElement(NeedsYou,{items,onOpen(){}}));
+  const html = renderToStaticMarkup(createElement(NeedsYou,{items:todayList(items).today,later:todayList(items).later,onOpen(){}}));
   assert.match(html,/Sun.*10:00 UK/);
-  assert.match(html,/<details[^>]*><summary>Older follow-ups \(579\)/);
+  assert.match(html,/<details[^>]*><summary>Later \(578\)/);
   assert.match(html,/aria-label="Prepare for Oak">Open/);
   assert.match(html,/aria-label="Open Oak — Engineer">Open/);
   assert.equal(html.match(/data-urgent="true"/g)?.length,4);
@@ -95,7 +96,7 @@ test("a summer call displays British Summer Time and never a reminder", () => {
   const jobs = [{...row,followup_date:"2026-05-01"}];
   const items = needsYou(jobs,dueWithin(jobs,start,48,"Europe/London",events),[],start,"2026-06-01",events);
   assert.equal(items[0].stamp,"PREPARE");
-  assert.match(renderToStaticMarkup(createElement(NeedsYou,{items,onOpen(){}})),/Tue.*10:00 UK/);
+  assert.match(renderToStaticMarkup(createElement(NeedsYou,{items:todayList(items).today,later:todayList(items).later,onOpen(){}})),/Tue.*10:00 UK/);
 });
 
 test("the full list uses the existing exact count even when rows are capped", () => {
@@ -124,7 +125,7 @@ test("a fresh reply stops reminders on Applications and Today without hiding a d
   assert.deepEqual(dueWithin([reply], now), []);
   const stale = dueWithin([row], now);
   const items = needsYou([reply], stale, [], now, day);
-  const html = renderToStaticMarkup(createElement(NeedsYou,{items,onOpen(){}}));
+  const html = renderToStaticMarkup(createElement(NeedsYou,{items:todayList(items).today,later:todayList(items).later,onOpen(){}}));
   assert.match(html, /Replied: your move/);
   assert.doesNotMatch(html, /FOLLOW UP/);
   assert.equal(needsYou([{...reply, last_contact_at:null}], [], [], now, day)[0].stamp, "REPLY");
@@ -133,7 +134,7 @@ test("a fresh reply stops reminders on Applications and Today without hiding a d
 });
 
 test("the follow-up button shows Open and names the job for screen readers", () => {
-  const html = renderToStaticMarkup(createElement(NeedsYou, {items:collect([row]),onOpen(){}}));
+  const html = renderToStaticMarkup(createElement(NeedsYou, {items:collect([row]),later:[],onOpen(){}}));
   assert.match(html, /<button[^>]*aria-label="Open Oak — Engineer">Open<\/button>/);
 });
 
@@ -163,4 +164,105 @@ test("overdue reminders use skip grey and the orange window ends at exactly 48 h
   const css = readFileSync(new URL("../src/app/applications/applications.css",import.meta.url),"utf8");
   assert.match(css,/\.need b \{\s*color: #6B655B/);
   assert.match(css,/\.need b\[data-urgent="true"\] \{ color: var\(--jh-stamp-text\)/);
+});
+
+import { todayList } from "../src/lib/todayList.ts";
+
+test("689 reminders give three priority rows and a folded remainder with no mounted jobs", () => {
+  const rows = Array.from({length:689}, (_,i) => ({
+    ...row, id:String(i), company_name:"Fiction "+i, status:i===688?"screening":"applied",
+    contact_email:i===687?"pat@example.org":null, referral:i===686,
+  }));
+  const { today, later } = todayList(collect(rows));
+  assert.deepEqual(today.map(n=>n.id),["688","687","686"]);
+  assert.equal(later.length,686);
+  const html = renderToStaticMarkup(createElement(NeedsYou,{items:today,later,onOpen(){}}));
+  assert.match(html,/Today · 3/);
+  assert.match(html,/Later \(686\)/);
+  assert.equal(html.match(/data-need=/g)?.length,3);
+  assert.doesNotMatch(html,/Fiction 685/);
+});
+
+test("every interview comes before tests, deadlines, four replies and three reminders", () => {
+  const rows = Array.from({length:17}, (_,i)=>({...row,id:String(i),
+    last_contact_from:i>=7 && i<11?"them":null, next_deadline:i===6?day+"T13:00Z":null}));
+  const events: PlanEvent[] = rows.slice(0,6).map(({id},i)=>({id,application_id:id,title:"Meeting",
+    kind:i===0?"assessment":"interview",status:"scheduled",starts_at:day+"T1"+(3+i)+":00Z"}));
+  const needs = needsYou(rows,dueWithin(rows,now,48,"Europe/London",events,new Set(PANEL_KINDS)),upcomingInterviews(rows,events,now),now,day,events);
+  const {today,later} = todayList(needs);
+  assert.deepEqual(today.map(n=>n.id),["1","2","3","4","5","0","6","7","8","9","10","11","12","13"]);
+  const html = renderToStaticMarkup(createElement(NeedsYou,{items:today,later,onOpen(){}}));
+  assert.equal(html.match(/data-need=/g)?.length,14);
+});
+
+test("closed rows, pending referrals and future follow-up dates stay out even with a radar entry", () => {
+  const jobs = [{...row,status:"rejected"}, {...row,id:"2",applicationFlags:{referralPending:true}},
+    {...row,id:"3",status:"screening",followup_date:"2026-12-20"}];
+  const events: PlanEvent[] = [{id:"closed",application_id:"1",kind:"interview",title:"Call",status:"scheduled",starts_at:day+"T15:00Z"}];
+  assert.deepEqual(todayList(needsYou(jobs,dueWithin(jobs,now),[],now,day,events)),{today:[],later:[]});
+});
+
+test("a copyable follow-up uses only stored details, with or without a name and date", async () => {
+  const {followupMessage} = await import("../src/lib/followupMessage.ts");
+  const job = {company:"Cedar Quay",role:"Library Assistant"};
+  const plain = followupMessage(job);
+  const named = followupMessage({...job,contactName:"Jo",dateApplied:"2026-12-01"});
+  assert.match(plain,/^Hello,\n/);
+  assert.doesNotMatch(plain,/December|\d/);
+  assert.match(named,/^Hello Jo,\n/);
+  assert.match(named,/1 Dec(ember)? 2026/);
+  for (const message of [plain,named]) {
+    const count = message.trim().split(/\s+/).length;
+    assert.ok(count>=60 && count<=90,String(count));
+    assert.match(message,/Cedar Quay/);
+    assert.match(message,/Library Assistant/);
+    assert.doesNotMatch(message,/your reply|your response|—|–/i);
+  }
+});
+
+test("Today reads live rows only, without text, and agrees with Applications on the same rows", async () => {
+  const {readTodayRows} = await import("../src/lib/todayRows.ts");
+  const {applicationTasks} = await import("../src/lib/todayList.ts");
+  const rows = [
+    {...row,id:"reply",status:"offer",last_contact_from:"them"},
+    {...row,id:"offer",status:"offer",next_deadline:"2026-12-20T10:00Z"},
+    {...row,id:"ready",status:"ready to submit",next_deadline:"2026-12-20T10:00Z"},
+    ...Array.from({length:505},(_,i)=>({...row,id:String(i),status:i===504?"screening":"applied"}))];
+  const columns: string[] = [];
+  const db = {from(table:string) {
+    assert.equal(table,"applications");
+    let select = "", flag = "", live = false, closed = false, own = false;
+    return {
+      select(value:string){columns.push(value);select=value;return this;},
+      eq(k:string,v:string){own=k==="user_id" && v==="caller";return this;},
+      not(k:string,op:string,v:string){
+        live=k==="status" && op==="in" && ["rejected","withdrawn","ghosted","accepted"].every(s=>v.includes(s))
+          && !/offer|saved|applied|interview/i.test(v);
+        return this;
+      },
+      is(k:string,v:null){closed=k==="closed_at" && v===null;return this;},
+      filter(_key:string,_op:string,value:string){flag=value;return this;},
+      order(){return this;},
+      range(a:number,b:number){
+        assert.ok(own && live && closed);
+        return {data:select==="id" ? flag.includes("referral-pending")?[{id:"0"}]:[] : rows.slice(a,b+1),error:null};
+      },
+    };
+  }};
+  const light = await readTodayRows(db as never,"caller");
+  assert.equal(light.length,508);
+  assert.doesNotMatch(columns.join(","),/notes|description|gates|letter|tailored_cv/);
+  for (const key of ["last_contact_from","followup_date","contact_email","next_deadline","date_applied"]) assert.ok(columns.join().includes(key));
+  const events: PlanEvent[] = [{id:"event",application_id:"3",kind:"interview",status:"scheduled",starts_at:day+"T13:00Z",title:"Interview"}];
+  const full = rows.map(r=>r.id==="0"?{...r,applicationFlags:{referralPending:true}}:r);
+  const expected = todayList(needsYou(full,dueWithin(full,now,48,"Europe/London",events,new Set(PANEL_KINDS)),upcomingInterviews(full,events,now),now,day,events)).today;
+  assert.deepEqual(applicationTasks(light,events,now),expected);
+  for (const id of ["reply","offer","ready"]) assert.equal(expected.find(n=>n.id===id)?.stamp,id==="reply"?"REPLY":"DEADLINE");
+});
+
+test("both pages pick the same three when priority and date are equal", () => {
+  const rows = ["e","b","d","a","c"].map(id => ({...row, id, company_name:"Fiction "+id}));
+  const ids = (list:typeof rows) => todayList(collect(list)).today.map(n=>n.id);
+  assert.deepEqual(ids(rows),["a","b","c"]);
+  assert.deepEqual(ids([...rows].reverse()),["a","b","c"]);
 });

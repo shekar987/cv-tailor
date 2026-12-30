@@ -16,7 +16,8 @@ import { holdKind } from "@/lib/agent/perJobCv";
 import { onGreenhouse } from "@/lib/agent/ownSite";
 import { slotsLeft, validateBoard } from "@/lib/agent/jobsBoard";
 import { confirmHeldJob, releaseExpiredCvWaits, remakeCv, tailorNewJobs, type QueueJob } from "@/lib/agent/queueTailor";
-import { askBeforeApply, formPerson, savedAnswers } from "@/lib/agent/askFirst";
+import { manualAnswers } from "@/lib/agent/manualAnswers";
+import { askBeforeApply, formPerson, savedAnswers, savedAsks } from "@/lib/agent/askFirst";
 import { applyRules, livePress, oneClickStops, tookText } from "@/lib/agent/oneClickSend";
 import { normalizeEligibility } from "@/lib/knockouts";
 import { normalizeProfile } from "@/lib/profile";
@@ -261,6 +262,23 @@ export async function GET(request: NextRequest) {
         supabase.from("apply_events").select("data").eq("user_id", userId).eq("step", "approved_answer")
           .order("ts", { ascending: false }).limit(500).throwOnError(),
       ]);
+      const manual = request.nextUrl.searchParams.get("manual");
+      if (manual) {
+        // ask_first on the list has already removed answered questions. Read the original for this job.
+        const latest = (step:string) => supabase.from("apply_events").select("data")
+          .eq("user_id",userId).eq("job_id",manual).eq("step",step).order("ts",{ascending:false})
+          .limit(1).maybeSingle().throwOnError();
+        const ukJob = async () => {
+          const {data:own} = await supabase.from("apply_jobs").select("job_url").eq("user_id",userId).eq("id",manual).maybeSingle().throwOnError();
+          if (!own?.job_url) return false;
+          return !!(await supabase.from("public_job_feed").select("url").eq("url",own.job_url).limit(1).maybeSingle()).data;
+        };
+        const [asked,review,uk] = await Promise.all([latest("ask_first"),latest("form_review"),ukJob()]);
+        const asks = savedAsks(asked.data?.data?.asks);
+        const rows = manualAnswers(asks,review.data?.data?.decisions ?? [],savedAnswers(saved.data),
+          normalizeProfile(profile.data?.data), normalizeEligibility(settings.data?.eligibility), uk);
+        return NextResponse.json({known:!!asks.length,rows},{headers:{"Cache-Control":"private, no-store"}});
+      }
       return NextResponse.json({ ...applyRules(normalizeProfile(profile.data?.data), normalizeEligibility(settings.data?.eligibility)),
         saved: Object.entries(savedAnswers(saved.data)).filter(([, value]) => value.trim()).map(([key, value]) => ({ key, value })) },
         { headers: { "Cache-Control": "private, no-store" } });
@@ -316,10 +334,12 @@ export async function GET(request: NextRequest) {
     const tailoredCv = new Map<string, unknown>();
     const accepted = new Map<string, boolean>();
     const runStep = new Map<string, string>();
+    const manual = new Set<string>();
     const byHand = new Map<string, string>();
     for (const e of events ?? []) {
       const jid = e.job_id as string;
       if (isRunStep(e.step) && !runStep.has(jid)) runStep.set(jid, e.step);
+      if (e.step === "one_click_off" && e.data?.byHand) manual.add(jid);
       if (e.step === "sent_by_user" && !byHand.has(jid)) byHand.set(jid, e.ts);
       // Ticked after this CV was made: the same rule as when a form is filled.
       if (["tailored_cv", "honesty_hold", "cv_accepted"].includes(e.step) && !accepted.has(jid)) accepted.set(jid, e.step === "cv_accepted");
@@ -422,6 +442,7 @@ export async function GET(request: NextRequest) {
     const withEvents = (jobs ?? []).map((j) => ({
       applicationFlags: flagsForJob(j, flagged),
       ...j,
+      by_hand: manual.has(j.id),
       appliedBefore: warnings.get(j.id),
       finished: finished.get(j.id) ?? null,
       stopped: stoppedRun(j, runStep.get(j.id)),

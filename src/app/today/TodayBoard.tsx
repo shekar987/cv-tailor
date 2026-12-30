@@ -9,7 +9,9 @@ import { postApplied } from "@/lib/applyReturn";
 import ApplicationLabels from "@/components/ApplicationLabels";
 import type { ApplicationFlags } from "@/lib/applicationFlags";
 import { rateLine, type Rate } from "@/lib/replyRates";
-import { unreadAssessments } from "@/lib/interviewAgenda";
+import type { Need } from "@/lib/needsYou";
+import TodayTasks from "./TodayTasks";
+import { loadTasks } from "./reminders";
 import { useEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import Link from "next/link";
@@ -150,18 +152,20 @@ type Props = {
   hasCv?: boolean | null;
   /** Fixture rows for a local preview. Omitted on /today, which reads the queue. */
   jobs?: unknown[];
+  hasApplications?: boolean;
+  tasks?: Need[] | null;
 };
 
-export default function TodayBoard({ jobs, returning: initialReturning = false, hasCv: initialCv = null }: Props) {
+export default function TodayBoard({ jobs, hasApplications: initialHistory = false, tasks: initialTasks = [], returning: initialReturning = false, hasCv: initialCv = null }: Props) {
   const browser = useBrowser();
   const seeded = jobs ? groupToday(jobs) : EMPTY;
   const [returning, setReturning] = useState(initialReturning);
   const [hasCv, setHasCv] = useState<boolean | null>(initialCv);
   type Marked = { id: string; company_name: string; role: string; applicationFlags: ApplicationFlags };
   const [marked, setMarked] = useState<Marked[]>([]);
-  type Sent = { id: string; company_name: string; role: string; replied?: boolean; due: boolean; followup_date: string | null };
-  const [invites, setInvites] = useState<ReturnType<typeof unreadAssessments>>([]);
-  const [recent, setRecent] = useState<Sent[]>([]);
+  const [tasks, setTasks] = useState<Need[] | null | undefined>(jobs ? initialTasks : undefined);
+  const [hasApplications, setHasApplications] = useState(initialHistory);
+  const [checkingFeed, setCheckingFeed] = useState(!jobs);
   const [suggestions, setSuggestions] = useState<BoardPage | null>(null);
   const [view, setView] = useState<TodayView>(seeded);
   const [phase, setPhase] = useState<"loading" | "ready" | "empty" | "error">(
@@ -177,11 +181,13 @@ export default function TodayBoard({ jobs, returning: initialReturning = false, 
   useEffect(() => {
     if (jobs) return;
     let cancel = false;
-    fetch("/api/actions", { cache: "no-store" }).then(async res => {
-      if (!res.ok) return;
-      const data = await res.json();
-      if (!cancel) setInvites(unreadAssessments(data.events, data.applications, Date.now()));
-    }).catch(() => { /* The jobs list can still load. */ });
+    loadTasks().then(result => {
+      if (cancel) return;
+      setTasks(result.items);
+      setHasApplications(result.hasApplications);
+    }).catch(() => {
+      if (!cancel) setTasks(null);
+    });
     (async () => {
       try {
         const res = await fetch("/api/agent/jobs");
@@ -189,7 +195,7 @@ export default function TodayBoard({ jobs, returning: initialReturning = false, 
           window.location.assign("/auth/login?next=/today");
           return;
         }
-        const data = (await res.json().catch(() => null)) as { returning?:boolean; hasCv?: boolean | null; jobs?: unknown; flaggedApplications?: Marked[]; outcomes?: { recent: Sent[] } } | null;
+        const data = (await res.json().catch(() => null)) as { returning?:boolean; hasCv?: boolean | null; jobs?: unknown; flaggedApplications?: Marked[] } | null;
         if (!res.ok || !data || !Array.isArray(data.jobs)) {
           if (!cancel) setPhase("error");
           return;
@@ -197,9 +203,7 @@ export default function TodayBoard({ jobs, returning: initialReturning = false, 
         if (cancel) return;
         setReturning(!!data.returning);
         setHasCv(data.hasCv ?? null);
-        const flagged = data.flaggedApplications ?? [];
-        setMarked(flagged);
-        setRecent((data.outcomes?.recent ?? []).filter(item => !flagged.some(row => row.id === item.id && row.applicationFlags.referralPending)));
+        setMarked(data.flaggedApplications ?? []);
         const grouped = groupToday(data.jobs);
         setView(grouped);
         if (data.hasCv !== false) {
@@ -207,8 +211,9 @@ export default function TodayBoard({ jobs, returning: initialReturning = false, 
             if (!response.ok) return;
             const page:BoardPage = await response.json();
             if (!cancel && page.total) setSuggestions(page);
-          }).catch(() => { /* Keep the ordinary empty state if the feed is unavailable. */ });
-        }
+          }).catch(() => { /* Keep the ordinary empty state if the feed is unavailable. */ })
+            .finally(() => { if (!cancel) setCheckingFeed(false); });
+        } else setCheckingFeed(false);
         setPhase(queuedCount(grouped) === 0 ? "empty" : "ready");
       } catch {
         if (!cancel) setPhase("error");
@@ -289,35 +294,26 @@ export default function TodayBoard({ jobs, returning: initialReturning = false, 
 
       <main className="td-main" id="content">
         {applicationReturn.prompt}
+        {tasks === undefined ? <p role="status">Checking your applications…</p> :
+          tasks === null ? <p role="alert">We could not load your applications. Refresh the page to try again.</p> :
+          <TodayTasks items={tasks} remove={id => setTasks(current => current?.filter(item => item.id !== id))} />}
         {suggestions && <TodayMatches page={suggestions} />}
-        {invites.map(invite => <p key={invite.id} style={{ overflowWrap: "anywhere" }}>
-          <a href="/applications">{invite.company} · Assessment invite unread for over 48 hours.</a>
-        </p>)}
         {phase === "loading" ? <p className="td-status" role="status">Checking your jobs…</p> : null}
         {phase === "error" ? (
           <p className="td-status" role="alert">We could not load your jobs. Refresh the page to try again.</p>
         ) : null}
         {!!marked.length && (
           <section className="td-list" aria-label="Flagged applications">
-            {marked.map(item => <p key={item.id}>
+            {marked.filter(row => !tasks?.some(item => item.id === row.id)).map(item => <p key={item.id}>
               <Link href={"/applications?saved=" + item.id}>{item.company_name} · {item.role}</Link>
               <ApplicationLabels flags={item.applicationFlags} />
             </p>)}
           </section>
         )}
-        {!!recent.length && (
-          <section className="td-list" aria-label="Confirmed applications">
-            <h2>Applications and follow-ups</h2>
-            {recent.map(item => (
-              <p key={item.id}>
-                <Link href={"/applications?saved=" + item.id}>{item.company_name} · {item.role}</Link>
-                {" · "}{item.replied ? "Replied: your move" : item.due ? "Follow-up due" : "Sent today"}
-                {item.followup_date && (item.due ? " " : " · Follow up ") + item.followup_date}
-              </p>
-            ))}
-          </section>
+        {phase === "empty" && hasCv !== false && hasApplications && !checkingFeed && !suggestions && tasks?.length === 0 && (
+          <p role="status">That is all for today.</p>
         )}
-        {phase === "empty" && !suggestions && !recent.length && !marked.length ? (
+        {phase === "empty" && !suggestions && tasks?.length === 0 && !marked.length ? (
           <div className="td-empty">
             <p className="td-date jh-meta">{todayDateLine()}</p>
             <h1 className="td-h1">{hasCv === false ? "Start with your CV" : returning ? "Check a job" : "Check your first job"}</h1>

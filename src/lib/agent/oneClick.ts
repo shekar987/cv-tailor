@@ -102,9 +102,9 @@ export function embeddedForm(raw: string) {
     ? `https://job-boards.greenhouse.io/embed/job_app?for=${encodeURIComponent(job.employer)}&token=${job.id}` : null;
 }
 
-type Candidate = { appliedBefore?: {date:string}; applicationFlags?: {referralPending:boolean}; job_url: string; status: string; tailored_cv?: { stored: boolean } | null };
+type Candidate = { by_hand?: boolean; appliedBefore?: {date:string}; applicationFlags?: {referralPending:boolean}; job_url: string; status: string; tailored_cv?: { stored: boolean } | null };
 export function readyJobs<T extends Candidate>(jobs: T[]) {
-  return jobs.filter((j) => !j.appliedBefore && !j.applicationFlags?.referralPending && j.status === "queued" && j.tailored_cv?.stored && boardOf(j.job_url)).slice(0, 10);
+  return jobs.filter((j) => !j.by_hand && !j.appliedBefore && !j.applicationFlags?.referralPending && j.status === "queued" && j.tailored_cv?.stored && boardOf(j.job_url)).slice(0, 10);
 }
 export function confirmation(url: string, text: string) {
   const board = boardOf(url);

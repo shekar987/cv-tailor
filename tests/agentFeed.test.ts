@@ -690,13 +690,13 @@ test("board validation honours daily and batch limits, fresh membership, hard ga
   assert.equal(queue[0].user_id,"other");
 });
 
-test("Jobs starts with five labelled choices, keeps stretches optional and pages All without stamps",async()=>{
+test("Jobs offers five labelled choices without selecting them, keeps stretches optional and pages All without stamps",async()=>{
   const {readJobs}=await import("../src/lib/agent/jobsBoard.ts");
   const {JobResults,TodayMatches}=await import("../src/app/jobs/JobResults.tsx");
   const page=await readJobs(jobsFixture().db,"me",new URLSearchParams(),()=>null);
   const html=renderToStaticMarkup(createElement(JobResults,{page,remaining:10,all:false}));
-  assert.equal(html.match(/checked=""/g)?.length,5);
-  assert.match(html,/Prepare 5 applications/);
+  assert.doesNotMatch(html,/checked=""/);
+  assert.match(html,/Select the top 5.*Select jobs/);
   assert.match(html,/Worth a stretch/);
   assert.match(html,/aria-label="Select Graduate Software Engineer at River 0"/);
   const today=renderToStaticMarkup(createElement(TodayMatches,{page}));
@@ -778,16 +778,19 @@ test("the jobs list shows a sponsor only when the register has it", async () => 
   assert.ok((await page("Not found on the UK sponsor register.")).rows.every(row => row.sponsor === null));
 });
 
-test("defaults keep the first supported job per employer and respect the remaining allowance",async()=>{
+test("the top picks keep the first supported job per employer and respect the remaining allowance",async()=>{
   const {readJobs}=await import("../src/lib/agent/jobsBoard.ts");
   const {JobResults}=await import("../src/app/jobs/JobResults.tsx");
   const page=await readJobs(jobsFixture().db,"me",new URLSearchParams(),()=>null);
   const rows=["Quantexa Ltd","QUANTEXA","Quantexa Limited","River"].map((company,i)=>({...page.rows[i],company,title:"Job "+i}));
   const render=(remaining:number)=>renderToStaticMarkup(createElement(JobResults,{page:{...page,rows},remaining,all:false}));
   const boxes=render(2).match(/<input[^>]*>/g)!;
-  assert.deepEqual(boxes.map(x=>x.includes('checked=""')),[true,false,false,true]);
+  assert.deepEqual(boxes.map(x=>x.includes('checked=""')),[false,false,false,false]);
+  const {topJobs}=await import("../src/app/jobs/JobResults.tsx");
+  assert.deepEqual(topJobs(rows,2),[rows[0].url,rows[3].url]);
   assert.doesNotMatch(render(0),/checked=""/);
-  assert.equal(render(1).match(/checked=""/g)?.length,1);
+  assert.match(render(1),/Select the top 1/);
+  assert.deepEqual(topJobs(rows,1),[rows[0].url]);
   assert.doesNotMatch(render(5).match(/<input[^>]*>/g)![1],/disabled/);
 });
 
@@ -916,10 +919,11 @@ test("For you keeps day 60 in the picks and puts day 61 after stretches, unticke
   const html=render(10);
   assert.match(html,/River 1.*Worth a stretch.*Older, still listed.*River 0/);
   assert.doesNotMatch(html.split("Older, still listed")[1],/checked=""/);
-  assert.match(html,/3 selected.*Prepare 3 applications.*You check each one before it is sent\./);
+  assert.match(html,/Select the top 3.*0 selected.*Select jobs.*You check each one before it is sent\./);
   assert.doesNotMatch(html,/more today/);
-  assert.match(render(1),/You can apply to 1 more today\./);
-  assert.match(render(1),/Prepare 1 application</);
+  assert.doesNotMatch(render(1),/more today/);
+  assert.match(render(0),/You can apply to 0 more today\./);
+  assert.match(render(1),/Select the top 1</);
   assert.doesNotMatch(render(10,true),/Older, still listed/);
 });
 
@@ -937,7 +941,8 @@ test("JH-82: internships sit under the permanent jobs and start unticked", async
   const internBox=html.match(/<input[^>]*aria-label="Select Software Engineering Intern at Oak Interns"[^>]*>/);
   assert.ok(internBox);
   assert.doesNotMatch(internBox[0], /checked=""/);
-  assert.match(html, /checked=""/);
+  assert.doesNotMatch(html, /checked=""/);
+  assert.match(html,/Select the top 5/);
   const jobsPage=readFileSync("src/app/jobs/Jobs.tsx","utf8")+readFileSync("src/app/jobs/JobResults.tsx","utf8")+readFileSync("src/app/jobs/jobs.css","utf8");
   // It was shown by the width of the window, so Chrome on a computer said it needs Chrome on a computer (JH-140).
   assert.doesNotMatch(jobsPage, /Applying needs Chrome|jobs-phone/);

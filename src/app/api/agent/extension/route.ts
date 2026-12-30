@@ -51,6 +51,13 @@ export async function POST(req: NextRequest) {
       .eq("job_id", jobId)
       .order("ts", { ascending: false });
 
+  // A sleeping computer may reconnect with an old list. Never give it this form to fill.
+  if (["claim","active","file","one_click"].includes(String(action)) || (action === "prepare" && !body.send)) {
+    const manual = await events().eq("step", "one_click_off").eq("message", "You opened this form yourself")
+      .limit(1).maybeSingle().throwOnError();
+    if (manual.data?.data?.byHand) return conflict("You opened this form by hand.");
+  }
+
   if (job.company && ["prepare", "claim", "active"].includes(String(action))) {
     const prior = previousApplication(job, await recentApplications(db, userId, 90));
     if (prior) {
@@ -148,7 +155,7 @@ export async function POST(req: NextRequest) {
   }
   if (action === "by_hand") {
     // The user opens this form to send it by hand. A press on Apply at the computer must not send it as well.
-    await db.from("apply_events").insert({ job_id: jobId, user_id: userId, step: "one_click_off", message: "You opened this form yourself" }).throwOnError();
+    await db.from("apply_events").insert({ job_id: jobId, user_id: userId, step: "one_click_off", message: "You opened this form yourself", data: { byHand: true } }).throwOnError();
     return reply({ ok: true });
   }
   if (action === "sent") {

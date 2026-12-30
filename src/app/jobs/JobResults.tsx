@@ -20,18 +20,27 @@ export function TodayMatches({page}:{page:BoardPage}) {
 
 const supported=(r:JobCard)=>["greenhouse","ashby","lever"].includes(r.board) || (sourcesEnabled && r.board==="pinpoint");
 /** byHand: no extension can run in this browser, so nothing here may promise or record a send (JH-128). */
+export function topJobs(rows: JobCard[], remaining:number) {
+  const picks: JobCard[] = [];
+  for (const row of rows) {
+    if (picks.length >= Math.min(5,remaining)) break;
+    if (winnable(row) && supported(row) && !picks.some(p=>companyNamesMatch(p.company,row.company))) picks.push(row);
+  }
+  return picks.map(row=>row.url);
+}
+
+export function selectionLabel(count:number, oneClick:boolean) {
+  if (!count) return "Select jobs";
+  return oneClick ? "Apply to "+count+(count===1?" job":" jobs") :
+    "Prepare "+count+(count===1?" application":" applications");
+}
+
 export function JobResults({page,all,remaining,paused=false,oneClick:switchedOn=false,byHand=false,search=""}:{page:BoardPage;all:boolean;remaining:number;paused?:boolean;oneClick?:boolean;byHand?:boolean;search?:string}) {
   const oneClick=switchedOn && !byHand;
   const [rows,setRows]=useState(page.rows);
   const limit=Math.min(remaining,10);
-  const [selected,setSelected]=useState<string[]>(()=>{
-    const picks:JobCard[]=[];
-    if (!all) for (const row of rows) {
-      if (picks.length>=Math.min(5,limit)) break;
-      if (winnable(row) && supported(row) && !picks.some(p=>companyNamesMatch(p.company,row.company))) picks.push(row);
-    }
-    return picks.map(row=>row.url);
-  });
+  const [selected,setSelected]=useState<string[]>([]);
+  const top = all ? [] : topJobs(rows,limit);
   const [busy,setBusy]=useState(false);
   const [loading,setLoading]=useState(false);
   const [error,setError]=useState("");
@@ -99,6 +108,10 @@ export function JobResults({page,all,remaining,paused=false,oneClick:switchedOn=
   if (!all && !search && !rows.length) return null;
   if (!rows.length) return <p role="status">No jobs found. Try a different search or change the filters.</p>;
   return <>
+    {(top.length > 0 || selected.length > 0) && <button type="button" className="td-quiet" disabled={busy}
+      onClick={() => {setSelected(selected.length ? [] : top);setError("");}}>
+      {selected.length ? "Clear" : "Select the top " + top.length}
+    </button>}
     {list(current.filter(r=>r.stamp!=="Stretch"))}
     {!!stretch.length && <><h2>Worth a stretch</h2>{list(stretch)}</>}
     {!!older.length && <><h2>Older, still listed</h2>{list(older)}</>}
@@ -110,8 +123,7 @@ export function JobResults({page,all,remaining,paused=false,oneClick:switchedOn=
       <div>
         <span aria-live="polite">{selected.length} selected</span>
         <button className="td-tailor" disabled={!selected.length||busy} onClick={apply}>
-          {busy?"Preparing CVs…":!selected.length?"Select jobs":oneClick?"Apply to "+selected.length+(selected.length===1?" job":" jobs"):
-            "Prepare "+selected.length+(selected.length===1?" application":" applications")}
+          {busy?"Preparing CVs…":selectionLabel(selected.length,oneClick)}
         </button>
       </div>
       <small>{oneClick?"Apply in one click is on: we fill and send each form, and stop when one needs you.":byHand?"You send each form yourself.":"You check each one before it is sent."}</small>
