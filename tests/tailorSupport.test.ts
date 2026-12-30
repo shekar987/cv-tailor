@@ -420,3 +420,13 @@ test("a board name wins, otherwise clean the employer and reject third parties",
   assert.equal(employer("Oak","Engineer at O'Brien's\nOur partner Oak"),"O'Brien's");
   assert.equal(employer("Unknown","Engineer, London"),"");
 });
+
+test("an analysis cannot invent an employer or turn prose into a title line", async () => {
+  const {advertEmployer} = await import("../src/lib/advertEmployer.ts");
+  assert.equal(advertEmployer(null,"Pine Mill",""),"");
+  assert.equal(advertEmployer(null,"Pine Mill","Engineer, Elm Ward\nJoin our team."),"Elm Ward");
+  assert.equal(advertEmployer(null,"Not stated","As an engineer, you will work shifts."),"");
+  assert.equal(advertEmployer(null,"Pine Mill","Our clients include Pine Mill and Leaf Forge."),"");
+  assert.equal(advertEmployer(null,"Leaf Forge","Our clients include Pine Mill and Leaf Forge."),"");
+  assert.equal(advertEmployer(null,"Pine Mill","Pine Mill is hiring. Our client is Leaf Forge."),"Pine Mill");
+});

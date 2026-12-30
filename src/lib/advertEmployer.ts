@@ -21,26 +21,28 @@ function fromHeading(jd: string, role: unknown) {
   const first = jd.trim().split(/\r?\n/, 1)[0];
   const match = /^(.+?)(?:,\s+|\s+at\s+)([^,|:;!?]+)$/i.exec(first);
   if (!match || (!ROLE_NOUN_RE.test(match[1]) && match[1].toLowerCase() !== realValue(role).toLowerCase())) return "";
+  if (/^(?:as|our|we|you|the successful)\b/i.test(match[1]) || /\b(?:you|will|must|should|we)\b/i.test(match[2])) return "";
   const name = clean(match[2]);
   if (asTown(name) || /^(?:UK|United Kingdom|England|Scotland|Wales|Northern Ireland|Remote|Hybrid|Full time|Part time)$/i.test(name)) return "";
   return name;
 }
 
 // Look at each mention separately. An employer can also describe its clients.
-function onlyThirdParty(name: string, jd: string) {
-  if (/\b(?:preferred services partner|certification)\b/i.test(name)) return true;
+function employerMention(name: string, jd: string) {
+  if (/\b(?:preferred services partner|certification)\b/i.test(name)) return false;
   const text = jd.toLowerCase(), key = name.toLowerCase();
-  let thirdParty = false;
   for (let i = text.indexOf(key); i >= 0; i = text.indexOf(key, i + key.length)) {
     const before = text.slice(Math.max(0,i-100),i);
     const after = text.slice(i+key.length,i+key.length+100).split(/\r?\n/,1)[0];
     if (/\w$/.test(before) || /^\w/.test(after)) continue;
     if (/\b(?:clients?|customers?|investors?|partners?|partnered|certification|certified)(?:\s+(?:is|include|including|with|by|from|at|for|of|called))*[:,\s]+$/i.test(before) ||
+        /\b(?:clients|customers|investors|partners)\s+(?:include|are|including)\b[^.!?\n]*(?:,|\band)\s+$/i.test(before) ||
         /^\s+(?:(?:is|are|as|an?|our|preferred|services|official|technology|delivery|strategic|certified)\s+)*(?:partners?|clients?|customers?|investors?|certification|certified)\b/i.test(after)) {
-      thirdParty = true;
-    } else return false;
+      continue;
+    }
+    return true;
   }
-  return thirdParty;
+  return false;
 }
 
 /** Only a board or a person's explicit choice outranks the advert. */
@@ -48,7 +50,7 @@ export function advertEmployer(given: unknown, detected: unknown, jd: string, ro
   const supplied = clean(given);
   if (supplied) return supplied;
   const name = clean(detected);
-  if (name && !onlyThirdParty(name,jd)) return name;
+  if (name && employerMention(name,jd)) return name;
   const heading = fromHeading(jd,role);
-  return heading && !onlyThirdParty(heading,jd) ? heading : "";
+  return heading && employerMention(heading,jd) ? heading : "";
 }
