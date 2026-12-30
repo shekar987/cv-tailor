@@ -107,6 +107,10 @@ async function visit(width, height, cv, matching, device = {}) {
     if (/^\/(start|try|signup|jobs|agent)\.js$/.test(path)) return route.fulfill({ contentType: "application/javascript", body: scripts[path.slice(1, -3)] });
     if (path === "/api/parse-cv") return json({ text: cv, characters: cv.length });
     if (path === "/api/extract-profile") return json({ profile, skills: [] });
+    if (path === "/api/jobs" && state.pages) {
+      state.offsets.push(Number(url.searchParams.get("offset")));
+      return json({remaining:5,total:2,...state.pages.shift()});
+    }
     if (path === "/api/jobs") {
       const saved = await route.request().frame().evaluate(() => JSON.parse(localStorage.db || "{}").preferences?.targetRoles ?? []);
       const found = matching(saved, url.searchParams);
@@ -198,6 +202,27 @@ const files = {
 const upload = (tab) => tab.locator("input[type=file]").setInputFiles({ name: "Alex_Green_CV.pdf", mimeType: "application/pdf", buffer: Buffer.from("x") });
 
 try {
+  for (const change of [{town:"Leeds"},{order:"remote"}]) {
+    const v=await visit(375,740,CV,()=>[]);
+    const initial={town:"London",order:"near"};
+    const changed={...initial,...change};
+    v.state.pages=[
+      {...initial,rows:[rows[0]]},
+      {...changed,rows:[rows[0]]},
+      {...changed,rows:[rows[1]]},
+      {...changed,rows:[rows[0]]},
+    ];
+    v.state.offsets=[];
+    await v.tab.goto("https://jobhuntz.app/jobs?tab=all");
+    const more=v.tab.getByRole("button",{name:"Show more"});
+    await more.click();
+    await v.tab.locator(".jobs-list li").filter({hasText:rows[1].company}).waitFor({timeout:5000});
+    await more.click();
+    await v.tab.locator(".jobs-list li").nth(1).waitFor();
+    assert.deepEqual(v.state.offsets,[0,1,0,1]);
+    assert.equal(await v.tab.locator(".jobs-list li").count(),2);
+    await v.close();
+  }
   for (const [width, height] of [[375, 740], [1280, 860]]) {
     console.log(`${width}px`);
     const v = await visit(width, height, CV, (saved) => saved.length ? rows : []);

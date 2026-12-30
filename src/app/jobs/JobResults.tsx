@@ -37,7 +37,7 @@ export function selectionLabel(count:number, oneClick:boolean) {
     "Prepare "+count+(count===1?" application":" applications");
 }
 
-export function JobResults({page,all,remaining,paused=false,oneClick:switchedOn=false,byHand=false,search=""}:{page:BoardPage;all:boolean;remaining:number;paused?:boolean;oneClick?:boolean;byHand?:boolean;search?:string}) {
+export function JobResults({page,all,restart,remaining,paused=false,oneClick:switchedOn=false,byHand=false,search=""}:{page:BoardPage;all:boolean;restart?:()=>void;remaining:number;paused?:boolean;oneClick?:boolean;byHand?:boolean;search?:string}) {
   const oneClick=switchedOn && !byHand;
   const [paged,setRows]=useState(page.rows);
   const rows=all ? paged : page.rows;
@@ -57,6 +57,12 @@ export function JobResults({page,all,remaining,paused=false,oneClick:switchedOn=
       const res=await fetch("/api/jobs?"+search+"&offset="+rows.length,{cache:"no-store"});
       if(!res.ok) throw Error();
       const next:BoardPage=await res.json();
+      // A changed preference or contact town changes the meaning of every offset.
+      if(next.order!==page.order || next.town!==page.town) {
+        if (restart) restart();
+        else window.location.reload();
+        return;
+      }
       if(!next.rows.length) throw Error();
       setRows([...rows,...next.rows]);
     } catch {setError("We could not load more jobs. Refresh the page and try again.");}
