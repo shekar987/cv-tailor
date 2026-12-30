@@ -96,7 +96,9 @@ export function advertPay(text:string) {
     const line = raw.trim();
     const alone = payAmount.exec(line);
     if (alone && (alone[1] || alone[2]) && /^\.?$/.test(line.slice(alone[0].length))) quoted ||= alone[0];
-    for (const clause of line.split(/[;|•]|[.!?](?=\s|$)|,(?!\d)/)) {
+    // Separate explicitly labelled components, including "OTE £60k (base £30k)".
+    const components=line.replace(/(?:[+(]\s*|\s+[-–—]\s+)(?=(?:base|OTE)\b)/gi,";");
+    for (const clause of components.split(/[;|•]|[.!?](?=\s|$)|,(?!\d)/)) {
       if (otherMoney.test(clause)) continue;
       const start = clause.search(/(?:\b(?:up to|between|from|starting at|at least) )?(?:£|GBP|\$|USD|€)/i);
       if (start < 0) continue;

@@ -398,3 +398,18 @@ test("area and alternative towns are local, remote exclusions and overseas work 
   const labels=["Not fully remote","remote not available","Remote (Germany)","Remote (Canada)","London","UK Remote","Remote (UK)","Remote"];
   assert.deepEqual(orderJobs(labels.map(location=>({location})),"Leeds","remote").map(r=>r.location),[...labels.slice(5),...labels.slice(0,5)]);
 });
+
+test("an explicit base beside OTE is separate from the sales target",async()=>{
+  const {advertPay}=await import("../src/lib/jobPlace.ts");
+  assert.equal(advertPay("Base £30,000 + OTE £60,000"),"£30,000");
+  assert.equal(advertPay("OTE £60k (base £30k)"),"£30k");
+  assert.equal(advertPay("OTE salary £60k"),"");
+  assert.equal(advertPay("Base £31,000 with a bonus"),"");
+});
+
+test("a list prefix or a final capital alone cannot turn prose into a tool",async()=>{
+  const {feedEvidence}=await import("../src/lib/agent/feedEvidence.ts");
+  const list=feedEvidence("SKILLS\nGo, React, Excel, Word, Teams, Spring",[],true);
+  for(const line of ["Skills: Go the extra mile","Starts in the Spring","We have many Teams","Go and Get things done","We need you to React quickly","Experience in the Spring"]) assert.deepEqual(list.shared(line),[],line);
+  assert.deepEqual(list.shared("Microsoft Teams and Excel"),["Excel","Teams"]);
+});
