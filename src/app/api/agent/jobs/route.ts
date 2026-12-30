@@ -1,3 +1,4 @@
+import { visibleFacts } from "@/lib/agent/visibleFacts";
 import { patchPreferences } from "@/lib/preferenceWrites";
 // Chunk 33: the Local Agent queue, website side. Queue jobs from pasted URLs,
 // list them with their latest event, and cancel / retry / switch a job's mode.
@@ -475,9 +476,13 @@ export async function GET(request: NextRequest) {
       const {data} = await supabase.from("applications").select("id").eq("user_id",userId).limit(1);
       return !!data?.length;
     }
-    const [hasCv, controls, outcomes, history] = await Promise.all([
+    const visible = request.nextUrl.searchParams.has("today")
+      ? withEvents.filter(j=>!j.finished && !["submitted","cancelled"].includes(j.status)) : [];
+    const [hasCv, controls, outcomes, history, facts] = await Promise.all([
       savedCv().catch(() => null), policy, readOutcomes(supabase, userId).catch(() => null), hasHistory(),
+      visibleFacts(supabase,userId,visible.map(j=>j.job_url)).catch(()=>null),
     ]);
+    for (const job of visible) Object.assign(job,facts?.get(job.job_url));
     return NextResponse.json({ jobs: withEvents, hasCv, returning: history || controls.hasCheckedJob, controls, outcomes, flaggedApplications }, { headers: { "Cache-Control": "private, no-store" } });
   } catch (err) {
     console.error("GET /api/agent/jobs error:", err instanceof Error ? err.message : "unknown");

@@ -71,7 +71,7 @@ test("only the right pair fits: nine pairs of three CVs and three adverts", () =
   }
   const wrong = check(marketer, devAd());
   assert.deepEqual([wrong.title, wrong.checks, wrong.job], ["We found nothing that rules you out", [], "Software Engineer"]);
-  assert.match(check(developer, devAd()).line, /^The role and [4-7] skills match your CV, and we found nothing that rules you out\. Read the whole advert before you apply\.$/);
+  assert.match(check(developer, devAd()).line, /^Your CV and this job both mention (?=.*Python)(?=.*SQL)(?=.*React)(?=.*AWS).+, and we found nothing that rules you out\. Read the whole advert before you apply\.$/);
   // The nurse advert needs a registration only they can answer for.
   assert.equal(check(developer, nurseAd).title, "Check this first");
   assert.match(check(developer, nurseAd).checks[0], /The advert asks for .*NMC.*\?$/);
@@ -121,7 +121,7 @@ test("what only the visitor can answer is asked, and the advert is quoted", () =
     assert.equal(found.title, "Check this first");
     assert.match(found.checks.join(" "), asks);
     // The match is still said. Nothing here is a reason to hide it.
-    assert.match(found.line, /skills match your CV\.$/);
+    assert.match(found.line, /^Your CV and this job both mention .*Python.*\.$/);
   };
   open("- You must be fluent in German.\n", /The advert asks for German\. Do you speak it\?/);
   open("- You must hold SC clearance.\n", /“You must hold SC clearance”\. Can you meet that\?/);
@@ -435,4 +435,12 @@ test("the route: same guards as /api/try, a link only through its job board, and
   } finally {
     mock.restoreAll();
   }
+});
+
+test("a pasted advert names common skills and quotes pay without a skill count",()=>{
+  const found=check(developer,devAd("Salary: £32,000 per year.\n"),{location:"Manchester, UK"});
+  assert.equal(found.location,"Manchester, UK");
+  assert.equal(found.pay,"£32,000 per year");
+  assert.match(found.line,/Python/);
+  assert.doesNotMatch(found.line,/\d skills|Docker/);
 });

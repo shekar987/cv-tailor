@@ -16,6 +16,7 @@ export type TodayRow = {
   location: string;
   jobUrl: string;
   evidence: string;
+  pay?: string;
   reasons: string[];
   board: string;
   age: string;
@@ -180,7 +181,8 @@ function rowFrom(job: Record<string, unknown>, gate: Gate | null, reasons: strin
     location: noPercent(text(job.location) || text(job.city)),
     jobUrl,
     ...(job.applicationFlags ? {applicationFlags: job.applicationFlags as TodayRow["applicationFlags"]} : {}),
-    evidence: evidenceChip(job, gate),
+    ...(text(job.pay) ? {pay:text(job.pay)} : {}),
+    evidence: text(job.skills) || evidenceChip(job, gate),
     reasons: reasons.map(noPercent),
     board: boardName(job.ats),
     age: ageOf(job.posted_at ?? job.created_at, now),

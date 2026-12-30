@@ -69,6 +69,8 @@ function Answer({ check, signUp, onAnother }: { check: VisitorCheck; signUp: str
     {fits && <span className="tryStamp">FITS</span>}
     <h1 className="pageTitle">{check.title}</h1>
     {check.job && <p className="tryRead">{check.job}</p>}
+    {check.location && <p>{check.location}</p>}
+    {check.pay && <p>{check.pay}</p>}
     {!fits && checks}
     <p className="tryLine">{check.line}</p>
     {fits && checks}

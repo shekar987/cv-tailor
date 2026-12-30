@@ -999,3 +999,15 @@ test("Jobs and Today show place, pay and shared skills in order, with a plain FI
     assert.equal(html.split("SQL, Python").length,2);
   }
 });
+
+test("only visible URLs get extra facts for unchecked or queued cards, never the full text",async()=>{
+  const {visibleFacts}=await import("../src/lib/agent/visibleFacts.ts");
+  const {db,rows}=jobsFixture();
+  rows[1].description="Salary: £35,000 per year. Python and ClockworkFiction.";
+  const facts=await visibleFacts(db,"me",[rows[1].url]);
+  assert.equal(facts.size,1);
+  const row=facts.get(rows[1].url)!;
+  assert.equal(row.pay,"£35,000 per year");
+  assert.equal(row.location,"Leeds");
+  assert.doesNotMatch(JSON.stringify(row),/ClockworkFiction|description/);
+});
