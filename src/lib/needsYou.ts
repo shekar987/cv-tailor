@@ -1,3 +1,4 @@
+import type { ApplicationFlags } from "./applicationFlags.ts";
 import type { PlanEvent } from "./plan.ts";
 import { type ContactFields } from "./tracker.ts";
 import { isFollowupDueToday } from "./followupsDue.ts";
@@ -5,15 +6,24 @@ import { isClosed } from "./closing.ts";
 import type { DueItem } from "./deadlines.ts";
 import { DAY_MS, DEFAULT_TIMEZONE, dayKey } from "./planTime.ts";
 import { BOOKING_KINDS, type UpcomingItem } from "./interviewsPanel.ts";
+import { unreadAssessments } from "./interviewAgenda.ts";
+import { followupPriority, type PriorityRow } from "./followupPriority.ts";
 
-type Row = ContactFields & {
-  applicationFlags?: { referralPending: boolean };
+export type NeedRow = ContactFields & Omit<PriorityRow, "last_contact_from"> & {
+  date_applied?: string | null; contact_name?: string | null;
+  applicationFlags?: { referralPending: boolean; ownAnswer?: boolean };
   id: string; status: string; role: string; company_name: string; closed_at?: string | null;
   followup_date: string | null; pending_outcome?: unknown;
 };
 export type Need = {
   id: string; company: string; role: string; date: string;
   stamp: "REPLY" | "FOLLOW UP" | "PREPARE" | "DEADLINE";
+  dateApplied?: string | null; contactName?: string | null;
+  reminder?: Pick<PlanEvent, "id" | "starts_at" | "ends_at" | "due_at">;
+  flags?: ApplicationFlags;
+  booking?: string;
+  unknownDate?: boolean;
+  unread?: boolean; test?: boolean; priority?: number;
   urgent: boolean; older: boolean;
   prepHref?: string; eventId?: string;
 };
@@ -24,7 +34,7 @@ function compare(a: Need, b: Need) {
     (Date.parse(a.date) - Date.parse(b.date)) * (a.stamp === "FOLLOW UP" ? -1 : 1);
 }
 
-export function needsYou(rows: readonly Row[], radar: readonly DueItem[], upcoming: readonly UpcomingItem[], now: number, today: string, events: readonly PlanEvent[] = []) {
+export function needsYou(rows: readonly NeedRow[], radar: readonly DueItem[], upcoming: readonly UpcomingItem[], now: number, today: string, events: readonly (PlanEvent & {created_at?: string | null})[] = []) {
   const byId = new Map(rows.map(row => [row.id, row]));
   const first = new Map<string, Need>();
   const horizon = now + 2 * DAY_MS;
@@ -32,9 +42,9 @@ export function needsYou(rows: readonly Row[], radar: readonly DueItem[], upcomi
   const cutoff = Date.parse(today) - 14 * DAY_MS;
   const booked = new Set<string>();
   const byEvent = new Map(events.map(event => [event.id, event]));
-  function offer(id: string, date: string | null | undefined, stamp: Need["stamp"], eventId?: string, prepHref?: string) {
+  function offer(id: string, date: string | null | undefined, stamp: Need["stamp"], eventId?: string, prepHref?: string, kind?: string) {
     const row = byId.get(id);
-    if (!row || !date) return;
+    if (!row || isClosed(row) || !date) return;
     const at = Date.parse(date);
     if (!Number.isFinite(at)) return;
     const timed = date.length > 10;
@@ -44,12 +54,16 @@ export function needsYou(rows: readonly Row[], radar: readonly DueItem[], upcomi
     const urgent = future && at <= horizon && stamp !== "REPLY";
     if ((stamp === "PREPARE" || stamp === "DEADLINE") && !urgent) return;
     const older = stamp === "FOLLOW UP" && at < cutoff;
-    const item = { id, date, stamp, eventId, prepHref, urgent, older, company: row.company_name, role: row.role };
+    const test = kind === "assessment" || kind === "take_home";
+    const priority = stamp === "FOLLOW UP" ? followupPriority({ ...row, last_contact_from: null }) : undefined;
+    const booking = kind === "work_trial" ? "Work trial" :
+      kind === "screening_call" || kind === "call" || kind === "networking" ? "Call" : "Interview";
+    const item = { id, date, priority, test, booking, stamp, eventId, prepHref, urgent, older, company: row.company_name, role: row.role };
     const prior = first.get(id);
     if (!prior || compare(item, prior) < 0) first.set(id, item);
   }
 
-  for (const item of upcoming) offer(item.application_id, item.at, "PREPARE", item.event_id, item.prepHref);
+  for (const item of upcoming) offer(item.application_id, item.at, "PREPARE", item.event_id, item.prepHref, item.kind);
 
   // The panel omits distant bookings. They still protect the job from a stale reminder.
   for (const event of events) {
@@ -59,7 +73,16 @@ export function needsYou(rows: readonly Row[], radar: readonly DueItem[], upcomi
     if (!at) continue;
     const date = event.date_only ? at.slice(0, 10) : at;
     const noPrepHref = event.kind === "call" || event.kind === "networking";
-    offer(event.application_id, date, "PREPARE", event.id, noPrepHref ? undefined : `/applications/${event.application_id}/prep`);
+    offer(event.application_id, date, "PREPARE", event.id, noPrepHref ? undefined : `/applications/${event.application_id}/prep`, event.kind);
+  }
+  // Include an unread test even if no date was booked. A real booking still wins.
+  for (const invite of unreadAssessments([...events], [...rows], now)) {
+    const event = byEvent.get(invite.id);
+    if (!event?.application_id || !event.created_at) continue;
+    const row = byId.get(event.application_id);
+    if (!row || isClosed(row) || first.has(row.id)) continue;
+    first.set(row.id, { id: row.id, company: row.company_name, role: row.role, date: event.created_at,
+      stamp: "PREPARE", test: true, unread: true, urgent: false, older: false, eventId: event.id });
   }
   for (const row of rows) {
     if (isClosed(row)) continue;
@@ -68,8 +91,20 @@ export function needsYou(rows: readonly Row[], radar: readonly DueItem[], upcomi
   }
   for (const item of radar) {
     const event = item.event_id && byEvent.get(item.event_id);
-    const followUp = item.kind === "followup" || (event && event.kind === "follow_up");
+    // The radar also looks ahead. Row reminders already went through isFollowupDueToday.
+    if (item.kind === "followup") continue;
+    const followUp = event && event.kind === "follow_up";
     offer(item.id, item.date_only ? item.due_at.slice(0, 10) : item.due_at, followUp ? "FOLLOW UP" : "DEADLINE", item.event_id);
+  }
+  for (const item of first.values()) {
+    const row = byId.get(item.id)!;
+    if (row.applicationFlags) item.flags = {ownAnswer:false, ...row.applicationFlags};
+    if (item.stamp === "REPLY" && !row.last_contact_at) item.unknownDate = true;
+    if (item.stamp !== "FOLLOW UP") continue;
+    const event = item.eventId ? byEvent.get(item.eventId) : undefined;
+    item.dateApplied = row.date_applied;
+    item.reminder = event;
+    item.contactName = event?.contact_name || row.contact_name;
   }
   return [...first.values()].sort(compare);
 }

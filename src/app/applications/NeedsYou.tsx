@@ -3,12 +3,8 @@ import type { Need } from "@/lib/needsYou";
 
 const reason = { REPLY: "Received", "FOLLOW UP": "Due", PREPARE: "Booked", DEADLINE: "Due" };
 
-export default function NeedsYou({ items, onOpen, children }: { children?: ReactNode; items: Need[]; onOpen: (item: Need) => void }) {
-  const [all, setAll] = useState(false);
-  const [showOlder, setShowOlder] = useState(false);
-  if (!items.length) return null;
-  const recent = items.filter(item => !item.older);
-  const older = items.filter(item => item.older);
+export default function NeedsYou({ items, later, onOpen, children }: { later: Need[]; children?: ReactNode; items: Need[]; onOpen: (item: Need) => void }) {
+  const [showLater, setShowLater] = useState(false);
   function renderItem(item: Need) {
     const timed = item.date.length > 10 && item.urgent;
     const date = new Date(item.date).toLocaleString("en-GB", {
@@ -26,15 +22,11 @@ export default function NeedsYou({ items, onOpen, children }: { children?: React
     </article>;
   }
   return <section className="needs" aria-labelledby="needs-title">
-    <h2 id="needs-title">Needs you · {items.length}</h2>
-    {(all ? recent : recent.slice(0, 5)).map(renderItem)}
-    {recent.length > 5 && <button className="inlineLink" aria-expanded={all} onClick={() => setAll(!all)}>
-      {all ? "Show less" : `Show all ${recent.length}`}
-    </button>}
-    {older.length > 0 && <details className="olderNeeds" onToggle={event => setShowOlder(event.currentTarget.open)}>
-      <summary>Older follow-ups ({older.length})</summary>
-      {children}
-      {showOlder && older.map(renderItem)}
+    <h2 id="needs-title">Today · {items.length}</h2>
+    {items.map(renderItem)}
+    {later.length > 0 && <details className="olderNeeds" onToggle={event => setShowLater(event.currentTarget.open)}>
+      <summary>Later ({later.length})</summary>
+      {showLater && <>{children}{later.map(renderItem)}</>}
     </details>}
   </section>;
 }

@@ -4,6 +4,7 @@ import { cvReferenceName } from "@/lib/applicationLog";
 import { useState, useEffect, useMemo, useRef } from "react";
 import ApplicationTools from "./ApplicationTools";
 import AllApplications, { useApplicationList } from "./AllApplications";
+import { todayList } from "@/lib/todayList";
 import NeedsYou from "./NeedsYou";
 import { needsYou, type Need } from "@/lib/needsYou";
 import ApplicationsHeading from "./ApplicationsHeading";
@@ -895,12 +896,13 @@ export default function ApplicationsBoard() {
   const upcoming = useMemo(() => upcomingInterviews(rows, events, clock, tz), [rows, events, clock, tz]);
   const needs = useMemo(() => needsYou(rows, radar, upcoming, clock, localIsoDate(new Date(clock)), events),
     [rows, radar, upcoming, clock, events]);
+  const { today: tasks, later } = useMemo(() => todayList(needs), [needs]);
   const list = useApplicationList(fullLoaded && eventsSettled, needs.length);
   useEffect(() => {
     if (attention || panel || newRow || savedFromLink || wins || spreadsheet) list.reveal();
   }, [attention, panel, newRow, savedFromLink, wins, spreadsheet]);
   const [movingEvent, setMovingEvent] = useState<string | null>(null);
-  const olderIds = useMemo(() => new Set(needs.filter(item => item.older).map(item => item.id)), [needs]);
+  const olderIds = useMemo(() => new Set(later.filter(item => item.older).map(item => item.id)), [later]);
   const closeCandidates = useMemo(() => closeNoResponseCandidates(rows, localIsoDate(new Date(clock)))
     .filter(row => olderIds.has(row.id)), [rows, clock, olderIds]);
   // The number beside "Today": the 48-hour list, plus the follow-ups due today it does not hold.
@@ -1722,6 +1724,17 @@ export default function ApplicationsBoard() {
     setPanel(null);
     revealTable();
   }
+
+  useEffect(() => {
+    if (!fullLoaded || !eventsSettled) return;
+    const url = new URL(window.location.href);
+    const id = url.searchParams.get("need");
+    if (!id) return;
+    url.searchParams.delete("need");
+    window.history.replaceState(window.history.state, "", url);
+    const item = needs.find(n => n.id === id);
+    if (item) openNeed(item);
+  }, [fullLoaded, eventsSettled, needs]);
 
   function openNeed(item: Need) {
     const row = rows.find(r => r.id === item.id);
@@ -3099,7 +3112,7 @@ export default function ApplicationsBoard() {
           <EmptyApplications />
         )}
 
-        {fullLoaded && !newRow && <NeedsYou items={needs} onOpen={openNeed}>
+        {fullLoaded && !newRow && <NeedsYou items={tasks} later={later} onOpen={openNeed}>
           {!eventsError && closeCandidates.length > 0 && !closeDismissed && (
             <div className="limitNotice" role="status" data-close-no-response={closeCandidates.length}>
               <p>
