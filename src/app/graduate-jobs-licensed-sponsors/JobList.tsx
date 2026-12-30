@@ -49,7 +49,7 @@ function onTab(changed: () => void) {
   return () => { window.removeEventListener("popstate", changed); window.removeEventListener(CHOSEN, changed); };
 }
 function tabHere(): Tab {
-  const kind = new URLSearchParams(window.location.search).get("kind");
+  const kind = new URLSearchParams(window.location.search).get("kind") ?? window.location.pathname.split("/").pop();
   return TABS.find(([id]) => id === kind)?.[0] ?? "all";
 }
 function choose(event: MouseEvent<HTMLAnchorElement>) {

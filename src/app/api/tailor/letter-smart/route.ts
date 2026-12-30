@@ -99,7 +99,7 @@ export async function POST(req: NextRequest) {
     rtwStatement: rtwStatement || null,
     template,
   };
-  const result = buildLetterFromEvidence(input, true);
+  const result = buildLetterFromEvidence(input);
 
   if (!result.letter)
     return NextResponse.json({ error: "We found no line in your main CV that we can use in a letter. Say what you did in each job on My CV, then try again." }, { status: 422 });

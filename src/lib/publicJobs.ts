@@ -2,6 +2,7 @@ import "server-only";
 // The public list of graduate and junior jobs at licensed sponsors (JH-130). It reads one table, the
 // list of public adverts, and nothing about any user: titles first, then the text of the adverts that
 // are left, so that a refresh stays small (the free plan has 5 GB of traffic a month).
+import { unstable_cache } from "next/cache";
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
 import { asksForMore, isEarly, isPlacement, kindOf, placesIn, TITLE_WORDS, whatItSays, type PublicJob } from "./publicJobRules.ts";
 import { registerNote } from "./sponsorRegister.ts";
@@ -71,6 +72,20 @@ export async function readPublicJobs(server: SupabaseClient, lookup: (company: s
 
 const inWords = (places: string[]) => (places.length > 3 ? `${places.slice(0, 2).join(", ")} and ${places.length - 2} more` : places.join(", "));
 
+/** One read for the page and its four tabs. An empty list is never kept: a throw is not saved. */
+const sharedList = async (url: string, key: string) => {
+  let empty: PublicList | undefined;
+  const read = unstable_cache(async () => {
+    const list = await readPublicJobs(createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } }));
+    if (!list.checked) { empty = list; throw new Error("The list is empty"); }
+    return list;
+  }, ["public-jobs-list"], { revalidate: 10800 });
+  try { return await read(); } catch (error) {
+    if (empty) return empty;
+    throw error;
+  }
+};
+
 /**
  * The list for the page. While the site runs, a failed read throws: Next then keeps the last good page and tries
  * again within half a minute, and a full list is never replaced by an empty one. A build has no last page and must
@@ -80,7 +95,7 @@ export async function publicJobs(): Promise<PublicList> {
   try {
     const url = process.env.NEXT_PUBLIC_SUPABASE_URL, key = process.env.SUPABASE_SECRET_KEY;
     if (!url || !key) throw new Error("NEXT_PUBLIC_SUPABASE_URL or SUPABASE_SECRET_KEY is not set");
-    return await readPublicJobs(createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } }));
+    return await sharedList(url, key);
   } catch (error) {
     if (process.env.NODE_ENV === "production" && process.env.NEXT_PHASE !== "phase-production-build") throw error;
     console.warn("The public jobs page has no list:", error instanceof Error ? error.message : "unknown error");

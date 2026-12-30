@@ -1,4 +1,3 @@
-import { workplaceReferences } from "@/lib/letterReady";
 import { NextRequest, NextResponse } from "next/server";
 import { signedIn, unauthorized, readJsonBody, invalidBody, declaresMoreThan, payloadTooLarge } from "@/lib/routeAuth";
 import { buildCoverLetterPdf } from "@/lib/buildCoverLetterPdf";
@@ -25,11 +24,10 @@ export async function POST(req: NextRequest) {
     if (body.coverLetter !== undefined && typeof body.coverLetter !== "string") {
       return NextResponse.json({ error: "Cover letter must be text." }, { status: 400 });
     }
-    const raw = (body.coverLetter ?? "") as string;
-    if (raw.length > MAX_COVER_LETTER_CHARS) {
+    const text = (body.coverLetter ?? "") as string;
+    if (text.length > MAX_COVER_LETTER_CHARS) {
       return NextResponse.json({ error: "Cover letter is too long." }, { status: 400 });
     }
-    const text = workplaceReferences(raw);
     // Wording this user has ruled out is never built (lib/retiredClaims).
     const { rules } = await documentRules(caller);
     const retired = retiredRefusal(text, rules);

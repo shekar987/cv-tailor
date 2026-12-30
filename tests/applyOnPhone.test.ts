@@ -310,3 +310,15 @@ test("My answers asks for the country without a UK answer or a My CV link", asyn
     assert.doesNotMatch(html,/Saved UK answer|Full right|not answered|My CV|href=|Copy/);
   }
 });
+
+test("a question about the UK is never sent to check the country", async () => {
+  const { manualAnswers } = await import("../src/lib/agent/manualAnswers.ts");
+  const ask = (label: string, ukJob: boolean) => manualAnswers([{label}], [], {}, {}, {rightToWork:{status:"full"}}, ukJob)[0];
+  for (const label of ["Please confirm you have the right to work in the UK", "I confirm that I have the right to work in the United Kingdom", "Do you agree that you are eligible to work in the UK?",
+    "Do you understand that we cannot sponsor visas for this role in the UK?", "Do you have the right to work in Manchester?", "Do you have the right to work in Northern Ireland?", "Is your UK visa a Graduate visa, Student visa or Skilled Worker visa?"])
+    assert.equal(ask(label, true).checkCountry, undefined, label);
+  for (const label of ["Do you have the right to work in Germany?", "Are you authorised to work in the US?", "Do you have the right to work in Ireland?"]) for (const uk of [true, false]) {
+    assert.equal(ask(label, uk).checkCountry, true, label);
+    assert.equal(ask(label, uk).value, null, label);
+  }
+});

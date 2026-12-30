@@ -222,7 +222,7 @@ export function sayRole(title: string): string {
  * Every sentence is tagged with its source kind.
  * Evidence bullets that fail the CV check are added to rejectedIds and skipped.
  */
-export function buildLetterFromEvidence(input: LetterFromEvidenceInput, draft = false): LetterFromEvidenceResult {
+export function buildLetterFromEvidence(input: LetterFromEvidenceInput): LetterFromEvidenceResult {
   const {
     profileName,
     roleTitle,
@@ -315,8 +315,10 @@ export function buildLetterFromEvidence(input: LetterFromEvidenceInput, draft = 
         // The workplace is not named twice in one sentence, nor said in full twice.
         const twice = !!employer && lines[0].includes(employer);
         let opens = !twice ? at : at.startsWith("On my ") ? at.replace(/ \([^)]*\), $/, ", ") : "";
-        // Keep placement names self contained even if the first example is cut.
-        if (employer && told.has(employer)) opens = opens.replace(/^At /, "Also at ");
+        // A second example names the placement again, in fewer words. It stays true when the first one is
+        // cut, or when another job stands between them. "On the same placement" did not.
+        if (employer && told.has(employer)) opens = opens.replace(/^At /, "Also at ")
+          .replace(/^On my .*?\b(placement|internship|apprenticeship|secondment)\b[^(]*\((.+)\), $/, "On my $1 at $2, ");
         const said = [(/^I /.test(lines[0]) ? opens : "") + lines[0], ...lines.slice(1)];
         sentences.push(...said.map((text) => ({ text, kind: "evidence" as const, evidenceId: id })));
         if (employer && said.some(line => line.includes(employer))) told.add(employer);
@@ -361,7 +363,7 @@ export function buildLetterFromEvidence(input: LetterFromEvidenceInput, draft = 
   }
 
   const clean = (text: string) => generatedText(text, cvText);
-  const letter = workplaceReferences(paragraphs.map(clean).filter(Boolean).join("\n\n"), "", whyCompany, !draft);
+  const letter = workplaceReferences(paragraphs.map(clean).filter(Boolean).join("\n\n"));
 
   return {
     letter,

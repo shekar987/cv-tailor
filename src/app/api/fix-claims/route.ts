@@ -207,7 +207,7 @@ export async function POST(req: NextRequest) {
 
     // 3. Whatever still fails is removed.
     const dropped = dropUntilClean(cur, claims, sources, jd, grafts, shape);
-    cur = { ...dropped.sections, coverLetter: workplaceReferences(dropped.sections.coverLetter, coverLetter) };
+    cur = { ...dropped.sections, coverLetter: workplaceReferences(dropped.sections.coverLetter) };
     changes.push(...dropped.changes);
 
     return NextResponse.json({ sections: cur, claimCheck: checkSections(cur, claims, sources, jd, grafts, shape), changes, model });

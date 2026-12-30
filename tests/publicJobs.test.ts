@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { withServerOnly } from "./support/serverOnly.mjs";
 import { isEarly, isPlacement, kindOf, placesIn, whatItSays } from "../src/lib/publicJobRules.ts";
 
+mock.module("next/cache", { namedExports: { unstable_cache: (read: unknown) => read } });
 const { readPublicJobs } = (await withServerOnly(() => import("../src/lib/publicJobs.ts"))) as typeof import("../src/lib/publicJobs.ts");
 
 // ── Which titles ─────────────────────────────────────────────────────────────

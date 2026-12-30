@@ -211,7 +211,7 @@ function letterFromMaster(input: {
     cvText: input.masterCv,
     jobDescription: input.jdText,
     template: "corporate",
-  }, true).letter;
+  }).letter;
 }
 
 function smartSections(input: PerJobCvInput): JobSections {
