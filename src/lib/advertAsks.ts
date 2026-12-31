@@ -1,10 +1,33 @@
+import { cleanUrl, linkParts } from "./projectLinks.ts";
+import type { Profile } from "./profile.ts";
 import { BULLET } from "./cvLines.ts";
 import { letterIsComplete } from "./letterReady.ts";
 
+// Use the editable sections and only the links of projects still on the document.
+export function downloadEvidence(
+  draft: { summary?: string; skills?: string; experience?: string; projects?: Record<string,string[]> } | null,
+  profile: Partial<Pick<Profile, "github" | "website" | "projects">> | null
+): string {
+  if (!draft) return "";
+  const website = cleanUrl(profile?.website);
+  const lines = [draft.summary, draft.skills, draft.experience, cleanUrl(profile?.github), website && "Portfolio: " + website];
+  profile?.projects?.forEach((project,index) => {
+    const bullets = draft.projects?.[index];
+    const shown = bullets?.length ? bullets : project.originalBullets ?? [];
+    if (!shown.length && !project.name) return;
+    lines.push(...shown);
+    for (const link of project.links ?? []) {
+      const part = linkParts(link);
+      if (part) lines.push(part.label ? part.label + ": " + part.href : part.href);
+    }
+  });
+  return lines.join("\n");
+}
+
 export type AdvertAsk = { quote: string; state: "ready" | "yours" };
 const order = /^(?:(?:when applying|to apply|in your application|along with your (?:cv|resume)),?\s+)?(?:please\s+)?(?:include|share|send|attach|submit|indicate|tell us|answer|apply with)\b/i;
-const unrelated = /\b(?:portfolio of (?:client|account|customer)|(?:using|via|through) (?:the |this )?link|links? with (?:the |your )?team)/i;
-const optional = /\b(?:optional|if you (?:like|wish|want)|if (?:available|applicable)|opt out|agencies|do not|don't|feel free|with (?:colleagues|your team))\b/i;
+const unrelated = /\b(?:links? to (?:our |your )?clients?|portfolio of (?:client|account|customer)|(?:using|via|through) (?:the |this )?link|links? with (?:the |your )?team)/i;
+const optional = /\b(?:optional|not required|if you (?:like|wish|want)|if (?:available|applicable)|opt out|agencies|do not|don't|feel free|with (?:colleagues|your team))\b/i;
 const object = /\b(?:links?|portfolio|github(?! actions)|cover(?:ing)? letter|(?:one|an|two|your) examples?|short (?:text|statement|paragraph|note|description|explanation)|salary|start date|notice period|preferred working schedule|tell us (?:about|why|how|what|when)|answer (?:this|the following) question)\b/i;
 
 // A link cannot settle an accompanying question. Only recognise simple,

@@ -51,7 +51,7 @@ export default function Review({ view }: { view: TailorView }) {
               </div>
             )}
             {!!view.facts?.changed.length && <div role="status"><ChangedLines issues={view.facts.changed} /></div>}
-            <DownloadChecks advert={{jd:view.resultJd ?? "", cv:view.masterCvText, letter:view.previewLetter}} groups={factGuardList} lines={lines} letter={letter} facts={view.facts} confirmFact={view.confirmFact} remake={view.staleRun ? undefined : <>
+            <DownloadChecks advert={{jd:view.resultJd ?? "", cv:view.previewCv, letter:view.previewLetter}} groups={factGuardList} lines={lines} letter={letter} facts={view.facts} confirmFact={view.confirmFact} remake={view.staleRun ? undefined : <>
               <p><Button type="button" disabled={view.loading} data-draft-remake
                 onClick={() => (view.resultSource === "outreach" ? void view.runColdOutreachTailor() : void view.runFullTailor())}>
                 {view.loading ? "Making the CV…" : "Make a new CV"}

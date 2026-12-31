@@ -96,3 +96,12 @@ export function researchButtonLabel(usage: UsageLike | null | undefined): string
   if (freeLeft > 0 && freeLeft <= dailyLeft) return `${RESEARCH_BUTTON} (uses 1 of your ${freeLeft} free)`;
   return `${RESEARCH_BUTTON} (uses 1 of today's ${dailyLeft})`;
 }
+
+export function resetsIn(iso: string | null): string {
+  if (!iso) return "";
+  const ms = Date.parse(iso) - Date.now();
+  if (!Number.isFinite(ms) || ms <= 0) return "";
+  const minutes = Math.max(1, Math.round(ms / 60000));
+  const h = Math.floor(minutes / 60), m = minutes % 60;
+  return "resets in " + [h && h + "h", m && m + "m"].filter(Boolean).join(" ");
+}

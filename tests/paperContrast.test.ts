@@ -240,3 +240,14 @@ test("the account shows available AI CVs and never a zero limit for Smart Match"
   assert.equal(accountAllowance({...usage,dailyUsed:10}),free);
   assert.equal(accountAllowance({...usage,unlimited:true}),"Unlimited CVs");
 });
+
+test("Settings makes replacement secondary and explains a fresh link",async()=>{
+  const {readFileSync}=await import("node:fs");
+  assert.match(readFileSync("src/app/settings/CalendarActions.tsx","utf8"),/className="cta secondary"[^>]*disabled[^]*Make a new link/);
+  assert.match(readFileSync("src/app/settings/page.tsx","utf8"),/calFeedUrl &&[^]*Shown once\. Google can take a day to fill in\./);
+  assert.match(readFileSync("src/app/settings/settings.css","utf8"),/\.settings \.td-h1\s*\{[^}]*margin-bottom:\s*[^0]/);
+});
+test("round reset minutes before splitting hours",async()=>{
+  const {resetsIn}=await import("../src/lib/routingText.ts");
+  assert.equal(resetsIn(new Date(Date.now()+7199000).toISOString()),"resets in 2h");
+});

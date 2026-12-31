@@ -4,7 +4,7 @@
 import { pinpoint } from "./pinpoint.ts";
 import { MAX_JD_CHARS } from "../limits.ts";
 import { boardDisplayName, postingPageUrl, type JobRef, type JobSource } from "./parse.ts";
-import { capText, decodeEntities, htmlToPlainText, tidyPlainText, unescapeHtml } from "./text.ts";
+import { dropElements, capText, decodeEntities, htmlToPlainText, tidyPlainText, unescapeHtml } from "./text.ts";
 import { innerHtmlByTag, readablePageText, jobPostingFromJsonLd } from "./readable.ts";
 import { formQuestions, type FormQuestion } from "../formCheck.ts";
 
@@ -307,11 +307,41 @@ export function fromTeamtailor(ref: JobRef, html: unknown): ImportedJob | null {
   });
 }
 
-// Manatal puts the employer's prose in the editor and the board's notice
-// outside it. An application deadline in the prose is not a closure.
+// Keep editor blocks in page order. A hidden notice can sit beside the
+// live advert. Skip its whole subtree, including nested status messages.
+function manatalSections(html: string) {
+  const source = dropElements(html, ["head","script","style","template","noscript","svg"], {markup:true});
+  const outside: string[] = [], sections: string[] = [];
+  let start = 0, tag = "", depth = 0, editor = false;
+  for (const match of source.matchAll(/<(\/?)([a-z][a-z0-9-]*)\b[^<>]*>/gi)) {
+    const [raw, closing, name] = match;
+    const at = match.index;
+    if (depth) {
+      if (name.toLowerCase() !== tag) continue;
+      depth += closing ? -1 : 1;
+      if (!depth) {
+        if (editor) sections.push(source.slice(start, at));
+        start = at + raw.length;
+      }
+      continue;
+    }
+    if (closing || /^(?:br|hr|img|input|source|link|meta|wbr|area|base|col|embed|param|track)$/i.test(name) || raw.endsWith("/>")) continue;
+    const classes = /\sclass\s*=\s*["']([^"']*)["']/i.exec(raw)?.[1].split(/\s+/) ?? [];
+    const hidden = /\shidden(?=[\s=>])|\saria-hidden\s*=\s*["']?true\b|display\s*:\s*none\b|visibility\s*:\s*hidden\b/i.test(raw)
+      || classes.some(c => ["hidden","d-none","invisible"].includes(c));
+    editor = !hidden && classes.includes("redactor-styles");
+    if (!hidden && !editor) continue;
+    outside.push(source.slice(start,at));
+    tag = name.toLowerCase();
+    depth = 1;
+    start = at + raw.length;
+  }
+  if (!depth) outside.push(source.slice(start));
+  return { outside: htmlToPlainText(outside.join("<br>")), body: htmlToPlainText(sections.join("<br>")) };
+}
+
 export function closedManatal(html: string, readable: boolean) {
-  const advert = innerHtmlByClass(html, "redactor-styles");
-  const outside = htmlToPlainText(advert ? html.replace(advert, "") : html);
+  const { outside } = manatalSections(html);
   const notice = /^(?:(?:sorry|unfortunately)[,!]? )?(?:(?:(?:this|the) )?(?:job|position|vacancy|posting|role) (?:is |has been )?(?:now )?(?:closed|filled|no longer (?:available|open|accepting applications))|(?:we are )?no longer accepting applications)(?: to applicants)?[.!]?$/i;
   if (outside.split("\n").some(line => notice.test(line.trim()))) return true;
   if (readable || /\bapply\b/i.test(outside)) return false;
@@ -323,9 +353,10 @@ function fromManatal(ref: JobRef, html: string) {
   const structured = jobPostingFromJsonLd(html, applyUrl);
   const text = structured ?? readablePageText(html);
   const title = structured?.title || htmlToPlainText(innerHtmlByTag(html,"h1")) || text?.title || "";
-  const body = structured?.body || htmlToPlainText(innerHtmlByClass(html,"redactor-styles")) || text?.body || "";
+  const blocks = manatalSections(html).body;
+  const body = structured?.body.includes(blocks) ? structured.body : blocks || text?.body || "";
   const named = structured?.company || htmlToPlainText(innerHtmlByTag(html,"title")).match(/ - ([^|]+) \| Career Page/i)?.[1] || "";
-  const company = /\bour client\b/i.test(body) || /^(?:manatal|careers? page)$/i.test(named) ? "" : named;
+  const company = /\b(?:our clients?|on behalf of a client)\b/i.test(body) || /^(?:manatal|careers? page)$/i.test(named) ? "" : named;
   return finish(ref,{title,body,company,location:text?.location || "",applyUrl});
 }
 

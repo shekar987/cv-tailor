@@ -46,6 +46,7 @@ import type { MasterCvNote } from "@/lib/stylePass";
 import { coveredOption, advertTools, notYetTools, rememberNotYet, toolQuestions } from "@/lib/advertTools";
 import { documentLocation } from "@/lib/documentLocation";
 import { projectOrder } from "@/lib/dutyRank";
+import { downloadEvidence } from "@/lib/advertAsks";
 import { attachProjectLinks, linksForProject, projectKey } from "@/lib/projectLinks";
 import { projectLabels, withProjectLabels } from "@/lib/projectLabels";
 import PoolRunLine from "./PoolRunLine";
@@ -2633,6 +2634,7 @@ export function useTailor() {
     staleRun,
     setJobDescription,
     resultJd,
+    previewCv: downloadEvidence(draft, displayProfile),
     previewLetter: draft?.coverLetter ?? "",
     clearResult,
     partialIssues,

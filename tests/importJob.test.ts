@@ -367,3 +367,20 @@ test("Manatal distinguishes closing conditions in a live advert from an actual n
   const gone=await read("<h1>Assistant</h1><p>Sorry, this job is no longer available to applicants.</p>");
   assert.ok(!gone.ok && /closed/i.test(gone.error));
 });
+
+test("a hidden Manatal closure notice does not close a live advert",async()=>{
+  const {fetchJobFromUrl}=await import("../src/lib/importJob/fetchJob.ts");
+  for (const attr of ['hidden','style="display: none;"','aria-hidden="true"','class="d-none"']){
+    const body='<div '+attr+'><p>This job is closed.</p></div><div class="redactor-styles">Arrange deliveries and prepare weekly reports for the team.</div><button>Apply now</button>';
+    const result=await fetchJobFromUrl(careers,async url=>({url,status:200,body}));
+    assert.ok(result.ok,attr);
+  }
+});
+test("read all Manatal sections and never name an agency as its client",()=>{
+  for(const phrase of ["one of our clients","on behalf of a client"]){
+    const job=extractJob(parseJobUrl(careers)!, '<title>Assistant - Elm | Career Page</title><div class="redactor-styles"><div>Prepare reports and check monthly invoices for the team.</div></div><section class="redactor-styles">We are recruiting '+phrase+'.</section><div class="redactor-styles">Check orders.</div>');
+    assert.ok(job);
+    assert.ok(job.description.includes("Prepare reports") && job.description.includes(phrase) && job.description.includes("Check orders."));
+    assert.equal(job.company,"");
+  }
+});

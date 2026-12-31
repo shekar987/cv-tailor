@@ -10,3 +10,4 @@
 .settings summary { font-weight:700; font-size:1.1rem; }
 .settings fieldset, .settings input { min-width:0; max-width:100%; }
 .settings ol { padding-left:1.5rem; }
+.settings .td-h1 { margin-bottom: .75rem; }

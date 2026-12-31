@@ -27,7 +27,7 @@ function fromHeading(jd: string, role: unknown) {
   if (/^(?:as|our|we|you|the successful)\b/i.test(match[1]) || /\b(?:you|will|must|should|we)\b/i.test(match[3])) return "";
   const name = clean(match[3]);
   if (match[2] !== ", ") {
-    if (/\b(?:good|great|strong|skilled|excellent|brilliant|expert|experienced)$/i.test(match[1])) return "";
+    if (/\b(?:good|great|strong|skilled|excellent|brilliant|proficient|adept|talented|capable|expert|experienced)$/i.test(match[1])) return "";
     if (/^(?:scale|heart|home|work|speed|pace)$/i.test(name)) return "";
     // These are languages and frameworks. A product name can also be an employer.
     if (/^(?:Python|JavaScript|TypeScript|Java|C#|C\+\+|C|Go|Golang|Rust|Kotlin|PHP|Swift|Ruby|Scala|Haskell|SQL|R|React(?:\.js)?|Vue(?:\.js)?|Angular|Next\.js|Svelte|Nuxt|Node\.js|Express|Django|Flask|FastAPI|Spring(?: Boot)?|Rails|\.NET|ASP\.NET|Laravel)$/i.test(name)) return "";

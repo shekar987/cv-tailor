@@ -432,3 +432,19 @@ test("advert requests sit last inside existing checks or alone, without holding 
   assert.doesNotMatch(html,/data-honesty-warning/);
   assert.match(show(jd,["Check this"]),/Check this.*The advert also asks for.*<\/details>/);
 });
+
+test("a removed link in the main CV is not proof on the finished download", async()=>{
+  const {downloadEvidence} = await import("../src/lib/advertAsks.ts");
+  const {readFileSync}=await import("node:fs");
+  const url="https://github.com/ella-test";
+  const state=(cv:string)=>advertAsks("Send your GitHub link.",cv,"")[0].state;
+  assert.equal(state(downloadEvidence({summary:"Edited",projects:{0:[url]}},null)),"yours");
+  assert.equal(state(downloadEvidence({experience:url},null)),"ready");
+  assert.equal(state(downloadEvidence({},{github:url})),"ready");
+  assert.equal(state(downloadEvidence({},{projects:[{name:"Team rota",tech:"",originalBullets:[],links:[{url,label:"GitHub",text:""}]}]})),"ready");
+  assert.match(readFileSync("src/app/app/Review.tsx","utf8"),/cv:\s*view.previewCv/);
+});
+test("optional letters and client duties are not application requests",()=>{
+  for(const line of ["Submit your CV; a cover letter is not required.","Send links to clients."])
+    assert.deepEqual(advertAsks(line,"",""),[]);
+});

@@ -4,7 +4,7 @@ import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { getUsage, type Usage } from "@/lib/usage";
-import { accountAllowance, describeRouting } from "@/lib/routingText";
+import { resetsIn, accountAllowance, describeRouting } from "@/lib/routingText";
 import { settingsTagline } from "@/lib/settingsKeys";
 import { DELETE_CONFIRM_PHRASE } from "@/lib/account";
 import { saveBlob } from "@/lib/saveBlob";
@@ -83,16 +83,6 @@ const SLOTS: {
     linkText: "Open Google AI Studio →",
   },
 ];
-
-// "resets in 3h 20m" for the daily window; "" when unknown or already reset.
-function resetsIn(iso: string | null): string {
-  if (!iso) return "";
-  const ms = new Date(iso).getTime() - Date.now();
-  if (!Number.isFinite(ms) || ms <= 0) return "";
-  const h = Math.floor(ms / 3_600_000);
-  const m = Math.max(Math.round((ms % 3_600_000) / 60_000), 1);
-  return h > 0 ? `resets in ${h}h ${m}m` : `resets in ${m}m`;
-}
 
 export default function SettingsPage() {
   return <main id="content" className="td-main settings"><SettingsContent /></main>;
@@ -418,6 +408,7 @@ function SettingsContent() {
       <p>Anyone with this link can read your schedule.</p>
       <CalendarActions active={calFeedActive} known={!!calFeedUrl} busy={calGenerating} act={calendar} />
       {calFeedUrl && <>
+        <p>Shown once. Google can take a day to fill in.</p>
         <input readOnly className="textInput" aria-label="Your private calendar link" value={calFeedUrl} onFocus={e=>e.currentTarget.select()} />
         <ol><li>Open Other calendars in Google Calendar.</li><li>Choose From URL and paste the link.</li><li>Choose Add calendar.</li></ol>
       </>}

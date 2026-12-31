@@ -494,3 +494,9 @@ test("ability and idioms after at are not employers",async()=>{
   for(const name of ["Leading fintech","A leading bank","Confidential Client Ltd"]) assert.equal(advertEmployer(null,name,name),"");
   for(const name of ["Leading Edge Ltd","Leading Resolutions"]) assert.equal(advertEmployer(null,name,name),name);
 });
+
+test("ability at a task never names an employer",async()=>{
+  const {advertEmployer}=await import("../src/lib/advertEmployer.ts");
+  for(const word of ["proficient","adept","talented","capable","brilliant"])
+    assert.equal(advertEmployer(null,"","Developer "+word+" at coding"),"");
+});
