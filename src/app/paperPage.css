@@ -88,3 +88,24 @@
 .paperPage .startUpload .dropOr { font-size: 1rem; }
 .paperPage .cvHelp a { color: var(--jh-ink); text-underline-offset: 3px; }
 @media (pointer: coarse) { .paperPage .startUpload .dropOr { display: none; } }
+
+/* /check uses the same form and paper as /try. */
+.checkJob { overflow-wrap: anywhere; }
+.checkJob .tryStamp {
+  --jh-thump-from: 1.25;
+  --jh-thump-rotate: -3deg;
+  display: inline-block;
+  float: none;
+  margin: 18px 0 10px;
+  font-size: 1.6rem;
+  transform-origin: left center;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .checkJob .tryStamp { animation: jh-thump var(--jh-motion-thump) var(--jh-motion-thump-ease) both; }
+}
+.checkRules { list-style: none; padding: 0; margin: 8px 0; }
+.checkRules li { padding: 10px 0; border-top: 1px solid var(--jh-line); line-height: 1.35; }
+.checkRules strong { display: block; margin-bottom: 3px; font-size: 1.125rem; }
+.checkSilent { margin: 12px 0 0; color: var(--jh-ink-muted); }
+.checkJob > .cta { margin-top: 18px; min-height: 52px; font-size: 1.125rem; }
+.checkJob .tryAgain { margin-top: 8px; justify-content: center; align-items: center; }

@@ -12,6 +12,7 @@ import StartView, { EMPTY_START_FIELDS } from "../start/StartView";
 import {contactTown, placeOrder, type PlaceOrder} from "../../lib/jobPlace";
 import type { VisitorJobs } from "../../lib/agent/visitorJobs";
 import TryJobs, { said, type Check, type Found } from "./TryJobs";
+import { CHECK_JOB } from "@/lib/checkShare";
 import { MAX_ADVERT_CHARS, MAX_CV_CHARS } from "@/lib/limits";
 import { stripMarkdown } from "@/lib/markdownText";
 import { getReadyToRead, readCvHere } from "@/lib/readCvHere";
@@ -48,6 +49,7 @@ export default function TryPage() {
   const [check, setCheck] = useState<Check>({ state: "empty" });
   const [id, setId] = useState<string>();
   const town = useMemo(() => contactTown(cv), [cv]);
+  const pending = useRef("");
   const main = useRef<HTMLElement>(null);
   const asked = useRef<AbortController | null>(null);
   const checking = useRef<AbortController | null>(null);
@@ -114,8 +116,12 @@ export default function TryPage() {
     asked.current = asking;
     const mine = keepVisitor(visitor, undefined, id);
     setId(mine);
-    setFound({ state: "looking" });
     setStep(3);
+    if (pending.current) {
+      setFound({ state: "single" });
+      return checkJob(pending.current, visitor);
+    }
+    setFound({ state: "looking" });
     try {
       const data = await jobsFor(visitor, choice, asking.signal);
       if (asking.signal.aborted) return;
@@ -132,8 +138,11 @@ export default function TryPage() {
   }
 
   // One job they found somewhere else. The text goes to our server with the CV and is not kept here.
-  async function checkJob(job: string) {
-    if (years === null || status === "unknown") return;
+  async function checkJob(job: string, visitor?: Visitor) {
+    if (!visitor) {
+      if (years === null || status === "unknown") return;
+      visitor = { cv, roles, years, status };
+    }
     checking.current?.abort();
     if (!job.trim()) return setCheck({ state: "empty", error: "Paste a job link or the job text first." });
     if (job.trim().length > MAX_ADVERT_CHARS) return setCheck({ state: "empty", error: "That text is too long. Paste only the job." });
@@ -141,7 +150,7 @@ export default function TryPage() {
     checking.current = asking;
     setCheck({ state: "checking" });
     try {
-      const res = await fetch("/api/try/check", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ visitor: { cv, roles, years, status }, job }), signal: asking.signal });
+      const res = await fetch("/api/try/check", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ visitor, job }), signal: asking.signal });
       const data = await res.json().catch(() => null);
       if (asking.signal.aborted) return;
       setCheck(res.ok && data?.title ? { state: "checked", ...data } : { state: "empty", error: data?.error || NOT_CHECKED });
@@ -155,11 +164,22 @@ export default function TryPage() {
     let here = true;
     lockedCopy(); // an old one goes
     void Promise.resolve().then(() => {
-      const kept = here ? keptVisitor() : null;
+      if (!here) return;
+      try {
+        pending.current = sessionStorage.getItem(CHECK_JOB) || "";
+        sessionStorage.removeItem(CHECK_JOB);
+      } catch { /* Continue without a job if the browser blocks storage. */ }
+      const kept = keptVisitor();
       if (!kept) return;
       const { visitor } = kept;
       try { setOrder(placeOrder(sessionStorage.getItem("jh.try.order"))); } catch { /* use default */ }
       setId(kept.id); setCv(visitor.cv); setRoles(visitor.roles); setYears(visitor.years); setStatus(visitor.status);
+      if (pending.current) {
+        setStep(3);
+        setFound({ state: "single" });
+        void checkJob(pending.current, visitor);
+        return;
+      }
       setFound(kept.found ? { state: "found", ...kept.found } : { state: "failed", message: FAILED });
       setStep(3);
     });
@@ -209,7 +229,11 @@ export default function TryPage() {
             onChange={() => { noCheck(); setStep(2); }}
             onRestart={restart}
             onCheck={(job) => void checkJob(job)}
-            onAnother={noCheck}
+            onAnother={() => { pending.current = ""; noCheck(); }}
+            onList={() => {
+              pending.current = "";
+              if (years !== null && status !== "unknown") void find({ cv, roles, years, status });
+            }}
           />
         ) : (
           <StartView
@@ -233,6 +257,7 @@ export default function TryPage() {
             onContinue={(_, answers) => { setRoles(answers.roles); void find({ cv, ...answers }); }}
           />
         )}
+        {step === 1 && <p className="tryAgain"><Link href="/check">Check any job</Link></p>}
         </main>
       </div>
     </div>

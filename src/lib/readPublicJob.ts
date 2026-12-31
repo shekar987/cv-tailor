@@ -8,10 +8,7 @@ import { fetchPage } from "@/lib/fetchPage";
 import { fetchJobFromUrl, type JobFetcher } from "@/lib/importJob/fetchJob";
 import { isImportFetchHost, parseJobUrl } from "@/lib/importJob/parse";
 import { MAX_ADVERT_CHARS } from "@/lib/limits";
-
 import { fromElsewhere, reply, tooMany } from "@/lib/visitorRoute";
-
-
 
 // 20,000 characters of CV and as many of advert, at worst six bytes each once written as JSON.
 const MAX_BODY = 250_000;

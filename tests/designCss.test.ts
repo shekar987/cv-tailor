@@ -198,7 +198,7 @@ test("the browser's own bar has the colour of the page, on every page", () => {
     assert.equal(bar, paper ? "verdict.paper" : "charcoal", page);
     seen[paper ? "paper" : "dark"]++;
   }
-  assert.deepEqual(seen, { paper: 20, dark: 6 });
+  assert.deepEqual(seen, { paper: 21, dark: 6 });
   // The 404 page is on paper since JH-129, so it keeps the bar of the root layout.
   assert.match(source("not-found.tsx"), /<Paper>/);
   assert.doesNotMatch(source("not-found.tsx"), /themeColor/);
