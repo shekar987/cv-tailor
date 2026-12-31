@@ -24,9 +24,9 @@ const NOT_READ = "We cannot read that site. Paste the job text instead.";
 const NOT_NOW = "We could not read that job just now. Paste the job text instead.";
 
 // Any refused or broken fetch is null, without a line in the log: the link says which job they want.
-const fetcher: JobFetcher = async (url, { maxBytes }) => {
+const fetcher: JobFetcher = async (url, { maxBytes, followRedirects }) => {
   try {
-    const page = await fetchPage(url, { timeoutMs: 8_000, maxBytes, allowHost: isImportFetchHost });
+    const page = await fetchPage(url, { timeoutMs: 8_000, maxBytes, followRedirects, allowHost: isImportFetchHost });
     return { status: page.status, body: page.body, url: page.url };
   } catch {
     return null;

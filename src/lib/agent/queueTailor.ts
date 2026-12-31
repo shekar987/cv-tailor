@@ -59,9 +59,9 @@ export type QueueJob = {
 
 const READ_LIMIT = { limit: 100, windowSeconds: 3600 };
 
-const boardFetcher: JobFetcher = async (url, { maxBytes }) => {
+const boardFetcher: JobFetcher = async (url, { maxBytes, followRedirects }) => {
   try {
-    const page = await fetchPage(url, { timeoutMs: 10_000, maxBytes, allowHost: isImportFetchHost });
+    const page = await fetchPage(url, { timeoutMs: 10_000, maxBytes, followRedirects, allowHost: isImportFetchHost });
     return { status: page.status, body: page.body, url: page.url };
   } catch (e) {
     if (e instanceof UnsafeUrlError || e instanceof FetchPageError) return null;

@@ -27,9 +27,9 @@ const IMPORT_LIMIT = { limit: 20, windowSeconds: 3600 };
 
 // fetchPage behind the allowed hosts; a refused or unreachable address is
 // null (the flow says the board could not be reached), anything else throws.
-const fetcher: JobFetcher = async (url, { maxBytes }) => {
+const fetcher: JobFetcher = async (url, { maxBytes, followRedirects }) => {
   try {
-    const page = await fetchPage(url, { timeoutMs: 10_000, maxBytes, allowHost: isImportFetchHost });
+    const page = await fetchPage(url, { timeoutMs: 10_000, maxBytes, followRedirects, allowHost: isImportFetchHost });
     if (page.status !== 200) console.warn(`[jd/fetch] ${new URL(url).hostname} answered HTTP ${page.status}`);
     return { status: page.status, body: page.body, url: page.url };
   } catch (e) {

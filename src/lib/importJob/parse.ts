@@ -24,7 +24,7 @@
 
 import { pinpointHost, pinpointId } from "../pinpointHost.ts";
 
-export type JobSource = "lever" | "ashby" | "greenhouse" | "linkedin" | "workable" | "smartrecruiters" | "bamboohr" | "gem" | "teamtailor" | "pinpoint";
+export type JobSource = "lever" | "ashby" | "greenhouse" | "linkedin" | "workable" | "smartrecruiters" | "bamboohr" | "gem" | "teamtailor" | "pinpoint" | "manatal";
 
 export type JobRef = {
   source: JobSource;
@@ -47,14 +47,16 @@ export const SOURCE_LABELS: Record<JobSource, string> = {
   gem: "Gem",
   teamtailor: "Teamtailor",
   pinpoint: "Pinpoint",
+  manatal: "Manatal",
 };
 
 /** The boards the import reads, for the "we read job links from …" sentence. */
-export const SUPPORTED_SOURCES_TEXT = "Lever, Ashby, Greenhouse, Pinpoint, Gem, Workable, SmartRecruiters, Teamtailor, BambooHR and LinkedIn";
+export const SUPPORTED_SOURCES_TEXT = "Lever, Ashby, Greenhouse, Pinpoint, Manatal, Gem, Workable, SmartRecruiters, Teamtailor, BambooHR and LinkedIn";
 
 // Every host the import route may request — the fixed API hosts behind the
 // four sources. The route refuses any other host, redirects included.
 export const IMPORT_FETCH_HOSTS: ReadonlySet<string> = new Set([
+  "www.careers-page.com",
   "api.lever.co",
   "api.eu.lever.co",
   // The application form page, for its questions (jh-107).
@@ -145,6 +147,11 @@ export function parseJobUrl(raw: string): JobRef | null {
   const segs = segmentsOf(url);
   if (!segs) return null;
 
+  if (host === "www.careers-page.com") {
+    // Validate before URL normalisation can erase a port, credentials or dot segments.
+    const job = /^https:\/\/www\.careers-page\.com\/([a-z0-9][a-z0-9_-]{0,99})\/job\/([A-Z0-9]{8})\/?(?:[?#].*)?$/i.exec(text);
+    return job ? {source:"manatal",board:job[1],id:job[2]} : null;
+  }
   if (pinpointHost(url.hostname)) {
     const id = pinpointId(url.pathname);
     return url.protocol === "https:" && id ? {source:"pinpoint", board:host.split(".")[0], id} : null;
@@ -295,6 +302,7 @@ export function sourceApiUrl(ref: JobRef): string {
       return `https://${board}.bamboohr.com/careers/${id}/detail`;
     case "gem":
       return `https://api.gem.com/job_board/v0/${board}/job_posts/${id}`;
+    case "manatal": return "https://www.careers-page.com/"+board+"/job/"+id;
     case "pinpoint": return "https://"+board+".pinpointhq.com/postings.json";
     case "teamtailor":
       return `https://${board}.teamtailor.com/jobs/${id}`;
@@ -358,6 +366,7 @@ export function postingPageUrl(ref: JobRef): string {
       return `https://${board}.bamboohr.com/careers/${id}`;
     case "gem":
       return `https://jobs.gem.com/${board}/${id}`;
+    case "manatal": return "https://www.careers-page.com/"+board+"/job/"+id;
     case "pinpoint": return "https://"+board+".pinpointhq.com/en/postings/"+id;
     case "teamtailor":
       return `https://${board}.teamtailor.com/jobs/${id}`;

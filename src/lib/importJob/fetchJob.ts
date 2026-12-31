@@ -10,11 +10,11 @@
 //
 // Relative .ts imports only, so it runs under node:test.
 import { parseJobUrl, sourceApiUrl, formApiUrl, formPageUrl, shortLinkUrl, SOURCE_LABELS, SUPPORTED_SOURCES_TEXT, type JobRef } from "./parse.ts";
-import { extractJob, leverQuestions, teamtailorQuestions, type ImportedJob } from "./sources.ts";
+import { closedManatal, extractJob, leverQuestions, teamtailorQuestions, type ImportedJob } from "./sources.ts";
 
 export type FetchedJobPage = { status: number; body: string; url: string };
 /** Reads one address; null when it could not be reached at all. */
-export type JobFetcher = (url: string, opts: { maxBytes: number }) => Promise<FetchedJobPage | null>;
+export type JobFetcher = (url: string, opts: { maxBytes: number; followRedirects?: boolean }) => Promise<FetchedJobPage | null>;
 
 export type FetchJobResult =
   | { ok: true; job: ImportedJob }
@@ -62,8 +62,12 @@ export async function fetchJobFromUrl(rawUrl: unknown, fetcher: JobFetcher, { fo
   }
 
   const endpoint = sourceApiUrl(ref);
-  const page = await fetcher(endpoint, { maxBytes: ref.source === "pinpoint" ? 5_000_000 :
+  const page = await fetcher(endpoint, { ...(ref.source === "manatal" ? {followRedirects:false} : {}), maxBytes: ref.source === "pinpoint" ? 5_000_000 :
     ref.source === "ashby" ? MAX_BOARD_BYTES : MAX_POSTING_BYTES });
+  if (ref.source === "manatal" && page) {
+    if (page.url !== endpoint) return fail(422,"fetch_failed","The job link moved. Paste the description instead.");
+    if (page.status === 200 && closedManatal(page.body)) return fail(422,"not_found","This job has closed.");
+  }
   if (ref.source === "pinpoint" && page && page.url !== endpoint)
     return fail(422, "fetch_failed", "The Pinpoint job list moved. Paste the description instead.");
   if (!page) return fail(422, "fetch_failed", `We couldn't reach ${label} just now. Try again in a minute.`);

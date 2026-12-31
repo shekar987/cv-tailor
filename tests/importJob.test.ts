@@ -309,3 +309,34 @@ test("address-derived names are marked while an explicit company field wins",asy
   const board=fromGreenhouse({...ref,source:"greenhouse"},{company_name:"Starlingbank",content:body});
   assert.ok(board && !board.companyFromAddress);
 });
+
+const careers = "https://www.careers-page.com/elm-staff/job/Q123ABCD";
+test("Manatal reads only the fixed posting address and refuses redirects",async()=>{
+  const {fetchJobFromUrl}=await import("../src/lib/importJob/fetchJob.ts");
+  for(const bad of [careers+"/apply",careers.replace("www.",""),careers.replace("www.","joe@www."),
+    careers.replace(".com/",".com:443/"),careers.replace(".com/",".com:8000/"),careers.replace("https","http"),
+    careers.replace("elm-staff","x/../elm-staff"),careers.replace("elm-staff","elm%2fstaff"),careers.replace(".com/",".com.fake/")])
+    assert.equal(parseJobUrl(bad),null,bad);
+  const ref=parseJobUrl(careers+"?source=board")!;
+  assert.equal(sourceApiUrl(ref),careers);
+  assert.ok(IMPORT_FETCH_HOSTS.has("www.careers-page.com"));
+  const result=await fetchJobFromUrl(careers,async(url,opts)=>{
+    assert.equal(opts.followRedirects,false);
+    return {url:url+"x",status:200,body:"<p>"+"An advert. ".repeat(50)+"</p>"};
+  });
+  assert.equal(result.ok,false);
+});
+test("Manatal reads structured and visible adverts without guessing the agency's client",async()=>{
+  const {fetchJobFromUrl}=await import("../src/lib/importJob/fetchJob.ts");
+  const read=(body:string)=>fetchJobFromUrl(careers,async url=>({url,body,status:200}));
+  const text="Prepare monthly accounts, chase invoices and answer payroll queries.";
+  const page=(description:string)=>'<script type="application/ld+json">'+JSON.stringify({"@type":"JobPosting",title:"Clerk",hiringOrganization:{name:"Elm"},description})+'</script>';
+  const direct=await read(page(text));
+  assert.ok(direct.ok && direct.job.company==="Elm" && direct.job.description.includes(text));
+  for(const html of [page("Our client is hiring. "+text),'<h1>Clerk</h1><div class="redactor-styles">Our client needs help. '+text+'</div>']){
+    const result=await read(html);
+    assert.ok(result.ok && result.job.company==="" && result.job.description.includes(text));
+  }
+  const closed=await read("<h1>This position is no longer available</h1>");
+  assert.ok(!closed.ok && /closed/i.test(closed.error));
+});
