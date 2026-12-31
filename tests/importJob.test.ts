@@ -313,8 +313,20 @@ test("address-derived names are marked while an explicit company field wins",asy
 const careers = "https://www.careers-page.com/elm-staff/job/Q123ABCD";
 test("Manatal reads only the fixed posting address and refuses redirects",async()=>{
   const {fetchJobFromUrl}=await import("../src/lib/importJob/fetchJob.ts");
-  for(const bad of [careers+"/apply",careers.replace("www.",""),careers.replace("www.","joe@www."),
-    careers.replace(".com/",".com:443/"),careers.replace(".com/",".com:8000/"),careers.replace("https","http"),
+  for(const pasted of [careers+"/apply", careers.replace("www.",""), careers.replace("https","http"),
+    "http://careers-page.com/elm-staff/job/Q123ABCD/apply/?src=email", "careers-page.com/elm-staff/job/Q123ABCD"]){
+    const ref=parseJobUrl(pasted);
+    assert.ok(ref,pasted);
+    assert.equal(sourceApiUrl(ref),careers);
+    const read=await fetchJobFromUrl(pasted,async(url,opts)=>{
+      assert.equal(opts.followRedirects,false);
+      assert.equal(url,careers);
+      return {url,status:200,body:'<div class="redactor-styles">Keep the accounts and prepare the monthly payroll for our team.</div>'};
+    });
+    assert.ok(read.ok,pasted);
+  }
+  for(const bad of [careers+"/apply/other",careers+"/jobs",careers.replace("www.","joe@www."),
+    careers.replace(".com/",".com:443/"),careers.replace(".com/",".com:8000/"),"http://careers-page.com:80/elm-staff/job/Q123ABCD/apply",
     careers.replace("elm-staff","x/../elm-staff"),careers.replace("elm-staff","elm%2fstaff"),careers.replace(".com/",".com.fake/")])
     assert.equal(parseJobUrl(bad),null,bad);
   const ref=parseJobUrl(careers+"?source=board")!;
@@ -339,4 +351,19 @@ test("Manatal reads structured and visible adverts without guessing the agency's
   }
   const closed=await read("<h1>This position is no longer available</h1>");
   assert.ok(!closed.ok && /closed/i.test(closed.error));
+});
+
+test("Manatal distinguishes closing conditions in a live advert from an actual notice",async()=>{
+  const {fetchJobFromUrl}=await import("../src/lib/importJob/fetchJob.ts");
+  const read=(body:string)=>fetchJobFromUrl(careers,async url=>({url,body,status:200}));
+  const text="Arrange travel for our sales team and keep the diary up to date.";
+  const advert=(line:string)=>'<h1>Assistant</h1><div class="redactor-styles"><p>'+text+'</p><p>'+line+'</p></div>';
+  for (const line of ["We may close this advert early once the role is filled", "until the position has been filled", "The position has been filled."]) {
+    const job=await read(advert(line)+'<button>Apply now</button>');
+    assert.ok(job.ok && job.job.description.includes(text),line);
+  }
+  const closed=await read('<p>This role has been filled.</p>'+advert(""));
+  assert.ok(!closed.ok && /closed/i.test(closed.error));
+  const gone=await read("<h1>Assistant</h1><p>Sorry, this job is no longer available to applicants.</p>");
+  assert.ok(!gone.ok && /closed/i.test(gone.error));
 });

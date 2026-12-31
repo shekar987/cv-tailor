@@ -66,7 +66,6 @@ export async function fetchJobFromUrl(rawUrl: unknown, fetcher: JobFetcher, { fo
     ref.source === "ashby" ? MAX_BOARD_BYTES : MAX_POSTING_BYTES });
   if (ref.source === "manatal" && page) {
     if (page.url !== endpoint) return fail(422,"fetch_failed","The job link moved. Paste the description instead.");
-    if (page.status === 200 && closedManatal(page.body)) return fail(422,"not_found","This job has closed.");
   }
   if (ref.source === "pinpoint" && page && page.url !== endpoint)
     return fail(422, "fetch_failed", "The Pinpoint job list moved. Paste the description instead.");
@@ -77,6 +76,7 @@ export async function fetchJobFromUrl(rawUrl: unknown, fetcher: JobFetcher, { fo
     return fail(422, "fetch_failed", refused ? "LinkedIn wouldn't show us that job just now." : `${label} answered with an error (HTTP ${page.status}).`);
   }
   const job = extractJob(ref, page.body);
+  if (ref.source === "manatal" && closedManatal(page.body, !!job)) return fail(422,"not_found","This job has closed.");
   if (!job) return fail(422, "no_description", `We found that link on ${label} but couldn't read a job description from it.`);
   const formPage = form ? formPageUrl(ref, page.url) : null;
   if (formPage) {

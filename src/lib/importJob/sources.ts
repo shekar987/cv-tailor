@@ -307,9 +307,15 @@ export function fromTeamtailor(ref: JobRef, html: unknown): ImportedJob | null {
   });
 }
 
-export function closedManatal(html: string) {
-  const visible = htmlToPlainText(html);
-  return /\b(?:job|position|vacancy|posting|role) (?:is |has been )?(?:now )?(?:closed|filled|no longer (?:available|open|accepting applications))\b|\bno longer accepting applications\b/i.test(visible);
+// Manatal puts the employer's prose in the editor and the board's notice
+// outside it. An application deadline in the prose is not a closure.
+export function closedManatal(html: string, readable: boolean) {
+  const advert = innerHtmlByClass(html, "redactor-styles");
+  const outside = htmlToPlainText(advert ? html.replace(advert, "") : html);
+  const notice = /^(?:(?:sorry|unfortunately)[,!]? )?(?:(?:(?:this|the) )?(?:job|position|vacancy|posting|role) (?:is |has been )?(?:now )?(?:closed|filled|no longer (?:available|open|accepting applications))|(?:we are )?no longer accepting applications)(?: to applicants)?[.!]?$/i;
+  if (outside.split("\n").some(line => notice.test(line.trim()))) return true;
+  if (readable || /\bapply\b/i.test(outside)) return false;
+  return /\b(?:job|position|vacancy|posting|role) (?:is |has been )?(?:now )?(?:closed|filled|no longer (?:available|open|accepting applications))\b|\bno longer accepting applications\b/i.test(outside);
 }
 
 function fromManatal(ref: JobRef, html: string) {
