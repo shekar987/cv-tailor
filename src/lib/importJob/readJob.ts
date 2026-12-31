@@ -90,6 +90,11 @@ export async function readJobFromAnyUrl(rawUrl: unknown, fetchers: { board: JobF
   if ("error" in link) return link.error;
   const href = link.url.toString();
   const ref = parseJobUrl(href);
+  // Never retry a rejected careers-page link through the general page reader.
+  if (/(^|\.)careers-page\.com\.?$/i.test(link.url.hostname)) {
+    const read = await fetchJobFromUrl(rawUrl, fetchers.board, options);
+    return read.ok ? {ok:true,job:{...read.job,via:"board"}} : read;
+  }
   if (!ref && ownSiteJobId(href)) {
     // A Greenhouse job on the employer's own page: the board has the whole advert and its form.
     const page = await fetchers.page(href, { maxBytes: MAX_PAGE_BYTES });

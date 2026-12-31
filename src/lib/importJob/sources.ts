@@ -5,7 +5,7 @@ import { pinpoint } from "./pinpoint.ts";
 import { MAX_JD_CHARS } from "../limits.ts";
 import { boardDisplayName, postingPageUrl, type JobRef, type JobSource } from "./parse.ts";
 import { capText, decodeEntities, htmlToPlainText, tidyPlainText, unescapeHtml } from "./text.ts";
-import { jobPostingFromJsonLd } from "./readable.ts";
+import { innerHtmlByTag, readablePageText, jobPostingFromJsonLd } from "./readable.ts";
 import { formQuestions, type FormQuestion } from "../formCheck.ts";
 
 export type ImportedJob = {
@@ -56,7 +56,7 @@ function finish(ref: JobRef, parts: { title: string; company?: string; location:
   if (body.length < 40) return null; // nothing worth tailoring against
   const title = oneLine(parts.title);
   const named = oneLine(parts.company ?? "", 120);
-  const company = named || boardDisplayName(ref.board);
+  const company = named || (ref.source === "manatal" ? "" : boardDisplayName(ref.board));
   const location = oneLine(parts.location, 120);
   return {
     company,
@@ -307,8 +307,25 @@ export function fromTeamtailor(ref: JobRef, html: unknown): ImportedJob | null {
   });
 }
 
+export function closedManatal(html: string) {
+  const visible = htmlToPlainText(html);
+  return /\b(?:job|position|vacancy|posting|role) (?:is |has been )?(?:now )?(?:closed|filled|no longer (?:available|open|accepting applications))\b|\bno longer accepting applications\b/i.test(visible);
+}
+
+function fromManatal(ref: JobRef, html: string) {
+  const applyUrl = postingPageUrl(ref);
+  const structured = jobPostingFromJsonLd(html, applyUrl);
+  const text = structured ?? readablePageText(html);
+  const title = structured?.title || htmlToPlainText(innerHtmlByTag(html,"h1")) || text?.title || "";
+  const body = structured?.body || htmlToPlainText(innerHtmlByClass(html,"redactor-styles")) || text?.body || "";
+  const named = structured?.company || htmlToPlainText(innerHtmlByTag(html,"title")).match(/ - ([^|]+) \| Career Page/i)?.[1] || "";
+  const company = /\bour client\b/i.test(body) || /^(?:manatal|careers? page)$/i.test(named) ? "" : named;
+  return finish(ref,{title,body,company,location:text?.location || "",applyUrl});
+}
+
 /** The extractor for a source: JSON for the boards, HTML for LinkedIn and Teamtailor. */
 export function extractJob(ref: JobRef, body: string): ImportedJob | null {
+  if (ref.source === "manatal") return fromManatal(ref, body);
   if (ref.source === "linkedin") return fromLinkedIn(ref, body);
   if (ref.source === "teamtailor") return fromTeamtailor(ref, body);
   let data: unknown;

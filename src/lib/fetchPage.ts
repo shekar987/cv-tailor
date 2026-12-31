@@ -493,7 +493,7 @@ export async function checkLink(rawUrl: string, timeoutMs = 6000): Promise<LinkC
 
 export async function fetchPage(
   rawUrl: string,
-  opts: { timeoutMs?: number; maxBytes?: number; allowHost?: (hostname: string) => boolean } = {}
+  opts: { timeoutMs?: number; maxBytes?: number; followRedirects?: boolean; allowHost?: (hostname: string) => boolean } = {}
 ): Promise<FetchedPage> {
   const timeoutMs = opts.timeoutMs ?? 10_000;
   const maxBytes = opts.maxBytes ?? 1_500_000;
@@ -514,6 +514,7 @@ export async function fetchPage(
     for (let hop = 0; hop < 4; hop++) {
       res = await fetchOnce(url, timeoutMs, trust, repaired);
       if (res.status >= 300 && res.status < 400) {
+        if (opts.followRedirects === false) break;
         const loc = res.headers.get("location");
         if (!loc) break;
         await res.body?.cancel().catch(() => {});
