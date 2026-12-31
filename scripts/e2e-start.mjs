@@ -256,7 +256,15 @@ try {
     assert.equal(v.state.checked.job, example);
     assert.equal(v.state.asked, 1);
     assert.equal(v.state.tried, undefined);
-    assert.equal(await tab.evaluate(()=>sessionStorage.getItem("jh.check.job")),null);
+    // A reload keeps the one job. "Check another job" keeps the screen, and the list lets go of it.
+    await tab.reload();
+    await tab.getByRole("button", { name: "Check another job" }).waitFor();
+    assert.equal(v.state.checked.job, example);
+    await press("Check another job");
+    await tab.reload();
+    await tab.getByRole("heading", { name: "Check a job", exact: true }).waitFor();
+    await press("See jobs for me");
+    await tab.waitForFunction(() => !sessionStorage.getItem("jh.check.job"));
     await v.close();
   }
   for (const change of [{town:"Leeds"},{order:"remote"}]) {

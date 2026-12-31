@@ -12,7 +12,7 @@ import StartView, { EMPTY_START_FIELDS } from "../start/StartView";
 import {contactTown, placeOrder, type PlaceOrder} from "../../lib/jobPlace";
 import type { VisitorJobs } from "../../lib/agent/visitorJobs";
 import TryJobs, { said, type Check, type Found } from "./TryJobs";
-import { CHECK_JOB } from "@/lib/checkShare";
+import { carriedJob, carryJob, dropJob } from "@/lib/checkShare";
 import { MAX_ADVERT_CHARS, MAX_CV_CHARS } from "@/lib/limits";
 import { stripMarkdown } from "@/lib/markdownText";
 import { getReadyToRead, readCvHere } from "@/lib/readCvHere";
@@ -49,7 +49,9 @@ export default function TryPage() {
   const [check, setCheck] = useState<Check>({ state: "empty" });
   const [id, setId] = useState<string>();
   const town = useMemo(() => contactTown(cv), [cv]);
-  const pending = useRef("");
+  // The advert from /check. Null: they came for the list. Empty: one job, not written yet.
+  const pending = useRef<string | null>(null);
+  const [carried, setCarried] = useState("");
   const main = useRef<HTMLElement>(null);
   const asked = useRef<AbortController | null>(null);
   const checking = useRef<AbortController | null>(null);
@@ -117,9 +119,9 @@ export default function TryPage() {
     const mine = keepVisitor(visitor, undefined, id);
     setId(mine);
     setStep(3);
-    if (pending.current) {
+    if (pending.current !== null) {
       setFound({ state: "single" });
-      return checkJob(pending.current, visitor);
+      return pending.current ? checkJob(pending.current, visitor) : undefined;
     }
     setFound({ state: "looking" });
     try {
@@ -144,6 +146,8 @@ export default function TryPage() {
       visitor = { cv, roles, years, status };
     }
     checking.current?.abort();
+    // One job at a time: what they typed is back in the box when it cannot be checked.
+    if (pending.current !== null && job.trim()) { pending.current = job; carryJob(job); setCarried(job); }
     if (!job.trim()) return setCheck({ state: "empty", error: "Paste a job link or the job text first." });
     if (job.trim().length > MAX_ADVERT_CHARS) return setCheck({ state: "empty", error: "That text is too long. Paste only the job." });
     const asking = new AbortController();
@@ -165,19 +169,17 @@ export default function TryPage() {
     lockedCopy(); // an old one goes
     void Promise.resolve().then(() => {
       if (!here) return;
-      try {
-        pending.current = sessionStorage.getItem(CHECK_JOB) || "";
-        sessionStorage.removeItem(CHECK_JOB);
-      } catch { /* Continue without a job if the browser blocks storage. */ }
+      // It stays in this tab until they leave it, so that a reload or Back does not lose it.
+      pending.current = carriedJob();
       const kept = keptVisitor();
       if (!kept) return;
       const { visitor } = kept;
       try { setOrder(placeOrder(sessionStorage.getItem("jh.try.order"))); } catch { /* use default */ }
       setId(kept.id); setCv(visitor.cv); setRoles(visitor.roles); setYears(visitor.years); setStatus(visitor.status);
-      if (pending.current) {
+      if (pending.current !== null) {
         setStep(3);
         setFound({ state: "single" });
-        void checkJob(pending.current, visitor);
+        if (pending.current) void checkJob(pending.current, visitor);
         return;
       }
       setFound(kept.found ? { state: "found", ...kept.found } : { state: "failed", message: FAILED });
@@ -203,6 +205,7 @@ export default function TryPage() {
     asked.current?.abort();
     noCheck();
     forgetVisitor();
+    pending.current = null; dropJob();
     try { sessionStorage.removeItem("jh.try.order"); } catch { /* Nothing was kept. */ }
     setId(undefined);
     setCv(""); setDraft(""); setPasting(false); setRoles([]); setYears(null); setStatus("unknown"); setError("");
@@ -229,9 +232,10 @@ export default function TryPage() {
             onChange={() => { noCheck(); setStep(2); }}
             onRestart={restart}
             onCheck={(job) => void checkJob(job)}
-            onAnother={() => { pending.current = ""; noCheck(); }}
+            carried={carried}
+            onAnother={() => { if (pending.current !== null) { pending.current = ""; carryJob(""); setCarried(""); } noCheck(); }}
             onList={() => {
-              pending.current = "";
+              pending.current = null; dropJob();
               if (years !== null && status !== "unknown") void find({ cv, roles, years, status });
             }}
           />

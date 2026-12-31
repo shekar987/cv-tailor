@@ -455,4 +455,5 @@ test("Tailor shows both sentences of a missing tool choice before making the CV"
   const receipt=jobVerdict({...checked,shownTriage});
   assert.equal(receipt?.stamp,"Apply","the same stamp as on Jobs");
   assert.equal(receipt?.reason,"It asks for Tableau or Looker. Your CV shows neither.");
+  assert.equal(shownTriage.verdict,"apply","a stored row says the same");
 });

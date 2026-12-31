@@ -286,12 +286,27 @@ const MAIN_TOOLS: Tech[] = [
   { name: "Figma", re: /\bFigma\b/i },
 ];
 
-export function namesMainTool(text: string) {
-  return MAIN_TOOLS.some(tool => tool.re.test(text));
+// On a CV the tool may stand in capitals, in small letters or with a hyphen.
+const onCv = (tool: Tech, cv: string) => tool.re.test(cv) || new RegExp(String.raw`\b${tool.name.replace(/\s+/g, String.raw`[\s-]*`)}\b`, "i").test(cv);
+/** Whether a line names a main tool, and the line without those names and the choices this CV or employer settles. */
+export function mainToolsIn(line: string, cv: string, employer?: string) {
+  const named = MAIN_TOOLS.filter(tool => tool.re.test(line));
+  const word = String.raw`(?<![\w.+#-])[\w.+#-]{1,40}`;
+  const rest = named.reduce((text, tool) => {
+    // One held tool settles its own choice ("Redshift, BigQuery or Snowflake"), never the rest of the line.
+    const settled = onCv(tool, cv) || isEmployer(employer, tool.name), name = `(?:${tool.re.source})`, flags = tool.re.flags.replace("g", "") + "g";
+    const choice = settled ? text.replace(new RegExp(String.raw`(?:${word}\s*(?:,\s*(?:or\s+)?|/\s*|\bor\s+)){0,6}${name}(?:\s*(?:,?\s*\bor\b|/)\s*${word}){0,4}`, flags), (found) => /\bor\b|\//i.test(found) ? " " : found) : text;
+    return choice.replace(new RegExp(name, flags), " ");
+  }, line);
+  return { named: named.length > 0, rest };
+}
+// "SAP SE" is SAP and "dbt Labs" is dbt.
+function isEmployer(employer: string | undefined, tool: string) {
+  return !!employer && (companyNamesMatch(employer, tool) || employer.trim().toLowerCase().split(/[\s,.]+/).join(" ").startsWith(tool.toLowerCase() + " "));
 }
 
 const TOOL_ASK = /\b(?:experience|expertise|expert|proficient|proficiency|fluency|hands[- ]on|strong|skilled|knowledge)\b/i;
-const TOOL_EXAMPLE = /\b(?:such as|such at|e\.g\.|like\b|etc\b|other CRM\b|optional\b|willingness to learn\b|not needed\b|no\b|not necessary\b|similar\b|comparable\b|equivalent\b|at least (?:one|two|three|\d)\b|one of\b|any of\b|prefer\w*|advantage\w*|a plus\b|valuable\b|desirable\b|bonus\b|learning opportunit\w*|familiar\w*)/i;
+const TOOL_EXAMPLE = /\b(?:such as|such at|e\.g\.|like\b|etc\b|other CRM\b|optional\b|willingness to learn\b|not needed\b|no\b|not necessary\b|similar\b|comparable\b|equivalent\b|at least (?:one|two|three|\d)\b|one of\b|any of\b|prefer\w*|advantage\w*|a plus\b|valuable\b|desirable\b|bonus\b|learning opportunit\w*|familiar\w*|helpful\b|handy\b|would be (?:great|good|nice|ideal|an?)\b|(?:don['’]t|do not|not) (?:need|have to|require)\b)/i;
 
 function toolNote(phrase: string) {
   if (phrase.includes(",")) return "It asks for one of " + phrase + ". Your CV shows none of them.";
@@ -305,8 +320,11 @@ function mainTool(line: string, held: string[], employer?: string): TriageHit | 
       /\b(?:applications?|apply|deadline|closing|learn|we|our|visit|join|via)\b/i.test(line))) return;
   const tools = MAIN_TOOLS.flatMap(({name,re}) => {
     const m = re.exec(line);
-    if (!m || companyNamesMatch(employer,name)) return [];
+    if (!m || isEmployer(employer,name)) return [];
     const end = m.index + m[0].length;
+    // "CRM systems including Salesforce", "we use Looker": an example, or what they have. Nobody asks for it.
+    if (/\b(?:including|for example|for instance|we use|we have|we run|our)\b[^.;)]{0,60}$/i.test(line.slice(0,m.index))) return [];
+    if (/\b(?:an?|any)\s+(?:[\w-]+\s+){0,2}[\w-]+\s*\([^)]*$/i.test(line.slice(0,m.index))) return []; // "a CRM (Salesforce, HubSpot)"
     if (/\b(?:at|join|joining)\s+$/i.test(line.slice(0,m.index)) || /^['’]/.test(line.slice(end))) return [];
     return [{name, start:m.index, end}];
   }).sort((a,b)=>a.start-b.start);
@@ -668,7 +686,7 @@ export function triageJd(text: string, profile?: TriageProfile, employer?: strin
   const add = (h: TriageHit) => {
     const key = `${h.rule}|${h.phrase.toLowerCase().replace(/\s+/g, " ")}`;
     // A long Desirable list must not crowd out a Skip further down the posting.
-    if (seen.has(key) || hits.filter((x) => x.level === h.level).length >= MAX_HITS) return;
+    if (seen.has(key) || hits.filter((x) => x.level === h.level && x.rule !== "tool_required").length >= MAX_HITS) return;
     seen.add(key);
     hits.push({ ...h, phrase: clip(h.phrase, MAX_PHRASE_CHARS), sentence: clip(h.sentence, MAX_SENTENCE_CHARS) });
   };
@@ -804,8 +822,10 @@ export function triageJd(text: string, profile?: TriageProfile, employer?: strin
   }
 
   const skip = hits.filter((h) => h.level === "skip");
-  const verdict: TriageVerdict = skip.length ? "skip" : hits.length ? "review" : "apply";
-  const deciding = skip.length ? skip : hits;
+  // A missing main tool is named beside the verdict. It never decides it.
+  const others = hits.filter((h) => h.rule !== "tool_required");
+  const verdict: TriageVerdict = skip.length ? "skip" : others.length ? "review" : "apply";
+  const deciding = skip.length ? skip : others;
   const reasons: string[] = [];
   for (const h of deciding) {
     if (!reasons.some((r) => r.toLowerCase() === h.phrase.toLowerCase())) reasons.push(h.phrase);
@@ -877,7 +897,7 @@ export function buildTriageProfile(eligibility: unknown, cvText: unknown): Triag
   const projects = projectText(cvText);
   const known = typeof cvText === "string" && cvText.trim();
   const evidence = known ? withoutLearning(cvText) : "";
-  const mainTools = known ? MAIN_TOOLS.filter(t=>t.re.test(evidence)).map(t=>t.name) : undefined;
+  const mainTools = known ? MAIN_TOOLS.filter(t=>onCv(t,evidence)).map(t=>t.name) : undefined;
   return { ...eligibilityTriageProfile(eligibility), ...(mainTools ? {mainTools} : {}), ...(projects ? {projects} : {}), ...(experience ? { experience } : {}), own: ownAnswers(eligibility) };
 }
 

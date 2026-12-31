@@ -45,7 +45,7 @@ function Jobs({ jobs, win }: { jobs: VisitorJobs["jobs"]; win?: boolean }) {
   </ul>;
 }
 
-function CheckForm({ check, onCheck }: { check: Exclude<Check, { state: "checked" }>; onCheck: (job: string) => void }) {
+function CheckForm({ check, onCheck, carried }: { check: Exclude<Check, { state: "checked" }>; onCheck: (job: string) => void; carried?: string }) {
   const error = check.state === "empty" ? check.error : undefined, busy = check.state === "checking";
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -53,7 +53,7 @@ function CheckForm({ check, onCheck }: { check: Exclude<Check, { state: "checked
   }
   return <form className="tryCheck" onSubmit={submit} noValidate>
     <label htmlFor="try-job">Paste a job link or the job text</label>
-    <textarea id="try-job" name="job" rows={4} aria-invalid={error ? true : undefined} aria-describedby={error ? "try-job-error" : undefined} />
+    <textarea id="try-job" name="job" rows={4} defaultValue={carried} aria-invalid={error ? true : undefined} aria-describedby={error ? "try-job-error" : undefined} />
     {error && <p className="error" id="try-job-error" role="alert">{error}</p>}
     <Button type="submit" aria-disabled={busy || undefined}>{busy ? "Checking…" : "Check this job"}</Button>
     <p>Free. No account.</p>
@@ -81,14 +81,14 @@ function Answer({ check, signUp, onAnother }: { check: VisitorCheck; signUp: str
   </>;
 }
 
-export default function TryJobs({ town, order, ordering, orderFailed, choose, found, check, signUp, onRetry, onChange, onRestart, onCheck, onAnother, onList }: {
+export default function TryJobs({ town, order, ordering, orderFailed, choose, found, check, signUp, onRetry, onChange, onRestart, onCheck, onAnother, onList, carried }: {
   town?:string|null; order?:PlaceOrder; ordering?:boolean; orderFailed?:string; choose?:(order:PlaceOrder)=>void;
-  found: Found; check: Check; signUp: string; onRetry: () => void; onChange: () => void; onRestart: () => void; onCheck: (job: string) => void; onAnother: () => void; onList?: () => void;
+  found: Found; check: Check; signUp: string; onRetry: () => void; onChange: () => void; onRestart: () => void; onCheck: (job: string) => void; onAnother: () => void; onList?: () => void; carried?: string;
 }) {
   if (found.state === "single") return <div className="tryJobs">
     {check.state === "checked" ? <Answer check={check} signUp={signUp} onAnother={onAnother} />
       : check.state === "checking" ? <h1 className="pageTitle">Checking this job</h1>
-      : <><h1 className="pageTitle">Check a job</h1><CheckForm check={check} onCheck={onCheck} /></>}
+      : <><h1 className="pageTitle">Check a job</h1><CheckForm check={check} onCheck={onCheck} carried={carried} /></>}
     <div className="tryAgain">
       <button type="button" onClick={onList}>See jobs for me</button>
       <button type="button" onClick={onChange}>Change my answers</button>

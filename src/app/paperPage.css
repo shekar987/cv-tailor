@@ -100,6 +100,7 @@
   font-size: 1.6rem;
   transform-origin: left center;
 }
+.checkJob .pageTitle + .tryStamp { margin-top: 26px; }
 @media (prefers-reduced-motion: no-preference) {
   .checkJob .tryStamp { animation: jh-thump var(--jh-motion-thump) var(--jh-motion-thump-ease) both; }
 }

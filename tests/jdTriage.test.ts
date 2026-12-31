@@ -242,7 +242,8 @@ test("main tool requirements review once, in advert order, with the same saved r
     ["Strong Workday skills","Workday"],["Figma\nNetSuite","Figma"]
   ]){
     const t=readTools(line);
-    assert.equal(t.verdict,"review",line);
+    assert.equal(t.verdict,"apply",line);
+    assert.deepEqual(t.reasons,[],line);
     assert.equal(t.hits.length,1);
     const note=name.includes(",") ? "It asks for one of Looker, Tableau or Power BI. Your CV shows none of them." :
       name.includes(" or ") ? "It asks for Tableau or Looker. Your CV shows neither." : "It asks for "+name+". Your CV does not show it.";
@@ -262,8 +263,8 @@ test("only known CVs, all sections except learning, employer and choice exceptio
   assert.equal(readTools("Kubernetes","k8s").verdict,"apply");
   assert.equal(readTools("Figma",toolsCv,"Figma Ltd").verdict,"apply");
   assert.equal(readTools("Salesforce",toolsCv,"Salesforce").verdict,"apply");
-  assert.equal(readTools("NetSuite",toolsCv+"\nCurrently learning: NetSuite").verdict,"review");
-  assert.equal(triageJd(jd,triageProfileOf(buildTriageProfile({},toolsCv))).verdict,"review");
+  assert.equal(readTools("NetSuite",toolsCv+"\nCurrently learning: NetSuite").hits.length,1);
+  assert.equal(triageJd(jd,triageProfileOf(buildTriageProfile({},toolsCv))).hits.length,1);
   for(const profile of [undefined,{}, {experience:"Python"},buildTriageProfile({},null)]) assert.equal(triageJd(jd,profile).hits.length,0);
   assert.equal(triageJd("Responsibilities\nExperience with Figma",buildTriageProfile({},toolsCv)).hits.length,0);
   assert.equal(readTools("Nice to have\nSalesforce").hits.length,0);
@@ -294,9 +295,31 @@ test("examples, preferences, employer language and ordinary words are not main t
     "working knowledge of data management platforms (SQL, NoSQL, Spark/Databricks etc.)","Experience with a modern cloud ERP system, with Workday Financials a significant advantage"
   ]) assert.equal(readTools(line).hits.filter(h=>h.rule==="tool_required").length,0,line);
 });
+test("the CV is read in any case, and an employer by its longer name",()=>{
+  for(const [tool,cv] of [["Tableau","TABLEAU"],["Looker","LOOKER"],["Snowflake","snowflake"],["Power BI","Power-BI"],["Power BI","power bi"],["SAP","sap"]])
+    assert.equal(readTools("Experience with "+tool,toolsCv+", "+cv).hits.length,0,cv);
+  assert.equal(readTools("Experience with SAP",toolsCv,"SAP SE").hits.length,0);
+  assert.equal(readTools("Experience with dbt",toolsCv,"dbt Labs").hits.length,0);
+  for(const line of ["Experience with BI tools (we use Looker)","Experience with CRM systems including Salesforce","Strong CRM knowledge, for example Salesforce","Experience with Salesforce would be great","You don't need experience with Tableau","Experience with Salesforce is helpful","Experience with a CRM (Salesforce, HubSpot)"])
+    assert.equal(readTools(line).hits.length,0,line);
+  for(const line of ["Fluency in Figma and Adobe Creative Cloud.","Strong Salesforce expertise, including building scalable reports"])
+    assert.equal(readTools(line).hits.length,1,line);
+});
+test("a tool never hides another reason",()=>{
+  const t=readTools("Experience with Tableau\nYou need 2+ years of experience in software");
+  assert.equal(t.verdict,"review");
+  assert.ok(!t.reasons.some(r=>/Tableau/.test(r)));
+});
 test("long punctuation is bounded with tools enabled",()=>{
   for(const char of [" ","-","(",")","["]) {
     const line=char.repeat(19000)+"x";
     assert.ok(bestOfThree(()=>{readTools(line)})<250,char);
   }
+});
+
+test("taking tools out of a line stays fast on a text made to be slow",async()=>{
+  const {mainToolsIn}=await import("../src/lib/triage/jdTriage.ts");
+  const tools="Tableau Looker Salesforce Snowflake Databricks HubSpot Kubernetes Figma";
+  for(const ch of ["a",".","-","a,","a/"," "]) assert.ok(bestOfThree(()=>{mainToolsIn(ch.repeat(Math.floor(19000/ch.length))+" "+tools,tools)})<250,ch);
+  assert.match(mainToolsIn("Redshift, BigQuery or Snowflake, and Kafka","Snowflake").rest,/^\W*and Kafka$/);
 });

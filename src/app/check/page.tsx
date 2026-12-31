@@ -4,7 +4,9 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import Button from "@/components/ui/Button";
 import Wordmark from "@/components/ui/Wordmark";
-import { CHECK_JOB, boardLink, shareText } from "@/lib/checkShare";
+import { boardLink, carriedJob, carryJob, dropJob, shareText } from "@/lib/checkShare";
+import { rememberPendingJob } from "@/lib/startRouting";
+import { createClient } from "@/lib/supabase/client";
 import type { PublicCheck } from "@/lib/advertRules";
 
 const EXAMPLE = `Software Engineer at Oakline
@@ -22,13 +24,18 @@ export default function CheckPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [signedIn, setSignedIn] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const count = result?.rows.length ?? 0;
   const stamp = count === 0 ? "NO RULES FOUND" : count === 1 ? "1 RULE" : count + " RULES";
 
   useEffect(() => {
-    setJob(boardLink(new URLSearchParams(window.location.search).get("job")));
+    // Back from /try: the advert they took along is in the box again.
+    void Promise.resolve().then(() => setJob(boardLink(new URLSearchParams(window.location.search).get("job")) || carriedJob() || ""));
+    // /try is for people without an account. With one, the advert goes to Tailor.
+    const { data } = createClient().auth.onAuthStateChange((_, session) => setSignedIn(!!session));
+    return () => data.subscription.unsubscribe();
   }, []);
 
   async function check(event: FormEvent) {
@@ -75,6 +82,7 @@ export default function CheckPage() {
   }
 
   function another() {
+    dropJob();
     setJob(""); setResult(undefined); setNotice("");
     if (window.location.search) history.replaceState(history.state, "", "/check");
     requestAnimationFrame(() => box.current?.focus());
@@ -84,7 +92,7 @@ export default function CheckPage() {
     <div className="container container--narrow">
       <header className="tryHead">
         <Wordmark href="/" className="authWordmark authWordmarkLink" />
-        <Link href="/auth/login">Sign in</Link>
+        {signedIn ? <Link href="/today">Open Jobhuntz</Link> : <Link href="/auth/login">Sign in</Link>}
       </header>
       <main id="content">
         <div className="tryJobs checkJob">
@@ -111,9 +119,8 @@ export default function CheckPage() {
               <li key={row.topic}><strong>{row.label}</strong>“{row.quote}”</li>)}</ul>
               : <p className="tryLine">We found no such rule in the text. The application form can still ask.</p>}
             {!!result.silent.length && <p className="checkSilent">The advert does not mention {result.silent.join(" or ")}.</p>}
-            <Button href="/try" block onClick={() => {
-              try { sessionStorage.setItem(CHECK_JOB, job); } catch { /* The CV page still opens. */ }
-            }}>See if my CV fits</Button>
+            {signedIn ? <Button href="/app?welcome=1" block onClick={() => rememberPendingJob(job)}>See if my CV fits</Button>
+              : <Button href="/try" block onClick={() => carryJob(job)}>See if my CV fits</Button>}
             <div className="tryAgain">
               <button type="button" onClick={share}>Share</button>
               <button type="button" onClick={another}>Check another</button>
