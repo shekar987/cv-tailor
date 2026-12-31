@@ -4,7 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { buildEvidenceMap } from "../src/lib/evidenceMap.ts";
-import { applyModelRenames, classifyByRules, coreGapBanner, gapFor, gapRenameInput, normalizeGapCheck, RENAME_RULES, type GapCheck, type GapItem } from "../src/lib/gapCheck.ts";
+import { applyModelRenames, classifyByRules, coreGapBanner, gapFor, gapRenameInput, normalizeGapCheck, RENAME_RULES, renameLine, type GapCheck, type GapItem } from "../src/lib/gapCheck.ts";
 
 const CV = `ALEX TESTER
 Software Engineer
@@ -151,4 +151,33 @@ test("the model sees the terms and the CV, nothing else; no line shown keeps bol
   assert.ok(RENAME_RULES.every((r) => !r.term.test("Kubernetes")), "no rule renames a named platform");
   const bold = read({ role_title: "x", required_skills: ["Troubleshooting"], top_15_ats_keywords: [] }, "EXPERIENCE\nEngineer | Acme | 2022 – 2024\n• **Diagnosed** production incidents across three services");
   assert.equal(item(bold.items, "Troubleshooting")?.line, "Diagnosed production incidents across three services");
+});
+
+test("a named tool proves only the whole practice and keeps the original evidence", () => {
+  for (const [terms, tools] of [
+    [["Python testing", "testing in Python", "Python unit testing"], ["pytest", "unittest"]],
+    [["JavaScript testing", "TypeScript testing", "frontend testing"], ["Jest", "Vitest", "Playwright", "Cypress", "Testing Library"]],
+    [["ORM", "ORMs", "object-relational mapping"], ["Prisma", "SQLAlchemy", "Django ORM", "TypeORM", "Sequelize", "Hibernate", "Entity Framework", "Drizzle"]],
+    [["modern build tools", "build tools", "frontend build tools"], ["Vite", "webpack", "esbuild", "Rollup", "Turbopack"]],
+  ]) {
+    for (const term of terms) {
+      assert.ok(!RENAME_RULES.some(r => r.term.test("advanced " + term) || r.term.test(term + " for mobile")));
+      for (const tool of tools) {
+        const line = "Built the checkout service using " + tool + " at Pine Dock";
+        const cv = CV.replace("Built an evaluation harness for retrieval models in Python", line);
+        const result = read({ required_skills: [term] }, cv);
+        assert.equal(renameLine(term, cv), line, term + " from " + tool);
+        if (term.startsWith("ORM") && tool === "Django ORM") assert.equal(item(result.items, term), undefined);
+        else assert.equal(item(result.items, term)?.line, line, term + " from " + tool);
+      }
+    }
+  }
+});
+
+test("specific products and unrelated practices remain gaps", () => {
+  for (const [term, tool] of [["Prisma", "SQLAlchemy"], ["Jest", "pytest"], ["Python testing", "Jest"], ["Playwright", "Cypress"], ["ORMs", "PostgreSQL"]]) {
+    const result = read({ required_skills: [term] }, CV.replace("Docker", tool));
+    assert.equal(item(result.items, term)?.class, "core", term);
+    assert.deepEqual(result.askModel, [], term);
+  }
 });
