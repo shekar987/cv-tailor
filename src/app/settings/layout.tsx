@@ -21,7 +21,7 @@ export default function Layout({ children }: { children: React.ReactNode }) {
   return <div className={bigShouldersStencilClass}>
     <div data-look="verdict" className={verdictFontClass+" td-root"}>
       <AppHeader />
-      <main id="content" className="td-main settings">{children}</main>
+      {children}
     </div>
   </div>;
 }
