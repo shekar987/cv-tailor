@@ -37,12 +37,19 @@ export function useScreens(view: TailorView) {
   const receipt = checkedText === view.jobDescription ? saved : null;
   const last = useRef<string | null>(null);
   const starting = useRef(false);
+  const attempted = useRef(false);
   const { tailorSessionId, result, loading } = view;
 
   useEffect(() => {
     const pop = (event: PopStateEvent) => {
       const target = event.state?.tailorScreen;
       request.current++;
+      // Forward may restore a pending question, but only a fresh press can retry a run.
+      if (target === "check" && attempted.current && !result && !loading) {
+        setPhase("idle");
+        go("job", "replace");
+        return;
+      }
       setPhase(target === "check" && receipt && !loading && !result ? "review" : "idle");
       go(target === "ready" || target === "check" ? target : "job", "pop");
     };
@@ -51,6 +58,7 @@ export function useScreens(view: TailorView) {
   }, [go, receipt, loading, result]);
   async function check() {
     const id = ++request.current;
+    attempted.current = false;
     setCheckedText(view.jobDescription);
     setReceipt(null);
     go("check");
@@ -88,6 +96,7 @@ export function useScreens(view: TailorView) {
         setPhase("running");
       });
       if (request.current !== id || current.current !== "check") return;
+      attempted.current = true;
       await view.runFullTailor(true);
     } finally {
       starting.current = false;

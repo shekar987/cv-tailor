@@ -1,3 +1,4 @@
+import { checkTailorHistory } from "./test-tailor-history.mjs";
 // Offline only. From a CV file to a list of jobs and on to Apply with a made-up person, at
 // phone and desktop width, counting every click. Real pages; the database and routes are stand-ins.
 //   npm run test:start [-- screenshots folder]
@@ -758,5 +759,6 @@ try {
     console.log("  " + width + "px, no match: a job from somewhere else is checked with the keyboard only");
     await v.close();
   }
+  await checkTailorHistory(browser);
   console.log("PASS");
 } finally { await browser.close(); }
