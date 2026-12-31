@@ -182,3 +182,18 @@ test("the older names mean a colour of the paper look on a paper page, in one pl
   const again = rules.filter((rule) => !rule.selectors.some((one) => [":root", '[data-look="verdict"]', ".td-root .appHeader", under].includes(one)) && Object.keys(rule.set).some((key) => GROUNDS.includes(key) || /^--(?:text(?:-subtle)?|muted|amber(?:-\w+)?|success|danger|border-strong|focus-ring)$/.test(key)));
   assert.deepEqual(again.map((rule) => `${rule.where} ${rule.selectors[0]}`), []);
 });
+
+test("Settings uses Verdict paper with one closed Advanced box and honest usage", async()=>{
+  const {readFileSync}=await import("node:fs");
+  const page=readFileSync("src/app/settings/page.tsx","utf8");
+  const layout=readFileSync("src/app/settings/layout.tsx","utf8");
+  assert.match(layout,/data-look="verdict"[^]*<AppHeader[^]*<main id="content"/);
+  assert.ok(stylesheets().includes("settings/settings.css"));
+  assert.match(page,/Your account[^]*data-cal-feed[^]*data-your-data[^]*<details[^]*<summary>Advanced<\/summary>[^]*data-tailoring-engine[^]*data-laptop-ai/);
+  assert.match(page,/advanced\.current\.open = true/);
+  assert.match(page,/usage\?\.unlimited === false && [^\n]*Premium uses the/);
+  assert.match(page,/savedGbp > 0 && <p[^>]*data-saved-counter/);
+  assert.doesNotMatch(page,/open-weight model|the worker|WebGPU|Clear cached model|feed URL|Folio|saved £0\.00/);
+  assert.match(page,/calendar\/render\?cid=/);
+  assert.match(page,/old link stops working[^]*Add to Google Calendar/);
+});
