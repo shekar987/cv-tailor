@@ -249,7 +249,7 @@ test("main tool requirements review once, in advert order, with the same saved r
     assert.equal(TRIAGE_RULE_LABELS[t.hits[0].rule],"Main tool");
     assert.equal(t.hits[0].note,note);
     assert.equal(triageLine(t.hits[0]),note);
-    assert.equal(stretchReason(normalizeTriage(t)),note);
+    assert.equal(stretchReason(normalizeTriage(t)),null,"a tool never changes the stamp");
     assert.equal(readTools(line,toolsCv+", "+(name==="Power BI" ? "Power BI, Tableau" : name==="Figma" ? "Figma, NetSuite" : name)).hits.length,0,line);
   }
 });
@@ -281,7 +281,17 @@ test("examples, preferences, employer language and ordinary words are not main t
     "at Figma","join Salesforce","Databricks’ platform","Excel, Terraform and Slack",
     "Expertise in tools like Tableau","CRM such as Salesforce","Kubernetes or similar","Looker or another reporting system",
     "Experience with a CRM e.g. Salesforce","No SAP needed","Salesforce preferred","Figma is optional",
-    "We use Tableau to help our customers track progress."
+    "We use Tableau to help our customers track progress.",
+    // Real lines from the job list that the first version read wrongly.
+    "Containers: primarily Docker, LXD/LXC, or Kubernetes.","Container, Kubernetes, or VM-based environments.",
+    "Hands-on experience with AWS, Azure, GCP or Snowflake, including cloud migration",
+    "experience with NetSuite or a comparable ERP.","Hands-on experience with HubSpot, Customer.io or a similar CRM and marketing automation platform",
+    "Experience with DevOps in cloud infrastructure (Kubernetes, etc.) — strong advantage",
+    "Hands-on SQL proficiency (Python/dbt is a strong advantage)","having expertise in Kubernetes and AWS would be valuable",
+    "You have hands-on experience with at least one major cloud data warehouse (BigQuery, Snowflake, Databricks, Athena or Redshift)",
+    "Experience in use of SQL or Snowflake for data self-serve","strong preference for Salesforce Marketing Cloud experience",
+    "Strong in Amplitude, Looker or Snowflake","Proficient in at least two of the following: Excel for BI, Tableau, Power BI",
+    "working knowledge of data management platforms (SQL, NoSQL, Spark/Databricks etc.)","Experience with a modern cloud ERP system, with Workday Financials a significant advantage"
   ]) assert.equal(readTools(line).hits.filter(h=>h.rule==="tool_required").length,0,line);
 });
 test("long punctuation is bounded with tools enabled",()=>{

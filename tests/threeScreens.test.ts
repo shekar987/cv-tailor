@@ -453,6 +453,6 @@ test("Tailor shows both sentences of a missing tool choice before making the CV"
   const {triageJd,buildTriageProfile}=await import("../src/lib/triage/jdTriage.ts");
   const shownTriage=triageJd("Core Technical Skills\nTableau or Looker",buildTriageProfile({}, "Python, AWS, React"));
   const receipt=jobVerdict({...checked,shownTriage});
-  assert.equal(receipt?.stamp,"Stretch");
+  assert.equal(receipt?.stamp,"Apply","the same stamp as on Jobs");
   assert.equal(receipt?.reason,"It asks for Tableau or Looker. Your CV shows neither.");
 });

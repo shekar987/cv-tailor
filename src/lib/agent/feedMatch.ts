@@ -104,8 +104,7 @@ export function feedVerdict(cvText: string, targets: readonly string[], settings
     if (triage.verdict === "skip") return skip(triageLine(triage.hits[0]));
     // A main tool changes the explanation, never the list or its limit.
     const tool = triage.hits.find(h => h.rule === "tool_required");
-    const other = tool ? {...triage,hits:triage.hits.filter(h=>h !== tool)} : triage;
-    const stretch = language ?? visaStretch(job.description, job.title, job.company, eligibility.rightToWork.status) ?? soft?.reason ?? stretchReason(other, eligibility.yearsExperience);
+    const stretch = language ?? visaStretch(job.description, job.title, job.company, eligibility.rightToWork.status) ?? soft?.reason ?? stretchReason(triage, eligibility.yearsExperience);
     if (stretch) return skip(stretch, "review");
     if (fit.fits === null && fit.level !== "unknown") return skip("Set your years of experience on My CV to check this level.", "review");
     return { verdict: "Apply" as const, score, reason: tool ? triageLine(tool) : `The role and ${score} skills match your CV.` };

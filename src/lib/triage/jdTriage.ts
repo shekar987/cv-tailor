@@ -291,7 +291,7 @@ export function namesMainTool(text: string) {
 }
 
 const TOOL_ASK = /\b(?:experience|expertise|expert|proficient|proficiency|fluency|hands[- ]on|strong|skilled|knowledge)\b/i;
-const TOOL_EXAMPLE = /\b(?:such as|e\.g\.|like\b|or (?:similar|another|other|equivalent)\b|other CRM\b|preferably\b|optional\b|willingness to learn\b|not needed\b|no\b|not necessary\b)/i;
+const TOOL_EXAMPLE = /\b(?:such as|such at|e\.g\.|like\b|etc\b|other CRM\b|optional\b|willingness to learn\b|not needed\b|no\b|not necessary\b|similar\b|comparable\b|equivalent\b|at least (?:one|two|three|\d)\b|one of\b|any of\b|prefer\w*|advantage\w*|a plus\b|valuable\b|desirable\b|bonus\b|learning opportunit\w*|familiar\w*)/i;
 
 function toolNote(phrase: string) {
   if (phrase.includes(",")) return "It asks for one of " + phrase + ". Your CV shows none of them.";
@@ -322,6 +322,10 @@ function mainTool(line: string, held: string[], employer?: string): TriageHit | 
     const group = tools.slice(i,last+1).map(t=>t.name);
     i = last;
     if (group.some(name=>held.includes(name))) continue;
+    // "Docker or Kubernetes", "SQL or Snowflake": the other choice is not on this list,
+    // so nobody can say the tool itself is asked for.
+    const outside = line.slice(0,tools[i-group.length+1].start) + " ; " + line.slice(tools[i].end);
+    if (/\bor\b/i.test(outside) || (group.length > 1 && /[\w.)]\s*,\s*$/.test(line.slice(0,tools[i-group.length+1].start))) || /[\w)]\s*\/\s*$/.test(line.slice(0,tools[i-group.length+1].start)) || /^\s*\/\s*\w/.test(line.slice(tools[i].end))) continue;
     const phrase = group.length === 1 ? group[0] : group.slice(0,-1).join(", ") + " or " + group.at(-1);
     return {rule:"tool_required", level:"review", sentence:line, phrase, note:toolNote(phrase)};
   }
@@ -904,7 +908,7 @@ export function triageLine(hit: TriageHit): string {
  */
 export function stretchReason(triage: JdTriage | null | undefined, years?: number | null): string | null {
   for (const hit of triage?.hits ?? []) {
-    if (hit.level !== "review" || hit.rule === "tech_desirable") continue;
+    if (hit.level !== "review" || hit.rule === "tech_desirable" || hit.rule === "tool_required") continue;
     if (hit.rule === "years_review") {
       const wanted = numberOf([...hit.phrase.matchAll(YEARS_RE)][0]?.[1] ?? "");
       if (typeof years === "number" && Number.isFinite(wanted) && years >= wanted) continue;
