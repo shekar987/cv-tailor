@@ -366,3 +366,85 @@ test("history navigation shows the finished CV or the active run",()=>{
   assert.match(heading(true),/Writing your CV/);
   assert.match(readFileSync("src/app/app/useScreens.ts","utf8"),/busy: phase === "running" \|\| loading/);
 });
+
+import { advertAsks } from "../src/lib/advertAsks.ts";
+import DownloadChecks from "../src/app/app/DownloadChecks.tsx";
+
+test("only direct application instructions, in the advert's own words", () => {
+  for (const quote of [
+    "Please indicate your preferred working schedule in your cover letter.",
+    "When applying, please include your online portfolio link and password in the application.",
+    "Along with your resume, please share one example of something you've built",
+    "Please include a portfolio that shows how you approach problems",
+    "Send your CV and tell us about something you worked hard for.",
+    "Please apply with a CV and cover letter demonstrating how you meet the skills above.",
+    "include your salary goals with your application",
+    "Share links to one or two projects.",
+    "Please answer this question: Why us?",
+  ]) assert.deepEqual(advertAsks("• " + quote, "", ""), [{quote, state:"yours"}]);
+  for (const line of [
+    "Manage a diverse portfolio of accounts", "Strong publications or GitHub profile",
+    "You can share concrete examples of how AI has changed the way you work.",
+    "we encourage you to apply even if you don't tick every box", "Submit your application online.",
+    "Please submit your application in English.", "By submitting your application you agree to our policy",
+    "To opt out of AI-assisted review of your application, click below", "Email talent@example.com and tell us what would help",
+    "Send us your CV", "GitHub Actions", "Agencies, please do not send CVs.",
+    "Share examples with colleagues.", "Please include a GitHub link if you like.", "Include a link to opt out.",
+    "Share your portfolio of client accounts.", "Submit your CV via the link below.", "Share links with the team.",
+  ]) assert.deepEqual(advertAsks(line,"",""), [],line);
+});
+
+test("questions belong to their introduction, quotes are bounded and unique", () => {
+  const questions = ["Why here?", "When can you start?", "What did you build?", "What did you learn?"];
+  assert.deepEqual(advertAsks("Submit your CV and tell us:\n"+questions.map(q=>"1. "+q).join("\n")+"\nWhy now?", "", ""),
+    questions.map(quote=>({quote,state:"yours"})));
+  assert.deepEqual(advertAsks("Why here?\nPlease answer these questions:\nWhy here?\nWhy here?\nBenefits\nOther questions?", "", "").map(a=>a.quote), ["Why here?"]);
+  assert.equal(advertAsks("Share an example of "+"work ".repeat(100),"","")[0].quote.length,160);
+  const start = performance.now();
+  for (const c of [" ", "-", "(", "]"]) assert.deepEqual(advertAsks(c.repeat(19000),"",""),[]);
+  assert.ok(performance.now() - start < 2000);
+});
+
+test("a matching link or a letter can be ready, never a password or written answer", () => {
+  const cv = "GitHub: https://github.com/rae-test";
+  const letter = "Dear team,\nI am applying for the role. I built a tool. I tested it.\nYours sincerely,\nRae";
+  const state = (q:string, text=cv, l=letter) => advertAsks(q,text,l)[0].state;
+  assert.equal(state("Please include your GitHub link."),"ready");
+  assert.equal(state("Please include your GitHub link.","I use GitHub"),"yours");
+  assert.equal(state("Please attach a cover letter."),"ready");
+  assert.equal(state("Please attach a cover letter.",cv,""),"yours");
+  assert.equal(state("Please share your portfolio link."),"yours");
+  assert.equal(state("Please share your portfolio link.","Portfolio: https://rae.test"),"ready");
+  assert.equal(state("Include your portfolio link and password.","Portfolio: https://rae.test"),"yours");
+  assert.equal(state("Please indicate your preferred working schedule in your cover letter."),"yours");
+  assert.equal(state("Include your GitHub link and a short explanation."),"yours");
+});
+
+test("advert requests sit last inside existing checks or alone, without holding downloads", () => {
+  const show = (jd:string, lines:string[]=[]) => renderToStaticMarkup(createElement(DownloadChecks,
+    {groups:[],lines,letter:false,advert:{jd,cv:"https://github.com/rae-test",letter:""}}));
+  assert.equal(show("No instructions"),"");
+  const jd="Share your GitHub link. Include your salary goals.";
+  const html=show(jd);
+  assert.match(html,/The advert also asks for/);
+  assert.match(html,/In your CV already: GitHub link/);
+  assert.equal(html.match(/>Copy</g)?.length,1);
+  assert.doesNotMatch(html,/data-honesty-warning/);
+  assert.match(show(jd,["Check this"]),/Check this.*The advert also asks for.*<\/details>/);
+});
+
+test("a removed link in the main CV is not proof on the finished download", async()=>{
+  const {downloadEvidence} = await import("../src/lib/advertAsks.ts");
+  const {readFileSync}=await import("node:fs");
+  const url="https://github.com/ella-test";
+  const state=(cv:string)=>advertAsks("Send your GitHub link.",cv,"")[0].state;
+  assert.equal(state(downloadEvidence({summary:"Edited",projects:{0:[url]}},null)),"yours");
+  assert.equal(state(downloadEvidence({experience:url},null)),"ready");
+  assert.equal(state(downloadEvidence({},{github:url})),"ready");
+  assert.equal(state(downloadEvidence({},{projects:[{name:"Team rota",tech:"",originalBullets:[],links:[{url,label:"GitHub",text:""}]}]})),"ready");
+  assert.match(readFileSync("src/app/app/Review.tsx","utf8"),/cv:\s*view.previewCv/);
+});
+test("optional letters and client duties are not application requests",()=>{
+  for(const line of ["Submit your CV; a cover letter is not required.","Send links to clients."])
+    assert.deepEqual(advertAsks(line,"",""),[]);
+});

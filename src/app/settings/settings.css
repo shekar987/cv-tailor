@@ -1,0 +1,13 @@
+.td-main.settings { max-width: 44rem; padding-bottom: 5rem; overflow-wrap: anywhere; }
+.settings section, .settings-advanced { border-top: 1px solid var(--border-strong); padding: 1.15rem 0; }
+.settings .settings-heading, .settings .actions { display:flex; flex-wrap:wrap; gap: .5rem 1rem; align-items:center; }
+.settings .settings-heading { justify-content:space-between; }
+.settings .settings-heading span { color:var(--muted); font-size:.94rem; }
+.settings h2 { font-size:1.35rem; margin:0; }
+.settings p { margin:.45rem 0; }
+.settings .actions, .settings section > .cta { margin-top:.65rem; }
+.settings .inlineLink, .settings .customizeLink, .settings summary { min-height:44px; cursor:pointer; }
+.settings summary { font-weight:700; font-size:1.1rem; }
+.settings fieldset, .settings input { min-width:0; max-width:100%; }
+.settings ol { padding-left:1.5rem; }
+.settings .td-h1 { margin-bottom: .75rem; }

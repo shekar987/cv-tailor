@@ -19,6 +19,13 @@ const PROVIDER_LABEL: Record<string, string> = { anthropic: "Claude", openrouter
 export const INCLUDED_CVS = "3 AI CVs included. After that, every CV is free with Smart Match.";
 export const DAILY_LIMIT_LINE = "That's today's limit. Smart Match CVs are still free.";
 
+export function accountAllowance(usage: UsageLike): string {
+  if (usage.unlimited) return "Unlimited CVs";
+  const left = Math.min(usage.claudeLimit - usage.claudeUsed, usage.dailyLimit - usage.dailyUsed);
+  const free = "Smart Match CVs are always free.";
+  return left > 0 ? `${left} of ${usage.claudeLimit} AI CVs left. ${free}` : free;
+}
+
 export function describeRouting(
   usage: UsageLike | null | undefined,
   hasOpenRouter: boolean,
@@ -88,4 +95,13 @@ export function researchButtonLabel(usage: UsageLike | null | undefined): string
   if (dailyLeft === 0) return `${RESEARCH_BUTTON} (none left today)`;
   if (freeLeft > 0 && freeLeft <= dailyLeft) return `${RESEARCH_BUTTON} (uses 1 of your ${freeLeft} free)`;
   return `${RESEARCH_BUTTON} (uses 1 of today's ${dailyLeft})`;
+}
+
+export function resetsIn(iso: string | null): string {
+  if (!iso) return "";
+  const ms = Date.parse(iso) - Date.now();
+  if (!Number.isFinite(ms) || ms <= 0) return "";
+  const minutes = Math.max(1, Math.round(ms / 60000));
+  const h = Math.floor(minutes / 60), m = minutes % 60;
+  return "resets in " + [h && h + "h", m && m + "m"].filter(Boolean).join(" ");
 }

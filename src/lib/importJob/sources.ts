@@ -4,8 +4,8 @@
 import { pinpoint } from "./pinpoint.ts";
 import { MAX_JD_CHARS } from "../limits.ts";
 import { boardDisplayName, postingPageUrl, type JobRef, type JobSource } from "./parse.ts";
-import { capText, decodeEntities, htmlToPlainText, tidyPlainText, unescapeHtml } from "./text.ts";
-import { jobPostingFromJsonLd } from "./readable.ts";
+import { dropElements, capText, decodeEntities, htmlToPlainText, tidyPlainText, unescapeHtml } from "./text.ts";
+import { innerHtmlByTag, readablePageText, jobPostingFromJsonLd } from "./readable.ts";
 import { formQuestions, type FormQuestion } from "../formCheck.ts";
 
 export type ImportedJob = {
@@ -56,7 +56,7 @@ function finish(ref: JobRef, parts: { title: string; company?: string; location:
   if (body.length < 40) return null; // nothing worth tailoring against
   const title = oneLine(parts.title);
   const named = oneLine(parts.company ?? "", 120);
-  const company = named || boardDisplayName(ref.board);
+  const company = named || (ref.source === "manatal" ? "" : boardDisplayName(ref.board));
   const location = oneLine(parts.location, 120);
   return {
     company,
@@ -307,8 +307,62 @@ export function fromTeamtailor(ref: JobRef, html: unknown): ImportedJob | null {
   });
 }
 
+// Keep editor blocks in page order. A hidden notice can sit beside the
+// live advert. Skip its whole subtree, including nested status messages.
+function manatalSections(html: string) {
+  const source = dropElements(html, ["head","script","style","template","noscript","svg"], {markup:true});
+  const outside: string[] = [], sections: string[] = [];
+  let start = 0, tag = "", depth = 0, editor = false;
+  for (const match of source.matchAll(/<(\/?)([a-z][a-z0-9-]*)\b[^<>]*>/gi)) {
+    const [raw, closing, name] = match;
+    const at = match.index;
+    if (depth) {
+      if (name.toLowerCase() !== tag) continue;
+      depth += closing ? -1 : 1;
+      if (!depth) {
+        if (editor) sections.push(source.slice(start, at));
+        start = at + raw.length;
+      }
+      continue;
+    }
+    if (closing || /^(?:br|hr|img|input|source|link|meta|wbr|area|base|col|embed|param|track)$/i.test(name) || raw.endsWith("/>")) continue;
+    const classes = /\sclass\s*=\s*["']([^"']*)["']/i.exec(raw)?.[1].split(/\s+/) ?? [];
+    const hidden = /\shidden(?=[\s=>])|\saria-hidden\s*=\s*["']?true\b|display\s*:\s*none\b|visibility\s*:\s*hidden\b/i.test(raw)
+      || classes.some(c => ["hidden","d-none","invisible"].includes(c));
+    editor = !hidden && classes.includes("redactor-styles");
+    if (!hidden && !editor) continue;
+    outside.push(source.slice(start,at));
+    tag = name.toLowerCase();
+    depth = 1;
+    start = at + raw.length;
+  }
+  if (!depth) outside.push(source.slice(start));
+  return { outside: htmlToPlainText(outside.join("<br>")), body: htmlToPlainText(sections.join("<br>")) };
+}
+
+export function closedManatal(html: string, readable: boolean) {
+  const { outside } = manatalSections(html);
+  const notice = /^(?:(?:sorry|unfortunately)[,!]? )?(?:(?:(?:this|the) )?(?:job|position|vacancy|posting|role) (?:is |has been )?(?:now )?(?:closed|filled|no longer (?:available|open|accepting applications))|(?:we are )?no longer accepting applications)(?: to applicants)?[.!]?$/i;
+  if (outside.split("\n").some(line => notice.test(line.trim()))) return true;
+  if (readable || /\bapply\b/i.test(outside)) return false;
+  return /\b(?:job|position|vacancy|posting|role) (?:is |has been )?(?:now )?(?:closed|filled|no longer (?:available|open|accepting applications))\b|\bno longer accepting applications\b/i.test(outside);
+}
+
+function fromManatal(ref: JobRef, html: string) {
+  const applyUrl = postingPageUrl(ref);
+  const structured = jobPostingFromJsonLd(html, applyUrl);
+  const text = structured ?? readablePageText(html);
+  const title = structured?.title || htmlToPlainText(innerHtmlByTag(html,"h1")) || text?.title || "";
+  const blocks = manatalSections(html).body;
+  const body = structured?.body.includes(blocks) ? structured.body : blocks || text?.body || "";
+  const named = structured?.company || htmlToPlainText(innerHtmlByTag(html,"title")).match(/ - ([^|]+) \| Career Page/i)?.[1] || "";
+  const company = /\b(?:our clients?|on behalf of a client)\b/i.test(body) || /^(?:manatal|careers? page)$/i.test(named) ? "" : named;
+  return finish(ref,{title,body,company,location:text?.location || "",applyUrl});
+}
+
 /** The extractor for a source: JSON for the boards, HTML for LinkedIn and Teamtailor. */
 export function extractJob(ref: JobRef, body: string): ImportedJob | null {
+  if (ref.source === "manatal") return fromManatal(ref, body);
   if (ref.source === "linkedin") return fromLinkedIn(ref, body);
   if (ref.source === "teamtailor") return fromTeamtailor(ref, body);
   let data: unknown;

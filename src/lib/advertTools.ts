@@ -1,3 +1,4 @@
+import { BULLET } from "./cvLines.ts";
 import { optionList, withoutLearning } from "./triage/jdTriage.ts";
 import { TOOLS_LIST } from "./jd/rules.ts";
 import { otherTool } from "./tailorSupport.ts";
@@ -18,7 +19,7 @@ const ordinaryWords = ["Go","Excel","Spring","Swift","Rust","Spark","Notion","Ex
 export function advertQuote(text: string, tool: string) {
   const word = ordinaryWords.find(name => name.toLowerCase() === tool.toLowerCase());
   const pattern = word ? new RegExp(toolPattern(word).pattern.source) : toolPattern(tool).pattern;
-  const line = text.split(/\r?\n/).find(line => pattern.test(line) && !(word === "Go" && /^\s*Go the extra mile\b/i.test(line)))?.trim() ?? "";
+  const line = text.split(/\r?\n/).map(line => line.replace(BULLET, "")).find(line => pattern.test(line) && !(word === "Go" && /^\s*Go the extra mile\b/i.test(line)))?.trim() ?? "";
   const from = Math.max(0, Math.min(line.search(pattern) - 60, line.length - 160));
   return line.slice(from, from + 160);
 }
@@ -29,7 +30,9 @@ export function coveredOption(text: string, tool: string, cv: string, supported:
   const clauses = text.split(/[;\n]|[.!?](?=\s|$)/).filter(line => pattern.test(line));
   if (!clauses.length) return false;
   const own = withoutLearning(cv)+"\n"+supported.join("\n");
-  return clauses.every(line => {
+  return clauses.every(clause => {
+    const line = clause.replace(/\bMicrosoft\s+Azure\b/gi,"Azure")
+      .replace(/\(preferred\)/gi," ").replace(/\band\s*\/\s*or\b/gi,"or");
     if (!optionList(line) && !/\bor similar\b/i.test(line)) return false;
     const names = choices.flatMap(item => {
       const match = item.pattern.exec(line);

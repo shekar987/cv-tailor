@@ -1,5 +1,10 @@
 import type { Metadata, Viewport } from "next";
-import { charcoal } from "@/lib/design/tokens";
+import { bigShouldersStencilClass } from "../fonts/bigShouldersStencil";
+import { verdictFontClass } from "../design/fonts";
+import AppHeader from "@/components/ui/AppHeader";
+import "../today/today.css";
+import "./settings.css";
+import { verdict } from "@/lib/design/tokens";
 
 // The page itself is a client component, so its title lives here. Behind
 // sign-in, so never indexed; the canonical is its own path (or none for a
@@ -10,8 +15,13 @@ export const metadata: Metadata = {
   alternates: { canonical: "/settings" },
 };
 
-export const viewport: Viewport = { themeColor: charcoal };
+export const viewport: Viewport = { themeColor: verdict.paper };
 
 export default function Layout({ children }: { children: React.ReactNode }) {
-  return children;
+  return <div className={bigShouldersStencilClass}>
+    <div data-look="verdict" className={verdictFontClass+" td-root"}>
+      <AppHeader />
+      {children}
+    </div>
+  </div>;
 }

@@ -467,3 +467,36 @@ test("long spaces in the title are read in linear time",async()=>{
   const text="Developer"+" ".repeat(30000)+"requirements";
   assert.ok(bestOfThree(()=>advertEmployer(null,"",text))<50);
 });
+
+test("at names an employer even when the same word is a tool",async()=>{
+  const {advertEmployer}=await import("../src/lib/advertEmployer.ts");
+  for(const tool of ["MongoDB","Figma"]) {
+    assert.equal(advertEmployer(null,"","Software Engineer at "+tool),tool);
+    assert.equal(advertEmployer(null,"","Software Engineer, "+tool+"\nWe use "+tool),"");
+  }
+});
+
+test("company descriptions and confidential clients are unnamed",async()=>{
+  const {advertEmployer}=await import("../src/lib/advertEmployer.ts");
+  for (const name of ["A leading fintech","Confidential client"]) assert.equal(advertEmployer(null,name,name),"");
+});
+
+test("ability and idioms after at are not employers",async()=>{
+  const {advertEmployer}=await import("../src/lib/advertEmployer.ts");
+  const read=(text:string)=>advertEmployer(null,"",text);
+  for(const adjective of ["good","great","strong","skilled","excellent","brilliant","expert","experienced"])
+    assert.equal(read("Looking for an engineer who is "+adjective+" at coding"),"");
+  for(const text of ["Looking for an engineer who is good at Python","Graduate developer strong at Python","Developer great at React",
+    ...["Python","React","scale","heart","home","work","speed","pace"].map(term=>"Engineer at "+term)])
+    assert.equal(read(text),"",text);
+  for(const name of ["MongoDB","Figma","Stripe","GitHub","Databricks","Snowflake","Elastic","Monzo","Scale AI","AND Digital"])
+    assert.equal(read("Software Engineer at "+name),name);
+  for(const name of ["Leading fintech","A leading bank","Confidential Client Ltd"]) assert.equal(advertEmployer(null,name,name),"");
+  for(const name of ["Leading Edge Ltd","Leading Resolutions"]) assert.equal(advertEmployer(null,name,name),name);
+});
+
+test("ability at a task never names an employer",async()=>{
+  const {advertEmployer}=await import("../src/lib/advertEmployer.ts");
+  for(const word of ["proficient","adept","talented","capable","brilliant"])
+    assert.equal(advertEmployer(null,"","Developer "+word+" at coding"),"");
+});

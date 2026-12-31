@@ -3208,12 +3208,7 @@ button.claimChip:focus-visible { outline: none; box-shadow: var(--focus-ring); }
   margin-top: var(--space-3);
   max-width: var(--measure-prose);
 }
-.keyCardMuted {
-  opacity: 0.8;
-  transition: opacity var(--duration) var(--ease);
-}
-.keyCardMuted:hover,
-.keyCardMuted:focus-within { opacity: 1; }
+.keyCardMuted { border-style: dashed; }
 .usageList {
   list-style: none;
   display: flex;
