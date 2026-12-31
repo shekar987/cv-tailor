@@ -2633,6 +2633,7 @@ export function useTailor() {
     staleRun,
     setJobDescription,
     resultJd,
+    previewLetter: draft?.coverLetter ?? "",
     clearResult,
     partialIssues,
     quality,
