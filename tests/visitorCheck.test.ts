@@ -445,3 +445,9 @@ test("a pasted advert keeps the place and uses the skill count",()=>{
   assert.ok(!("pay" in found));
   assert.match(found.line,/^The role and \d+ skills match your CV,/);
 });
+
+test("a visitor sees the same project-only review as a signed-in applicant",()=>{
+  const visitor={...developer,cv:developer.cv+"\nPROJECTS\nCalendar\n• Built a booking service with Node.js"};
+  const result=check(visitor,"Backend Developer\nRequirements\n- Experience with Node.js, AWS, Python and React",{title:"Backend Developer"});
+  assert.ok(result.checks.includes("It asks for Node.js. Your CV shows it in a project, not in paid work."));
+});

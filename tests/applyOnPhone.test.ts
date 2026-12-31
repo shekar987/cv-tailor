@@ -1,3 +1,5 @@
+import {createHash} from "node:crypto";
+import { readFileSync } from "node:fs";
 // JH-128: where no extension can run, Apply gives the user the form, the CV and the letter.
 // People, employers and links here are made up. The browser names are real ones.
 import test, { mock } from "node:test";
@@ -8,7 +10,8 @@ import { groupOf, mainStep, nextStep, type ListedJob, type Step } from "../src/l
 import { byHandLine, canUseExtension, onPhone } from "../src/lib/agent/canUseExtension.ts";
 import { trackedAs } from "../src/lib/agent/recentApplications.ts";
 import { logAppliedBody } from "../src/lib/todayView.ts";
-import { queueDb } from "./support/queueDb.ts";
+import { queueDbFor } from "./support/queueDb.ts";
+const queueDb = queueDbFor("viewer");
 
 const WINDOWS = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36";
 const MAC_SAFARI = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Safari/605.1.15";
@@ -326,4 +329,204 @@ test("a question about the UK is never sent to check the country", async () => {
     assert.equal(ask(label, uk).checkCountry, true, label);
     assert.equal(ask(label, uk).value, null, label);
   }
+});
+
+// The real tables update their timestamps on every write. A retry must recognise only our own change.
+async function manualFixture(url = link, prior = false, status = "queued") {
+  const job = { id:"job", company:"Oakline", role:"Cook", job_url:url, status, user_id:"viewer",
+    updated_at:"original", application_id:null, confirmation_url:null as string|null };
+  const events: Record<string,unknown>[] = [{ job_id:"job", step:"tailored_cv", data:{cvPath:"viewer/job/a.pdf",cvFileName:"a.pdf",whole:true} }];
+  const rows: Record<string,unknown>[] = prior ? [{id:"old",tailor_session_id:"extension-job",status:"applied",updated_at:"old"}] : [];
+  const history: Record<string,unknown>[] = [];
+  let interrupt = false;
+  const device = {id:"chrome", token_hash:createHash("sha256").update("fictional").digest("hex"), created_at:new Date().toISOString(), revoked:false, user_id:"viewer"};
+  const store = queueDb({agent_devices:[device],apply_jobs:[job], apply_events:events, applications:rows, application_events:history}, q => {
+    if (interrupt && q.table==="apply_jobs" && q.eq.status==="submitted") return [];
+  },true);
+  db = store.db;
+  const { POST } = await import("../src/app/api/agent/extension/route.ts");
+  const { NextRequest } = await import("next/server.js");
+  const press = (action:string) => POST(new NextRequest("https://example.test/api/agent/extension",
+    {method:"POST",body:JSON.stringify({jobId:"job",action})}));
+  const confirm = () => POST(new NextRequest("https://example.test/api/agent/extension",{
+    method:"POST",headers:{"x-jh-device":"fictional"},body:JSON.stringify({action:"report",jobId:"job",deviceId:"chrome",
+      result:{jobId:"job",status:"submitted",proofText:"Thank you for applying",proofUrl:link+"/thanks"}})}));
+  const result=await press("sent");
+  assert.equal(result.status,200);
+  return {confirm,receipt:await result.json(),job,rows,events,history,press,store,interrupt:(on:boolean)=>{interrupt=on;}};
+}
+
+test("undo returns each board and an unsupported site to hand, with one saved row and no follow up", async()=>{
+  const {readControls} = await import("../src/lib/agent/controls.ts");
+  for (const [url,status] of [[link,"queued"],["https://boards.greenhouse.io/fern/jobs/123","dry_run_done"],
+    ["https://jobs.ashbyhq.com/fern/abc","needs_human"],["https://fern.example/jobs/8","queued"]]) {
+    const {job,rows,events,press}=await manualFixture(url,false,status);
+    assert.equal((await readControls(db as never,"viewer")).sent,0,"manual sends do not count");
+    assert.equal((await press("undo_sent")).status,200);
+    assert.equal((await readControls(db as never,"viewer")).sent,0);
+    assert.deepEqual([rows.length,rows[0].status,rows[0].date_applied,rows[0].followup_date], [1,"saved",null,null]);
+    assert.equal(job.status,status);
+    assert.equal(events[0].step,"one_click_off");
+    assert.equal((events[0].data as {byHand:boolean}).byHand,true);
+    assert.equal((await press("claim")).status,409);
+    assert.equal((await press("one_click")).status,409);
+    const snapshot=structuredClone({job,rows,events});
+    assert.equal((await press("undo_sent")).status,200);
+    assert.deepEqual({job,rows,events},snapshot);
+    assert.equal((await press("sent")).status,200);
+    assert.deepEqual([rows.length,rows[0].status],[1,"applied"]);
+    assert.equal((await press("undo_sent")).status,409,"the row already existed at the second press");
+  }
+});
+
+test("undo refuses a previous row, edits, events, confirmation, another owner and the 24 hour boundary",async()=>{
+  for (const why of ["previous","status","notes","date","event","confirmed","foreign","expired"]) {
+    const {job,rows,events,history,press,store}=await manualFixture(link,why==="previous");
+    if(why==="status") rows[0].status="offer";
+    if(why==="notes" || why==="date") Object.assign(rows[0],{updated_at:"edited",[why==="date"?"date_applied":"notes"]:"changed"});
+    if(why==="event") history.push({application_id:rows[0].id,user_id:"viewer"});
+    if(why==="confirmed") job.confirmation_url="https://example.test/thanks";
+    if(why==="foreign") job.user_id="other";
+    if(why==="expired") events[0].ts=new Date(Date.now()-86400000).toISOString();
+    const before=structuredClone({job,rows,events,history});
+    const res=await press("undo_sent");
+    assert.equal(res.status,409,why);
+    assert.equal((await res.json()).error,"This application has changed. Edit it in Applications.");
+    assert.deepEqual({job,rows,events,history},before,why);
+    assert.ok(store.written.every(w=>!w.update || w.eq?.user_id==="viewer"));
+  }
+});
+
+test("two devices can undo only once, and a failed second update can be finished safely",async()=>{
+  const a=await manualFixture();
+  const result=await Promise.all([a.press("undo_sent"),a.press("undo_sent")]);
+  assert.equal(result.filter(r=>r.ok).length,2,"both devices see success");
+  assert.equal(a.events.filter(e=>e.step==="one_click_off").length,1);
+  for(const edit of [false,true]) {
+    const b=await manualFixture();
+    b.interrupt(true);
+    assert.equal((await b.press("undo_sent")).ok,false);
+    assert.deepEqual([b.rows[0].status,b.job.status],["saved","submitted"]);
+    b.interrupt(false);
+    if(edit) b.rows[0].updated_at="different";
+    assert.equal((await b.press("undo_sent")).ok,!edit);
+    assert.equal(b.job.status,edit?"submitted":"queued");
+  }
+});
+
+test("Sent offers the same undo as the live notice until the deadline, and the returned job stays manual",async()=>{
+  const {press}=await manualFixture();
+  const {GET}=await import("../src/app/api/agent/jobs/route.ts");
+  const {NextRequest}=await import("next/server.js");
+  const first=async()=> (await (await GET(new NextRequest("https://example.test/api/agent/jobs"))).json()).jobs[0];
+  const sent=await first();
+  const {SentJob,SentNotice}=await import("../src/app/agent/SentJob.tsx");
+  const undo=()=>{};
+  const render=(now:number)=>renderToStaticMarkup(createElement(SentJob,{job:sent,now,undo}));
+  assert.match(render(Date.now()),/Not sent\? Put it back/);
+  assert.doesNotMatch(render(sent.undo_until),/Put it back/);
+  assert.match(renderToStaticMarkup(createElement(SentNotice,{undo})),/role="status".*Saved as sent\..*Undo/);
+  assert.equal((await press("undo_sent")).status,200);
+  const back=await first();
+  assert.equal(back.by_hand,true);
+  assert.equal(nextStep(back,Date.now()),"by_hand");
+});
+
+test("a confirmation after either undo write restores the tracker dates and keeps the proof",async()=>{
+  for (const halfway of [false,true]) {
+    const f=await manualFixture();
+    f.interrupt(halfway);
+    assert.equal((await f.press("undo_sent")).ok,!halfway);
+    f.interrupt(false);
+    assert.equal(f.rows[0].status,"saved");
+    assert.equal((await f.confirm()).status,200);
+    assert.deepEqual([f.job.status,f.rows[0].status,f.job.confirmation_url],["submitted","applied",link+"/thanks"]);
+    assert.ok(f.rows[0].date_applied && f.rows[0].followup_date);
+    assert.match(String(f.rows[0].notes),/Thank you for applying.*\n.*thanks/);
+    assert.equal((await f.press("undo_sent")).status,409);
+    const {readControls}=await import("../src/lib/agent/controls.ts");
+    assert.equal((await readControls(db as never,"viewer")).sent,1);
+  }
+});
+
+test("marking it sent again uses the latest CV and letter, without a second undo",async()=>{
+  const f=await manualFixture();
+  assert.equal(f.receipt.undo,true);
+  assert.equal((await f.press("undo_sent")).status,200);
+  Object.assign(f.rows[0],{sent_cv:{fileName:"old.pdf"},sent_cover_letter:{fileName:"old-letter.pdf"}});
+  f.events.unshift({user_id:"viewer",job_id:"job",step:"tailored_cv",data:{whole:true,cvPath:"viewer/job/current.pdf",
+    cvFileName:"current.pdf",letterPath:"viewer/job/letter.pdf",letterFileName:"letter.pdf"}});
+  const bucket=db.storage.from();
+  Object.assign(bucket,{download:async()=>({data:new Blob(["Fictional document"])})});
+  db.storage.from=()=>bucket;
+  const response=await f.press("sent");
+  assert.equal((await response.json()).undo,false);
+  const row=f.rows[0];
+  assert.deepEqual([row.cv_reference,(row.sent_cv as {fileName:string}).fileName,(row.sent_cover_letter as {fileName:string}).fileName],
+    ["current.pdf","current.pdf","letter.pdf"]);
+});
+
+test("a failed hand reservation can resume only on the untouched saved session",async()=>{
+  for (const changed of ["none","notes","date_applied","tailor_session_id"]) {
+    const f=await manualFixture();
+    const insert=f.events.unshift;
+    f.events.unshift=()=>{throw Error("offline")};
+    assert.equal((await f.press("undo_sent")).status,503);
+    f.events.unshift=insert;
+    assert.equal(f.rows[0].status,"saved");
+    if(changed!=="none") f.rows[0][changed]="changed";
+    assert.equal((await f.press("undo_sent")).ok,changed==="none",changed);
+    assert.equal(f.job.status,changed==="none"?"queued":"submitted");
+  }
+});
+
+test("extension reports filter on the nested status and missing columns behave as null",async()=>{
+  const f=await manualFixture();
+  f.events.unshift({job_id:"job",user_id:"viewer",step:"extension",data:{status:"needs_you"}});
+  assert.equal((await f.press("undo_sent")).status,200);
+  const other=await manualFixture();
+  other.events.unshift({job_id:"job",user_id:"viewer",step:"extension",data:{status:"submitted"}});
+  assert.equal((await other.press("undo_sent")).status,409);
+  const {db:fake}=queueDb({items:[{}]});
+  const query=fake.from("items") as unknown as {eq:(k:string,v:string)=>Promise<{data:unknown[]}>};
+  assert.deepEqual((await query.eq("missing","absent")).data,[]);
+});
+
+test("only a reversible send offers undo",async()=>{
+  const {sentMessage}=await import("../src/app/agent/SentJob.tsx");
+  assert.equal(sentMessage({undo:false}),"Saved in your tracker as sent.");
+  assert.equal(sentMessage({}),"Saved in your tracker as sent.");
+  assert.equal(sentMessage({undo:true}),"Saved as sent.");
+});
+
+test("both undo buttons are disabled while saving",async()=>{
+  const {SentJob,SentNotice}=await import("../src/app/agent/SentJob.tsx");
+  const props={saving:true,undo:()=>{}};
+  const sent={...job(),status:"submitted",undo_until:Date.now()+5000} as never;
+  for(const element of [createElement(SentJob,{...props,job:sent}),createElement(SentNotice,props)])
+    assert.match(renderToStaticMarkup(element),/<button[^>]*disabled/);
+});
+
+test("the notice is at the top, clear of the bottom Send all bar",()=>{
+  const css=readFileSync("src/app/agent/agent.css","utf8");
+  assert.match(css,/\.ad-sent-notice\s*\{[^}]*\btop:/);
+});
+
+for (const late of [true,false]) test(late ? "late proof keeps the CV actually sent before undo" : "a failed new copy retains the stored CV and its name",async()=>{
+  const f=await manualFixture();
+  const original={fileName:"a.pdf",path:"viewer/original.pdf"};
+  f.rows[0].sent_cv=original;
+  assert.equal((await f.press("undo_sent")).status,200);
+  f.events.unshift({user_id:"viewer",job_id:"job",step:"tailored_cv",data:{whole:true,cvPath:"viewer/job/new.pdf",cvFileName:"new.pdf"}});
+  if(late) {
+    const bucket=db.storage.from();
+    Object.assign(bucket,{download:async()=>({data:new Blob(["Changed document"])})});
+    db.storage.from=()=>bucket;
+  }
+  assert.ok((await (late?f.confirm():f.press("sent"))).ok);
+  assert.deepEqual([f.rows[0].status,f.rows[0].cv_reference,f.rows[0].sent_cv],["applied","a.pdf",original]);
+});
+
+test("undo explains where the saved application stays",()=>{
+  assert.ok(readFileSync("src/app/agent/page.tsx","utf8").includes('setNotice("Put back. It stays in Applications as Saved.")'));
 });

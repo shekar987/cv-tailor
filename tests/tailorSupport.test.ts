@@ -388,3 +388,82 @@ test("job titles are not skills in flat or grouped layouts unless listed as skil
     assert.ok(clean("SKILLS\nData Engineering").includes("Customer Success Champion"),"never assume the first line is a title");
   }
 });
+
+test("an unnamed employer still gets a complete letter without an invented name", () => {
+  const letter = support.recoverLetter({}, {
+    cvText:"Work Experience\nSoftware Developer | Oak Lane | Jan 2022 - Dec 2023\n- Built REST APIs in Python\n- Automated releases with GitHub Actions\n- Mentored three junior developers",
+    roleTitle:"Software Engineer", companyName:"", profileName:"Jo Example", known:[], rules:[],
+  }).coverLetter;
+  assert.match(letter,/Dear recruitment team,/);
+  assert.match(letter,/the Software Engineer role\./i);
+  assert.ok(support.letterIsComplete(letter));
+});
+
+test("a board name wins, otherwise clean the employer and reject third parties", async () => {
+  const {advertEmployer} = await import("../src/lib/advertEmployer.ts");
+  const employer = (name:string, text:string, given = "") => advertEmployer(given,name,text,"Engineer");
+  assert.equal(employer("Not specified","Engineer"),"");
+  assert.equal(employer("",""),"");
+  assert.equal(employer("AIDA Recruitment (venture-backed AI startup client)","AIDA Recruitment is hiring"),"AIDA Recruitment");
+  assert.equal(employer("Acme (UK) Ltd","At Acme (UK) Ltd we build boats"),"Acme (UK) Ltd");
+  assert.equal(employer("Partnerize","Partnerize is recruiting"),"Partnerize");
+  assert.equal(employer("Elm Agency","Elm Agency is hiring for our own client services team."),"Elm Agency");
+  assert.equal(employer("Other","Engineer","O'Brien's [UK office]"),"O'Brien's");
+  const line = "We are one of six Anthropic Preferred Services Partners.";
+  for (const name of ["Anthropic","Anthropic Preferred Services Partner"]) {
+    assert.equal(employer(name,line),"");
+    for (const title of ["Engineer, Version 1","Engineer at Version 1"])
+      assert.equal(employer(name,title+"\nVersion 1 is hiring. "+line),"Version 1");
+  }
+  for (const ref of ["Our client Oak","Our investor is Oak","Our customer Oak","We partner with Oak","Oak certification required","Oak is our partner"])
+    assert.equal(employer("Oak",ref),"",ref);
+  assert.equal(employer("Oak","Engineer at O'Brien's\nOur partner Oak"),"O'Brien's");
+  assert.equal(employer("Unknown","Engineer, London"),"");
+});
+
+test("an unmatched analysis name survives and prose is not a title line", async () => {
+  const {advertEmployer} = await import("../src/lib/advertEmployer.ts");
+  assert.equal(advertEmployer(null,"Pine Mill",""),"Pine Mill");
+  assert.equal(advertEmployer(null,"Pine Mill","Engineer, Elm Ward\nJoin our team."),"Pine Mill");
+  assert.equal(advertEmployer(null,"Not stated","As an engineer, you will work shifts."),"");
+  assert.equal(advertEmployer(null,"Pine Mill","Our clients include Pine Mill and Leaf Forge."),"");
+  assert.equal(advertEmployer(null,"Leaf Forge","Our clients include Pine Mill and Leaf Forge."),"");
+  assert.equal(advertEmployer(null,"Pine Mill","Pine Mill is hiring. Our client is Leaf Forge."),"Pine Mill");
+});
+
+test("employer spelling and descriptions of the employer's own business keep the name", async()=>{
+  const {advertEmployer} = await import("../src/lib/advertEmployer.ts");
+  for(const text of ["Acme","Business Partner at Acme","Acme is a certified B Corp","Acme partners with schools","Acme customers love us"])
+    assert.equal(advertEmployer(null,"Acme",text),"Acme",text);
+  assert.equal(advertEmployer(null,"Acme Ltd","Acme"),"Acme Ltd");
+  assert.equal(advertEmployer(null,"Acme (UK)","Join us"),"Acme (UK)");
+  for (const name of ["Confidential","Not disclosed","Our client"]) assert.equal(advertEmployer(null,name,name),"");
+  for(const suffix of ["Ltd","Limited","plc","Inc","LLP"]) {
+    const name="O'Brien & Elm "+suffix;
+    const ref="We are a partner of O’Brien  and\u00a0Elm Limited.";
+    assert.equal(advertEmployer(null,name,ref),"");
+    assert.equal(advertEmployer(null,name,ref+"\nO'Brien & Elm is hiring."),name);
+  }
+});
+
+test("comma title needs a second employer mention",async()=>{
+  const {advertEmployer} = await import("../src/lib/advertEmployer.ts");
+  for(const title of ["Backend Engineer, Python","Software Engineer, Platform"])
+    assert.equal(advertEmployer(null,"",title),"");
+  assert.equal(advertEmployer(null,"","Engineer, Elm\nJoin Elm Ltd"),"Elm");
+  assert.equal(advertEmployer(null,"","Engineer at Elm"),"Elm");
+});
+
+test("generic descriptions and technology headings do not supply an employer",async()=>{
+  const {advertEmployer}=await import("../src/lib/advertEmployer.ts");
+  for(const text of ["Undisclosed","Confidential company","Not Specified.","a fintech startup"])
+    assert.equal(advertEmployer(null,text,text),"",text);
+  assert.equal(advertEmployer(null,"","Software Engineer, Python\nWe write Python."),"");
+});
+
+test("long spaces in the title are read in linear time",async()=>{
+  const {advertEmployer}=await import("../src/lib/advertEmployer.ts");
+  const {bestOfThree}=await import("./support/timing.ts");
+  const text="Developer"+" ".repeat(30000)+"requirements";
+  assert.ok(bestOfThree(()=>advertEmployer(null,"",text))<50);
+});

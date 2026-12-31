@@ -104,3 +104,15 @@
 .tailor .whyLine label { display:block; margin-bottom:8px; font-weight:600; line-height:1.45; }
 .tailor .whyLine > div { display:flex; flex-wrap:wrap; gap:8px; }
 .tailor .whyLine input { flex:1 1 260px; min-width:0; min-height:44px; padding:0 12px; border:1px solid var(--text); border-radius:4px; background:var(--surface); color:var(--text); font:inherit; }
+
+.tool-question { margin-block: 24px; padding-bottom: 18px; border-bottom: 1px solid var(--jh-line); }
+.tool-source { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; margin-top: 16px; color: var(--jh-ink-muted); font-size: 14px; }
+.tool-source strong { letter-spacing: .06em; }
+.tool-question blockquote { margin: 10px 0 22px; padding-left: 14px; border-left: 3px solid var(--jh-stamp); font-size: 18px; line-height: 1.45; }
+.tool-question h2 { margin-bottom: 8px; letter-spacing: -.03em; }
+.tool-question .tailor-row { gap: 8px; margin: 16px 0 6px; }
+.tool-question button { min-height: 44px; }
+.tool-question .claimChip { font-size: 15px; }
+@media (prefers-reduced-motion: reduce) {
+  .tool-question button.claimChip { transition: none; transform: none; }
+}

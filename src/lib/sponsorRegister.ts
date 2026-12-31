@@ -30,6 +30,12 @@ export function registerDate(): string | null {
   }
 }
 
+export function advertSponsorNote(company: string, status: Eligibility["rightToWork"]["status"]) {
+  if (!company.trim() && (status === "needs_sponsorship" || status === "time_limited"))
+    return "The employer is not named. We cannot check the sponsor register.";
+  return sponsorNote(company, status);
+}
+
 // A missing file must never block a fit check.
 export function sponsorNote(company: string, status: Eligibility["rightToWork"]["status"]) {
   if (status !== "needs_sponsorship" && status !== "time_limited") return null;

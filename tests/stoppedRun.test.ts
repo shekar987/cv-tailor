@@ -9,7 +9,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { QUIET_MS, stoppedRun } from "../src/lib/agent/stoppedRun.ts";
 import { groupOf, nextStep, type ListedJob } from "../src/lib/agent/applyDesk.ts";
-import { queueDb } from "./support/queueDb.ts";
+import { queueDbFor } from "./support/queueDb.ts";
+const queueDb = queueDbFor("viewer");
 
 const minute = 60_000, now = Date.now();
 const ago = (minutes: number) => new Date(now - minutes * minute).toISOString();
@@ -203,6 +204,9 @@ test("a run that wakes up late sends nothing by itself, and the employer's thank
   const again = row(0, { status: "queued", claimed_by: null, claimed_at: null });
   const known = await report(again, [event("retry_checked", 5), ...SENDING(45)], thanks);
   assert.deepEqual([known.status, again.status, known.logged], [200, "submitted", 1], "not offered again");
+  const told = row(0, { status: "submitted", application_id:"manual", confirmation_url:null });
+  assert.equal((await report(told, SENDING(45), thanks)).status,200);
+  assert.equal(told.confirmation_url,thanks.proofUrl,"a late employer confirmation rules out undo");
   const other = row(0, { status: "queued", claimed_by: null, claimed_at: null });
   assert.equal((await report(other, [event("retry_checked", 5), ...SENDING(45)], filled)).status, 409, "a filled form of an old run is not news");
   assert.equal(other.status, "queued");
@@ -230,4 +234,18 @@ test("Sent says on which day, where that is known", async () => {
   assert.deepEqual(line({ sent_on: "4 Nov" }), ["Backend Engineer · Oakline", "Sent on 4 Nov."]);
   assert.deepEqual(line({ sent_on: null }), ["Backend Engineer · Oakline"]);
   assert.deepEqual(line({ confirmation_url: "https://jobs.lever.co/thanks", took: "40 s", sent_on: "4 Nov" }), ["Backend Engineer · Oakline", "View confirmation", "Sent 40 s after you pressed Apply."]);
+});
+
+test("It was sent then Undo restores the email warning for a stopped send",async()=>{
+  const item=row(45);
+  const tables=queueDb({apply_jobs:[item],applications:[],apply_events:SENDING(45)},undefined,true);
+  db=tables.db;
+  const {POST}=await import("../src/app/api/agent/extension/route.ts");
+  const {GET}=await import("../src/app/api/agent/jobs/route.ts");
+  for(const action of ["sent","undo_sent"])
+    assert.equal((await POST(await request("/api/agent/extension","POST",{jobId:"job",action}))).status,200);
+  const [back]=(await (await GET(await request("/api/agent/jobs","GET"))).json()).jobs;
+  assert.equal(back.stopped,"sending");
+  assert.equal(back.by_hand,true);
+  assert.match((await draw(back,false)).shown,/check your email first/);
 });

@@ -1,3 +1,4 @@
+import { optionList, withoutLearning } from "./triage/jdTriage.ts";
 import { TOOLS_LIST } from "./jd/rules.ts";
 import { otherTool } from "./tailorSupport.ts";
 import { skillKey } from "./claims.ts";
@@ -10,6 +11,51 @@ function toolPattern(tool: string) {
   };
 }
 const patterns = tools.map(toolPattern);
+
+const choices = [...patterns, ...["Codex","Google Cloud"].map(toolPattern)];
+
+const ordinaryWords = ["Go","Excel","Spring","Swift","Rust","Spark","Notion","Express","Cursor","React"];
+export function advertQuote(text: string, tool: string) {
+  const word = ordinaryWords.find(name => name.toLowerCase() === tool.toLowerCase());
+  const pattern = word ? new RegExp(toolPattern(word).pattern.source) : toolPattern(tool).pattern;
+  const line = text.split(/\r?\n/).find(line => pattern.test(line) && !(word === "Go" && /^\s*Go the extra mile\b/i.test(line)))?.trim() ?? "";
+  const from = Math.max(0, Math.min(line.search(pattern) - 60, line.length - 160));
+  return line.slice(from, from + 160);
+}
+
+/** Every mention must allow an alternative. A separate requirement still needs an answer. */
+export function coveredOption(text: string, tool: string, cv: string, supported: string[]) {
+  const {pattern} = toolPattern(tool);
+  const clauses = text.split(/[;\n]|[.!?](?=\s|$)/).filter(line => pattern.test(line));
+  if (!clauses.length) return false;
+  const own = withoutLearning(cv)+"\n"+supported.join("\n");
+  return clauses.every(line => {
+    if (!optionList(line) && !/\bor similar\b/i.test(line)) return false;
+    const names = choices.flatMap(item => {
+      const match = item.pattern.exec(line);
+      return match ? [{...item, start:match.index,end:match.index+match[0].length}] : [];
+    }).sort((a,b)=>a.start-b.start || b.end-a.end);
+    const distinct = names.filter((item,i) => !i || item.start >= names[i-1].end);
+    // A comma before "or" continues a list. A comma after it starts a new requirement.
+    let start = 0;
+    let choice = false;
+    for (let i=0; i<distinct.length; i++) {
+      const end = distinct[i].end;
+      const gap = line.slice(end, distinct[i+1]?.start).trim();
+      if (i+1 < distinct.length) {
+        if (/^,?\s*(?:or|\/)$/i.test(gap)) { choice = true; continue; }
+        if (gap === "," && !choice) continue;
+      }
+      const group = distinct.slice(start,i+1);
+      if (group.some(item => pattern.test(item.tool))) {
+        return (choice || /^,?\s*or similar\b/i.test(gap)) && group.some(item => item.pattern.test(own));
+      }
+      start = i+1;
+      choice = false;
+    }
+    return false;
+  });
+}
 
 /** At most this many "Have you used it?" questions for one job. */
 export const MAX_TOOL_QUESTIONS = 2;

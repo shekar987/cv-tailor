@@ -275,3 +275,14 @@ test("years, counts and being in charge must stand in the main CV", async () => 
   assert.deepEqual(review("Software engineer building Python services.", ["Your team leads the market, and I would like to help.", "I admire your leading role in clinic software.",
     "I worked with a product manager and two designers.", "I would like to learn from your engineering leadership.", "I finished my degree in 3 years."].join("\n")).filter((line) => /^Not in|does not show/.test(line)), []);
 });
+
+test("the queued CV files and tracker use the employer resolved in the pipeline",async()=>{
+  const result=await preparePerJobCv({
+    masterCv:MASTER,jdText:JD,company:"Northwindlabs",role:"Software Engineer",candidateName:"Jane Doe",
+    budget:{...NO_CREDIT,aiCredit:true},
+    runPipeline:()=>({companyName:"Northwind Labs",summary:"",skills:"Python",experience:MASTER,projects:{},coverLetter:"Dear Northwind Labs team,"}),
+  });
+  assert.ok(result.files);
+  assert.equal(result.files.cvName,"Jane_Doe_Northwind_Labs_CV.pdf");
+  assert.equal(result.companyName,"Northwind Labs");
+});

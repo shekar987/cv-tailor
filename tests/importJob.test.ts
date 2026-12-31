@@ -294,3 +294,18 @@ test("a hostile job page keeps the server busy for no time (JH-150: anyone can n
   }
   assert.equal(unescapeHtml("&lt;p title=&quot;a&quot;&gt;Hi&lt;/p&gt;"), '<p title="a">Hi</p>');
 });
+
+test("address-derived names are marked while an explicit company field wins",async()=>{
+  const {fromGem,fromBambooHr}=await import("../src/lib/importJob/sources.ts");
+  const body="Build reliable payment services for small shops across the UK.";
+  const ref={board:"starlingbank",id:LEVER_ID};
+  for(const job of [
+    fromLever({...ref,source:"lever"},{descriptionPlain:body}),
+    fromAshby({...ref,source:"ashby"},{jobs:[{id:ref.id,descriptionPlain:body}]}),
+    fromGem({...ref,source:"gem"},{content_plain:body}),
+    fromBambooHr({...ref,source:"bamboohr"},{result:{jobOpening:{description:body}}}),
+    fromGreenhouse({...ref,source:"greenhouse"},{content:body})
+  ]) assert.equal(job?.companyFromAddress,true,job?.source);
+  const board=fromGreenhouse({...ref,source:"greenhouse"},{company_name:"Starlingbank",content:body});
+  assert.ok(board && !board.companyFromAddress);
+});

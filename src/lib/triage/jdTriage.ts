@@ -45,6 +45,7 @@
 // clearance, UK residence, contract type, sponsorship and years are judged for them
 // by lib/ownRules: dropped when their answer meets the rule, a Skip when it does not,
 // a Review with a question when they have not said. Without `own` those rules stay strict.
+import { BULLET, sectionsOf, tidyGlyph } from "../cvLines.ts";
 import { parseMasterExperience } from "../bulletIds.ts";
 import { judgeClearance, judgeContract, judgeFixedTerm, judgeResidence, judgeSponsorship, judgeYears, residenceIn, type Judged } from "../ownRules.ts";
 import type { Eligibility, EmploymentType } from "../knockouts.ts";
@@ -85,6 +86,7 @@ export type TriageProfile = {
   // masterExperienceText(): what the CV's work experience shows. With none the
   // language and framework rule stays off rather than failing every posting.
   experience?: string;
+  projects?: string;
   // What they said on My CV about clearance and contract types, answered or not.
   own?: { clearance: Eligibility["clearance"]; contracts: EmploymentType[] };
 };
@@ -334,9 +336,25 @@ const TECH_EXAMPLES = /\betc\b|\bsimilar\b|\bequiv(?:alent)?\b|\bcomparable\b|\b
 const TECH_INTRODUCED = /\bsuch\s+as\b|\be\.g\b|\bfor\s+(?:example|instance)\b|\blike\b|\bincluding\b/i;
 // A trailing comma: the list carries on past the line, so it is not read whole.
 const TECH_EITHER = /\bor\b|\w[#+]*\s*\/\s*[\w.]|,\s*$/i;
-const NOT_TECH_SLASH = /\b[A-Z]{1,4}\/[A-Z]{1,4}\b/g; // CI/CD, UI/UX, TCP/IP
+const NOT_TECH_SLASH = /\b(?:CI\s*\/\s*CD|UI\s*\/\s*UX|TCP\s*\/\s*IP)\b/gi; // CI/CD, UI/UX, TCP/IP
 
-function techHits(ctx: Ctx, experience: string, add: (h: TriageHit) => void) {
+function startingOut(text: string) {
+  const lines = text.trim().replace(/[’‘]/g,"'").split(/[.!?]\s+|\n/);
+  const titles = lines.map(line=>line.trim()).filter(Boolean).slice(0,2)
+    .filter(line => !/^(?:you (?:will )?)?report(?:s|ing)? to\b/i.test(line))
+    .map(line => line.replace(/\(no experience (?:needed|required)\)/i,"").trim());
+  if (titles.some(line => /\b(?:senior|lead|principal|staff)\b/i.test(line))) return false;
+  const negative = /\b(?:no|not|never|isn't|aren't|don't|mentor(?:ing)?|supporting|graduates? of|graduate degree|junior\s+(?:to|through|[-–])\s*senior)\b/i;
+  const grade = /\b(?:junior|graduates?|entry[ -]level|early[ -]career)\b/i;
+  if (titles.some(line => !negative.test(line) && (/^(?:(?:job title|role)\s*:\s*)?(?:junior|graduate|entry[ -]level|early[ -]career)\s+(?!visa\b|scheme eligibility\b)\w/i.test(line) || /\(graduate\)$/i.test(line)))) return true;
+  return lines.some(line => {
+    if (negative.test(line)) return false;
+    if (/\b(?:side|personal) projects? (?:also |are |will be )?(?:count|accepted|welcome|considered|qualify)\b/i.test(line)) return true;
+    return grade.test(line) && /\b(?:we welcome|open to|applications? from|ideal for (?:recent )?graduates?|this is an? (?:entry[ -]level|junior|graduate|early[ -]career) (?:role|job|position)|may apply|can apply|(?:graduates?|candidates?|applicants?) (?:are )?welcome|encouraged to apply|welcome to apply|looking for (?:an? )?(?:junior|graduate|entry|early))\b/i.test(line);
+  });
+}
+
+function techHits(ctx: Ctx, experience: string, projects: string, junior: boolean, add: (h: TriageHit) => void) {
   const s = ctx.sentence;
   const named = TECHS.filter((t) => t.re.test(s));
   if (!named.length) return;
@@ -349,15 +367,27 @@ function techHits(ctx: Ctx, experience: string, add: (h: TriageHit) => void) {
   techGroup(named.filter((t) => !first.includes(t)), true);
 
   function techGroup(group: Tech[], introduced: boolean) {
-    const absent = group.filter((t) => !inExperience(t, experience));
+    let absent = group.filter((t) => !inExperience(t, experience));
     if (!absent.length) return;
     // "PyTorch, LLM systems or evals": the one technology named has a way round it.
     const examples = introduced || TECH_EXAMPLES.test(s) || (named.length === 1 && /\bor\b/i.test(s));
     // One of the options is theirs.
     if ((examples || TECH_EITHER.test(s.replace(NOT_TECH_SLASH, ""))) && absent.length < group.length) return;
+    const fromProjects = absent.filter(t => projects && inExperience(t, projects));
+    if (fromProjects.length && (examples || TECH_EITHER.test(s.replace(NOT_TECH_SLASH,"")))) {
+      if (junior || nice || examples) return;
+      absent = [fromProjects[0]];
+    }
     const soft = nice || examples;
     const note = nice ? "desirable, not in your experience" : examples ? "one option, not in your experience" : "not in your experience";
-    for (const t of absent) add({ level: soft ? "review" : "skip", rule: soft ? "tech_desirable" : "tech_required", phrase: `${t.name} (${note})`, sentence: s });
+    for (const t of absent) {
+      if (fromProjects.includes(t)) {
+        if (!junior && !soft) add({level:"review",rule:"tech_required",phrase:t.name,sentence:s,
+          note:`It asks for ${t.name}. Your CV shows it in a project, not in paid work.`});
+        continue;
+      }
+      add({ level: soft ? "review" : "skip", rule: soft ? "tech_desirable" : "tech_required", phrase: `${t.name} (${note})`, sentence: s });
+    }
   }
 }
 
@@ -368,12 +398,17 @@ export function showsLanguage(name: string, cvText: string): boolean {
 }
 const LOOSE_NAMES: Record<string, string> = { csharp: "C#", "c#": "C#", cpp: "C++", ".net": ".NET", dotnet: ".NET", go: "Go", golang: "Go", rust: "Rust", php: "PHP" };
 
+export function optionList(between: string) {
+  between = between.replace(NOT_TECH_SLASH, " ");
+  return /\bor\b|\w[#+]*\s*\/\s*[\w.]/i.test(between) && !/\band\b(?!\s*\/)|&/i.test(between);
+}
+
 /** In "Java, Go or similar" one of the named is enough. "Held" when the CV shows one, "open" when it shows none, null when the line gives no choice. */
 export function languageChoice(line: string, name: string, cvText: string): "held" | "open" | null {
   const clause = line.split(/[.;](?:\s|$)|[()]/).find((part) => part.includes(name)) ?? line;
   const named = TECHS.flatMap((t) => { const m = t.re.exec(clause); return m ? [{ t, from: m.index, to: m.index + m[0].length }] : []; });
   const between = clause.slice(Math.min(...named.map((n) => n.from)), Math.max(...named.map((n) => n.to)));
-  if (/\bor\b|\w[#+]*\s*\/\s*[\w.]/i.test(between) && !/\band\b(?!\s*\/)|&/i.test(between) && named.some((n) => inExperience(n.t, cvText))) return "held";
+  if (optionList(between) && named.some((n) => inExperience(n.t, cvText))) return "held";
   return /\bor\b|\bsimilar\b|\bequivalent\b|\bsuch\s+as\b|\be\.g\b|\bcomparable\b/i.test(line) ? "open" : null;
 }
 
@@ -572,6 +607,8 @@ export function triageJd(text: string, profile?: TriageProfile): JdTriage {
 
   const status = profile?.rightToWork ?? null;
   const experience = profile?.experience;
+  const projects = profile?.projects ?? "";
+  const junior = !!projects && startingOut(text);
   const own = profile?.own;
   const addFor = (hit: TriageHit, judge: () => Judged) => {
     const mine = forThem(hit, own ? judge() : undefined);
@@ -674,7 +711,7 @@ export function triageJd(text: string, profile?: TriageProfile): JdTriage {
 
       // With the CV's experience known, the language rule below it is whatever
       // a title names and the CV lacks; the requirement lists are techHits'.
-      if (experience !== undefined && !isTitle) techHits(ctx, experience, add);
+      if (experience && !isTitle) techHits(ctx, experience, projects, junior, add);
       const core = isTitle || (experience === undefined && lineSection !== "nice" && !NICE_CUE.test(sentence) && (lineSection === "req" || REQ_CUE.test(sentence)));
       if (core && !OTHER_LANG_OPTION.test(sentence)) {
         for (const lang of CORE_LANGS) {
@@ -742,10 +779,28 @@ export function eligibilityTriageProfile(eligibility: unknown): TriageProfile | 
   return triageProfileOf({ rightToWork: e.rightToWork?.status, yearsExperience: e.yearsExperience, permissionEnds: e.rightToWork?.permissionEnds });
 }
 
+function projectText(cvText: unknown) {
+  if (typeof cvText !== "string" || !/project/i.test(cvText)) return "";
+  const lines = cvText.split(/\r?\n/).map(tidyGlyph);
+  const sections = sectionsOf(lines);
+  const selected = lines.flatMap((line,i) => sections[i] === "projects" && line.trim() ? [line.trim()] : []);
+  let online = false;
+  return withoutLearning(selected.map((line,i) => {
+    if (/^online learning:?$/i.test(line)) online = true;
+    if (online) return "";
+    const content = line.replace(BULLET,"");
+    if (/^(?:(?:technical|core|key) )?(?:skills|courses?|coursework|technologies|tech stack|tools|languages(?:\s*(?:&|and)\s*frameworks)?|modules)\s*:/i.test(content)) return "";
+    if (BULLET.test(line) || LEARNING_LINE.test(line)) return line;
+    // A heading belongs to the bullets below it. A separate stack list is not evidence.
+    return BULLET.test(selected[i+1] ?? "") && !/^https?:/i.test(line) ? line : "";
+  }).join("\n")).trim();
+}
+
 /** The whole profile: the Eligibility answers plus what the master CV's experience shows. One builder for /app and the server. */
 export function buildTriageProfile(eligibility: unknown, cvText: unknown): TriageProfile {
   const experience = masterExperienceText(cvText);
-  return { ...eligibilityTriageProfile(eligibility), ...(experience ? { experience } : {}), own: ownAnswers(eligibility) };
+  const projects = projectText(cvText);
+  return { ...eligibilityTriageProfile(eligibility), ...(projects ? {projects} : {}), ...(experience ? { experience } : {}), own: ownAnswers(eligibility) };
 }
 
 function ownAnswers(eligibility: unknown): NonNullable<TriageProfile["own"]> {

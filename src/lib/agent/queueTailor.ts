@@ -207,7 +207,7 @@ async function setJob(
   return !!data;
 }
 
-async function readPosting(userId: string, url: string): Promise<{ company: string; role: string; text: string; location?: string; questions?: FormQuestion[] } | null> {
+async function readPosting(userId: string, url: string): Promise<{ company: string; companyFromAddress?: boolean; role: string; text: string; location?: string; questions?: FormQuestion[] } | null> {
   const burst = await checkBurstLimit(userId, "jd-from-url", READ_LIMIT);
   if (!burst.ok) return null;
   const read = await readJobFromAnyUrl(url, { board: boardFetcher, page: pageFetcher }, { form: true });
@@ -216,6 +216,7 @@ async function readPosting(userId: string, url: string): Promise<{ company: stri
   if (!text) return null;
   return {
     company: read.job.company.trim(),
+    companyFromAddress: read.job.companyFromAddress,
     role: read.job.title.trim(),
     text,
     location: read.job.location,
@@ -343,7 +344,7 @@ async function produce(
   supabase: Supabase,
   userId: string,
   ctx: TailorContext,
-  posting: { company: string; role: string; text: string; location?: string },
+  posting: { company: string; companyFromAddress?: boolean; role: string; text: string; location?: string },
 ): Promise<{ result: PerJobCvResult; waitUntil: string | null }> {
   const path = chooseTailorPath(ctx.budget);
   if (path === "wait") return { result: waitResult(), waitUntil: ctx.resetAt };
@@ -407,6 +408,8 @@ async function produce(
       apiKeyOverride: route.apiKeyOverride,
       startedAt: Date.now(),
       jd: posting.text,
+      companyName: posting.company,
+      companyFromAddress: posting.companyFromAddress,
       cv: ctx.masterCv,
       projectNames: ctx.projects.map((project) => project.name).filter(Boolean),
       omitRightToWork: !ctx.preferences.includeRightToWorkOnCv,
@@ -461,6 +464,11 @@ export async function tailorQueuedJob(
     return;
   }
 
+  // Preserve a resolved name on a retry when the new read has only a URL slug.
+  if (posting.companyFromAddress && job.company && job.company !== posting.company) {
+    posting.company = job.company;
+    posting.companyFromAddress = false;
+  }
   const company = posting.company || job.company || "";
   const role = posting.role || job.role || "";
   let gate = postingVerdict({ title: role, company, text: posting.text, ats: job.ats, existingApps: ctx.existingApps,
@@ -496,7 +504,7 @@ export async function tailorQueuedJob(
   // Kept with the job, so Apply can ask before the form is open. Written before the job is ready, so the two show together.
   if (asks.length) await logEvent(supabase, userId, job.id, "info", "ask_first",
     `This form has ${asks.length} required ${asks.length === 1 ? "question" : "questions"}`, { asks: withDrafts(asks, result, posting.text) });
-  await writeOutcome(supabase, userId, job, company || "Company", role || "Role", withoutChecked(result, ctx.rightLines), waitUntil);
+  await writeOutcome(supabase, userId, job, result.companyName || company || "Company", role || "Role", withoutChecked(result, ctx.rightLines), waitUntil);
 }
 
 export async function tailorNewJobs(supabase: Supabase, userId: string, jobs: QueueJob[], feed?: Posting[], acceptedStretch = false): Promise<void> {

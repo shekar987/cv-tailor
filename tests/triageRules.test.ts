@@ -151,7 +151,7 @@ test("'Currently learning: X' is not experience; a project is not either; the CV
   assert.doesNotMatch(exp, /Node\.js/, "a project is not work experience");
   assert.equal(triageJd("Requirements\n- Experience with Go", OWNER).verdict, "skip");
   assert.equal(triageJd("Requirements\n- Experience with Rust", OWNER).verdict, "skip");
-  assert.equal(triageJd("Requirements\n- Experience with Node.js", OWNER).verdict, "skip");
+  assert.equal(triageJd("Requirements\n- Experience with Node.js", OWNER).verdict, "review");
   for (const jd of ["Requirements\n- Strong Python", "Requirements\n- FastAPI and PostgreSQL", "Requirements\n- React and TypeScript", "Requirements\n- JavaScript"]) {
     assert.equal(triageJd(jd, OWNER).verdict, "apply", jd);
   }
@@ -229,4 +229,61 @@ test("the knockout gates read the same answer: hard on now-and-future, soft on '
   assert.deepEqual(compareGates(detectGates("You must have the right to work in the UK now and in the future."), full).map((v) => v.verdict), ["pass"]);
   const unset = normalizeEligibility({ rightToWork: { status: "unknown" } });
   assert.deepEqual(compareGates(detectGates("You must have the right to work in the UK now and in the future."), unset).map((v) => v.verdict), ["unknown"]);
+});
+
+test("entry routes accept projects but mentoring and programme history are not entry routes",()=>{
+  const requirements="\nRequirements\n- Node.js, TypeScript, React, Next.js, PostgreSQL, AWS";
+  for(const start of ["Junior Full Stack Developer","Graduate Developer","Entry level Engineer","Early-career Developer",
+    "Developer\nEntry-level applicants are welcome.","Developer\nSide projects count.","Developer\nPersonal projects are accepted."])
+    assert.deepEqual(triageJd(start+requirements,OWNER).hits,[],start);
+  for(const start of ["Developer","Developer\nYou will mentor junior engineers","Developer\nGraduates of our programme",
+    "Developer, junior to senior"]) {
+    const result=triageJd(start+requirements,OWNER);
+    assert.equal(result.verdict,"review",start);
+    assert.equal(result.hits.find(h=>h.phrase.startsWith("Node.js"))?.note,"It asks for Node.js. Your CV shows it in a project, not in paid work.");
+  }
+  assert.equal(triageJd("Junior Developer"+requirements+"\n- 6 years of experience",OWNER).verdict,"skip");
+});
+
+test("only project titles and bullets count alongside a readable role",()=>{
+  const cv="Rae Reed\nExperience\nClerk | Elm | 2020 - 2023\n• Filed records\nProjects\nNext.js diary\n• Built services using Node.js\n• Currently learning Kotlin\nSkills: Ruby, Rust\nCourses\n• Swift";
+  const profile=buildTriageProfile({},cv);
+  const check=(skill:string)=>triageJd("Graduate Developer\nRequirements\n- Experience with "+skill,profile).verdict;
+  for (const term of ["Next.js","Node.js"]) assert.equal(check(term),"apply");
+  for (const term of ["Kotlin","Ruby","Rust","Swift"]) assert.equal(check(term),"skip",term);
+  assert.equal(triageJd("Developer\nRequirements\n- Experience with Node.js",profile).verdict,"review");
+  assert.equal(triageJd("Developer\nRequirements\n- Experience with Rust",buildTriageProfile({},"Skills: Java")).verdict,"apply");
+});
+
+test("no readable employment switches off the technology rule with or without projects",()=>{
+  for (const heading of ["Career","Freelance work","Student"]) for(const projects of ["","\nProjects\nRideX\n• Built forms using Node.js"]) {
+    const profile=buildTriageProfile({},heading+"\nPython Developer, Oak, 2020 - 2023"+projects);
+    assert.equal(profile.experience,undefined);
+    for (const skill of ["Python","Node.js","Rust"])
+      assert.deepEqual(triageJd("Developer\nRequirements\n- Experience with "+skill,profile).hits,[],heading+projects);
+  }
+});
+
+test("only a positive invitation or an entry title accepts project evidence outright",()=>{
+  const check=(start:string)=>triageJd(start+"\nRequirements\n- Experience with Node.js",OWNER).verdict;
+  for (const start of ["This role is not open to graduates","We are not looking for a junior developer","Senior Software Engineer, graduate degree required",
+    "enjoy supporting junior colleagues","Lead Engineer\nPersonal projects count","Oak\nPrincipal Engineer\nIdeal for recent graduates",
+    "Staff Developer\nEntry level applicants are welcome","Developer\nYou will support junior colleagues"])
+    assert.equal(check(start),"review",start);
+  for (const start of ["Developer\nThis is an entry-level role","Developer\nIdeal for recent graduates","Oak\nJunior Developer"])
+    assert.equal(check(start),"apply",start);
+});
+
+test("project title stacks count, frameworks lists and online learning do not",()=>{
+  const profile=buildTriageProfile({},CV.split("PROJECTS")[0]+"PROJECTS\nRideX | Next.js, Node.js\n• Built bookings\nDiary, Java\n• Tested forms\n• Languages & frameworks: Kotlin\nOnline learning\n• Practised Ruby");
+  for (const term of ["Next.js","Node.js","Java"]) assert.ok(profile.projects?.includes(term),term);
+  assert.doesNotMatch(profile.projects!,/Kotlin|Ruby/);
+});
+
+test("negative invitations and reporting lines are distinct from title grades",()=>{
+  const check=(title:string)=>triageJd(title+"\nRequirements\n- Experience with Node.js",OWNER).verdict;
+  for(const line of ["This role isn’t open to graduates","We aren’t looking for a junior developer"])
+    assert.equal(check(line),"review",line);
+  for(const title of ["Developer (Graduate)","Junior Developer (no experience needed)","Junior Developer\nReporting to the Lead Engineer"])
+    assert.equal(check(title),"apply",title);
 });

@@ -301,6 +301,8 @@ export function visitorCheck(visitor: Visitor, advert: Advert): VisitorCheck {
 
   // ── What only they can answer, the most important first ──
   const checks: string[] = [];
+  const project = triage.hits.find(h => h.rule === "tech_required" && h.level === "review");
+  if (project?.note) checks.push(project.note);
   const question = openLanguage(gates);
   if (question) checks.push(question);
   const unknown = (kind: string) => gates.find((one) => one.verdict === "unknown" && one.gate.strictness === "must" && one.gate.value.kind === kind)?.gate;

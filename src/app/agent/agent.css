@@ -127,3 +127,10 @@
 .ad-act > .ad-answers { flex-basis: 100%; overflow-wrap: anywhere; }
 .ad-answer { padding-top: 12px; border-top: 1px solid var(--jh-line); }
 .ad-answer p { margin: 4px 0; white-space: pre-wrap; }
+.ad-sent-notice {
+  position: fixed; z-index: 20; top: max(16px, env(safe-area-inset-top));
+  inset-inline: 16px; margin: auto; width: fit-content; max-width: calc(100% - 32px);
+  padding: 4px 16px; border: 1px solid var(--jh-ink); border-radius: 4px;
+  background: var(--jh-paper-2); color: var(--jh-ink);
+}
+.ad-sent-notice button { margin-left: 12px; min-width: 44px; }

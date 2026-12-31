@@ -122,7 +122,7 @@ export type JobCvFiles = {
   letterPdf: Uint8Array;
 };
 
-export type PerJobCvResult =
+export type PerJobCvResult = { companyName?: string } & (
   | {
       outcome: "wait";
       message: typeof WAITING_FOR_FREE_CVS;
@@ -138,7 +138,9 @@ export type PerJobCvResult =
       flaggedLines: string[];
       sections: JobSections;
       files: JobCvFiles;
-    };
+    });
+
+type PipelineSections = JobSections & {companyName?: string};
 
 export type PerJobCvInput = {
   masterCv: string;
@@ -157,7 +159,7 @@ export type PerJobCvInput = {
    * "pipeline". When it is absent, or it throws, Smart Match writes the CV
    * from the master text instead — still metered by the caller.
    */
-  runPipeline?: (ctx: { masterCv: string; jdText: string; company: string; role: string }) => Promise<JobSections> | JobSections;
+  runPipeline?: (ctx: { masterCv: string; jdText: string; company: string; role: string }) => Promise<PipelineSections> | PipelineSections;
 };
 
 function pushFlag(flags: string[], line: string) {
@@ -482,14 +484,17 @@ export async function preparePerJobCv(input: PerJobCvInput): Promise<PerJobCvRes
 
   let source: "pipeline" | "smart" = path === "pipeline" && input.runPipeline ? "pipeline" : "smart";
   let draft: JobSections;
+  let companyName = input.company;
   if (source === "pipeline" && input.runPipeline) {
     try {
-      draft = asSections(await input.runPipeline({
+      const written = await input.runPipeline({
         masterCv: input.masterCv,
         jdText: input.jdText,
         company: input.company,
         role: input.role,
-      }));
+      });
+      draft = asSections(written);
+      companyName = written.companyName || input.company;
     } catch {
       source = "smart";
       draft = smartSections(input);
@@ -505,7 +510,7 @@ export async function preparePerJobCv(input: PerJobCvInput): Promise<PerJobCvRes
     masterCv: input.masterCv,
     jdText: input.jdText,
     role: input.role,
-    company: input.company,
+    company: companyName,
     retiredClaims: input.retiredClaims,
     claims: input.claims ?? null,
     document: placed.document,
@@ -518,10 +523,11 @@ export async function preparePerJobCv(input: PerJobCvInput): Promise<PerJobCvRes
   }
   if (!reviewed.sections.experience.trim() && showsAJob(input.masterCv)) reviewed.flaggedLines.unshift(FIX_FIRST + "We could not find your jobs in your main CV. Put them under the heading Experience on My CV.");
   if (!reviewed.sections.coverLetter.trim()) reviewed.flaggedLines.unshift(FIX_FIRST + "We found no line in your main CV that we can use in a cover letter. Say what you did in each job on My CV.");
-  const files = attachPdfs(reviewed.sections, input.candidateName, input.company, placed.document);
+  const files = attachPdfs(reviewed.sections, input.candidateName, companyName, placed.document);
   if (reviewed.flaggedLines.length > 0) {
     return {
       outcome: "needs_check",
+      companyName,
       message: NEEDS_YOUR_CHECK,
       source,
       flaggedLines: reviewed.flaggedLines,
@@ -531,6 +537,7 @@ export async function preparePerJobCv(input: PerJobCvInput): Promise<PerJobCvRes
   }
   return {
     outcome: "ready",
+    companyName,
     message: "Tailored CV attached",
     source,
     flaggedLines: [],

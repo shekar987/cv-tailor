@@ -36,6 +36,7 @@ export type Job = ListedJob & {
   one_click_at?: string | null;
   took?: string | null;
   /** "4 Nov": the day it went out, from the tracker or from the user. */
+  undo_until?: number | null;
   sent_on?: string | null;
   extension?: ApplyStatus;
   last_event: JobEvent;

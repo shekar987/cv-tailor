@@ -1,3 +1,4 @@
+import { advertQuote } from "@/lib/advertTools";
 import { flushSync } from "react-dom";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { autoContinue, jobVerdict, unchecked, uncheckedReceipt, type Receipt } from "./Checking";
@@ -23,22 +24,13 @@ export function useScreens(view: TailorView) {
     if (!document.startViewTransition || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       paint();
     } else {
-      document.startViewTransition(() => {
+      const move = document.startViewTransition(() => {
         if (current.current === next) flushSync(paint);
       });
+      void move.ready.catch(() => {}); // A faster check can supersede the first animation.
     }
   }, []);
 
-  useEffect(() => {
-    const pop = (event: PopStateEvent) => {
-      const target = event.state?.tailorScreen;
-      request.current++;
-      setPhase("idle");
-      go(target === "ready" || target === "check" ? target : "job", "pop");
-    };
-    window.addEventListener("popstate", pop);
-    return () => window.removeEventListener("popstate", pop);
-  }, [go]);
   const [phase, setPhase] = useState<"idle" | "checking" | "review" | "running">("idle");
   const [checkedText, setCheckedText] = useState("");
   const [saved, setReceipt] = useState<Receipt | null>(null);
@@ -47,6 +39,16 @@ export function useScreens(view: TailorView) {
   const starting = useRef(false);
   const { tailorSessionId, result, loading } = view;
 
+  useEffect(() => {
+    const pop = (event: PopStateEvent) => {
+      const target = event.state?.tailorScreen;
+      request.current++;
+      setPhase(target === "check" && receipt && !loading && !result ? "review" : "idle");
+      go(target === "ready" || target === "check" ? target : "job", "pop");
+    };
+    window.addEventListener("popstate", pop);
+    return () => window.removeEventListener("popstate", pop);
+  }, [go, receipt, loading, result]);
   async function check() {
     const id = ++request.current;
     setCheckedText(view.jobDescription);
@@ -63,11 +65,29 @@ export function useScreens(view: TailorView) {
     }
   }
 
-  async function proceed() {
+  function transition(paint: () => void) {
+    if (!document.startViewTransition || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      paint();
+      return;
+    }
+    const id = request.current;
+    const move = document.startViewTransition(() => {
+      if (request.current === id && current.current === "check") flushSync(paint);
+    });
+    void move.ready.catch(() => {});
+    return move.updateCallbackDone;
+  }
+
+  async function proceed(skip = false) {
     if (starting.current || loading) return;
     starting.current = true;
-    setPhase("running");
+    const id = request.current;
     try {
+      await transition(() => {
+        if (skip === true) view.skipGaps();
+        setPhase("running");
+      });
+      if (request.current !== id || current.current !== "check") return;
       await view.runFullTailor(true);
     } finally {
       starting.current = false;
@@ -83,7 +103,9 @@ export function useScreens(view: TailorView) {
       setPhase("idle");
       go("job", "replace");
     } else if (phase === "review" && !receipt) {
-      setReceipt(jobVerdict(view) ?? unchecked);
+      const verdict = jobVerdict(view) ?? unchecked;
+      if (view.gaps.length) void transition(() => setReceipt(verdict));
+      else setReceipt(verdict);
     }
   }, [screen, phase, receipt, view, go, checkedText]);
 
@@ -112,5 +134,11 @@ export function useScreens(view: TailorView) {
     // Clearing a result already returns to the job screen in the effect above.
     if (!last.current) go("job", "replace");
   }
-  return { screen, check, receipt, choose, proceed, busy: phase === "running", idle: phase === "idle", go };
+  const name = view.gaps[0];
+  const question = screen === "check" && phase === "review" && receipt && name ? {
+    name, number: view.answeredGaps + 1, total: view.answeredGaps + view.gaps.length,
+    quote: advertQuote(view.jobDescription,name), saving:view.savingGap, error:view.gapError,
+    answer:view.answerGap, skip:() => void proceed(true),
+  } : undefined;
+  return { screen, check, receipt, question, choose, proceed: () => void proceed(), busy: phase === "running" || loading, idle: phase === "idle", go };
 }

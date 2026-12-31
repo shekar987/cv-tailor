@@ -8,7 +8,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { groupToday } from "../src/lib/todayView.ts";
 import { groupOf, jobTitle, mainStep, nextStep, type ListedJob, type Step } from "../src/lib/agent/applyDesk.ts";
 import { trackedAs, trackerRows } from "../src/lib/agent/recentApplications.ts";
-import { queueDb } from "./support/queueDb.ts";
+import { queueDbFor } from "./support/queueDb.ts";
+const queueDb = queueDbFor("me");
 
 const NOW = new Date("2026-12-28T12:00:00Z");
 const link = "https://jobs.lever.co/oakline/0881a6eb";

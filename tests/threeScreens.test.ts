@@ -324,3 +324,45 @@ test("fact warnings share the download check and only a line that may be right c
   assert.doesNotMatch(render(false),/It is correct/);
   assert.match(render(false),/Check 1 thing before you download/);
 });
+
+test("a waiting question comes before the verdict and writing has its own heading",()=>{
+  const question={name:"Docker",number:1,total:2,quote:"Experience with Docker",saving:false,answer(){},skip(){}};
+  const show=(more:object)=>renderToStaticMarkup(createElement(Checking,{receipt:jobVerdict(checked),choose(){},proceed(){},...more}));
+  const html=show({question});
+  assert.match(html.replace(/\s+/g," "),/2 quick questions.*Question 1 of 2.*THE ADVERT SAYS.*Not found in your CV.*“Experience with Docker”.*Have you used Docker\?.*Used at work.*Used in a project.*Studied it.*Not yet.*Skip, make my CV.*FITS/);
+  assert.match(html,/Saying no is fine\. We only write what is true\./);
+  assert.doesNotMatch(html,/Checking the job|Make it anyway/);
+  assert.match(show({question:{...question,total:1}}),/1 quick question</);
+  assert.match(show({busy:true}),/Writing your CV/);
+});
+
+test("an unnamed application still saves its tracker row and CV snapshot",()=>{
+  const source=readFileSync("src/app/app/useTailor.tsx","utf8");
+  const save=source.slice(source.indexOf("async function handleApplied"),source.indexOf("function clearPolish"));
+  assert.match(save,/const employer = .*\|\| "Unknown company"/);
+  assert.doesNotMatch(save,/if \(!employer\)/);
+  assert.match(save,/company_name: employer/);
+  assert.match(save,/tailored_cv:/);
+});
+
+test("failed answers show an alert and an absent quote has no label",()=>{
+  const question={name:"Go",number:1,total:1,quote:"",saving:false,error:"Could not save this skill. Try again.",async answer(){},skip(){}};
+  const html=renderToStaticMarkup(createElement(Checking,{receipt:jobVerdict(checked),choose(){},proceed(){},question}));
+  assert.match(html,/role="alert">Could not save this skill/);
+  assert.doesNotMatch(html,/blockquote|THE ADVERT SAYS/);
+});
+
+test("finished checks that need a decision say what to do next",()=>{
+  for(const receipt of [jobVerdict({...checked,gateRead:"skip"}),{...jobVerdict(checked)!,ask:true}]) {
+    const html=renderToStaticMarkup(createElement(Checking,{receipt,choose(){},proceed(){}}));
+    assert.doesNotMatch(html,/Checking the job/);
+    assert.match(html,/Choose another job or make your CV/);
+  }
+});
+
+test("history navigation shows the finished CV or the active run",()=>{
+  const heading=(busy:boolean)=>renderToStaticMarkup(createElement(Checking,{receipt:jobVerdict(checked),idle:true,busy,choose(){},proceed(){}}));
+  assert.match(heading(false),/Your CV is ready/);
+  assert.match(heading(true),/Writing your CV/);
+  assert.match(readFileSync("src/app/app/useScreens.ts","utf8"),/busy: phase === "running" \|\| loading/);
+});

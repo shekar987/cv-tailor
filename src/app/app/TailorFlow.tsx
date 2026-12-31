@@ -56,19 +56,9 @@ export default function TailorFlow() {
         </details>
         </div>
         <div hidden={flow.screen !== "check"}>
-          {flow.receipt && !flow.busy && view.gaps?.slice(0,1).map(name => (
-            <section className="gateNote" key={name} aria-live="polite">
-              <p>This advert asks for {name}. Have you used it?</p>
-              <div className="stackChips">
-                {([["Used at work","production"],["Used in a project","project"],["Studied it","familiar"],["Not yet",null]] as const)
-                  .map(([label,level]) => <button key={label} type="button" className="claimChip"
-                    disabled={view.savingGap} onClick={() => view.answerGap(name,level)}>{label}</button>)}
-              </div>
-            </section>
-          ))}
           {flow.idle && !view.loading ? (
             <section className="tailor-sheet">
-              <Checking {...flow} busy />
+              <Checking {...flow} idle />
               <div className="tailor-row">
                 {result && <button className="tailor-primary" onClick={() => flow.go("ready")}>View my CV</button>}
               </div>

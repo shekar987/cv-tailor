@@ -1,4 +1,5 @@
 "use client";
+import { realValue, advertEmployer } from "@/lib/advertEmployer";
 import { useState, useEffect, useMemo, useRef } from "react";
 import { readMasterCV, readProfile, getUserSettings, importFromLocalStorageIfNeeded, saveClaims, type Profile } from "@/lib/cvStore";
 import { checkOutcome } from "./Checking";
@@ -42,7 +43,7 @@ import { normalizePreferences, profileForDocument, pageTargetFor, DEFAULT_PREFER
 import { normalizeFormatStyle, SKILLS_SHAPE, STYLE_RULES, FORMAT_STYLE_LABELS, type FormatStyleId } from "@/lib/formatStyles/ids";
 import { checkStyle, type StyleCheckItem } from "@/lib/styleCheck";
 import type { MasterCvNote } from "@/lib/stylePass";
-import { advertTools, notYetTools, rememberNotYet, toolQuestions } from "@/lib/advertTools";
+import { coveredOption, advertTools, notYetTools, rememberNotYet, toolQuestions } from "@/lib/advertTools";
 import { documentLocation } from "@/lib/documentLocation";
 import { projectOrder } from "@/lib/dutyRank";
 import { attachProjectLinks, linksForProject, projectKey } from "@/lib/projectLinks";
@@ -421,15 +422,7 @@ const FIT_COMPONENT_META: { key: string; label: string }[] = [
   { key: "product", label: "Product empathy" },
 ];
 
-// Step 1 sometimes answers a missing company or role with a placeholder
-// phrase ("Not specified", "Unknown", "N/A") instead of an empty string.
-// Treat those as absent everywhere — a filename, the gate card, or a tracker
-// row must never carry "Not_specified" as if it were a company.
-const PLACEHOLDER_RE = /^(not\s+(specified|mentioned|provided|stated|available|found|given|applicable)|unspecified|unknown( company| role)?|n\/?a|none|null|undefined|nan|-+)$/i;
-function realValue(text: string | undefined): string {
-  const t = (text || "").trim();
-  return PLACEHOLDER_RE.test(t) ? "" : t;
-}
+
 
 // Download filename, e.g. Jane_Doe_Acme_Backend_Engineer_CV. Also stored as
 // the tracker row's cv_reference, so the two always name the same document.
@@ -461,7 +454,7 @@ function buildFileBaseName(profile: Profile | null, analysis: Result["analysis"]
 // the JD box. Applied falls back to its company and title when the analysis
 // named none — only while the box still holds the imported text.
 // `questions` is the application form as the board gave it, read by lib/formCheck.
-type ImportedJob = { company: string; title: string; location: string; description: string; applyUrl: string; source: string; questions?: unknown };
+type ImportedJob = { company: string; companyFromAddress?: boolean; title: string; location: string; description: string; applyUrl: string; source: string; questions?: unknown };
 const IMPORT_FAILED = "We couldn't read that link — paste the description instead.";
 
 // Only consume a link once the workspace is restored and setup has finished.
@@ -486,6 +479,7 @@ export function useTailor() {
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState<{ message: string; detail: string } | null>(null);
   const [importedJob, setImportedJob] = useState<ImportedJob | null>(null);
+  const boardFor = (text: string) => importedJob?.description.trim() === text.trim() ? importedJob : undefined;
   // The in-page confirm (components/ConfirmDialog) — never window.confirm.
   const [confirm, confirmDialog] = useConfirm();
   const router = useRouter();
@@ -1041,9 +1035,11 @@ export function useTailor() {
   // check against the raw CV, so the user sees a rough fit estimate before the
   // paid 8-step pipeline runs. Never blocks on a low score — just informs.
   const [dismissedSkills, setDismissedSkills] = useState<string[]>([]);
+  const [gapError, setGapError] = useState("");
   const [savingGap, setSavingGap] = useState(false);
+  const [skipQuestions, setSkipQuestions] = useState(false);
   const gaps = useMemo(() => {
-    if (!gateAnalysis) return [];
+    if (!gateAnalysis || skipQuestions) return [];
     const title = (gateAnalysis as Result["analysis"])?.role_title || importedJob?.title || "";
     const employer = (gateAnalysis as Result["analysis"])?.company_name || importedJob?.company || "";
     const terms = advertTools(jobDescription, title, jobTerms(gateAnalysis), employer);
@@ -1051,20 +1047,23 @@ export function useTailor() {
     const covered = supported(masterCvText,claims,terms);
     const open = terms.filter(t => !covered.includes(t) && !exampleLine(masterCvText, t) && !coveredByTool(masterCvText, t) && !dismissedSkills.includes(skillKey(t)) &&
       !notYet.includes(skillKey(t)) && !claims?.skills.some(s => s.confirmed && skillKey(s.name) === skillKey(t)));
-    return toolQuestions(open, dismissedSkills.length);
-  },[gateAnalysis,claims,masterCvText,dismissedSkills,jobDescription,importedJob]);
-  useEffect(() => setDismissedSkills([]), [jobDescription]);
+    return toolQuestions(open.filter(t => !coveredOption(jobDescription,t,masterCvText,covered)), dismissedSkills.length);
+  },[gateAnalysis,claims,masterCvText,dismissedSkills,jobDescription,importedJob,skipQuestions]);
+  useEffect(() => { setDismissedSkills([]); setSkipQuestions(false); setGapError(""); }, [jobDescription]);
 
   async function answerGap(name: string, level: "production" | "project" | "familiar" | null) {
+    setGapError("");
     if (level) {
       const next = confirmSkill(claims ?? seedClaimsFromCv(masterCvText), name, level);
-      if (next.skills.length > 120) return setError("Your saved skills list is full.");
+      if (next.skills.length > 120) return setGapError("Your saved skills list is full.");
       setSavingGap(true);
       try {
-        if (!(await saveClaims(next)).ok) return setError("Could not save this skill. Try again.");
+        if (!(await saveClaims(next)).ok) return setGapError("Could not save this skill. Try again.");
         setClaims(next);
         setPreCheck(matchCoverage(masterCvText+"\n"+supported(masterCvText,next,jobTerms(gateAnalysis)).join("\n"),
           (gateAnalysis as Result["analysis"])?.top_15_ats_keywords));
+      } catch {
+        return setGapError("Could not save this skill. Try again.");
       } finally { setSavingGap(false); }
     }
     else rememberNotYet(name);
@@ -1141,6 +1140,8 @@ export function useTailor() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           jobDescription,
+          companyName: boardFor(jobDescription)?.company,
+          companyFromAddress: boardFor(jobDescription)?.companyFromAddress,
           cvText: masterCvText,
           ...(eligibility ? { eligibility } : {}),
           ...(projectsPool ? { projectsPool } : {}),
@@ -1197,7 +1198,7 @@ export function useTailor() {
           knockouts: data.knockouts ?? null,
           fallback: data.fallback ?? null,
           duplicateOf: Array.isArray(data.duplicateOf) && data.duplicateOf.length > 0 ? data.duplicateOf : null,
-          sponsorNote: company && typeof data.sponsorNote === "string" ? data.sponsorNote : null,
+          sponsorNote: typeof data.sponsorNote === "string" ? data.sponsorNote : null,
           companyHits: { jd: jobDescription, hits: companyHits },
           companyWindow: fromServer ?? localWindow,
           seniority: data.seniority && typeof data.seniority === "object" && typeof data.seniority.reason === "string" ? (data.seniority as SeniorityFit) : null,
@@ -1393,6 +1394,8 @@ export function useTailor() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           jobDescription: jdText,
+          companyName: source === "outreach" ? researchToSend?.company_name : boardFor(jdText)?.company,
+          companyFromAddress: source === "jd" && boardFor(jdText)?.companyFromAddress,
           cvText: masterCvText,
           projectNames: (profile?.projects || []).map((p) => p.name),
           // Advanced customization: when a pool is saved, the pipeline selects
@@ -1550,6 +1553,9 @@ export function useTailor() {
         body: JSON.stringify({
           cvText: masterCvText,
           jobDescription: jdText,
+          companyName: boardFor(jdText)?.company,
+          companyFromAddress: boardFor(jdText)?.companyFromAddress,
+          detectedCompany: companyOf(gateAnalysis),
           projects: (profile?.projects ?? []).map((p) => ({
             name: p.name,
             tech: typeof p.tech === "string" ? p.tech.split(/,\s*/) : [],
@@ -2026,6 +2032,7 @@ export function useTailor() {
         return;
       }
       const job: ImportedJob = {
+        companyFromAddress: data.companyFromAddress === true,
         company: typeof data.company === "string" ? data.company : "",
         title: typeof data.title === "string" ? data.title : "",
         location: typeof data.location === "string" ? data.location : "",
@@ -2072,6 +2079,8 @@ export function useTailor() {
           evidenceIds: Array.isArray(result.evidenceIds) ? result.evidenceIds : [],
           roleTitle: realValue(result.analysis?.role_title) || "",
           companyName: realValue(result.analysis?.company_name) || "",
+          boardCompany: boardFor(resultJd ?? jobDescription)?.company,
+          companyFromAddress: boardFor(resultJd ?? jobDescription)?.companyFromAddress,
           profileName: displayProfile?.name || "",
           whyCompany: null,
           rtwStatement: result.rightToWork?.statement ?? null,
@@ -2159,6 +2168,8 @@ export function useTailor() {
     // The import's company and title stand in only for the posting it read.
     const importedFor = importedJob && importedJob.description.trim() === jdForRow.trim() ? importedJob : null;
 
+    const employer = advertEmployer(importedFor?.company, analysis?.company_name, jdForRow, analysis?.role_title, importedFor?.companyFromAddress) || "Unknown company";
+
     // Snapshot the document AS EDITED in the preview — the tracker should hold
     // the CV that was actually sent, not the raw pipeline output. The @@JOB@@
     // wire markers go back to plain "Role | Company | Date" lines, the format
@@ -2181,7 +2192,7 @@ export function useTailor() {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          company_name: realValue(analysis?.company_name) || importedFor?.company || "Unknown company",
+          company_name: employer,
           role: realValue(analysis?.role_title) || importedFor?.title || "Unknown role",
           cv_reference: buildFileBaseName(displayProfile, analysis, "CV"),
           tailor_session_id: sid,
@@ -2268,7 +2279,7 @@ export function useTailor() {
       if (savedId) {
         writeJustSaved(userId, {
           id: savedId,
-          company: realValue(analysis?.company_name) || importedFor?.company || "Unknown company",
+          company: employer,
           role: realValue(analysis?.role_title) || importedFor?.title || "Unknown role",
           status: "Applied",
           at: today.getTime(),
@@ -2569,6 +2580,7 @@ export function useTailor() {
     importedJob,
     jobDescription,
     changeJobDescription,
+    setImportedJob,
     shownTriage,
     usage,
     preCheck,
@@ -2588,7 +2600,10 @@ export function useTailor() {
     runFullTailor,
     gaps,
     savingGap,
+    gapError,
     answerGap,
+    answeredGaps: dismissedSkills.length,
+    skipGaps: () => setSkipQuestions(true),
     gateInfo,
     researchBinding,
     gateExtras,

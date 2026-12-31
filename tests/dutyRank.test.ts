@@ -160,3 +160,45 @@ test("two results in one phrase never become one false result, and a summary is 
   const team = "Engineer with 2 years' experience. Leads a 3-person team. Improved API response times by 25%. Cut query response times by 30%. Cut load time from 8s to 1s.";
   assert.equal(finish({ summary: team }).summary, team);
 });
+
+test("one supported alternative is enough, but both sides of and matter",async()=>{
+  const {coveredOption,advertQuote}=await import("../src/lib/advertTools.ts");
+  for(const [line,tool,held] of [["AWS, Google Cloud or Azure","Azure","AWS"],["Python or PowerShell","PowerShell","Python"],
+    ["Claude Code, Codex, Cursor or similar tools","Cursor","Codex"],["AWS, Google Cloud or Azure","AWS","Google Cloud"]]) {
+    assert.ok(coveredOption(line,tool,"Used "+held,[]),line);
+    assert.equal(coveredOption(line,tool,"",[]),false);
+  }
+  assert.equal(coveredOption("AWS and Azure","Azure","AWS",[]),false);
+  assert.equal(coveredOption("Python or PowerShell. PowerShell is required.","PowerShell","Python",[]),false);
+  assert.equal(advertQuote("Developer\n  Build with Docker.  ","Docker"),"Build with Docker.");
+  const quote=advertQuote("Very long line ".repeat(20)+"Docker is required.","Docker");
+  assert.ok(quote.includes("Docker") && quote.length<=160);
+});
+
+test("abbreviations with a slash do not make the requirements alternatives",async()=>{
+  const {coveredOption}=await import("../src/lib/advertTools.ts");
+  for(const pair of ["CI/CD","UI/UX","TCP/IP"])
+    assert.equal(coveredOption("Docker, "+pair+", Kubernetes","Kubernetes","Docker",[]),false,pair);
+  assert.equal(coveredOption("Docker/Kubernetes","Kubernetes","Docker",[]),true);
+});
+
+test("a quote skips ordinary lower case words",async()=>{
+  const {advertQuote}=await import("../src/lib/advertTools.ts");
+  for(const term of ["Go","Excel","Spring","Swift","Rust","Spark","Notion","Express","Cursor","React"]) {
+    const line="We go the extra mile. You will excel. We "+term.toLowerCase()+" here.";
+    assert.equal(advertQuote(line,term),"");
+    assert.equal(advertQuote(line+"\nExperience with "+term,term),"Experience with "+term);
+  }
+});
+
+test("Go the extra mile is not a technology quote",async()=>{
+  const {advertQuote}=await import("../src/lib/advertTools.ts");
+  assert.equal(advertQuote("Go the extra mile","Go"),"");
+  assert.equal(advertQuote("Go the extra mile\nUse Go daily","Go"),"Use Go daily");
+});
+
+test("a separate tool after alternatives is still required",async()=>{
+  const {coveredOption}=await import("../src/lib/advertTools.ts");
+  assert.equal(coveredOption("AWS or Azure, Terraform","Terraform","AWS",[]),false);
+  assert.equal(coveredOption("AWS or Azure, Terraform","Azure","AWS",[]),true);
+});

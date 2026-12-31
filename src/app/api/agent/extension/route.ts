@@ -20,6 +20,7 @@ import { claimRetry, readControls } from "@/lib/agent/controls";
 import { readStoppedRun } from "@/lib/agent/stoppedRun";
 
 import { previousApplication, recentApplications } from "@/lib/agent/recentApplications";
+import { CHANGED, HAND, undoSent } from "@/lib/agent/undoSent";
 import { trackerDetail } from "@/lib/agent/outcomes";
 
 const reply = NextResponse.json;
@@ -38,7 +39,14 @@ export async function POST(req: NextRequest) {
     .eq("user_id", userId)
     .eq("id", jobId)
     .maybeSingle();
-  if (!job || !boardOf(job.job_url)) return conflict("Unsupported job.");
+  if (action === "undo_sent") {
+    try {
+      return job && await undoSent(db,userId,job) ? reply({ok:true}) : conflict(CHANGED);
+    } catch {
+      return reply({error:"Could not put it back. Try again."},{status:503});
+    }
+  }
+  if (!job || (!boardOf(job.job_url) && action !== "sent")) return conflict("Unsupported job.");
   if (["prepare", "claim", "active"].includes(String(action))) {
     const flags = flagsForJob(job, await readApplicationFlags(db, userId));
     if (flags?.referralPending) return conflict("Referral pending");
@@ -52,10 +60,13 @@ export async function POST(req: NextRequest) {
       .order("ts", { ascending: false });
 
   // A sleeping computer may reconnect with an old list. Never give it this form to fill.
-  if (["claim","active","file","one_click"].includes(String(action)) || (action === "prepare" && !body.send)) {
-    const manual = await events().eq("step", "one_click_off").eq("message", "You opened this form yourself")
+  if (["claim","active","file","one_click"].includes(String(action)) || action === "prepare") {
+    const manual = await events().eq("step", "one_click_off").eq("message", HAND)
       .limit(1).maybeSingle().throwOnError();
-    if (manual.data?.data?.byHand) return conflict("You opened this form by hand.");
+    const hand = manual.data?.data;
+    // Ordinary hand-opened forms still allow the user's reviewed Send. Undo retires that review.
+    if (hand?.byHand && (hand.undoVersion || action !== "prepare" || !body.send))
+      return conflict("You opened this form by hand.");
   }
 
   if (job.company && ["prepare", "claim", "active"].includes(String(action))) {
@@ -90,6 +101,7 @@ export async function POST(req: NextRequest) {
   // Our feed holds UK jobs only.
   const isUkJob = async () => !!(await db.from("public_job_feed").select("url").eq("url", job.job_url).limit(1).maybeSingle()).data;
   /** The CV and letter that went out, on the tracker row, where interview prep reads them. The row stands without them. */
+  let created: { application: string; version: string; originalNotes: string } | undefined;
   const keepFiles = async (applicationId: string) => {
     for (const [doc, path, name] of [["cv", cv.cvPath, cv.cvFileName], ["cover_letter", cv.letterPath, cv.letterFileName]] as [SentDoc, string, string][]) {
       const file = await download(path);
@@ -97,13 +109,43 @@ export async function POST(req: NextRequest) {
       const to = sentCvPath(userId, applicationId, name, "pdf", Date.now(), doc);
       if ((await db.storage.from(SENT_CV_BUCKET).upload(to, file, { contentType: "application/pdf" })).error) continue;
       const text = (await extractPdfText(await file.arrayBuffer()).catch(() => "")).slice(0, MAX_SENT_CV_TEXT);
-      await db.from("applications").update({ [SENT_DOC_COLUMN[doc]]: { version: 1, path: to, fileName: displayFileName(name, "pdf", doc), size: file.size,
+      const fileUpdate = db.from("applications").update({ ...(doc === "cv" && {cv_reference:name}), [SENT_DOC_COLUMN[doc]]: { version: 1, path: to, fileName: displayFileName(name, "pdf", doc), size: file.size,
         kind: "pdf", uploadedAt: new Date().toISOString(), text } }).eq("user_id", userId).eq("id", applicationId);
+      if (created) {
+        const {data} = await fileUpdate.eq("updated_at",created.version).select("updated_at").maybeSingle();
+        if (!data) { created = undefined; return; }
+        created.version = data.updated_at;
+      } else await fileUpdate;
     }
   };
   /** One tracker row for each job, including retried deliveries. */
+  let trackedId = job.application_id;
   const track = async (proof: (string | undefined)[], when?: string | null) => {
-    if (job.application_id) return true;
+    if (job.application_id) {
+      // Proof can arrive before or after the undo changes the queue. Only touch this job’s own session.
+      const id = job.application_id;
+      const session = "extension-" + jobId;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const {data: row} = await db.from("applications").select("status,notes,updated_at")
+          .eq("user_id",userId).eq("id",id).eq("tailor_session_id",session).maybeSingle().throwOnError();
+        const saved = row?.status === "saved";
+        if (!row || (!saved && (action === "sent" || row.status !== "applied"))) return true;
+        const lines = (row.notes ?? "").split("\n");
+        const extra = proof.filter(line => line && !lines.includes(line));
+        if (!saved && !extra.length) return true;
+        const {date_applied, followup_date} = trackerDetail("", "", when ? Date.parse(when) : Date.now());
+        const {data} = await db.from("applications").update({
+          notes: [...lines,...extra].filter(Boolean).join("\n"),
+          ...(saved && {status:"applied",date_applied,followup_date}),
+        }).eq("user_id",userId).eq("id",id).eq("tailor_session_id",session)
+          .eq("status",row.status).eq("updated_at",row.updated_at).select("id").maybeSingle().throwOnError();
+        if (!data) continue; // Undo may have moved it to saved while we read the notes.
+        // Late proof belongs to the original documents. Only a fresh manual send can replace them.
+        if (saved && action === "sent") await keepFiles(id).catch(() => {});
+        return true;
+      }
+      return false;
+    }
     // The tracker enforces a unique session per user.
     const key = "extension-" + jobId;
     const lookup = () =>
@@ -111,7 +153,7 @@ export async function POST(req: NextRequest) {
     let id = (await lookup()).data?.id;
     if (!id) {
       const { data: fit } = await events().eq("step", "fit_gate").limit(1).maybeSingle().throwOnError();
-      const { detail, ...dates } = trackerDetail(fit?.data?.verdict ?? "unknown", boardOf(job.job_url)!,
+      const { detail, ...dates } = trackerDetail(fit?.data?.verdict ?? "unknown", boardOf(job.job_url) ?? "by hand",
         when ? Date.parse(when) : job.status === "submitted" && job.heartbeat_at ? Date.parse(job.heartbeat_at) : Date.now());
       const inserted = await db
         .from("applications")
@@ -126,12 +168,16 @@ export async function POST(req: NextRequest) {
           source: "tailored",
           notes: [detail, job.job_url, ...proof].filter(Boolean).join("\n"),
         })
-        .select("id")
+        .select("id,updated_at")
         .single();
       id = inserted.data?.id || (await lookup()).data?.id;
       if (!id) return false;
-      if (inserted.data?.id) await keepFiles(id).catch(() => {});
+      if (inserted.data?.id) {
+        if (action === "sent") created = {application:id, version:inserted.data.updated_at, originalNotes:detail+"\n"+job.job_url};
+        await keepFiles(id).catch(() => {});
+      }
     }
+    if (action === "sent") { trackedId = id; return true; }
     await db.from("apply_jobs").update({ application_id: id }).eq("user_id", userId).eq("id", jobId).throwOnError();
     return true;
   };
@@ -155,7 +201,7 @@ export async function POST(req: NextRequest) {
   }
   if (action === "by_hand") {
     // The user opens this form to send it by hand. A press on Apply at the computer must not send it as well.
-    await db.from("apply_events").insert({ job_id: jobId, user_id: userId, step: "one_click_off", message: "You opened this form yourself", data: { byHand: true } }).throwOnError();
+    await db.from("apply_events").insert({ job_id: jobId, user_id: userId, step: "one_click_off", message: HAND, data: { byHand: true } }).throwOnError();
     return reply({ ok: true });
   }
   if (action === "sent") {
@@ -165,9 +211,16 @@ export async function POST(req: NextRequest) {
     if (!stopped && !["queued", "needs_human", "dry_run_done"].includes(job.status)) return conflict("This job is not waiting for you.");
     const said = stopped === "sending" ? "You told us that this was sent" : "You sent this yourself";
     if (!(await track([said + "."], stopped === "sending" ? job.claimed_at : null))) return reply({ error: "Tracker unavailable." }, { status: 503 });
-    await db.from("apply_jobs").update({ status: "submitted" }).eq("user_id", userId).eq("id", jobId).eq("status", job.status).throwOnError();
-    await db.from("apply_events").insert({ job_id: jobId, user_id: userId, step: "sent_by_user", message: said }).throwOnError();
-    return reply({ ok: true });
+    // Preserve the email check without returning control to the device that went quiet.
+    const previous = job.status;
+    const stoppedClaim = stopped ? {stopped,claimed_at:job.claimed_at,heartbeat_at:job.heartbeat_at} : {};
+    const {data: saved} = await db.from("apply_jobs").update({status:"submitted",application_id:trackedId,
+      heartbeat_at:new Date().toISOString()}).eq("user_id",userId).eq("id",jobId).eq("status",job.status)
+      .eq("updated_at",job.updated_at).select("updated_at").maybeSingle().throwOnError();
+    if (!saved) return conflict(CHANGED);
+    const receipt = created && {...created,previous,...stoppedClaim,jobVersion:saved.updated_at};
+    await db.from("apply_events").insert({job_id:jobId,user_id:userId,step:"sent_by_user",message:said,data:receipt ?? {}}).throwOnError();
+    return reply({ok:true,undo:!!receipt});
   }
   if (action === "answers") {
     // Before a form is opened, its questions are the ones read with the advert. After, the ones it showed us.
@@ -211,6 +264,19 @@ export async function POST(req: NextRequest) {
       Date.now() - Date.parse(device.created_at) > 86400000
     )
       return unauthorized();
+    // A real confirmation can arrive after the user has recorded the send themselves.
+    const lateProof = body.result as ApplyStatus;
+    if (action === "report" && (job.status === "submitted" || job.claimed_by !== device.id) &&
+        lateProof?.jobId === jobId && queueState(lateProof, job.job_url) === "submitted") {
+      // Mark the queue first so a concurrent undo cannot reopen a confirmed job.
+      if (!job.confirmation_url) {
+        await db.from("apply_jobs").update({status:"submitted", confirmation_url:lateProof.proofUrl,
+          heartbeat_at:new Date().toISOString()}).eq("id",jobId).eq("user_id",userId)
+          .is("confirmation_url",null).throwOnError();
+      }
+      if (!(await track([lateProof.proofText, lateProof.proofUrl]))) return reply({error:"Tracker unavailable."},{status:503});
+      return reply({ok:true});
+    }
     const { data: previous } = await events().in("step", ["extension", "retry_checked", "send_approved"]).limit(1).maybeSingle().throwOnError();
     if (action === "claim") {
       if (body.v !== PROTOCOL) return conflict("Update the Jobhuntz extension, then try again.");
@@ -256,13 +322,6 @@ export async function POST(req: NextRequest) {
       return reply({ ok: true, url: job.job_url });
     }
     if (job.claimed_by !== device.id) {
-      // The user let go of this job, and it had gone out after all. The employer's thanks counts, so it is not offered again.
-      const late = body.result as ApplyStatus;
-      if (action === "report" && late?.jobId === jobId && job.status !== "submitted" && queueState(late, job.job_url) === "submitted" &&
-          (await track([late.proofText, late.proofUrl]))) {
-        await db.from("apply_jobs").update({ status: "submitted", confirmation_url: late.proofUrl }).eq("user_id", userId).eq("id", jobId).throwOnError();
-        return reply({ ok: true });
-      }
       return conflict("This device no longer holds the job.");
     }
     if (action === "active") {
