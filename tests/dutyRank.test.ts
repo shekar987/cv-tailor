@@ -202,3 +202,18 @@ test("a separate tool after alternatives is still required",async()=>{
   assert.equal(coveredOption("AWS or Azure, Terraform","Terraform","AWS",[]),false);
   assert.equal(coveredOption("AWS or Azure, Terraform","Azure","AWS",[]),true);
 });
+
+test("Azure variants are alternatives when the CV shows AWS",async()=>{
+  const {coveredOption}=await import("../src/lib/advertTools.ts");
+  for(const line of ["AWS or Microsoft Azure","AWS (preferred) or Azure","AWS and/or Azure"]) {
+    assert.ok(coveredOption(line,"Azure","Used AWS",[]),line);
+    assert.equal(coveredOption(line,"Azure","Used Docker",[]),false);
+  }
+  assert.equal(coveredOption("AWS and Microsoft Azure","Azure","AWS",[]),false);
+});
+
+test("advert quotes drop list markers before choosing the source line",async()=>{
+  const {advertQuote}=await import("../src/lib/advertTools.ts");
+  for(const mark of ["•","-","*","▪","1."]) assert.equal(advertQuote(mark+" Work with C++","C++"),"Work with C++");
+  assert.equal(advertQuote("• Go the extra mile\n• Use Go","Go"),"Use Go");
+});
