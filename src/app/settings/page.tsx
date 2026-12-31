@@ -4,7 +4,7 @@ import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { getUsage, type Usage } from "@/lib/usage";
-import { describeRouting } from "@/lib/routingText";
+import { accountAllowance, describeRouting } from "@/lib/routingText";
 import { settingsTagline } from "@/lib/settingsKeys";
 import { DELETE_CONFIRM_PHRASE } from "@/lib/account";
 import { saveBlob } from "@/lib/saveBlob";
@@ -139,7 +139,7 @@ function SettingsContent() {
   const [deleteTyped, setDeleteTyped] = useState("");
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
-  const [calFeedActive, setCalFeedActive] = useState<boolean | null>(null);
+  const [calFeedActive, setCalFeedActive] = useState<boolean | null>();
   const [calFeedUrl, setCalFeedUrl] = useState<string | null>(null);
   const [calGenerating, setCalGenerating] = useState(false);
   const [calError, setCalError] = useState("");
@@ -317,8 +317,8 @@ function SettingsContent() {
       // Only a successful read of false allows one press to create a link.
       fetch("/api/calendar/token")
         .then((r) => r.ok ? r.json() : null)
-        .then((d) => typeof d?.active === "boolean" && setCalFeedActive(d.active))
-        .catch(() => {});
+        .then((d) => setCalFeedActive(typeof d?.active === "boolean" ? d.active : null))
+        .catch(() => setCalFeedActive(null));
 
       // Tailoring engine + the £-saved counter. A failed read leaves prefs null
       // so the toggle stays locked rather than overwriting stored preferences.
@@ -408,13 +408,12 @@ function SettingsContent() {
     <h1 className="td-h1">Settings</h1>
     <section>
       <div className="settings-heading"><h2>Your account</h2><span>{email}</span></div>
-      {usage && <p>{usage.unlimited ? "Unlimited CVs" :
-        "Smart Match CVs are still free."}</p>}
+      {usage && <p>{accountAllowance(usage)}</p>}
       <Button variant="secondary" href="/customize">My CV</Button>
     </section>
     <section data-cal-feed>
       <div className="settings-heading"><h2>Calendar</h2>
-        {calFeedActive !== null && <span>{calFeedActive ? "Link active" : "Not connected"}</span>}
+        {typeof calFeedActive === "boolean" && <span>{calFeedActive ? "Link active" : "Not connected"}</span>}
       </div>
       <p>Anyone with this link can read your schedule.</p>
       <CalendarActions active={calFeedActive} known={!!calFeedUrl} busy={calGenerating} act={calendar} />

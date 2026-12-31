@@ -1,11 +1,13 @@
 export default function CalendarActions({active, known, busy, act}: {
-  active: boolean | null;
+  active: boolean | null | undefined;
   known: boolean;
   busy: boolean;
   act: (action: "google" | "copy" | "replace") => void;
 }) {
+  if (active === undefined) return <span role="status">Checking</span>;
   if (!known && active !== false) return <>
-    <p>Your calendar already has a link. A new one stops the old one.</p>
+    <p>{active ? "Your calendar already has a link. A new one stops the old one."
+      : "We could not check your calendar link. A new one stops any old one."}</p>
     <button type="button" className="cta" disabled={busy} data-cal-generate onClick={() => act("replace")}>Make a new link</button>
   </>;
   return <div className="actions">

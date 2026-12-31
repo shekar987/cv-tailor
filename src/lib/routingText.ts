@@ -19,6 +19,13 @@ const PROVIDER_LABEL: Record<string, string> = { anthropic: "Claude", openrouter
 export const INCLUDED_CVS = "3 AI CVs included. After that, every CV is free with Smart Match.";
 export const DAILY_LIMIT_LINE = "That's today's limit. Smart Match CVs are still free.";
 
+export function accountAllowance(usage: UsageLike): string {
+  if (usage.unlimited) return "Unlimited CVs";
+  const left = Math.min(usage.claudeLimit - usage.claudeUsed, usage.dailyLimit - usage.dailyUsed);
+  const free = "Smart Match CVs are always free.";
+  return left > 0 ? `${left} of ${usage.claudeLimit} AI CVs left. ${free}` : free;
+}
+
 export function describeRouting(
   usage: UsageLike | null | undefined,
   hasOpenRouter: boolean,

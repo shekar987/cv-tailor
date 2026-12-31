@@ -204,11 +204,15 @@ test("calendar replacement needs an explicit press after reload or a failed stat
   const { createElement } = await import("react");
   const { renderToStaticMarkup } = await import("react-dom/server");
   const { default: CalendarActions } = await import("../src/app/settings/CalendarActions.tsx");
-  const show = (active:boolean|null, known=false) => renderToStaticMarkup(createElement(CalendarActions,
+  const show = (active:boolean|null|undefined, known=false) => renderToStaticMarkup(createElement(CalendarActions,
     {active,known,busy:false,act:()=>{}}));
+  assert.match(show(undefined),/>Checking</);
+  assert.doesNotMatch(show(undefined),/<button|already has a link/);
+  assert.doesNotMatch(show(null),/already has a link/);
   for (const state of [true,null]) {
     const html=show(state);
-    assert.match(html,/Your calendar already has a link\. A new one stops the old one\./);
+    assert.match(html,state ? /Your calendar already has a link\. A new one stops the old one\./
+      : /We could not check your calendar link\. A new one stops any old one\./);
     assert.equal(html.match(/<button/g)?.length,1);
     assert.match(html,/Make a new link/);
     assert.doesNotMatch(html,/Google|Copy link/);
@@ -221,8 +225,18 @@ test("calendar replacement needs an explicit press after reload or a failed stat
 test("Settings names free CVs, explains laptop polish and keeps data rights visible", async()=>{
   const {readFileSync}=await import("node:fs");
   const page=readFileSync("src/app/settings/page.tsx","utf8");
-  assert.match(page,/Smart Match CVs are still free/);
+  assert.match(page,/accountAllowance\(usage\)/);
   assert.doesNotMatch(page,/\+" CVs left today"|setPageError/);
   assert.match(page,/data-your-data[^]*Privacy notice[^]*Terms of use[^]*<summary>Advanced/);
   assert.match(page,/data-laptop-ai[^]*Polish your CV on this computer/);
+});
+
+test("the account shows available AI CVs and never a zero limit for Smart Match",async()=>{
+  const {accountAllowance}=await import("../src/lib/routingText.ts");
+  const usage={unlimited:false,claudeLimit:3,claudeUsed:1,dailyLimit:10,dailyUsed:2};
+  const free="Smart Match CVs are always free.";
+  assert.equal(accountAllowance(usage),"2 of 3 AI CVs left. "+free);
+  assert.equal(accountAllowance({...usage,claudeUsed:3}),free);
+  assert.equal(accountAllowance({...usage,dailyUsed:10}),free);
+  assert.equal(accountAllowance({...usage,unlimited:true}),"Unlimited CVs");
 });
