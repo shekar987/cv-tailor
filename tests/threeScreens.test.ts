@@ -448,3 +448,11 @@ test("optional letters and client duties are not application requests",()=>{
   for(const line of ["Submit your CV; a cover letter is not required.","Send links to clients."])
     assert.deepEqual(advertAsks(line,"",""),[]);
 });
+
+test("Tailor shows both sentences of a missing tool choice before making the CV",async()=>{
+  const {triageJd,buildTriageProfile}=await import("../src/lib/triage/jdTriage.ts");
+  const shownTriage=triageJd("Core Technical Skills\nTableau or Looker",buildTriageProfile({}, "Python, AWS, React"));
+  const receipt=jobVerdict({...checked,shownTriage});
+  assert.equal(receipt?.stamp,"Stretch");
+  assert.equal(receipt?.reason,"It asks for Tableau or Looker. Your CV shows neither.");
+});

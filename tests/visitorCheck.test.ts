@@ -451,3 +451,27 @@ test("a visitor sees the same project-only review as a signed-in applicant",()=>
   const result=check(visitor,"Backend Developer\nRequirements\n- Experience with Node.js, AWS, Python and React",{title:"Backend Developer"});
   assert.ok(result.checks.includes("It asks for Node.js. Your CV shows it in a project, not in paid work."));
 });
+
+test("missing main tool is visible before applying and cannot remove a feed match",()=>{
+  const text=devAd("Core Technical Skills\nTableau or Looker\n");
+  const note="It asks for Tableau or Looker. Your CV shows neither.";
+  const result=visitorCheck(developer,{text});
+  assert.equal(result.answer,"open");
+  assert.ok(result.checks.includes(note));
+  const decide=feedVerdict(developer.cv,rolesToSave(developer.roles),visitorEligibility(developer),[],Date.now());
+  const job={title:"Software Engineer",description:text,company:"Oakline",location:"London",board:"ashby",url:"https://jobs.ashbyhq.com/a/1",posted_at:null};
+  const rated=decide(job as never);
+  assert.equal(rated.verdict,"Apply");
+  assert.equal(rated.reason,note);
+  const single={...job,description:text.replace("Tableau or Looker","Figma")};
+  assert.match(decide(single as never).reason,/asks for Figma/);
+  assert.doesNotMatch(decide({...single,company:"Figma"} as never).reason,/asks for Figma/);
+});
+
+test("a visitor gets one tool note and no second question for examples, aliases or employer names",()=>{
+  const read=(line:string,company="Elm",cv=developer.cv)=>visitorCheck({...developer,cv},{company,text:devAd("Requirements\n- "+line+"\n")}).checks;
+  assert.deepEqual(read("Experience with Tableau or Looker"),["It asks for Tableau or Looker. Your CV shows neither."]);
+  assert.deepEqual(read("Experience with Figma","Figma"),[]);
+  assert.deepEqual(read("Experience with Kubernetes","Elm",developer.cv+"\nk8s"),[]);
+  assert.deepEqual(read("Experience with reporting tools such as Tableau"),[]);
+});

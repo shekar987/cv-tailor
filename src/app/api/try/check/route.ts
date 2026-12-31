@@ -54,7 +54,7 @@ export async function POST(req: NextRequest) {
     if (link) {
       const found = await fetchJobFromUrl(link, fetcher);
       if (!found.ok) return reply({ error: found.errorType === "not_found" ? "There is no job at that link. It may have closed." : NOT_NOW }, 422);
-      advert = { title: found.job.title, location: found.job.location, text: found.job.description };
+      advert = { company: found.job.company, title: found.job.title, location: found.job.location, text: found.job.description };
     }
     return reply(visitorCheck(visitor, advert));
   } catch (error) {

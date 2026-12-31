@@ -70,7 +70,8 @@ export function jobVerdict(view: TailorView) {
   // The same for a rule they have not answered on My CV, such as clearance or contract work.
   const question = skip ? undefined : togetherOnce([language, ...(shownTriage?.hits ?? []).filter(hit => hit.ask).map(triageLine)]) || undefined;
   const asked = question ? { ask: true } : {};
-  const shown = question ?? lowPay ?? reason.split(/(?<=[.!?])\s/)[0];
+  const tool = shownTriage?.hits.find(h=>h.rule === "tool_required");
+  const shown = question ?? lowPay ?? (tool && reason === triageLine(tool) ? reason : reason.split(/(?<=[.!?])\s/)[0]);
   return { ...asked, stamp, formNote: formNote(view), sponsorNote: gateExtras.sponsorNote, reason: shown,
     pay: pay ? { note: pay.text === shown ? undefined : pay.text, url: pay.url } : undefined, items: gateExtras?.evidence?.items ?? [] };
 }

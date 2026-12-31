@@ -45,6 +45,7 @@
 // clearance, UK residence, contract type, sponsorship and years are judged for them
 // by lib/ownRules: dropped when their answer meets the rule, a Skip when it does not,
 // a Review with a question when they have not said. Without `own` those rules stay strict.
+import { companyNamesMatch } from "../companyMatch.ts";
 import { BULLET, sectionsOf, tidyGlyph } from "../cvLines.ts";
 import { parseMasterExperience } from "../bulletIds.ts";
 import { judgeClearance, judgeContract, judgeFixedTerm, judgeResidence, judgeSponsorship, judgeYears, residenceIn, type Judged } from "../ownRules.ts";
@@ -65,6 +66,7 @@ export type TriageRule =
   | "fixed_term"
   | "rtw_permanent"
   | "tech_required"
+  | "tool_required"
   | "tech_desirable"
   // lib/companyRules (Chunk 21): what the company said before, and what the user did.
   | "company_cooldown"
@@ -87,6 +89,7 @@ export type TriageProfile = {
   // language and framework rule stays off rather than failing every posting.
   experience?: string;
   projects?: string;
+  mainTools?: string[];
   // What they said on My CV about clearance and contract types, answered or not.
   own?: { clearance: Eligibility["clearance"]; contracts: EmploymentType[] };
 };
@@ -110,6 +113,7 @@ export const TRIAGE_RULE_LABELS: Record<TriageRule, string> = {
   fixed_term: "Fixed-term contract",
   rtw_permanent: "Right to work",
   tech_required: "Required language or framework",
+  tool_required: "Main tool",
   tech_desirable: "Desirable language or framework",
   company_cooldown: "Reapply wait",
   company_closed: "No new applications",
@@ -263,6 +267,66 @@ const RTW_NOT = /\b(?:not|no\s+need)\b[^.?!]{0,40}\b(?:required|needed|necessary
 // the words that are also ordinary words match only in their product form
 // ("Spring Boot", never "Spring 2027"; "Go", never "Go to market").
 type Tech = { name: string; re: RegExp; impliedBy?: string[] };
+// A known CV with no main tools has an empty list. An older profile has no
+// list at all, so it cannot support a claim about missing tools.
+const MAIN_TOOLS: Tech[] = [
+  { name: "Tableau", re: /\bTableau\b/ },
+  { name: "Looker", re: /\bLooker\b/ },
+  { name: "Power BI", re: /\bPower\s*BI\b/i },
+  { name: "Salesforce", re: /\bSalesforce\b/i },
+  { name: "SAP", re: /\bSAP\b/ },
+  { name: "NetSuite", re: /\bNetSuite\b/i },
+  { name: "HubSpot", re: /\bHubSpot\b/i },
+  { name: "ServiceNow", re: /\bServiceNow\b/i },
+  { name: "Workday", re: /\bWorkday\b/ },
+  { name: "Snowflake", re: /\bSnowflake\b/ },
+  { name: "Databricks", re: /\bDatabricks\b/i },
+  { name: "dbt", re: /\bdbt\b/i },
+  { name: "Kubernetes", re: /\b(?:Kubernetes|k8s)\b/i },
+  { name: "Figma", re: /\bFigma\b/i },
+];
+
+export function namesMainTool(text: string) {
+  return MAIN_TOOLS.some(tool => tool.re.test(text));
+}
+
+const TOOL_ASK = /\b(?:experience|expertise|expert|proficient|proficiency|fluency|hands[- ]on|strong|skilled|knowledge)\b/i;
+const TOOL_EXAMPLE = /\b(?:such as|e\.g\.|like\b|or (?:similar|another|other|equivalent)\b|other CRM\b|preferably\b|optional\b|willingness to learn\b|not needed\b|no\b|not necessary\b)/i;
+
+function toolNote(phrase: string) {
+  if (phrase.includes(",")) return "It asks for one of " + phrase + ". Your CV shows none of them.";
+  if (phrase.includes(" or ")) return "It asks for " + phrase + ". Your CV shows neither.";
+  return "It asks for " + phrase + ". Your CV does not show it.";
+}
+
+function mainTool(line: string, held: string[], employer?: string): TriageHit | undefined {
+  if (NICE_CUE.test(line) || TOOL_EXAMPLE.test(line)) return;
+  if (!TOOL_ASK.test(line) && (line.split(/\s+/,7).length > 6 ||
+      /\b(?:applications?|apply|deadline|closing|learn|we|our|visit|join|via)\b/i.test(line))) return;
+  const tools = MAIN_TOOLS.flatMap(({name,re}) => {
+    const m = re.exec(line);
+    if (!m || companyNamesMatch(employer,name)) return [];
+    const end = m.index + m[0].length;
+    if (/\b(?:at|join|joining)\s+$/i.test(line.slice(0,m.index)) || /^['’]/.test(line.slice(end))) return [];
+    return [{name, start:m.index, end}];
+  }).sort((a,b)=>a.start-b.start);
+  // Only adjacent alternatives are interchangeable. A comma list without
+  // a final "or" still requires each item.
+  for (let i=0; i<tools.length; i++) {
+    let last = i;
+    for (let j=i+1; j<tools.length; j++) {
+      const between = line.slice(tools[j-1].end,tools[j].start).trim();
+      if (/^,?\s*or$/i.test(between) || between === "/") last = j;
+      else if (between !== ",") break;
+    }
+    const group = tools.slice(i,last+1).map(t=>t.name);
+    i = last;
+    if (group.some(name=>held.includes(name))) continue;
+    const phrase = group.length === 1 ? group[0] : group.slice(0,-1).join(", ") + " or " + group.at(-1);
+    return {rule:"tool_required", level:"review", sentence:line, phrase, note:toolNote(phrase)};
+  }
+}
+
 const TECHS: Tech[] = [
   { name: "Python", re: /\bPython\b/i, impliedBy: ["Django", "Flask", "FastAPI"] },
   { name: "TypeScript", re: /\bTypeScript\b/i },
@@ -594,7 +658,7 @@ function firstMatch(s: string, ...res: RegExp[]): string | null {
 }
 
 /** The posting's triage: Apply / Review / Skip and the phrases that decided it (see the header). */
-export function triageJd(text: string, profile?: TriageProfile): JdTriage {
+export function triageJd(text: string, profile?: TriageProfile, employer?: string): JdTriage {
   const hits: TriageHit[] = [];
   const seen = new Set<string>();
   const add = (h: TriageHit) => {
@@ -618,6 +682,7 @@ export function triageJd(text: string, profile?: TriageProfile): JdTriage {
   const programmes = new Map<string, ProgrammeEnd | null>();
   let section: Section = null;
   let titleSeen = false;
+  let toolFound = false;
   for (const raw of (text || "").split(/\r?\n/)) {
     if (!raw.trim()) continue;
     // The first line is the job title, unless it is a section heading (a
@@ -627,6 +692,12 @@ export function triageJd(text: string, profile?: TriageProfile): JdTriage {
     const isTitle = !titleSeen && kind !== "req" && kind !== "nice";
     titleSeen = true;
 
+    // Check before short lines such as "Experience with SAP" can be
+    // mistaken for headings, and before sentence splitting breaks "e.g.".
+    if (!toolFound && section === "req" && kind !== "nice" && profile?.mainTools) {
+      const tool = mainTool(raw.replace(BULLET_RE, "").trim(), profile.mainTools, employer);
+      if (tool) { add(tool); toolFound = true; }
+    }
     if (heading !== null && !isTitle) {
       if (kind !== "unknown") section = kind;
       else if (/:\s*$/.test(raw)) section = "other";
@@ -800,7 +871,10 @@ function projectText(cvText: unknown) {
 export function buildTriageProfile(eligibility: unknown, cvText: unknown): TriageProfile {
   const experience = masterExperienceText(cvText);
   const projects = projectText(cvText);
-  return { ...eligibilityTriageProfile(eligibility), ...(projects ? {projects} : {}), ...(experience ? { experience } : {}), own: ownAnswers(eligibility) };
+  const known = typeof cvText === "string" && cvText.trim();
+  const evidence = known ? withoutLearning(cvText) : "";
+  const mainTools = known ? MAIN_TOOLS.filter(t=>t.re.test(evidence)).map(t=>t.name) : undefined;
+  return { ...eligibilityTriageProfile(eligibility), ...(mainTools ? {mainTools} : {}), ...(projects ? {projects} : {}), ...(experience ? { experience } : {}), own: ownAnswers(eligibility) };
 }
 
 function ownAnswers(eligibility: unknown): NonNullable<TriageProfile["own"]> {
@@ -813,6 +887,7 @@ function ownAnswers(eligibility: unknown): NonNullable<TriageProfile["own"]> {
 
 /** One hit as a sentence: "Security clearance: SC clearance required." */
 export function triageLine(hit: TriageHit): string {
+  if (hit.rule === "tool_required") return toolNote(hit.phrase);
   if (hit.note) return hit.note;
   const name = hit.phrase.split(" (")[0];
   if (hit.rule === "languages") return `The title asks for ${name}, which your CV does not show.`;
@@ -851,5 +926,7 @@ export function triageProfileOf(value: unknown): TriageProfile | undefined {
   const rtw = typeof v.rightToWork === "string" && v.rightToWork !== "unknown" ? v.rightToWork.slice(0, 40) : null;
   const years = typeof v.yearsExperience === "number" && Number.isFinite(v.yearsExperience) ? Math.max(0, Math.min(60, Math.round(v.yearsExperience))) : null;
   const permissionEnds = typeof v.permissionEnds === "string" && /^\d{4}-(?:0[1-9]|1[0-2])$/.test(v.permissionEnds) ? v.permissionEnds : null;
-  return rtw || years !== null ? { rightToWork: rtw, yearsExperience: years, ...(permissionEnds ? { permissionEnds } : {}) } : undefined;
+  const names = Array.isArray(v.mainTools) ? v.mainTools.slice(0,MAIN_TOOLS.length) : undefined;
+  const mainTools = names?.every(name=>MAIN_TOOLS.some(t=>t.name===name)) ? names : undefined;
+  return rtw || years !== null || mainTools ? { ...(mainTools ? {mainTools} : {}), rightToWork: rtw, yearsExperience: years, ...(permissionEnds ? { permissionEnds } : {}) } : undefined;
 }

@@ -11,7 +11,7 @@ import { runRules } from "../jd/rules.ts";
 import { parseMasterExperience } from "../bulletIds.ts";
 import { classifySeniority, seniorityFit, MID_MIN_YEARS, SENIOR_MIN_YEARS } from "../seniority.ts";
 import { rolesToSave } from "../targetRole.ts";
-import { buildTriageProfile, languagesIn, triageJd, type TriageHit } from "../triage/jdTriage.ts";
+import { buildTriageProfile, languagesIn, namesMainTool, triageJd, triageLine, type TriageHit } from "../triage/jdTriage.ts";
 import type { Visitor } from "../visitor.ts";
 import { theirYears, YEARS, yearsLimit } from "../yearsLimit.ts";
 import { visaStretch } from "../visaSalary.ts";
@@ -21,7 +21,7 @@ import type { Posting } from "./feed.ts";
 import { readable, visitorEligibility } from "./visitorJobs.ts";
 
 /** `title` and `location` when a job board gave them; pasted text has neither. */
-export type Advert = { title?: string; location?: string; text: string };
+export type Advert = { company?: string; title?: string; location?: string; text: string };
 export type VisitorCheck = {
   location?: string;
   answer: "stop" | "fits" | "open";
@@ -270,7 +270,7 @@ export function visitorCheck(visitor: Visitor, advert: Advert): VisitorCheck {
   const most = visitor.years === "6+" ? Infinity : years;
 
   const gates = compareGates(detectGates(jobText), eligibility, undefined, cv);
-  const triage = triageJd(jobText, buildTriageProfile(eligibility, cv));
+  const triage = triageJd(jobText, buildTriageProfile(eligibility, cv), advert.company);
   const { red_flags: flags } = runRules(jobText, { staleDays: 30, salaryFloor: 0 });
   const flag = (code: string) => flags.find((one) => one.code === code)?.phrase;
   const hit = (...rules: TriageHit["rule"][]) => triage.hits.find((one) => rules.includes(one.rule));
@@ -399,9 +399,14 @@ export function visitorCheck(visitor: Visitor, advert: Advert): VisitorCheck {
   const matched = skills >= 3 && !hit("tech_required", "languages") && core.every((name) => own.includes(name));
   const match = `The role and ${skills} skills match your CV`;
   const details = advert.location ? {location:advert.location} : {};
-  const unseen = skills >= 3 ? notFound(lines, cv) : undefined;
+  const tool = hit("tool_required");
+  if (tool) checks.push(triageLine(tool));
+  // The general question would ask again, even when an alias, employer
+  // or example settled this line in triage.
+  const otherLines = lines.filter(line=>!namesMainTool(line.text));
+  const unseen = skills >= 3 ? notFound(otherLines, cv) : undefined;
   ask(unseen && quote(unseen), "We did not find that in your CV. Is it true for you?");
-  const must = skills >= 3 ? plainMust(lines, cv, gates.filter(({ gate, verdict }) => verdict === "pass" || gate.value.kind === "degree").map(({ gate }) => bare(gate.requirement))) : undefined;
+  const must = skills >= 3 ? plainMust(otherLines, cv, gates.filter(({ gate, verdict }) => verdict === "pass" || gate.value.kind === "degree").map(({ gate }) => bare(gate.requirement))) : undefined;
   meet(must && quote(must));
 
   if (matched && !checks.length) {

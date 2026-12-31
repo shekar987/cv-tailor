@@ -551,7 +551,8 @@ export function useTailor() {
   // full tailor ask first (runFullTailor). The eligibility answers and what the
   // master CV's experience shows decide which rules apply (lib/triage/jdTriage).
   const triageProfile = useMemo(() => buildTriageProfile(eligibility, masterCvText), [eligibility, masterCvText]);
-  const jdTriage = useMemo(() => (jobDescription.trim() ? triageJd(jobDescription, triageProfile) : null), [jobDescription, triageProfile]);
+  const triageEmployer = (gateExtras?.companyHits?.jd === jobDescription && companyOf(gateAnalysis)) || boardFor(jobDescription)?.company;
+  const jdTriage = useMemo(() => (jobDescription.trim() ? triageJd(jobDescription, triageProfile, triageEmployer) : null), [jobDescription, triageProfile, triageEmployer]);
   // The claims registry (Customize), sent with every tailor/extras call and
   // used for the live re-check of the edited preview. null = none yet.
   const [claims, setClaims] = useState<ClaimsRegistry | null>(null);

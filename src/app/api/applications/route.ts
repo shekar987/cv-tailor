@@ -612,7 +612,7 @@ async function createApplication(req: NextRequest) {
       tailor_session_id: sessionId,
       cv_reference: cvReference,
       job_description: jobDescription || null,
-      tailored_cv: withTriage(snapshot, jobDescription ? await triageForUser(supabase, userId, jobDescription) : null),
+      tailored_cv: withTriage(snapshot, jobDescription ? await triageForUser(supabase, userId, jobDescription, String(fields.company_name ?? "")) : null),
     };
 
     // Duplicate rule: one row per tailoring session. Check-then-insert rather
@@ -957,7 +957,7 @@ async function updateApplication(req: NextRequest) {
     if (body.runCheck === true) {
       const { data: existing, error: existingError } = await supabase
         .from("applications")
-        .select("job_description, tailored_cv")
+        .select("job_description, tailored_cv, company_name")
         .eq("id", id)
         .eq("user_id", userId)
         .maybeSingle();
@@ -970,7 +970,7 @@ async function updateApplication(req: NextRequest) {
       const jd = typeof existing.job_description === "string" ? existing.job_description.trim() : "";
       if (!jd) return NextResponse.json({ error: "Add the job description first.", errorType: "needs_jd" }, { status: 400 });
       const stored = existing.tailored_cv;
-      const snapshot = withTriage(stored && typeof stored === "object" && !Array.isArray(stored) ? (stored as Record<string, unknown>) : null, await triageForUser(supabase, userId, jd));
+      const snapshot = withTriage(stored && typeof stored === "object" && !Array.isArray(stored) ? (stored as Record<string, unknown>) : null, await triageForUser(supabase, userId, jd, existing.company_name));
       const { error: writeError } = await supabase.from("applications").update({ tailored_cv: snapshot }).eq("id", id).eq("user_id", userId);
       if (writeError) {
         console.error("applications check error:", writeError.message);
@@ -1145,7 +1145,7 @@ async function updateApplication(req: NextRequest) {
     if (stylePatch !== undefined || jdChanged) {
       const { data: existing, error: existingError } = await supabase
         .from("applications")
-        .select("source, tailored_cv")
+        .select("source, tailored_cv, company_name")
         .eq("id", id)
         .eq("user_id", userId)
         .maybeSingle();
@@ -1175,7 +1175,7 @@ async function updateApplication(req: NextRequest) {
         }
         if (jdChanged) {
           const jd = fields.job_description ?? "";
-          snapshot = withTriage(snapshot, jd ? await triageForUser(supabase, userId, jd) : null) ?? {};
+          snapshot = withTriage(snapshot, jd ? await triageForUser(supabase, userId, jd, String(fields.company_name ?? existing.company_name ?? "")) : null) ?? {};
         }
         snapshotPatch = Object.keys(snapshot).length > 0 ? snapshot : null;
       }

@@ -279,7 +279,7 @@ async function logApplication(req: NextRequest) {
       };
     }
 
-    const triage = jobDescription ? await triageForUser(supabase, userId, jobDescription) : null;
+    const triage = jobDescription ? await triageForUser(supabase, userId, jobDescription, String(fields.company_name ?? "")) : null;
     const record: Record<string, unknown> = {
       ...fields,
       id,
