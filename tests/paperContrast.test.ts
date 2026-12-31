@@ -1,7 +1,7 @@
 // JH-129: every colour of the screens, measured. A text needs 4.5:1 on what it stands on. Large text, the edge of
 // a field and a mark with a meaning need 3:1. The values come from the stylesheets, so a value that changes is
 // measured again and a colour that is new is measured for the first time. Both looks: paper, and the dark one that
-// Settings, the profile, the to-do list and the mock interview still have.
+// the profile, the to-do list and the mock interview still have.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { rulesOf, split, stylesheets, type Rule } from "./support/css.ts";
@@ -122,7 +122,7 @@ test("no text is made fainter with opacity, unless it can still be read", () => 
   // The text and the ground of each. The whole of it is drawn over the page.
   const FAINT: Record<string, [string, string, Look]> = {
     ".calDay[data-outside]": ["--text", "--surface", dark], // The days of another month, on Schedule.
-    ".keyCardMuted": ["--muted", "--surface", dark], // The key that nothing uses yet, in Settings.
+    ".keyCardMuted": ["--muted", "--surface", paper], // The key that nothing uses yet, in Settings.
   };
   // Drawings, not text: the arrow of a menu, the dot before a step, the rings of the mock interview.
   const DRAWN = /^(?:\.dlCaret|\.loading li::before|\.callStage.*__(?:ring|dashed)[\w-]*)$/;
@@ -187,7 +187,9 @@ test("Settings uses Verdict paper with one closed Advanced box and honest usage"
   const {readFileSync}=await import("node:fs");
   const page=readFileSync("src/app/settings/page.tsx","utf8");
   const layout=readFileSync("src/app/settings/layout.tsx","utf8");
-  assert.match(layout,/data-look="verdict"[^]*<AppHeader[^]*<main id="content"/);
+  assert.match(layout,/data-look="verdict"[^]*<AppHeader[^]*{children}/);
+  assert.doesNotMatch(layout,/<main/);
+  assert.match(page,/<main id="content"/);
   assert.ok(stylesheets().includes("settings/settings.css"));
   assert.match(page,/Your account[^]*data-cal-feed[^]*data-your-data[^]*<details[^]*<summary>Advanced<\/summary>[^]*data-tailoring-engine[^]*data-laptop-ai/);
   assert.match(page,/advanced\.current\.open = true/);
@@ -195,5 +197,32 @@ test("Settings uses Verdict paper with one closed Advanced box and honest usage"
   assert.match(page,/savedGbp > 0 && <p[^>]*data-saved-counter/);
   assert.doesNotMatch(page,/open-weight model|the worker|WebGPU|Clear cached model|feed URL|Folio|saved £0\.00/);
   assert.match(page,/calendar\/render\?cid=/);
-  assert.match(page,/old link stops working[^]*Add to Google Calendar/);
+  assert.match(page,/!calFeedUrl && calFeedActive !== false && action !== "replace"/);
+});
+
+test("calendar replacement needs an explicit press after reload or a failed status read", async () => {
+  const { createElement } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { default: CalendarActions } = await import("../src/app/settings/CalendarActions.tsx");
+  const show = (active:boolean|null, known=false) => renderToStaticMarkup(createElement(CalendarActions,
+    {active,known,busy:false,act:()=>{}}));
+  for (const state of [true,null]) {
+    const html=show(state);
+    assert.match(html,/Your calendar already has a link\. A new one stops the old one\./);
+    assert.equal(html.match(/<button/g)?.length,1);
+    assert.match(html,/Make a new link/);
+    assert.doesNotMatch(html,/Google|Copy link/);
+    assert.match(show(state,true),/Add to Google Calendar.*Copy link/);
+  }
+  assert.match(show(false),/Add to Google Calendar.*Copy link/);
+  assert.doesNotMatch(show(false),/Make a new link/);
+});
+
+test("Settings names free CVs, explains laptop polish and keeps data rights visible", async()=>{
+  const {readFileSync}=await import("node:fs");
+  const page=readFileSync("src/app/settings/page.tsx","utf8");
+  assert.match(page,/Smart Match CVs are still free/);
+  assert.doesNotMatch(page,/\+" CVs left today"|setPageError/);
+  assert.match(page,/data-your-data[^]*Privacy notice[^]*Terms of use[^]*<summary>Advanced/);
+  assert.match(page,/data-laptop-ai[^]*Polish your CV on this computer/);
 });

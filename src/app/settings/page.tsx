@@ -13,6 +13,7 @@ import { clearAllPrepProgress } from "@/lib/prepProgress";
 import { forgetVisitors } from "@/lib/visitor";
 import { clearAllGameCounts } from "@/lib/games/pick";
 import Link from "next/link";
+import CalendarActions from "./CalendarActions";
 import { checkWebGpuCapable } from "@/lib/browserAi/capabilities";
 import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
@@ -94,6 +95,10 @@ function resetsIn(iso: string | null): string {
 }
 
 export default function SettingsPage() {
+  return <main id="content" className="td-main settings"><SettingsContent /></main>;
+}
+
+function SettingsContent() {
   const router = useRouter();
   const [loaded, setLoaded] = useState(false);
   const [email, setEmail] = useState("");
@@ -124,7 +129,7 @@ export default function SettingsPage() {
   });
   // A failed read must not masquerade as "no keys saved" — that invites the
   // user to overwrite a key they already have.
-  const [pageError, setPageError] = useState("");
+
   const [confirmRemove, setConfirmRemove] = useState<Provider | null>(null);
   // Your data: the JSON export and account deletion (typed confirmation,
   // /api/account/*). One flag per action so an export never relabels Delete.
@@ -156,12 +161,12 @@ export default function SettingsPage() {
   const [capable,setCapable] = useState<boolean|null>(null);
   useEffect(() => { void checkWebGpuCapable().then(setCapable); }, []);
   useEffect(() => {
-    if (advanced.current && (prefsReadFailed || engineError || laptopAiError || pageError || Object.values(slotErrors).some(Boolean)))
+    if (advanced.current && (prefsReadFailed || engineError || laptopAiError || Object.values(slotErrors).some(Boolean)))
       advanced.current.open = true;
-  }, [loaded,prefsReadFailed,engineError,laptopAiError,pageError,slotErrors]);
+  }, [loaded,prefsReadFailed,engineError,laptopAiError,slotErrors]);
 
   async function calendar(action: "google" | "copy" | "replace") {
-    if (calGenerating) return;
+    if (calGenerating || (!calFeedUrl && calFeedActive !== false && action !== "replace")) return;
     setCalError("");
     setCalCopied(false);
     setCalGenerating(true);
@@ -293,7 +298,8 @@ export default function SettingsPage() {
       try {
         const keysRes = await fetch("/api/keys");
         if (keysRes.ok) {
-          const payload = await keysRes.json().catch(() => ({}));
+          const payload = await keysRes.json();
+          if (!Array.isArray(payload.keys)) throw new Error();
           const rows = Array.isArray(payload.keys) ? payload.keys : [];
           const map: Record<Provider, SavedKey | null> = { gemini: null, openrouter: null };
           for (const row of rows) {
@@ -303,17 +309,15 @@ export default function SettingsPage() {
           }
           setSavedKeys(map);
           setShowKeys(true);
-        } else if (keysRes.status !== 404) setPageError("Some settings could not load. Refresh to try again.");
+        }
       } catch {
         setShowKeys(false);
-        setPageError("Some settings could not load. Refresh to try again.");
       }
 
-      // Calendar feed status (Chunk JH-2B). A failed read just leaves calFeedActive null
-      // (the button still works, we just don't know the current state yet).
+      // Only a successful read of false allows one press to create a link.
       fetch("/api/calendar/token")
-        .then((r) => r.json())
-        .then((d) => typeof d.active === "boolean" && setCalFeedActive(d.active))
+        .then((r) => r.ok ? r.json() : null)
+        .then((d) => typeof d?.active === "boolean" && setCalFeedActive(d.active))
         .catch(() => {});
 
       // Tailoring engine + the £-saved counter. A failed read leaves prefs null
@@ -325,9 +329,9 @@ export default function SettingsPage() {
         })
         .catch(() => setPrefsReadFailed(true));
       fetch("/api/tailor-jobs")
-        .then((r) => r.json())
-        .then((d) => { if (typeof d.savedGbp === "number") setSavedGbp(d.savedGbp); else throw new Error(); })
-        .catch(() => setPageError("Could not read your savings."));
+        .then((r) => r.ok ? r.json() : null)
+        .then((d) => { if (typeof d?.savedGbp === "number") setSavedGbp(d.savedGbp); })
+        .catch(() => setSavedGbp(null));
 
       setLoaded(true);
     }
@@ -405,7 +409,7 @@ export default function SettingsPage() {
     <section>
       <div className="settings-heading"><h2>Your account</h2><span>{email}</span></div>
       {usage && <p>{usage.unlimited ? "Unlimited CVs" :
-        Math.max(usage.dailyLimit - usage.dailyUsed,0)+" CVs left today"}</p>}
+        "Smart Match CVs are still free."}</p>}
       <Button variant="secondary" href="/customize">My CV</Button>
     </section>
     <section data-cal-feed>
@@ -413,15 +417,10 @@ export default function SettingsPage() {
         {calFeedActive !== null && <span>{calFeedActive ? "Link active" : "Not connected"}</span>}
       </div>
       <p>Anyone with this link can read your schedule.</p>
-      {calFeedActive !== false && <p>Making a new link means the old link stops working.</p>}
-      <div className="actions">
-        <Button disabled={calGenerating} data-cal-generate onClick={() => calendar("google")}>Add to Google Calendar</Button>
-        <button type="button" className="inlineLink" disabled={calGenerating} onClick={() => calendar("copy")}>Copy link</button>
-      </div>
+      <CalendarActions active={calFeedActive} known={!!calFeedUrl} busy={calGenerating} act={calendar} />
       {calFeedUrl && <>
         <input readOnly className="textInput" aria-label="Your private calendar link" value={calFeedUrl} onFocus={e=>e.currentTarget.select()} />
         <ol><li>Open Other calendars in Google Calendar.</li><li>Choose From URL and paste the link.</li><li>Choose Add calendar.</li></ol>
-        <button type="button" className="inlineLink" disabled={calGenerating} onClick={()=>calendar("replace")}>Make a new link</button>
       </>}
       <span role="status">{calCopied ? "Link copied." : calGenerating ? "Getting your link…" : ""}</span>
       {calError && <StatusText role="alert">{calError}</StatusText>}
@@ -468,10 +467,11 @@ export default function SettingsPage() {
                 {deleteError && <StatusText role="alert">{deleteError}</StatusText>}
               </div>
             )}
+      <Link href="/privacy" className="inlineLink">Privacy notice</Link>{" · "}
+      <Link href="/terms" className="inlineLink">Terms of use</Link>
     </section>
     <details ref={advanced} className="settings-advanced">
       <summary>Advanced</summary>
-      {pageError && <p role="alert" className="keyError">{pageError}</p>}
       {usage && !usage.unlimited && resetsIn(usage.resetAt) && <p>Today’s limit {resetsIn(usage.resetAt)}.</p>}
       {showKeys && usage?.unlimited === false && <p>{settingsTagline(showKeys)}</p>}
           <Card variant="ruled" data-tailoring-engine>
@@ -643,7 +643,7 @@ export default function SettingsPage() {
 
           <Card variant="ruled" data-laptop-ai>
             <div className="keyCardHeader">
-              <span className="keyLabel">Write CVs on your own computer</span>
+              <span className="keyLabel">Polish your CV on this computer</span>
             </div>
             <p className="keyCaveat">{capable === false ? "This computer cannot polish your CV here." : "Polish up to three bullets privately in this browser. The first download is about 640 MB."}</p>
             {prefsReadFailed ? (
@@ -682,8 +682,6 @@ export default function SettingsPage() {
             )}
           </Card>
 
-      <Link href="/privacy" className="inlineLink">Privacy notice</Link>{" · "}
-      <Link href="/terms" className="inlineLink">Terms of use</Link>
     </details>
   </>;
 }
