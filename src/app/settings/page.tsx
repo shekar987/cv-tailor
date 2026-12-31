@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { getUsage, type Usage } from "@/lib/usage";
@@ -13,13 +13,11 @@ import { clearAllPrepProgress } from "@/lib/prepProgress";
 import { forgetVisitors } from "@/lib/visitor";
 import { clearAllGameCounts } from "@/lib/games/pick";
 import Link from "next/link";
-import AppHeader from "@/components/ui/AppHeader";
-import PageHead from "@/components/ui/PageHead";
+import { checkWebGpuCapable } from "@/lib/browserAi/capabilities";
 import Button from "@/components/ui/Button";
 import Card from "@/components/ui/Card";
 import Input from "@/components/ui/Input";
 import Badge from "@/components/ui/Badge";
-import Folio from "@/components/ui/Folio";
 import Skeleton from "@/components/ui/Skeleton";
 import StatusText from "@/components/ui/StatusText";
 import { getUserSettings, savePreferences } from "@/lib/cvStore";
@@ -50,7 +48,7 @@ const SLOTS: {
 }[] = [
   {
     label: "OpenRouter",
-    role: "OpenRouter is a service that gives free access to AI models. Jobhuntz uses your key from it after your 3 free tailored CVs. A free OpenRouter account is enough.",
+    role: "OpenRouter is a service that gives free access to AI models. Jobhuntz uses your key from it when your included CVs run out. A free OpenRouter account is enough.",
     caveat:
       "Note: free OpenRouter models may use what you send for training. If that matters for your CV, check the privacy settings in your OpenRouter account.",
     muted: false,
@@ -136,8 +134,6 @@ export default function SettingsPage() {
   const [deleteTyped, setDeleteTyped] = useState("");
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
-  // Calendar feed (Chunk JH-2B). The URL is shown only at generation time and
-  // cleared on the next render; a reload shows "Feed active" with no URL.
   const [calFeedActive, setCalFeedActive] = useState<boolean | null>(null);
   const [calFeedUrl, setCalFeedUrl] = useState<string | null>(null);
   const [calGenerating, setCalGenerating] = useState(false);
@@ -156,23 +152,41 @@ export default function SettingsPage() {
   const [laptopAiSaving, setLaptopAiSaving] = useState(false);
   const [laptopAiError, setLaptopAiError] = useState("");
 
-  async function generateCalFeed() {
+  const advanced = useRef<HTMLDetailsElement>(null);
+  const [capable,setCapable] = useState<boolean|null>(null);
+  useEffect(() => { void checkWebGpuCapable().then(setCapable); }, []);
+  useEffect(() => {
+    if (advanced.current && (prefsReadFailed || engineError || laptopAiError || pageError || Object.values(slotErrors).some(Boolean)))
+      advanced.current.open = true;
+  }, [loaded,prefsReadFailed,engineError,laptopAiError,pageError,slotErrors]);
+
+  async function calendar(action: "google" | "copy" | "replace") {
     if (calGenerating) return;
-    setCalGenerating(true);
     setCalError("");
-    setCalFeedUrl(null);
     setCalCopied(false);
+    setCalGenerating(true);
+    const tab = action === "google" ? window.open("about:blank","_blank") : null;
+    if (tab) tab.opener = null;
+    let link = calFeedUrl;
     try {
-      const res = await fetch("/api/calendar/token", { method: "POST" });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        setCalError(data.error || "Could not generate a feed URL. Try again.");
-        return;
+      if (!link || action === "replace") {
+        const res = await fetch("/api/calendar/token", {method:"POST"});
+        const data = await res.json();
+        if (!res.ok || typeof data.url !== "string" || !data.url) throw new Error();
+        link = String(data.url);
+        setCalFeedUrl(link);
+        setCalFeedActive(true);
       }
-      setCalFeedUrl(data.url ?? null);
-      setCalFeedActive(true);
+      if (action === "google") {
+        if (!tab) return setCalError("Allow new tabs or copy the link below.");
+        tab.location.replace("https://calendar.google.com/calendar/render?cid="+encodeURIComponent(link.replace(/^https?:/,"webcal:")));
+      } else if (action === "copy") {
+        await navigator.clipboard.writeText(link);
+        setCalCopied(true);
+      }
     } catch {
-      setCalError("Connection error. Please try again.");
+      tab?.close();
+      setCalError(link && action === "copy" ? "Select the link below and copy it." : "Could not get your calendar link. Try again.");
     } finally {
       setCalGenerating(false);
     }
@@ -186,9 +200,10 @@ export default function SettingsPage() {
     setEngineError("");
     try {
       const res = await savePreferences({tailoringEngine:engine});
-      if (!res.ok) setEngineError("Couldn't save that — try again.");
+      if (!res.ok) throw new Error();
     } catch {
-      setEngineError("Couldn't save that — try again.");
+      setPrefs(old => old && {...old, tailoringEngine:prefs.tailoringEngine});
+      setEngineError("Could not save that. Try again.");
     } finally {
       setEngineSaving(false);
     }
@@ -202,9 +217,10 @@ export default function SettingsPage() {
     setLaptopAiError("");
     try {
       const res = await savePreferences({useLaptopAi:enabled});
-      if (!res.ok) setLaptopAiError("Couldn't save that — try again.");
+      if (!res.ok) throw new Error();
     } catch {
-      setLaptopAiError("Couldn't save that — try again.");
+      setPrefs(old => old && {...old, useLaptopAi:prefs.useLaptopAi});
+      setLaptopAiError("Could not save that. Try again.");
     } finally {
       setLaptopAiSaving(false);
     }
@@ -269,7 +285,7 @@ export default function SettingsPage() {
       }
       setEmail(session.user.email ?? "");
       // Fire-and-forget: null just hides the usage numbers.
-      getUsage().then(setUsage);
+      getUsage().then(setUsage).catch(() => setUsage(null));
 
       // Admin only. A non-admin gets 404 and the key cards stay unmounted.
       // Hints only — the route never returns a key. A failed read leaves the
@@ -287,9 +303,10 @@ export default function SettingsPage() {
           }
           setSavedKeys(map);
           setShowKeys(true);
-        }
+        } else if (keysRes.status !== 404) setPageError("Some settings could not load. Refresh to try again.");
       } catch {
         setShowKeys(false);
+        setPageError("Some settings could not load. Refresh to try again.");
       }
 
       // Calendar feed status (Chunk JH-2B). A failed read just leaves calFeedActive null
@@ -309,8 +326,8 @@ export default function SettingsPage() {
         .catch(() => setPrefsReadFailed(true));
       fetch("/api/tailor-jobs")
         .then((r) => r.json())
-        .then((d) => typeof d.savedGbp === "number" && setSavedGbp(d.savedGbp))
-        .catch(() => {});
+        .then((d) => { if (typeof d.savedGbp === "number") setSavedGbp(d.savedGbp); else throw new Error(); })
+        .catch(() => setPageError("Could not read your savings."));
 
       setLoaded(true);
     }
@@ -381,77 +398,91 @@ export default function SettingsPage() {
     setStatus(st => ({ ...st, [provider]: "idle" }));
   }
 
-  if (!loaded) {
-    return (
-      <div className="page">
-        <div className="container container--narrow">
-          <AppHeader />
-          <main id="content">
-          <PageHead title="Settings" tagline={settingsTagline(false)} />
-          <div className="keyList">
-            <Card variant="ruled"><Skeleton lines={2} label="Loading your account" /></Card>
-          </div>
-          </main>
-        </div>
+  if (!loaded) return <Skeleton lines={2} label={settingsTagline(false)} />;
+  const routing = describeRouting(usage ?? null, savedKeys.openrouter !== null);
+  return <>
+    <h1 className="td-h1">Settings</h1>
+    <section>
+      <div className="settings-heading"><h2>Your account</h2><span>{email}</span></div>
+      {usage && <p>{usage.unlimited ? "Unlimited CVs" :
+        Math.max(usage.dailyLimit - usage.dailyUsed,0)+" CVs left today"}</p>}
+      <Button variant="secondary" href="/customize">My CV</Button>
+    </section>
+    <section data-cal-feed>
+      <div className="settings-heading"><h2>Calendar</h2>
+        {calFeedActive !== null && <span>{calFeedActive ? "Link active" : "Not connected"}</span>}
       </div>
-    );
-  }
-
-  // What actually runs a tailor for this account right now — the honest
-  // routing summary the two key cards used to leave implicit.
-  const hasOpenRouter = savedKeys.openrouter !== null;
-  // The daily cap, the free credits and which provider the next run takes,
-  // in the order the route decides them (lib/routingText).
-  const routing = describeRouting(usage ?? null, hasOpenRouter);
-
-  return (
-    <div className="page">
-      <div className="container container--narrow">
-        <AppHeader />
-        <main id="content">
-        <PageHead title="Settings" tagline={settingsTagline(showKeys)} />
-
-        {pageError && <p role="alert" className="keyError">{pageError}</p>}
-
-        <div className="keyList">
-          <Card variant="ruled">
-            <div className="keyCardHeader">
-              <span className="keyLabel"><Folio n={1} />Account &amp; usage</span>
-              {email && <span className="keyEmail">{email}</span>}
+      <p>Anyone with this link can read your schedule.</p>
+      {calFeedActive !== false && <p>Making a new link means the old link stops working.</p>}
+      <div className="actions">
+        <Button disabled={calGenerating} data-cal-generate onClick={() => calendar("google")}>Add to Google Calendar</Button>
+        <button type="button" className="inlineLink" disabled={calGenerating} onClick={() => calendar("copy")}>Copy link</button>
+      </div>
+      {calFeedUrl && <>
+        <input readOnly className="textInput" aria-label="Your private calendar link" value={calFeedUrl} onFocus={e=>e.currentTarget.select()} />
+        <ol><li>Open Other calendars in Google Calendar.</li><li>Choose From URL and paste the link.</li><li>Choose Add calendar.</li></ol>
+        <button type="button" className="inlineLink" disabled={calGenerating} onClick={()=>calendar("replace")}>Make a new link</button>
+      </>}
+      <span role="status">{calCopied ? "Link copied." : calGenerating ? "Getting your link…" : ""}</span>
+      {calError && <StatusText role="alert">{calError}</StatusText>}
+    </section>
+    <section data-your-data>
+      <div className="settings-heading"><h2>Your data</h2>{exporting && <span role="status">Preparing…</span>}</div>
+      <p>Everything we hold, as one file</p>
+      <div className="actions">
+        <Button variant="secondary" onClick={exportData} disabled={exporting} data-export-data>Download my data</Button>
+              {!deleteOpen && (
+                <button type="button" className="customizeLink" onClick={() => setDeleteOpen(true)} data-delete-open>
+                  Delete my account
+                </button>
+              )}
             </div>
-            {usage === undefined ? (
-              <Skeleton lines={2} label="Loading your usage" />
-            ) : (
-              <ul className="usageList">
-                {usage && !usage.unlimited && (
-                  <>
-                    <li>
-                      Free tailored CVs:{" "}
-                      <strong>{Math.max(usage.claudeLimit - usage.claudeUsed, 0)} of {usage.claudeLimit}</strong> left ({usage.claudeLimit} in total)
-                    </li>
-                    <li>
-                      Today:{" "}
-                      <strong>{Math.max(usage.dailyLimit - usage.dailyUsed, 0)} of {usage.dailyLimit}</strong> left
-                      {resetsIn(usage.resetAt) && <> ({resetsIn(usage.resetAt)})</>}
-                    </li>
-                  </>
-                )}
-                <li data-routing={routing.next}>
-                  {routing.headline} {routing.detail}
-                </li>
-              </ul>
+            {exportError && <StatusText role="alert">{exportError}</StatusText>}
+            {deleteOpen && (
+              <div className="limitNotice" role="region" aria-label="Delete account" data-delete-account>
+                <p>
+                  <strong>This cannot be undone.</strong> Your account, your CV, every application, every uploaded file, every interview pack and interview transcript are deleted immediately. Download your data first if you want to keep it.
+                </p>
+                <label className="label" htmlFor="deleteConfirm">Type <em>{DELETE_CONFIRM_PHRASE}</em> to confirm</label>
+                <Input
+                  id="deleteConfirm"
+                  value={deleteTyped}
+                  onChange={(e) => setDeleteTyped(e.target.value)}
+                  placeholder={DELETE_CONFIRM_PHRASE}
+                  autoComplete="off"
+                  disabled={deleting}
+                />
+                <div className="actions">
+                  <Button
+                    variant="danger"
+                    onClick={deleteAccount}
+                    disabled={deleting || deleteTyped.trim().toLowerCase() !== DELETE_CONFIRM_PHRASE}
+                    data-delete-confirm
+                  >
+                    {deleting ? "Deleting…" : "Delete my account permanently"}
+                  </Button>
+                  <button type="button" className="inlineLink" onClick={() => { setDeleteOpen(false); setDeleteTyped(""); setDeleteError(""); }} disabled={deleting}>
+                    Keep my account
+                  </button>
+                </div>
+                {deleteError && <StatusText role="alert">{deleteError}</StatusText>}
+              </div>
             )}
-          </Card>
-
+    </section>
+    <details ref={advanced} className="settings-advanced">
+      <summary>Advanced</summary>
+      {pageError && <p role="alert" className="keyError">{pageError}</p>}
+      {usage && !usage.unlimited && resetsIn(usage.resetAt) && <p>Today’s limit {resetsIn(usage.resetAt)}.</p>}
+      {showKeys && usage?.unlimited === false && <p>{settingsTagline(showKeys)}</p>}
           <Card variant="ruled" data-tailoring-engine>
             <div className="keyCardHeader">
-              <span className="keyLabel"><Folio n={2} />Tailoring engine</span>
+              <span className="keyLabel">Tailoring engine</span>
             </div>
             <p className="keyRole">
-              Choose what writes your tailored CVs. Premium uses the 3 included AI CVs. After that, every CV is free
-              with Smart Match. Local runs a free open-weight model on your own PC for £0 per CV — it needs the worker
-              set up on the Apply page.
+              {usage?.unlimited === false && <>Premium uses the {usage.claudeLimit} included AI CVs. Then Smart Match is free. </>}
+              To write CVs on your own computer, set up Local on the Apply page.
             </p>
+            {usage && <p data-routing={routing.next}>{routing.headline} {routing.detail}</p>}
             {prefsReadFailed ? (
               <StatusText role="alert">Couldn&apos;t load your settings. Refresh to change the engine.</StatusText>
             ) : !prefs ? (
@@ -473,16 +504,12 @@ export default function SettingsPage() {
                   ))}
                 </fieldset>
                 {engineError && <StatusText role="alert">{engineError}</StatusText>}
-                <p className="keyRole" data-saved-counter>
-                  {savedGbp && savedGbp > 0
-                    ? `Saved with local tailoring so far: ${formatGbp(savedGbp)}.`
-                    : "Local runs so far have saved £0.00 — run one from the Tailor page to start the counter."}
-                </p>
+                {savedGbp !== null && savedGbp > 0 && <p className="keyRole" data-saved-counter>Saved so far: {formatGbp(savedGbp)}.</p>}
               </>
             )}
           </Card>
 
-          {showKeys && SLOTS.map((slot, i) => {
+          {showKeys && SLOTS.map((slot) => {
             const saved = savedKeys[slot.provider];
             if (slot.provider === "gemini" && !saved) return null;
             const isBusy = status[slot.provider] === "saving";
@@ -494,7 +521,7 @@ export default function SettingsPage() {
               <Card variant="ruled" key={slot.provider} className={slot.muted ? "keyCardMuted" : undefined}>
                 {/* Card header — provider name + masked badge */}
                 <div className="keyCardHeader">
-                  <span className="keyLabel"><Folio n={3 + i} />{slot.label}</span>
+                  <span className="keyLabel">{slot.label}</span>
                   {saved && !isReplacing && (
                     <Badge variant="pill">✓ Saved ••••{saved.hint}</Badge>
                   )}
@@ -614,70 +641,11 @@ export default function SettingsPage() {
             );
           })}
 
-          <Card variant="ruled" data-cal-feed>
-            <div className="keyCardHeader">
-              <span className="keyLabel"><Folio n={3 + SLOTS.length} />Add to Google Calendar</span>
-            </div>
-            <p className="keyRole">
-              Subscribe to your schedule in Google Calendar (or any calendar app) so deadlines and
-              interviews appear alongside your other events. The feed updates automatically.
-            </p>
-            {calFeedUrl ? (
-              <div className="calFeedBlock">
-                <p className="keyCaveat">Copy this URL now — it will not be shown again. Anyone with it can read your schedule.</p>
-                <div className="keyInputRow">
-                  <input
-                    readOnly
-                    className="textInput keyInput"
-                    value={calFeedUrl}
-                    aria-label="Your private calendar feed URL"
-                    onFocus={(e) => e.currentTarget.select()}
-                  />
-                  <Button
-                    variant="secondary"
-                    onClick={async () => {
-                      await navigator.clipboard.writeText(calFeedUrl).catch(() => {});
-                      setCalCopied(true);
-                      setTimeout(() => setCalCopied(false), 2500);
-                    }}
-                  >
-                    {calCopied ? "Copied ✓" : "Copy"}
-                  </Button>
-                </div>
-                <ol className="howToList" style={{ marginTop: "0.75rem" }}>
-                  <li>Open Google Calendar → Other calendars → From URL</li>
-                  <li>Paste the URL above</li>
-                  <li>Click Add calendar — it may take up to 24 hours to sync for the first time</li>
-                </ol>
-              </div>
-            ) : calFeedActive ? (
-              <p className="keyCaveat">Feed active. Regenerate to get a new URL (the old one stops working immediately).</p>
-            ) : calFeedActive === null ? (
-              <p className="keyCaveat" role="status">Checking…</p>
-            ) : null}
-            <div className="actions">
-              <Button
-                variant="secondary"
-                onClick={generateCalFeed}
-                disabled={calGenerating}
-                data-cal-generate
-              >
-                {calGenerating ? "Generating…" : calFeedActive ? "Regenerate feed URL" : "Get feed URL"}
-              </Button>
-            </div>
-            {calError && <StatusText role="alert">{calError}</StatusText>}
-          </Card>
-
           <Card variant="ruled" data-laptop-ai>
             <div className="keyCardHeader">
-              <span className="keyLabel"><Folio n={3 + SLOTS.length + 1} />Laptop AI</span>
+              <span className="keyLabel">Write CVs on your own computer</span>
             </div>
-            <p className="keyCaveat">
-              After tailoring, a &ldquo;Polish on this laptop (free, private)&rdquo; button appears on the Tailor page on
-              desktop computers with a WebGPU graphics card. It downloads a small AI model (~640 MB, one time) and uses it
-              to rephrase up to three bullet points toward the job&apos;s keywords. The model runs entirely on your computer
-              &mdash; nothing is sent to any server.
-            </p>
+            <p className="keyCaveat">{capable === false ? "This computer cannot polish your CV here." : "Polish up to three bullets privately in this browser. The first download is about 640 MB."}</p>
             {prefsReadFailed ? (
               <StatusText role="alert">Couldn&apos;t load your settings. Refresh to change this.</StatusText>
             ) : !prefs ? (
@@ -692,7 +660,7 @@ export default function SettingsPage() {
                     onChange={(e) => setLaptopAi(e.target.checked)}
                     data-laptop-ai-toggle
                   />
-                  Show the &ldquo;Polish on this laptop&rdquo; button when WebGPU is available
+                  Show the &ldquo;Polish on this laptop&rdquo; button where available
                 </label>
                 {laptopAiError && <StatusText role="alert">{laptopAiError}</StatusText>}
                 <div className="actions" style={{ marginTop: "0.75rem" }}>
@@ -700,71 +668,22 @@ export default function SettingsPage() {
                     variant="secondary"
                     disabled={!prefs}
                     onClick={async () => {
-                      const { clearModelCache } = await import("@/lib/browserAi/engine");
-                      await clearModelCache();
+                      try {
+                        const { clearModelCache } = await import("@/lib/browserAi/engine");
+                        await clearModelCache();
+                      } catch { setLaptopAiError("Could not remove the file."); }
                     }}
                     data-laptop-ai-clear-cache
                   >
-                    Clear cached model
+                    Remove the downloaded file (about 640 MB)
                   </Button>
                 </div>
               </>
             )}
           </Card>
 
-          <Card variant="ruled" data-your-data>
-            <div className="keyCardHeader">
-              <span className="keyLabel"><Folio n={3 + SLOTS.length + 2} />Your data</span>
-            </div>
-            <p className="keyCaveat">
-              Everything in your account as one JSON file: CV, answers, applications, interview packs and interview transcripts. Or delete it all for good. What is stored and who processes it is in the <Link href="/privacy" className="inlineLink">privacy notice</Link>;
-              the <Link href="/terms" className="inlineLink">terms of use</Link> say what you agree to.
-            </p>
-            <div className="actions">
-              <Button variant="secondary" onClick={exportData} disabled={exporting} data-export-data>
-                {exporting ? "Preparing…" : "Download everything (JSON)"}
-              </Button>
-              {!deleteOpen && (
-                <button type="button" className="customizeLink" onClick={() => setDeleteOpen(true)} data-delete-open>
-                  Delete my account
-                </button>
-              )}
-            </div>
-            {exportError && <StatusText role="alert">{exportError}</StatusText>}
-            {deleteOpen && (
-              <div className="limitNotice" role="region" aria-label="Delete account" data-delete-account>
-                <p>
-                  <strong>This cannot be undone.</strong> Your account, your CV, every application, every uploaded file, every interview pack and interview transcript are deleted immediately. Download your data first if you want to keep it.
-                </p>
-                <label className="label" htmlFor="deleteConfirm">Type <em>{DELETE_CONFIRM_PHRASE}</em> to confirm</label>
-                <Input
-                  id="deleteConfirm"
-                  value={deleteTyped}
-                  onChange={(e) => setDeleteTyped(e.target.value)}
-                  placeholder={DELETE_CONFIRM_PHRASE}
-                  autoComplete="off"
-                  disabled={deleting}
-                />
-                <div className="actions">
-                  <Button
-                    variant="danger"
-                    onClick={deleteAccount}
-                    disabled={deleting || deleteTyped.trim().toLowerCase() !== DELETE_CONFIRM_PHRASE}
-                    data-delete-confirm
-                  >
-                    {deleting ? "Deleting…" : "Delete my account permanently"}
-                  </Button>
-                  <button type="button" className="inlineLink" onClick={() => { setDeleteOpen(false); setDeleteTyped(""); setDeleteError(""); }} disabled={deleting}>
-                    Keep my account
-                  </button>
-                </div>
-                {deleteError && <StatusText role="alert">{deleteError}</StatusText>}
-              </div>
-            )}
-          </Card>
-        </div>
-        </main>
-      </div>
-    </div>
-  );
+      <Link href="/privacy" className="inlineLink">Privacy notice</Link>{" · "}
+      <Link href="/terms" className="inlineLink">Terms of use</Link>
+    </details>
+  </>;
 }
