@@ -147,9 +147,9 @@ export function parseJobUrl(raw: string): JobRef | null {
   const segs = segmentsOf(url);
   if (!segs) return null;
 
-  if (host === "www.careers-page.com") {
+  if (host === "www.careers-page.com" || host === "careers-page.com") {
     // Validate before URL normalisation can erase a port, credentials or dot segments.
-    const job = /^https:\/\/www\.careers-page\.com\/([a-z0-9][a-z0-9_-]{0,99})\/job\/([A-Z0-9]{8})\/?(?:[?#].*)?$/i.exec(text);
+    const job = /^https?:\/\/(?:www\.)?careers-page\.com\/([a-z0-9][a-z0-9_-]{0,99})\/job\/([A-Z0-9]{8})(?:\/apply)?\/?(?:[?#].*)?$/i.exec(text);
     return job ? {source:"manatal",board:job[1],id:job[2]} : null;
   }
   if (pinpointHost(url.hostname)) {
