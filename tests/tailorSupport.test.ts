@@ -467,3 +467,16 @@ test("long spaces in the title are read in linear time",async()=>{
   const text="Developer"+" ".repeat(30000)+"requirements";
   assert.ok(bestOfThree(()=>advertEmployer(null,"",text))<50);
 });
+
+test("at names an employer even when the same word is a tool",async()=>{
+  const {advertEmployer}=await import("../src/lib/advertEmployer.ts");
+  for(const tool of ["MongoDB","Figma"]) {
+    assert.equal(advertEmployer(null,"","Software Engineer at "+tool),tool);
+    assert.equal(advertEmployer(null,"","Software Engineer, "+tool+"\nWe use "+tool),"");
+  }
+});
+
+test("company descriptions and confidential clients are unnamed",async()=>{
+  const {advertEmployer}=await import("../src/lib/advertEmployer.ts");
+  for (const name of ["A leading fintech","Confidential client"]) assert.equal(advertEmployer(null,name,name),"");
+});

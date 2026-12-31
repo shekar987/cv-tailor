@@ -6,7 +6,7 @@ import { ROLE_NOUN_RE } from "./roleTitle.ts";
 // phrase ("Not specified", "Unknown", "N/A") instead of an empty string.
 // Treat those as absent everywhere — a filename, the gate card, or a tracker
 // row must never carry "Not_specified" as if it were a company.
-const PLACEHOLDER_RE = /^(not\s+(disclosed|specified|mentioned|provided|stated|available|found|given|applicable)|undisclosed|confidential(?: company)?|our client|(?:a|an) (?:[a-z-]+ ){0,3}(?:startup|start-up|company|business|firm)|unspecified|unknown( company| role)?|n\/?a|none|null|undefined|nan|-+)\.?$/i;
+const PLACEHOLDER_RE = /^(not\s+(disclosed|specified|mentioned|provided|stated|available|found|given|applicable)|undisclosed|confidential(?: company| client)?|our client|a leading fintech|(?:a|an) (?:[a-z-]+ ){0,3}(?:startup|start-up|company|business|firm)|unspecified|unknown( company| role)?|n\/?a|none|null|undefined|nan|-+)\.?$/i;
 export function realValue(text: unknown): string {
   const t = typeof text === "string" ? text.trim() : "";
   return PLACEHOLDER_RE.test(t) ? "" : t;
@@ -22,13 +22,15 @@ function clean(value: unknown) {
 function fromHeading(jd: string, role: unknown) {
   const first = jd.trim().split(/\r?\n/, 1)[0];
   // Locate the separator once. Retrying a whitespace match at each space is quadratic.
-  const match = /^(.+?)(?:, | at )([^,|:;!?]+)$/i.exec(first.replace(/\s+/g," "));
+  const match = /^(.+?)(, | at )([^,|:;!?]+)$/i.exec(first.replace(/\s+/g," "));
   if (!match || (!ROLE_NOUN_RE.test(match[1]) && match[1].toLowerCase() !== realValue(role).toLowerCase())) return "";
-  if (/^(?:as|our|we|you|the successful)\b/i.test(match[1]) || /\b(?:you|will|must|should|we)\b/i.test(match[2])) return "";
-  const name = clean(match[2]);
-  if (TOOLS_LIST.some(tool => tool.toLowerCase() === name.toLowerCase())) return "";
+  if (/^(?:as|our|we|you|the successful)\b/i.test(match[1]) || /\b(?:you|will|must|should|we)\b/i.test(match[3])) return "";
+  const name = clean(match[3]);
   if (asTown(name) || /^(?:UK|United Kingdom|England|Scotland|Wales|Northern Ireland|Remote|Hybrid|Full time|Part time)$/i.test(name)) return "";
-  if (first.includes(",") && (!name || employerMention(name, jd.trim().slice(first.length)) !== "employer")) return "";
+  if (match[2] === ", ") {
+    if (!name || TOOLS_LIST.some(tool => tool.toLowerCase() === name.toLowerCase())) return "";
+    if (employerMention(name, jd.trim().slice(first.length)) !== "employer") return "";
+  }
   return name;
 }
 
