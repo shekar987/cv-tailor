@@ -298,3 +298,58 @@ test("the extra Applications panel counts down to a test deadline as due", () =>
   const [booked] = upcomingInterviews(rows,[{...due,starts_at:due.due_at}],now);
   assert.equal(booked.when, "Fri 20 Nov, 10:00");
 });
+
+import { buildIcs } from "../src/lib/ics.ts";
+import { eventToIcs } from "../src/lib/eventToIcs.ts";
+
+const calendarRows = [{id:"elm",company_name:"Elm Harbour",role:"Engineer",status:"assessment"}];
+const exercise = {id:"exercise",application_id:"elm",title:"Exercise",status:"scheduled",location_or_link:"Room 1"};
+const stamp = "2027-01-01T09:00:00Z";
+
+test("test downloads match the feed UID, UK finish title and hour ending at the deadline", async () => {
+  const { panelIcs } = await import("../src/app/applications/InterviewsPanel.tsx");
+  for (const kind of ["assessment","take_home"]) {
+    for (const [due_at, start, end, time] of [
+      ["2027-01-02T20:42Z","20270102T194200Z","20270102T204200Z","20:42"],
+      ["2027-07-02T19:42Z","20270702T184200Z","20270702T194200Z","20:42"],
+      ["2027-01-02T00:15Z","20270101T231500Z","20270102T001500Z","00:15"],
+    ]) {
+      const event = {...exercise,kind,due_at};
+      const [item] = upcomingInterviews(calendarRows,[event],Date.parse(due_at)-60000);
+      const download = panelIcs(item,stamp).split("\r\n");
+      const feed = buildIcs(eventToIcs(event,"https://www.jobhuntz.app")).split("\r\n");
+      for (const line of ["UID:exercise@jobhuntz.app","SUMMARY:Finish before "+time+": Exercise","DTSTART:"+start,"DTEND:"+end]) {
+        assert.ok(download.includes(line),line);
+        assert.ok(feed.includes(line),line);
+      }
+    }
+  }
+});
+
+test("all-day test downloads keep the day and the feed UID", async () => {
+  const { panelIcs } = await import("../src/app/applications/InterviewsPanel.tsx");
+  for (const kind of ["assessment","take_home"]) {
+    const event = {...exercise,kind,due_at:"2027-01-02",date_only:true};
+    const [item] = upcomingInterviews(calendarRows,[event],Date.parse(stamp));
+    const download = panelIcs(item,stamp).split("\r\n");
+    for (const line of ["UID:exercise@jobhuntz.app","SUMMARY:Finish today: Exercise","DTSTART;VALUE=DATE:20270102","DTEND;VALUE=DATE:20270103"]) {
+      assert.ok(download.includes(line),line);
+    }
+  }
+});
+
+test("other panel downloads keep the original bytes, including tests with real starts", async () => {
+  const { panelIcs } = await import("../src/app/applications/InterviewsPanel.tsx");
+  for (const kind of PANEL_KINDS) for (const date_only of [false,true]) {
+    for (const starts_at of [null,"2027-01-02T10:00Z"]) for (const due_at of [null,"2027-01-02T20:42Z"]) {
+      if (!starts_at && (!due_at || kind === "assessment" || kind === "take_home")) continue;
+      const [item] = upcomingInterviews(calendarRows,[{...exercise,kind,date_only,starts_at,due_at}],Date.parse(stamp));
+      const old = buildIcs({
+        uid:"exercise@jobhuntz.app",title:"Exercise",start:starts_at || due_at!,dateOnly:date_only,
+        durationMinutes:["interview","screening_call","video"].includes(kind) ? 45 : 60,
+        description:item.kindLabel+" — Engineer at Elm Harbour",location:"Room 1",stamp,
+      });
+      assert.equal(panelIcs(item,stamp),old,kind);
+    }
+  }
+});
