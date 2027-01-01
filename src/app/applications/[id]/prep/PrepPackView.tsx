@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { rewriteKey, type PrepPack, type PrepQuestion, type PrepCategory, type PrepFlag, type PrepFlagField, type PrepRewriteTarget } from "@/lib/prepPack";
 import type { PrepRatings } from "@/lib/prepProgress";
 import { formatDate } from "@/lib/formatDate";
@@ -13,6 +13,7 @@ import { formatDate } from "@/lib/formatDate";
 // with "Use only CV facts" to rewrite a question, the angle or the opener
 // from the CV alone.
 
+const UNCHECKED = "Generated before sentence checks existed. Regenerate it to check it against your CV.";
 export const NOT_FROM_CV = "Not from your CV: rephrase before you say this";
 
 // The kept flags on one field of one question (null = the angle / opener).
@@ -144,29 +145,32 @@ export function formatGenerated(iso: string): string {
   return formatDate(iso);
 }
 
-export default function PrepPackView({ pack, ratings, onRewrite, rewriting, more }: { more?: ReactNode; pack: PrepPack; ratings: PrepRatings; onRewrite?: (t: PrepRewriteTarget) => void; rewriting?: string | null }) {
+export default function PrepPackView({ pack, ratings, onRewrite, rewriting, more, revealed }: { more?: ReactNode; revealed?: RefObject<string>; pack: PrepPack; ratings: PrepRatings; onRewrite?: (t: PrepRewriteTarget) => void; rewriting?: string | null }) {
   const angleFlagged = pack.flags.some((f) => f.action === "kept" && f.questionId === null && (f.field === "headline" || f.field === "whyYou"));
   const openerFlagged = pack.flags.some((f) => f.action === "kept" && f.questionId === null && f.field === "opener");
   const [filter, setFilter] = useState<PrepCategory | "all">("all");
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState("");
 
+  // A pack made before the sentence check has no marks at all, which is not proof.
   const proof = pack.angle.whyYou.map((_, i) => i)
-    .filter(i => !flagsFor(pack.flags, null, "whyYou", i).length).slice(0, 3);
+    .filter(i => pack.check && !flagsFor(pack.flags, null, "whyYou", i).length).slice(0, 3);
   const rest = pack.angle.whyYou.map((_, i) => i).filter(i => !proof.includes(i));
   const list = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     function reveal() {
+      if (revealed) revealed.current = location.hash;
       const q = pack.questions.find(q => "#" + encodeURIComponent(q.id) === location.hash);
       if (!q || !list.current) return;
       list.current.open = true;
       setFilter("all");
       requestAnimationFrame(() => document.getElementById(q.id)?.scrollIntoView());
     }
-    reveal();
+    // Once for each link: a rewrite or the way back from practice must not move the page.
+    if (revealed?.current !== location.hash) reveal();
     window.addEventListener("hashchange", reveal);
     return () => window.removeEventListener("hashchange", reveal);
-  }, [pack.questions]);
+  }, [pack.questions, revealed]);
 
   const counts = CATEGORY_ORDER.map((c) => [c, pack.questions.filter((q) => q.category === c).length] as const).filter(([, n]) => n > 0);
   const visible = filter === "all" ? pack.questions : pack.questions.filter((q) => q.category === filter);
@@ -208,6 +212,9 @@ export default function PrepPackView({ pack, ratings, onRewrite, rewriting, more
         </section>
       )}
 
+      {!pack.check && (
+        <p className="prepSources" data-prep-check="unchecked">{UNCHECKED}</p>
+      )}
       {proof.length > 0 && (
         <section className="prepSection">
           <h2 className="prepSectionTitle">Your proof</h2>
@@ -300,13 +307,13 @@ export default function PrepPackView({ pack, ratings, onRewrite, rewriting, more
           </section>
         )}
         {sources.length > 0 && (
-          <p className="prepSources" data-prep-check={pack.check ? "checked" : "unchecked"}>
+          <p className="prepSources" data-prep-check={pack.check ? "checked" : undefined}>
             Built from {sources.join(" · ")}.{" "}
             {pack.check
               ? `${pack.check.sentences} sentence${pack.check.sentences === 1 ? "" : "s"} checked against your main CV. ${pack.check.flagged} marked as not from it${
                   pack.check.removed > 0 ? `, ${pack.check.removed} company claim${pack.check.removed === 1 ? "" : "s"} removed because the job description and your research don't state ${pack.check.removed === 1 ? "it" : "them"}` : ""
                 }.`
-              : "Generated before sentence checks existed — regenerate to check it against your CV."}
+              : null}
           </p>
         )}
         {more}

@@ -389,3 +389,13 @@ test("an open test uses the deadline for its countdown and keeps the booked bloc
     assert.match(buildIcs(eventToIcs({...event,date_only:true},"")),/DTSTART;VALUE=DATE:20270601/);
   }
 });
+
+test("a test that has not opened says when it opens, and only then counts down to its deadline", () => {
+  const exam = {...events[2], kind:"assessment", date_only:false, starts_at:"2026-11-26T10:00Z", due_at:"2026-11-30T10:00Z"};
+  const left = (event: Parameters<typeof upcomingInterviews>[1][number], at: string) => upcomingInterviews(rows,[event],Date.parse(at))[0].left;
+  assert.match(left(exam,"2026-11-24T09:00Z"),/^opens in 2 days$/);
+  assert.match(left(exam,"2026-11-26T11:00Z"),/^due in /);
+  assert.match(left({...exam,due_at:null},"2026-11-24T09:00Z"),/^starts in 2 days$/);
+  assert.equal(left({...exam,date_only:true},"2026-11-25T09:00Z"),"opens tomorrow");
+  assert.match(left({...exam,kind:"interview"},"2026-11-24T09:00Z"),/^due in 2 days$/);
+});

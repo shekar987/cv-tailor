@@ -251,6 +251,12 @@ export function findLiveCompanyApplications<T extends LoggedRow>(
   return hits.map((h) => h.row);
 }
 
+// What may follow a company's name in its legal form, and what may follow a name that ends there
+// ("part of Bjak, which ..."), so that Google is not read out of "Google Cloud Partner network".
+const LEGAL_FORM = /^(?: (?:UK|[Gg]roup|Holdings|Ltd|Limited|PLC|plc|LLP|Inc|LLC|GmbH|Pte|Sdn|Bhd)\b\.?)+/;
+const NAME_ENDS = /^(?:$|\s*[.,;:!?()\n–—]|\s+(?:and|or|but|which|who|that|with|since|in|on|for|from|to|the|a|an|our|we|where|while|through|based|is|as)\b)/i;
+const NOT_NOW = /(?:\bnot|n['’]t|\bno longer|\bnever|\bpreviously|\bformerly|\bonce|\bwas|\bwere) (?:(?:a|an|been|directly|wholly) )*$/i;
+
 // Literal name searches keep capitals and do not interpret user text as a pattern.
 // Only the short context touching the name can establish an ownership relationship.
 function namesOwner(text: string, name: string, employer: string) {
@@ -258,18 +264,32 @@ function namesOwner(text: string, name: string, employer: string) {
   for (let at = text.indexOf(name); at >= 0; at = text.indexOf(name, at + 1)) {
     const end = at + name.length;
     if (word.test(text[at - 1] || "") || word.test(text[end] || "")) continue;
-    const before = text.slice(Math.max(0, at - 300), at);
-    const after = text.slice(end, end + 300).replace(/^ (?:Ltd|Limited|PLC|LLP|Inc)\b\.?/i, "");
-    if (/^ (?:group )?company\b/i.test(after) || /^,? (?:trading as|t\/a) /i.test(after)) return true;
-    // Do not shorten a longer name such as Google Cloud Partner network.
-    if (/^ [\p{Lu}\d]/u.test(after) || /^ (?:partner|network|customers?|clients?)\b/i.test(after)) continue;
-    if (/\b(?:part of|owned by|a subsidiary of|trading as|t\/a|operated by|employed by|your (?:legal )?employer will be) $/i.test(before)) return true;
-    if (/\bon behalf of (?:the |your |our )?(?:legal )?employer[:,]? $/i.test(before)
-      || (/\bon behalf of $/i.test(before) && /^,? (?:your |the |our )?(?:legal )?employer\b/i.test(after))) return true;
-    if (employer && / by $/i.test(before)) {
-      const brand = before.slice(0, -4);
-      if (brand.endsWith(employer) && !word.test(brand[brand.length - employer.length - 1] || "")) return true;
+    // One line end is a wrapped sentence. An empty line starts something else.
+    const before = text.slice(Math.max(0, at - 300), at).replace(/([^\n])\n(?=[^\n]|$)/g, "$1 ").replace(/ {2,}/g, " ");
+    const after = text.slice(end, end + 300);
+    const rest = after.replace(LEGAL_FORM, "");
+    const isEmployer = (lead: string) => {
+      const brand = lead.replace(/(?: is|,| \() ?$/, "").trimEnd();
+      return !!employer && brand.endsWith(employer) && !word.test(brand[brand.length - employer.length - 1] || "");
+    };
+    if (/^,? \(?(?:trading as|t\/a) /i.test(rest)) return true;
+    // "Act, a Bjak company", never "the Stripe company card".
+    const article = before.match(/(?:(?:,|\bis|\bare|\bas) |\()an? $/i);
+    const company = rest.match(/^ company/i);
+    if (article && company && !NOT_NOW.test(before) && NAME_ENDS.test(rest.slice(company[0].length))) return true;
+    if (/\bpart of the $/i.test(before) && /^ (?:group|family)\b/i.test(after)
+      && !NOT_NOW.test(before.replace(/part of the $/i, ""))) return true;
+    if (!NAME_ENDS.test(rest)) continue;
+    const owned = before.match(/\b(?:part of|owned by|(?:a|wholly[- ]owned) subsidiary of|trading as|t\/a|your (?:legal )?employer (?:will be|is)) $/i);
+    if (owned && !NOT_NOW.test(before.slice(0, owned.index))) return true;
+    const run = before.match(/\b(?:operated|employed) by $/i);
+    if (run) {
+      const lead = before.slice(0, run.index);
+      if (isEmployer(lead) || /\b(?:you(?:['’]ll| will| would) be|(?:role|position|job|post|vacancy) is|we are) (?:directly )?$/i.test(lead)) return true;
     }
+    if (/\bon behalf of (?:the |your |our )?(?:legal )?employer[:,]? $/i.test(before)
+      || (/\bon behalf of $/i.test(before) && /^,? (?:your |the |our )?(?:legal )?employer\b/i.test(rest))) return true;
+    if (/ by $/i.test(before) && isEmployer(before.slice(0, -4))) return true;
   }
   return false;
 }

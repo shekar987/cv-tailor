@@ -372,5 +372,20 @@ test("a named owner is information only and counts only recent live applications
     ["Bjak","Our employer. On behalf of Bjak."],["Bjak","By Bjak"],["Bjak","Act is part of another business. Bjak"]]) {
     assert.equal(check(name,text),null,text);
   }
+  for (const text of ["Act is part of the Bjak group.","We are part of Bjak Group, based in London.","Owned by Bjak Group plc.",
+    "Your employer will be Bjak UK Ltd.","Your employer will be Bjak Sdn Bhd.","Act is a wholly owned subsidiary of Bjak.",
+    "We are proudly part of\nBjak.","Act was founded in 2015 and is part of Bjak","We are a Bjak company and we are hiring",
+    "This role is employed by Bjak.","Act (operated by Bjak) is hiring","Act, a Bjak company\n\nAbout you","Act (a Bjak company) is hiring"]) {
+    assert.deepEqual(check("Bjak", text), {name:"Bjak", count:4}, text);
+  }
+  assert.deepEqual(check("Acme","Acme Ltd (trading as Act)"),{name:"Acme", count:4});
+  for (const [name,text] of [["Stripe","You get the Stripe company card"],["Stripe","You get a Stripe company card"],
+    ["Wise","You will love the Wise company culture"],["Wise","We are not part of Wise."],["Wise","We aren't part of Wise."],
+    ["Wise","Act is no longer owned by Wise."],["Wise","Act was owned by Wise."],["Deloitte","You were previously employed by Deloitte."],
+    ["Seal","Act, formerly part of Seal, is hiring"],["Stripe","Our payments are operated by Stripe."],
+    ["Stripe","You will be part of the Stripe integration team"],["Stripe","A key part of Stripe integration work"],
+    ["Wise","We are part of Wise's partner list"],["Bjak","You will be part of\n\nBjak"],["Wise","We are not a Wise company."]]) {
+    assert.equal(check(name,text),null,text);
+  }
   for (const c of [" ","-","["]) assert.equal(check(c.repeat(19000),c.repeat(19000)),null);
 });

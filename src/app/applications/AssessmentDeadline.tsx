@@ -57,7 +57,7 @@ export default function AssessmentDeadline({id, onSkip, onSaved}: {
     }
   }
   if (saved) return <span role="status">{saved}</span>;
-  return <form className="pendingBanner" onSubmit={e => { e.preventDefault(); void save(e.currentTarget); }}
+  return <form className="pendingBanner deadlineAsk" onSubmit={e => { e.preventDefault(); void save(e.currentTarget); }}
     onKeyDown={e => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); skip(); } }}>
     <label>When does it close? <input type="date" name="date" autoFocus required disabled={busy} /></label>
     <label>UK time (optional) <input type="time" name="time" disabled={busy} /></label>

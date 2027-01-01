@@ -212,7 +212,9 @@ export function upcomingInterviews(
       date_only: dateOnly,
       overdue: timing ? timing.end <= now : at !== null && at < now,
       when: timing?.when ?? (at === null ? "Not booked yet" : formatWhen(at, tz, dateOnly)),
-      left: target === null ? "" : countdown(target, now, { due: true, dateOnly, tz: timing ? DEFAULT_TIMEZONE : tz }),
+      // A test with a start that is still ahead is not due yet.
+      left: target === null ? "" : countdown(target, now, { due: true, dateOnly, tz: timing ? DEFAULT_TIMEZONE : tz })
+        .replace(/^due/, timing && e.starts_at && timing.at > now ? (later ? "opens" : "starts") : "due"),
       location: (e.location_or_link ?? "").trim() || null,
       prepHref: timing ? "/interviews" : `/applications/${row.id}/prep`,
       currentStatus: normalizeStatus(row.status),

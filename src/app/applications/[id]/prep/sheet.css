@@ -25,7 +25,7 @@
     color: #000;
   }
   .prepSheet :is(header, nav, button, .prepBack, .prepHeadActions, .practiceKeys),
-  body:has(.prepSheet) footer { display: none; }
+  body:has(.prepSheet) :is(footer, .skipLink) { display: none; }
   .prepSheet .prepView { display: block; }
   .prepSheet details::details-content { content-visibility: visible; }
   .prepSheet .prepQuestion { break-inside: avoid; }

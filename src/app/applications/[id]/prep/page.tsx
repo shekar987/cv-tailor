@@ -62,6 +62,7 @@ export default function PrepPage({ params, searchParams }: {
   const [practicing, setPracticing] = useState(false);
   const practiceBtnRef = useRef<HTMLButtonElement>(null);
   const restoreFocus = useRef(false);
+  const revealed = useRef("");
 
   const [generating, setGenerating] = useState(false);
   const [elapsed, setElapsed] = useState(0);
@@ -392,7 +393,7 @@ export default function PrepPage({ params, searchParams }: {
             {!generating && !practicing && (
               <div className="prepPack">
                 {rewriteMsg && <StatusText as="span" tone="success" role="status" data-prep-rewrite-msg>{rewriteMsg}</StatusText>}
-                <PrepPackView pack={pack} ratings={ratings} onRewrite={rewrite} rewriting={rewriting} more={
+                <PrepPackView pack={pack} ratings={ratings} onRewrite={rewrite} rewriting={rewriting} revealed={revealed} more={
                   <div className="prepHead">
                     <span className="prepHeadMeta">
                       <Badge variant="pill">{statusLabel(row.status)}</Badge>
