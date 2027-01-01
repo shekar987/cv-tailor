@@ -110,3 +110,13 @@
 .checkSilent { margin: 12px 0 0; color: var(--jh-ink-muted); }
 .checkJob > .cta { margin-top: 18px; min-height: 52px; font-size: 1.125rem; }
 .checkJob .tryAgain { margin-top: 8px; justify-content: center; align-items: center; }
+
+.checkJob .tryStamp[data-neutral] {
+  color: var(--jh-ink-muted);
+  border-color: currentColor;
+  transform: none;
+  animation: none;
+}
+.checkWishes { color: var(--jh-ink-muted); margin-top: var(--space-5); }
+.checkWishes h2 { font-size: 1.125rem; margin: 0; }
+.checkWishes .checkRules strong { font-size: 1rem; }
