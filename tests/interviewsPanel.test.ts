@@ -238,3 +238,33 @@ test("call and networking reminders stay off both agenda lists while real calls 
     assert.deepEqual(past.map(i=>i.id),["real"]);
   }
 });
+
+test("only the next test has a browser checklist and a safe optional link", async () => {
+  const { BookingAction } = await import("../src/app/interviews/BookingAction.tsx");
+  const render = (kind:string, location_or_link:string, later=false) => {
+    const item = interviewAgenda([], [{...events[0],kind,location_or_link}],now).next[0];
+    return renderToStaticMarkup(createElement(BookingAction,{ item, later }));
+  };
+  for (const kind of ["assessment","take_home"]) {
+    const link = "https://tests.example.org/stage/1";
+    const html = render(kind,link);
+    assert.equal(html.match(/type="checkbox"/g)?.length,3);
+    assert.equal(html.match(/<label/g)?.length,3);
+    assert.match(html,/Read the invitation email first\./);
+    assert.match(html,/Check how long it takes and leave an hour spare\./);
+    assert.match(html,/Try the provider&#x27;s free practice\./);
+    assert.match(html,/Open the test link/);
+    assert.ok(html.includes('href="'+link+'"'));
+    assert.match(html,/target="_blank"/);
+    assert.match(html,/rel="noopener noreferrer"/);
+    assert.match(html,/It may start the clock\./);
+    assert.doesNotMatch(html,/Prepare|<button/);
+    assert.equal(render(kind,link,true),"");
+    for (const bad of ["javascript:alert(1)","http://test.example.org","https://","https://example.org and notes","Room 5", "https://user:pass@example.org"]) {
+      assert.doesNotMatch(render(kind,bad), /<a |start the clock|Room 5/);
+    }
+  }
+  for (const kind of ["call","interview","work_trial"]) {
+    for (const later of [true,false]) assert.match(render(kind,"",later),/Prepare/);
+  }
+});

@@ -61,7 +61,7 @@ export function interviewAgenda(rows: (PanelRow & { last_contact_at?: string | n
     return {
       id: e.id, label, at, past, booked: dated && e.status === "scheduled",
       warning, company: row?.company_name || e.title || KIND_LABELS[e.kind],
-      application: e.application_id,
+      application: e.application_id, test: isTest(e.kind), location: e.location_or_link,
       when,
     };
   });

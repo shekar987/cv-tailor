@@ -10,6 +10,7 @@ import { interviewAgenda } from "@/lib/interviewAgenda";
 import type { PanelEvent } from "@/lib/interviewsPanel";
 import History, { type InterviewRow, type PrepRow } from "./History";
 import { readBookings } from "./bookings";
+import { BookingAction } from "./BookingAction";
 import "./agenda.css";
 
 export default function InterviewsPage() {
@@ -95,7 +96,7 @@ export default function InterviewsPage() {
           <strong>Up next</strong>
           <h2>{first.company}</h2>
           <p>{first.label} · {first.when}</p>
-          <Button href={first.application ? `/applications/${first.application}/prep` : "/applications"}>{first.application ? "Prepare" : "Choose a job to prepare"}</Button>
+          <BookingAction item={first} />
         </section> : !partial && !past.length && <>
           <p>{pending.length ? "No confirmed interviews yet." : "No upcoming interviews."}</p>
           {rows && practice}
@@ -108,7 +109,7 @@ export default function InterviewsPage() {
         <details>
           <summary>More{next.length > 1 && ` · ${next.length - 1} later`}</summary>
           {next.slice(1).map(item => <p key={item.id}>{item.company} · {item.label} · {item.when}{" "}
-            {item.application && <Link href={`/applications/${item.application}/prep`}>Prepare</Link>}</p>)}
+            <BookingAction item={item} later /></p>)}
           {past.length > 1 && <h3>What happened?</h3>}
           {past.slice(1).map(outcome)}
           {pending.map(item => <p key={item.id}>{item.company} · {item.label} · To book · {item.when}</p>)}
