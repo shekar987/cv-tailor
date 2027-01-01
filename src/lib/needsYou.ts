@@ -54,6 +54,12 @@ export function needsYou(rows: readonly NeedRow[], radar: readonly DueItem[], up
       if (timing.end <= now) return;
       if (event.date_only && Number.isFinite(timing.at)) date = dayKey(timing.at, DEFAULT_TIMEZONE);
     }
+    // A test that has opened counts down to its deadline, not to the start that has gone.
+    if (stamp === "PREPARE" && event?.starts_at && event.due_at && isTest(event.kind)
+      && Date.parse(event.starts_at) <= now && Date.parse(event.due_at) > Date.parse(event.starts_at)) {
+      if (bookingTime(event, ukToday).end <= now) return;
+      date = event.date_only ? dayKey(Date.parse(event.due_at), DEFAULT_TIMEZONE) : event.due_at;
+    }
     const at = Date.parse(date);
     if (!Number.isFinite(at)) return;
     const timed = date.length > 10;

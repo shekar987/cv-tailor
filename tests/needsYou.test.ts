@@ -334,3 +334,24 @@ test("Applications uses the test time and opens the row rather than an interview
   assert.match(interview,/Booked/);
   assert.match(interview,/href="\/applications\/1\/prep"/);
 });
+
+test("a test that has opened stays in view until its deadline, then asks what happened", () => {
+  for (const kind of ["assessment","take_home"] as const) {
+    const open = {...exam,kind,starts_at:"2026-12-17T10:00Z",due_at:"2027-01-03T20:00Z"};
+    const jobs = [{...row,followup_date:null}];
+    const at = (time: string) => interviewAgenda([], [open], Date.parse(time));
+    const before = at("2027-01-02T12:00Z");
+    assert.deepEqual([before.next.length,before.past.length,before.older.length],[1,0,0]);
+    compareBooking(open,"2027-01-02T12:00Z","Thu 17 Dec, 10:00 UK, finish before Sun 3 Jan, 20:00 UK");
+    const after = at("2027-01-03T20:01Z");
+    assert.deepEqual([after.next.length,after.past.length,after.older.length],[0,1,0]);
+    assert.equal(applicationTasks(jobs,[open],Date.parse("2027-01-03T20:01Z")).length,0);
+    assert.equal(at("2027-01-18T20:00Z").older.length,1);
+    const day = {...open,date_only:true};
+    assert.equal(interviewAgenda([], [day], Date.parse("2027-01-03T23:59Z")).next.length,1);
+    assert.equal(applicationTasks(jobs,[day],Date.parse("2027-01-03T23:59Z")).length,1);
+    assert.equal(interviewAgenda([], [day], Date.parse("2027-01-04T00:00Z")).past.length,1);
+  }
+  const interview = {...exam,kind:"interview" as const,starts_at:"2026-12-17T10:00Z",due_at:"2027-01-03T20:00Z"};
+  assert.equal(interviewAgenda([], [interview], Date.parse("2027-01-02T12:00Z")).older.length,1);
+});

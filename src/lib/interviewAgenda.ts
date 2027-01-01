@@ -30,8 +30,10 @@ export function bookingTime(e: PanelEvent, today: string) {
   const due = Date.parse(e.due_at || "");
   const deadline = isTest(e.kind) && !e.starts_at;
   const endAt = Date.parse(e.ends_at || "");
-  const end = e.date_only ? zonedTimeToMs(addDays(dayKey(at, uk), 1), "00:00", uk)
-    : deadline ? at : Number.isFinite(endAt) ? endAt : at + HOUR_MS;
+  const closes = (time: number) => e.date_only ? zonedTimeToMs(addDays(dayKey(time, uk), 1), "00:00", uk) : time;
+  const ends = e.date_only || deadline ? closes(at) : Number.isFinite(endAt) ? endAt : at + HOUR_MS;
+  // A test that has opened stays open until its deadline.
+  const end = isTest(e.kind) && due > at ? Math.max(ends, closes(due)) : ends;
   const until = !deadline && !e.date_only && endAt > at
     ? "–" + (dayKey(endAt, uk) === dayKey(at, uk) ? clockTime(endAt, uk) : formatWhen(endAt, uk))
     : "";
