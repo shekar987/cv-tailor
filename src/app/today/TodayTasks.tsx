@@ -13,9 +13,10 @@ function Task({item, onSaved}: {item: Need; onSaved: (message: string) => void})
   const text = useRef<HTMLTextAreaElement>(null);
   const reminder = item.stamp === "FOLLOW UP";
   const prepare = item.stamp === "PREPARE" && !item.test;
+  const finish = item.test && item.when?.startsWith("Finish ");
   const reason = reminder ? "Follow up by" : item.unread ? "Unread test invite from" :
-    item.test ? "Test" : prepare ? item.booking : item.stamp === "REPLY" ? "Reply received" : "Deadline";
-  const date = item.date.length === 10 ? shortDay(item.date) :
+    finish ? "Test," : item.test ? "Test" : prepare ? item.booking : item.stamp === "REPLY" ? "Reply received" : "Deadline";
+  const date = item.when ? (finish ? item.when.replace(/^Finish/, "finish") : item.when) : item.date.length === 10 ? shortDay(item.date) :
     formatWhen(Date.parse(item.date), DEFAULT_TIMEZONE) + " UK";
   const label = item.company + ", " + item.role;
 

@@ -1,4 +1,4 @@
-import { DEFAULT_TIMEZONE as uk, clockTime, dayKey, formatWhen, HOUR_MS } from "./planTime.ts";
+import { DEFAULT_TIMEZONE as uk, addDays, clockTime, dayKey, formatWhen, HOUR_MS, zonedTimeToMs } from "./planTime.ts";
 import { BOOKING_KINDS, KIND_LABELS, type PanelEvent, type PanelRow } from "./interviewsPanel.ts";
 
 const labels: Record<string, string> = {
@@ -13,6 +13,36 @@ function isBooking(event: PanelEvent) {
   return !/^\s*(?:linkedin\s*[:-]\s*)?(?:check\b|remind(?:er)?\b|follow[ -]?up\b(?!\s+call\b))/i.test(event.title ?? "");
 }
 
+export function isTest(kind: string) {
+  return kind === "assessment" || kind === "take_home";
+}
+
+function distantYear(date: string, today: string) {
+  const [year, month, day] = date.split("-").map(Number);
+  const [y, m, d] = today.split("-").map(Number);
+  const months = (year - y) * 12 + month - m;
+  return Math.abs(months) > 6 || (Math.abs(months) === 6 && (day - d) * months > 0) ? " (" + year + ")" : "";
+}
+
+export function bookingTime(e: PanelEvent, today: string) {
+  const at = Date.parse(e.starts_at || e.due_at || "");
+  if (!Number.isFinite(at)) return { at, end: NaN, when: "Date to confirm" };
+  const due = Date.parse(e.due_at || "");
+  const deadline = isTest(e.kind) && !e.starts_at;
+  const endAt = Date.parse(e.ends_at || "");
+  const end = e.date_only ? zonedTimeToMs(addDays(dayKey(at, uk), 1), "00:00", uk)
+    : deadline ? at : Number.isFinite(endAt) ? endAt : at + HOUR_MS;
+  const until = !deadline && !e.date_only && endAt > at
+    ? "–" + (dayKey(endAt, uk) === dayKey(at, uk) ? clockTime(endAt, uk) : formatWhen(endAt, uk))
+    : "";
+  const date = (time: number, range = "") => formatWhen(time, uk, !!e.date_only) + range
+    + distantYear(dayKey(time, uk), today) + (e.date_only ? "" : " UK");
+  const when = deadline ? (e.date_only ? "Finish by " : "Finish before ") + date(at)
+    : date(at, until) + (e.date_only ? " · Time to confirm" : "")
+      + (isTest(e.kind) && due > at ? (e.date_only ? ", finish by " : ", finish before ") + date(due) : "");
+  return { at, end, when };
+}
+
 export function interviewAgenda(rows: (PanelRow & { last_contact_at?: string | null })[], events: (PanelEvent & { created_at?: string | null })[], now: number) {
   const companies = new Map(rows.map(row => [row.id, row]));
   const today = dayKey(now, uk);
@@ -20,27 +50,19 @@ export function interviewAgenda(rows: (PanelRow & { last_contact_at?: string | n
     BOOKING_KINDS.includes(e.kind) && isBooking(e) &&
     ["scheduled", "to_book"].includes(e.status)
   ).map(e => {
-    const at = Date.parse(e.starts_at || e.due_at || "");
-    const end = Date.parse(e.ends_at || "");
+    const { at, end, when } = bookingTime(e, today);
     const dated = Number.isFinite(at);
-    const past = dated && e.status === "scheduled" && (e.date_only
-      ? dayKey(at, uk) < today
-      : (Number.isFinite(end) ? end : at + HOUR_MS) <= now);
+    const past = dated && e.status === "scheduled" && end <= now;
     const row = companies.get(e.application_id ?? "");
     const contact = Date.parse(row?.last_contact_at || e.created_at || "");
     const label = labels[e.kind];
-    const until = !e.date_only && end > at
-      ? "–" + (dayKey(end, uk) === dayKey(at, uk) ? clockTime(end, uk) : formatWhen(end, uk))
-      : "";
     const warning = !dated || e.status === "to_book" ? `Confirm the ${label.toLowerCase()} date.`
       : !past && now - contact >= 7 * 24 * HOUR_MS ? "No contact recorded for 7 days." : "";
-    const year = dated ? dayKey(at, uk).slice(0, 4) : "";
     return {
       id: e.id, label, at, past, booked: dated && e.status === "scheduled",
       warning, company: row?.company_name || e.title || KIND_LABELS[e.kind],
       application: e.application_id,
-      when: dated ? formatWhen(at, uk, !!e.date_only) + until + (year === today.slice(0, 4) ? "" : " (" + year + ")")
-        + (e.date_only ? " · Time to confirm" : " UK") : "Date to confirm",
+      when,
     };
   });
   return {
