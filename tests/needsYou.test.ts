@@ -309,7 +309,7 @@ test("summer tests expire at UK midnight for a day and show BST for a time", () 
 test("only dates more than six calendar months away include the year", () => {
   for (const [date,year] of [["2026-12-30",""],["2026-07-01",""],["2026-06-30","2026"],["2027-07-01",""],["2027-07-02","2027"]]) {
     const agenda = interviewAgenda([], [{...exam,due_at:date}], Date.parse("2027-01-01"));
-    const item = agenda.next[0] ?? agenda.past[0];
+    const item = agenda.next[0] ?? agenda.past[0] ?? agenda.older[0];
     assert.equal(item.when.match(/\((\d{4})\)/)?.[1] ?? "",year,date);
   }
 });

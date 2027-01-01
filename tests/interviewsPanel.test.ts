@@ -268,3 +268,25 @@ test("only the next test has a browser checklist and a safe optional link", asyn
     for (const later of [true,false]) assert.match(render(kind,"",later),/Prepare/);
   }
 });
+
+test("only outcomes ending over 14 days ago are folded, newest end first", () => {
+  const boundary = now - 14 * 86400000;
+  const iso = (offset:number) => new Date(boundary + offset).toISOString();
+  const ended = (id:string, offset:number) => ({...events[0],id,starts_at:iso(-7200000),ends_at:iso(offset)});
+  const bookings = [ended("oldest",-120000), ended("exact",0), ended("newer",-1), ended("recent",60000)];
+  const agenda = interviewAgenda([], bookings, now);
+  assert.deepEqual(agenda.past.map(b=>b.id),["exact","recent"]);
+  assert.deepEqual(agenda.older.map(b=>b.id),["newer","oldest"]);
+  const old = interviewAgenda([], [ended("a",-1),ended("b",-2)], now);
+  assert.deepEqual([old.next.length,old.past.length,old.older.length],[0,0,2]);
+  assert.ok(bookings.every(b=>b.status==="scheduled"));
+});
+
+test("the outcome window uses a test deadline and the end of a UK date", () => {
+  const event = {...events[2], due_at:"2027-07-01T14:00Z"};
+  for (const date_only of [true,false]) {
+    const edge = Date.parse(date_only ? "2027-07-15T23:00Z" : "2027-07-15T14:00Z");
+    assert.equal(interviewAgenda([], [{...event,date_only}],edge).past.length,1);
+    assert.equal(interviewAgenda([], [{...event,date_only}],edge+1).older.length,1);
+  }
+});

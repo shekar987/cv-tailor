@@ -58,7 +58,7 @@ export default function InterviewsPage() {
     finally { setBusy(false); }
   }
 
-  const { next, past, pending, warnings } = interviewAgenda(rows ?? [], events ?? [], now);
+  const { next, past, older, pending, warnings } = interviewAgenda(rows ?? [], events ?? [], now);
   const first = next[0];
   const packs = rows && rows.filter(r => r.prep_generated_at).sort((a,b) => b.prep_generated_at!.localeCompare(a.prep_generated_at!));
   const chosen = job || rows?.find(r => r.id === first?.application)?.id || rows?.[0]?.id;
@@ -112,6 +112,10 @@ export default function InterviewsPage() {
             <BookingAction item={item} later /></p>)}
           {past.length > 1 && <h3>What happened?</h3>}
           {past.slice(1).map(outcome)}
+          {older.length > 0 && <details>
+            <summary>Outcome not recorded ({older.length})</summary>
+            {older.map(outcome)}
+          </details>}
           {pending.map(item => <p key={item.id}>{item.company} · {item.label} · To book · {item.when}</p>)}
           {(first || past.length > 0 || partial) && rows && practice}
           <History interviews={interviews} packs={packs} error={error} notice="" />

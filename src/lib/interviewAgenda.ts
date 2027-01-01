@@ -1,4 +1,4 @@
-import { DEFAULT_TIMEZONE as uk, addDays, clockTime, dayKey, formatWhen, HOUR_MS, zonedTimeToMs } from "./planTime.ts";
+import { DEFAULT_TIMEZONE as uk, DAY_MS, addDays, clockTime, dayKey, formatWhen, HOUR_MS, zonedTimeToMs } from "./planTime.ts";
 import { BOOKING_KINDS, KIND_LABELS, type PanelEvent, type PanelRow } from "./interviewsPanel.ts";
 
 const labels: Record<string, string> = {
@@ -59,16 +59,18 @@ export function interviewAgenda(rows: (PanelRow & { last_contact_at?: string | n
     const warning = !dated || e.status === "to_book" ? `Confirm the ${label.toLowerCase()} date.`
       : !past && now - contact >= 7 * 24 * HOUR_MS ? "No contact recorded for 7 days." : "";
     return {
-      id: e.id, label, at, past, booked: dated && e.status === "scheduled",
+      id: e.id, label, at, end, past, booked: dated && e.status === "scheduled",
       warning, company: row?.company_name || e.title || KIND_LABELS[e.kind],
       application: e.application_id, test: isTest(e.kind), location: e.location_or_link,
       when,
     };
   });
+  const cutoff = now - 14 * DAY_MS;
   return {
     warnings: items.filter(i => i.warning),
     next: items.filter(i => i.booked && !i.past).sort((a,b) => a.at - b.at),
-    past: items.filter(i => i.past).sort((a,b) => b.at - a.at),
+    past: items.filter(i => i.past && i.end >= cutoff).sort((a,b) => b.at - a.at),
+    older: items.filter(i => i.past && i.end < cutoff).sort((a,b) => b.end - a.end),
     pending: items.filter(i => !i.booked),
   };
 }
