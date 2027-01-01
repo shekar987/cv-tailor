@@ -348,3 +348,29 @@ test("precheck batches name and website history beyond 2,000 rows without changi
     });
   } finally { auth.restore(); }
 });
+
+test("a named owner is information only and counts only recent live applications", async () => {
+  const { relatedEmployer } = await import("../src/lib/applicationLog.ts");
+  function check(company_name: string, text: string) {
+    const jobs = Array.from({length:4},(_,i)=>row({company_name,role:"Designer",id:String(i)}));
+    return relatedEmployer([...jobs, {...jobs[0],status:"rejected"}, {...jobs[0],date_applied:"2025-12-31"},
+      {...jobs[0],date_applied:"2027-01-01"}], "Act", text, TODAY);
+  }
+  for (const text of ["Act is part of Bjak.", "Act, a Bjak company", "Your legal employer will be Bjak Ltd.",
+    "Act by Bjak is hiring", "Act is owned by Bjak", "Act is a subsidiary of Bjak", "Act is operated by Bjak.",
+    "You will be employed by Bjak.", "Act is a Bjak group company", "On behalf of the employer Bjak."]) {
+    assert.deepEqual(check("Bjak", text), {name:"Bjak", count:4}, text);
+  }
+  assert.deepEqual(check("Acme","Acme Ltd, trading as Act"),{name:"Acme", count:4});
+  assert.deepEqual(check("Acme","Acme t/a Act"),{name:"Acme", count:4});
+  assert.deepEqual(check("A+B (UK)","Owned by A+B (UK)."),{name:"A+B (UK)", count:4});
+  for (const [name,text] of [["Barclays","clients such as Barclays"],["Monzo","our customers include Monzo"],
+    ["Google","founders from Google"],["Stripe","we use Stripe"],["Seal","backed by Seal Ventures"],
+    ["Act","act on feedback"],["Wise","a wise choice"],["Ocado","you will work on behalf of our client Ocado"],
+    ["Google","part of Google Cloud Partner network"],["Revolut","integrates with Revolut"],["Wise","previously at Wise"],
+    ["Act Ltd","Owned by Act."],["Bjak","Owned by bjak"],["Bjak","Owned by Bjakal"],["BT","Part of BT"],
+    ["Bjak","Our employer. On behalf of Bjak."],["Bjak","By Bjak"],["Bjak","Act is part of another business. Bjak"]]) {
+    assert.equal(check(name,text),null,text);
+  }
+  for (const c of [" ","-","["]) assert.equal(check(c.repeat(19000),c.repeat(19000)),null);
+});

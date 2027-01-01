@@ -251,6 +251,48 @@ export function findLiveCompanyApplications<T extends LoggedRow>(
   return hits.map((h) => h.row);
 }
 
+// Literal name searches keep capitals and do not interpret user text as a pattern.
+// Only the short context touching the name can establish an ownership relationship.
+function namesOwner(text: string, name: string, employer: string) {
+  const word = /[\p{L}\p{N}_-]/u;
+  for (let at = text.indexOf(name); at >= 0; at = text.indexOf(name, at + 1)) {
+    const end = at + name.length;
+    if (word.test(text[at - 1] || "") || word.test(text[end] || "")) continue;
+    const before = text.slice(Math.max(0, at - 300), at);
+    const after = text.slice(end, end + 300).replace(/^ (?:Ltd|Limited|PLC|LLP|Inc)\b\.?/i, "");
+    if (/^ (?:group )?company\b/i.test(after) || /^,? (?:trading as|t\/a) /i.test(after)) return true;
+    // Do not shorten a longer name such as Google Cloud Partner network.
+    if (/^ [\p{Lu}\d]/u.test(after) || /^ (?:partner|network|customers?|clients?)\b/i.test(after)) continue;
+    if (/\b(?:part of|owned by|a subsidiary of|trading as|t\/a|operated by|employed by|your (?:legal )?employer will be) $/i.test(before)) return true;
+    if (/\bon behalf of (?:the |your |our )?(?:legal )?employer[:,]? $/i.test(before)
+      || (/\bon behalf of $/i.test(before) && /^,? (?:your |the |our )?(?:legal )?employer\b/i.test(after))) return true;
+    if (employer && / by $/i.test(before)) {
+      const brand = before.slice(0, -4);
+      if (brand.endsWith(employer) && !word.test(brand[brand.length - employer.length - 1] || "")) return true;
+    }
+  }
+  return false;
+}
+
+export function relatedEmployer(rows: readonly LoggedRow[], employer: string, advert: string, today: string) {
+  const text = advert.replace(/[^\S\n]+/g, " ");
+  const first = windowStart(today);
+  const live = rows.filter(r => {
+    const day = (r.date_applied ?? r.created_at ?? "").slice(0, 10);
+    return day >= first && day <= today && isLiveCompanyApplication(r.status);
+  });
+  const seen = new Set<string>();
+  for (const row of live) {
+    const name = row.company_name.trim().replace(/\s+/g, " ").replace(/ (?:Ltd|Limited|PLC|LLP|Inc)\.?$/i, "");
+    if (seen.has(name) || (name.match(/\p{L}/gu)?.length ?? 0) < 3 || sameCompany(name, employer)) continue;
+    seen.add(name);
+    if (namesOwner(text, name, employer)) {
+      return { name, count: live.filter(r => sameCompany(r.company_name, name)).length };
+    }
+  }
+  return null;
+}
+
 export function companyCapMessage(matches: readonly CompanyMatch[]): string {
   const shown = matches.slice(0, 3).map((m) => `${m.company_name} — ${m.role} (${m.status})`).join("; ");
   const more = matches.length > 3 ? `; and ${matches.length - 3} more` : "";
