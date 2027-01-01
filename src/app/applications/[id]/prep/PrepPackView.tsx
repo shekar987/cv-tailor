@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { rewriteKey, type PrepPack, type PrepQuestion, type PrepCategory, type PrepFlag, type PrepFlagField, type PrepRewriteTarget } from "@/lib/prepPack";
 import type { PrepRatings } from "@/lib/prepProgress";
 import { formatDate } from "@/lib/formatDate";
@@ -144,12 +144,29 @@ export function formatGenerated(iso: string): string {
   return formatDate(iso);
 }
 
-export default function PrepPackView({ pack, ratings, onRewrite, rewriting }: { pack: PrepPack; ratings: PrepRatings; onRewrite?: (t: PrepRewriteTarget) => void; rewriting?: string | null }) {
+export default function PrepPackView({ pack, ratings, onRewrite, rewriting, more }: { more?: ReactNode; pack: PrepPack; ratings: PrepRatings; onRewrite?: (t: PrepRewriteTarget) => void; rewriting?: string | null }) {
   const angleFlagged = pack.flags.some((f) => f.action === "kept" && f.questionId === null && (f.field === "headline" || f.field === "whyYou"));
   const openerFlagged = pack.flags.some((f) => f.action === "kept" && f.questionId === null && f.field === "opener");
   const [filter, setFilter] = useState<PrepCategory | "all">("all");
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState("");
+
+  const proof = pack.angle.whyYou.map((_, i) => i)
+    .filter(i => !flagsFor(pack.flags, null, "whyYou", i).length).slice(0, 3);
+  const rest = pack.angle.whyYou.map((_, i) => i).filter(i => !proof.includes(i));
+  const list = useRef<HTMLDetailsElement>(null);
+  useEffect(() => {
+    function reveal() {
+      const q = pack.questions.find(q => "#" + encodeURIComponent(q.id) === location.hash);
+      if (!q || !list.current) return;
+      list.current.open = true;
+      setFilter("all");
+      requestAnimationFrame(() => document.getElementById(q.id)?.scrollIntoView());
+    }
+    reveal();
+    window.addEventListener("hashchange", reveal);
+    return () => window.removeEventListener("hashchange", reveal);
+  }, [pack.questions]);
 
   const counts = CATEGORY_ORDER.map((c) => [c, pack.questions.filter((q) => q.category === c).length] as const).filter(([, n]) => n > 0);
   const visible = filter === "all" ? pack.questions : pack.questions.filter((q) => q.category === filter);
@@ -174,49 +191,45 @@ export default function PrepPackView({ pack, ratings, onRewrite, rewriting }: { 
 
   return (
     <div className="prepView">
-      {(pack.angle.headline || pack.angle.whyYou.length > 0 || pack.angle.honestGaps.length > 0) && (
-        <section className="prepSection" aria-labelledby="prep-angle">
-          <h2 className="prepSectionTitle" id="prep-angle">Your angle</h2>
-          {pack.angle.headline && (
-            <p className="prepHeadline">
-              {pack.angle.headline}
-              <NotFromCv flags={flagsFor(pack.flags, null, "headline")} />
-            </p>
-          )}
-          {pack.angle.whyYou.length > 0 && (
-            <ul className="prepList">
-              {pack.angle.whyYou.map((w, i) => (
-                <li key={i}>
-                  {w}
-                  <NotFromCv flags={flagsFor(pack.flags, null, "whyYou", i)} />
-                </li>
-              ))}
-            </ul>
-          )}
-          {angleFlagged && onRewrite && (
-            <div className="prepOpenerActions">
-              <RewriteButton target={{ target: "angle" }} onRewrite={onRewrite} rewriting={rewriting} />
-            </div>
-          )}
-          {pack.angle.honestGaps.length > 0 && (
-            <div className="prepGaps">
-              <div className="prepGapsTitle">Honest gaps — say these plainly, never dress them up</div>
-              <ul className="prepList">
-                {pack.angle.honestGaps.map((g, i) => (
-                  <li key={i}>
-                    <strong>{g.gap}</strong> — {g.howToAddress}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
+      {pack.opener && (
+        <section className="prepSection" aria-labelledby="prep-opener">
+          <h2 className="prepSectionTitle" id="prep-opener">30-second opener</h2>
+          <p className="prepOpener">
+            {pack.opener}
+            <NotFromCv flags={flagsFor(pack.flags, null, "opener")} />
+          </p>
+          <div className="prepOpenerActions">
+            <button type="button" className="inlineLink" onClick={copyOpener}>
+              {copied ? "Copied ✓" : "Copy opener"}
+            </button>
+            {openerFlagged && <RewriteButton target={{ target: "opener" }} onRewrite={onRewrite} rewriting={rewriting} />}
+            {copyError && <span className="error" role="alert">{copyError}</span>}
+          </div>
         </section>
       )}
 
-      <section className="prepSection" aria-labelledby="prep-questions">
-        <h2 className="prepSectionTitle" id="prep-questions">
-          Likely questions <span className="prepCount">{pack.questions.length}</span>
-        </h2>
+      {proof.length > 0 && (
+        <section className="prepSection">
+          <h2 className="prepSectionTitle">Your proof</h2>
+          <ul className="prepList">
+            {proof.map(i => <li key={i}>{pack.angle.whyYou[i]}</li>)}
+          </ul>
+        </section>
+      )}
+      {pack.angle.honestGaps.length > 0 && (
+        <div className="prepGaps">
+          <div className="prepGapsTitle">Honest gaps</div>
+          <ul className="prepList">
+            {pack.angle.honestGaps.map((g, i) => (
+              <li key={i}>
+                <strong>{g.gap}</strong> — {g.howToAddress}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      <details ref={list}>
+        <summary>{pack.questions.length} likely question{pack.questions.length === 1 ? "" : "s"}</summary>
         {counts.length > 1 && (
           <div className="prepFilters" role="group" aria-label="Filter questions by category">
             <button
@@ -245,46 +258,59 @@ export default function PrepPackView({ pack, ratings, onRewrite, rewriting }: { 
             <QuestionCard key={q.id} q={q} index={pack.questions.indexOf(q)} rating={ratings[q.id]} flags={pack.flags} onRewrite={onRewrite} rewriting={rewriting} />
           ))}
         </div>
-      </section>
+      </details>
 
       {pack.questionsToAsk.length > 0 && (
-        <section className="prepSection" aria-labelledby="prep-ask">
-          <h2 className="prepSectionTitle" id="prep-ask">Questions to ask them</h2>
+        <details>
+          <summary>Questions to ask them</summary>
           <ul className="prepList">
             {pack.questionsToAsk.map((qa, i) => (
               <li key={i}>{qa}</li>
             ))}
           </ul>
-        </section>
+        </details>
       )}
 
-      {pack.opener && (
-        <section className="prepSection" aria-labelledby="prep-opener">
-          <h2 className="prepSectionTitle" id="prep-opener">30-second opener</h2>
-          <p className="prepOpener">
-            {pack.opener}
-            <NotFromCv flags={flagsFor(pack.flags, null, "opener")} />
+      <details>
+        <summary>More</summary>
+        {(pack.angle.headline || rest.length > 0) && (
+          <section className="prepSection" aria-labelledby="prep-angle">
+            <h2 className="prepSectionTitle" id="prep-angle">Your angle</h2>
+            {pack.angle.headline && (
+              <p className="prepHeadline">
+                {pack.angle.headline}
+                <NotFromCv flags={flagsFor(pack.flags, null, "headline")} />
+              </p>
+            )}
+            {rest.length > 0 && (
+              <ul className="prepList">
+                {rest.map((i) => (
+                  <li key={i}>
+                    {pack.angle.whyYou[i]}
+                    <NotFromCv flags={flagsFor(pack.flags, null, "whyYou", i)} />
+                  </li>
+                ))}
+              </ul>
+            )}
+            {angleFlagged && onRewrite && (
+              <div className="prepOpenerActions">
+                <RewriteButton target={{ target: "angle" }} onRewrite={onRewrite} rewriting={rewriting} />
+              </div>
+            )}
+          </section>
+        )}
+        {sources.length > 0 && (
+          <p className="prepSources" data-prep-check={pack.check ? "checked" : "unchecked"}>
+            Built from {sources.join(" · ")}.{" "}
+            {pack.check
+              ? `${pack.check.sentences} sentence${pack.check.sentences === 1 ? "" : "s"} checked against your main CV. ${pack.check.flagged} marked as not from it${
+                  pack.check.removed > 0 ? `, ${pack.check.removed} company claim${pack.check.removed === 1 ? "" : "s"} removed because the job description and your research don't state ${pack.check.removed === 1 ? "it" : "them"}` : ""
+                }.`
+              : "Generated before sentence checks existed — regenerate to check it against your CV."}
           </p>
-          <div className="prepOpenerActions">
-            <button type="button" className="inlineLink" onClick={copyOpener}>
-              {copied ? "Copied ✓" : "Copy opener"}
-            </button>
-            {openerFlagged && <RewriteButton target={{ target: "opener" }} onRewrite={onRewrite} rewriting={rewriting} />}
-            {copyError && <span className="error" role="alert">{copyError}</span>}
-          </div>
-        </section>
-      )}
-
-      {sources.length > 0 && (
-        <p className="prepSources" data-prep-check={pack.check ? "checked" : "unchecked"}>
-          Built from {sources.join(" · ")}.{" "}
-          {pack.check
-            ? `${pack.check.sentences} sentence${pack.check.sentences === 1 ? "" : "s"} checked against your main CV. ${pack.check.flagged} marked as not from it${
-                pack.check.removed > 0 ? `, ${pack.check.removed} company claim${pack.check.removed === 1 ? "" : "s"} removed because the job description and your research don't state ${pack.check.removed === 1 ? "it" : "them"}` : ""
-              }.`
-            : "Generated before sentence checks existed — regenerate to check it against your CV."}
-        </p>
-      )}
+        )}
+        {more}
+      </details>
     </div>
   );
 }

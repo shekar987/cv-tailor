@@ -299,17 +299,13 @@ export default function PrepPage({ params, searchParams }: {
   );
 
   return (
-    <div className="page">
+    <div className="page prepSheet">
       <div className="container container--narrow">
         <AppHeader />
         <main id="content">
         <PageHead
-          title="Interview prep"
-          tagline={
-            row
-              ? `${row.role} at ${row.company_name} — answers from your real CV, checked sentence by sentence.`
-              : "Answers from your real CV, checked sentence by sentence."
-          }
+          title={row ? row.company_name : "Interview prep"}
+          tagline={row ? row.role : "Answers from your CV, checked sentence by sentence."}
         />
         <p className="prepBack">
           <Link href={back.href} className="inlineLink">← {back.label}</Link>
@@ -354,13 +350,7 @@ export default function PrepPage({ params, searchParams }: {
 
         {load === "ready" && row && !pack && hasJd && (
           <Card variant="dashed" className="prepHero">
-            <div className="label">What you&apos;ll get</div>
-            <ul>
-              <li>8–10 likely questions for this exact role: behavioural, technical, motivation, company — and the honest gaps they&apos;ll probe.</li>
-              <li>A STAR answer for each, built from your main CV and checked sentence by sentence: the CV lines it came from with a ✓ when they trace verbatim, and a mark on any sentence the check couldn&apos;t trace, with one click to rewrite it from CV facts alone.</li>
-              <li>Questions worth asking them, and a 30-second opener.</li>
-              <li>Practice mode: one question at a time, reveal the answer, rate yourself, review the shaky ones.</li>
-            </ul>
+            <p>Practise behavioural, technical and company questions with answers based on your CV, a short opener and questions to ask them.</p>
             {generatingBlock}
             {!generating && (
               <div className="actions" style={{ marginTop: 0 }}>
@@ -384,40 +374,6 @@ export default function PrepPage({ params, searchParams }: {
 
         {load === "ready" && row && pack && (
           <>
-            <div className="prepHead">
-              <span className="prepHeadMeta">
-                <Badge variant="pill">{statusLabel(row.status)}</Badge>
-                <span>Generated {formatGenerated(pack.generatedAt)}</span>
-              </span>
-              <div className="prepHeadActions">
-                {confirmRegen ? (
-                  <>
-                    <span className="prepCost" style={{ marginTop: 0 }}>{prepCost(usage, true)}</span>
-                    <Button variant="secondary" onClick={() => { setConfirmRegen(false); generate(true); }} disabled={generating}>
-                      Confirm
-                    </Button>
-                    <Button variant="ghost" onClick={() => setConfirmRegen(false)} disabled={generating}>
-                      Cancel
-                    </Button>
-                  </>
-                ) : (
-                  <button type="button" className="linkBtn" onClick={() => setConfirmRegen(true)} disabled={generating}>
-                    Regenerate…
-                  </button>
-                )}
-                <button type="button" className="linkBtn" onClick={downloadPdf} disabled={pdfBusy || generating}>
-                  {pdfBusy ? "Preparing…" : "Download PDF"}
-                </button>
-                {!practicing && (
-                  <Button ref={practiceBtnRef} onClick={() => setPracticing(true)} disabled={generating}>
-                    Practice
-                  </Button>
-                )}
-                <Link href={`/applications/${id}/interview`} className="linkBtn">
-                  Mock interview
-                </Link>
-              </div>
-            </div>
             {warning && <div className="limitNotice" role="status">{warning}</div>}
             {pdfError && <StatusText role="alert">{pdfError}</StatusText>}
             {generatingBlock}
@@ -436,7 +392,40 @@ export default function PrepPage({ params, searchParams }: {
             {!generating && !practicing && (
               <div className="prepPack">
                 {rewriteMsg && <StatusText as="span" tone="success" role="status" data-prep-rewrite-msg>{rewriteMsg}</StatusText>}
-                <PrepPackView pack={pack} ratings={ratings} onRewrite={rewrite} rewriting={rewriting} />
+                <PrepPackView pack={pack} ratings={ratings} onRewrite={rewrite} rewriting={rewriting} more={
+                  <div className="prepHead">
+                    <span className="prepHeadMeta">
+                      <Badge variant="pill">{statusLabel(row.status)}</Badge>
+                      <span>Generated {formatGenerated(pack.generatedAt)}</span>
+                    </span>
+                    <div className="prepHeadActions">
+                      {confirmRegen ? (
+                        <>
+                          <span className="prepCost" style={{ marginTop: 0 }}>{prepCost(usage, true)}</span>
+                          <Button variant="secondary" onClick={() => { setConfirmRegen(false); generate(true); }} disabled={generating}>
+                            Confirm
+                          </Button>
+                          <Button variant="ghost" onClick={() => setConfirmRegen(false)} disabled={generating}>
+                            Cancel
+                          </Button>
+                        </>
+                      ) : (
+                        <button type="button" className="linkBtn" onClick={() => setConfirmRegen(true)} disabled={generating}>
+                          Regenerate…
+                        </button>
+                      )}
+                      <button type="button" className="linkBtn" onClick={downloadPdf} disabled={pdfBusy || generating}>
+                        {pdfBusy ? "Preparing…" : "Download PDF"}
+                      </button>
+                      <Link href={`/applications/${id}/interview`} className="linkBtn">
+                        Mock interview
+                      </Link>
+                    </div>
+                  </div>
+                } />
+                <Button ref={practiceBtnRef} onClick={() => setPracticing(true)}>
+                  Practise questions
+                </Button>
               </div>
             )}
           </>
