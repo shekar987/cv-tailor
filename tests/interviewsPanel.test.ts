@@ -290,3 +290,11 @@ test("the outcome window uses a test deadline and the end of a UK date", () => {
     assert.equal(interviewAgenda([], [{...event,date_only}],edge+1).older.length,1);
   }
 });
+
+test("the extra Applications panel counts down to a test deadline as due", () => {
+  const due = {...events[2], date_only:false, due_at:"2026-11-20T10:00Z"};
+  const [test] = upcomingInterviews(rows,[due],now);
+  assert.match(test.left,/^due in /);
+  const [booked] = upcomingInterviews(rows,[{...due,starts_at:due.due_at}],now);
+  assert.equal(booked.when, "Fri 20 Nov, 10:00");
+});

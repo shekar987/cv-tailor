@@ -318,3 +318,19 @@ test("an expired test cannot return to Today as an unread invitation", () => {
   const unread = {...exam,title:"[unread] Exercise",created_at:"2026-12-28T10:00Z"};
   assert.equal(applicationTasks([{...row,followup_date:null}], [unread], Date.parse("2027-01-02T20:43Z")).length,0);
 });
+
+test("Applications uses the test time and opens the row rather than an interview pack", () => {
+  const render = (event: PlanEvent) => {
+    const items = applicationTasks([row], [event], Date.parse("2027-01-01T21:00Z"));
+    return renderToStaticMarkup(createElement(NeedsYou,{items,later:[],onOpen(){}}));
+  };
+  const html = render(exam);
+  assert.match(html,/Finish before Sat 2 Jan, 20:42 UK/);
+  assert.doesNotMatch(html,/Booked|\/prep/);
+  assert.match(html,/<button[^>]+aria-label="Open Oak [^"]+">Open<\/button>/);
+  assert.match(render({...exam,kind:"take_home",date_only:true}),/Finish by Sat 2 Jan/);
+  assert.match(render({...exam,starts_at:"2027-01-02T10:00Z"}),/Sat 2 Jan, 10:00 UK, finish before Sat 2 Jan, 20:42 UK/);
+  const interview = render({...exam,kind:"interview"});
+  assert.match(interview,/Booked/);
+  assert.match(interview,/href="\/applications\/1\/prep"/);
+});

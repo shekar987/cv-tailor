@@ -6,6 +6,7 @@ const reason = { REPLY: "Received", "FOLLOW UP": "Due", PREPARE: "Booked", DEADL
 export default function NeedsYou({ items, later, onOpen, children }: { later: Need[]; children?: ReactNode; items: Need[]; onOpen: (item: Need) => void }) {
   const [showLater, setShowLater] = useState(false);
   function renderItem(item: Need) {
+    const test = item.test && !item.unread;
     const timed = item.date.length > 10 && item.urgent;
     const date = new Date(item.date).toLocaleString("en-GB", {
       weekday: item.urgent ? "short" : undefined, day: "numeric", month: "short",
@@ -16,8 +17,8 @@ export default function NeedsYou({ items, later, onOpen, children }: { later: Ne
     return <article className="need" data-need={item.stamp} key={item.id}>
       <div><strong>{item.company}</strong><span>{item.role}</span></div>
       <b data-urgent={item.urgent}>{item.stamp === "REPLY" ? "Replied: your move" : item.stamp}</b>
-      {!(item.stamp === "REPLY" && item.date.length === 10) && <time dateTime={item.date}>{reason[item.stamp]} {date}{timed && " UK"}</time>}
-      {item.prepHref ? <a href={item.prepHref} aria-label={`Prepare for ${item.company}`}>Open</a> :
+      {!(item.stamp === "REPLY" && item.date.length === 10) && <time dateTime={item.date}>{test && item.when ? item.when : <>{reason[item.stamp]} {date}{timed && " UK"}</>}</time>}
+      {!test && item.prepHref ? <a href={item.prepHref} aria-label={`Prepare for ${item.company}`}>Open</a> :
         <button onClick={() => onOpen(item)} aria-label={`Open ${item.company} — ${item.role}`}>Open</button>}
     </article>;
   }

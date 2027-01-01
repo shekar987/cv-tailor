@@ -66,3 +66,40 @@ test("icsFilename is a safe slug ending .ics", () => {
   assert.equal(icsFilename("Interview · BP (Tue)"), "interview-bp-tue.ics");
   assert.equal(icsFilename("!!!"), "event.ics");
 });
+
+const origin = "https://www.jobhuntz.app";
+const assessment = { id:"oak-17", title:"Numeracy", kind:"assessment", due_at:"2027-01-02T20:42:00Z" };
+
+test("the subscribed test hour ends at the deadline with a UK title and stable UID", async () => {
+  const { eventToIcs } = await import("../src/lib/eventToIcs.ts");
+  for (const [kind, due_at, start, end, time] of [
+    ["assessment",assessment.due_at,"20270102T194200Z","20270102T204200Z","20:42"],
+    ["take_home","2027-07-02T19:42:00Z","20270702T184200Z","20270702T194200Z","20:42"],
+    ["assessment","2027-01-02T00:15:00Z","20270101T231500Z","20270102T001500Z","00:15"],
+  ]) {
+    const lines = buildIcs(eventToIcs({...assessment,kind,due_at},origin)).split("\r\n");
+    assert.ok(lines.includes("UID:oak-17@jobhuntz.app"));
+    assert.ok(lines.includes("SUMMARY:Finish before "+time+": Numeracy"));
+    assert.ok(lines.includes("DTSTART:"+start));
+    assert.ok(lines.includes("DTEND:"+end));
+  }
+});
+
+test("a date-only test keeps its calendar day and UID", async () => {
+  const { eventToIcs } = await import("../src/lib/eventToIcs.ts");
+  const lines = buildIcs(eventToIcs({...assessment, date_only:true},origin)).split("\r\n");
+  for (const line of ["UID:oak-17@jobhuntz.app","SUMMARY:Finish today: Numeracy","DTSTART;VALUE=DATE:20270102","DTEND;VALUE=DATE:20270103"]) {
+    assert.ok(lines.includes(line),line);
+  }
+});
+
+test("a real test start and legacy interview due time keep the previous ICS text", async () => {
+  const { eventToIcs } = await import("../src/lib/eventToIcs.ts");
+  const original = {uid:"oak-17@jobhuntz.app", title:"Numeracy", durationMinutes:60, url:origin+"/app/next"};
+  const starts_at = "2027-01-02T10:00:00Z", ends_at = "2027-01-02T10:45:00Z";
+  assert.equal(buildIcs(eventToIcs({...assessment, starts_at, ends_at}, origin)),
+    buildIcs({...original,start:starts_at,end:ends_at}));
+  for (const kind of ["interview","call","work_trial","deadline","follow_up"]) {
+    assert.equal(buildIcs(eventToIcs({...assessment,kind},origin)),buildIcs({...original,start:assessment.due_at}));
+  }
+});
