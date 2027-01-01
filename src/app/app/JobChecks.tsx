@@ -107,6 +107,11 @@ export default function JobChecks({ view }: { view: TailorView }) {
                     {JD_PARTIAL_NOTICE}
                   </div>
                 )}
+                {gateExtras?.relatedEmployer && gateExtras.companyHits?.jd === view.jobDescription && (
+                  <p className="gateNote" role="status">
+                    This advert also names {gateExtras.relatedEmployer.name}. You have {gateExtras.relatedEmployer.count} live application{gateExtras.relatedEmployer.count === 1 ? "" : "s"} there.
+                  </p>
+                )}
                 {gateExtras?.fallback && (
                   <p className="gateNote" data-fallback-notice>
                     {fallbackNotice(gateExtras.fallback)}

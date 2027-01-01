@@ -225,3 +225,33 @@ test("a kept flag on a list item is re-pointed after an earlier item is removed 
   assert.equal(kept[0].index, 0, "the flag points at the surviving point, not its old slot");
   assert.ok(q4.points[0].includes(kept[0].sentence.slice(0, 20)));
 });
+
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import PrepPackView from "../src/app/applications/[id]/prep/PrepPackView.tsx";
+
+test("the interview sheet leads with the opener and up to three unflagged lines, keeping the rest in More", () => {
+  const pack = normalizePrepPack(RAW, meta)!;
+  pack.angle.whyYou = ["Claim X", "Proof A", "Proof B", "Proof C", "Proof D"];
+  pack.check = { version:1, sentences:5, flagged:0, removed:0, companySources:[], terms:0 };
+  const sheet = (indices: number[]) => {
+    pack.flags = indices.map(index => ({ index, sentence: pack.angle.whyYou[index], field:"whyYou", questionId:null,
+      action:"kept", reason:"not_in_cv", detail:"Check" }));
+    return renderToStaticMarkup(createElement(PrepPackView,{pack, ratings:{}, onRewrite() {}}));
+  };
+  const html = sheet([0]);
+  const [front, questions, ask, more] = html.split("<details");
+  assert.match(front,/30-second opener.*Your proof.*Proof A.*Proof B.*Proof C.*Honest gaps/);
+  assert.doesNotMatch(front,/Claim X|Proof D/);
+  assert.doesNotMatch(html,/<details[^>]* open/);
+  assert.ok(questions.includes(pack.questions.length+" likely questions"));
+  assert.ok(ask.includes("Questions to ask them"));
+  assert.match(more,/More.*Your angle.*Claim X.*Not from your CV.*Proof D.*Use only CV facts/);
+  assert.doesNotMatch(sheet([0,1,2,3,4]),/Your proof/);
+  // Made before the sentence check: nothing is marked, and nothing is proved.
+  pack.check = null;
+  const old = sheet([]).split("<details");
+  assert.match(old[0],/30-second opener.*Generated before sentence checks existed/);
+  assert.doesNotMatch(old.join(""),/Your proof/);
+  assert.match(old.at(-1)!,/Claim X.*Proof A.*Proof D/);
+});

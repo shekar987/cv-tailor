@@ -355,3 +355,36 @@ test("a test that has opened stays in view until its deadline, then asks what ha
   const interview = {...exam,kind:"interview" as const,starts_at:"2026-12-17T10:00Z",due_at:"2027-01-03T20:00Z"};
   assert.equal(interviewAgenda([], [interview], Date.parse("2027-01-02T12:00Z")).older.length,1);
 });
+
+test("only a move to Assessment without an open test or a deadline needs a date", async () => {
+  const { askDeadline } = await import("../src/app/applications/AssessmentDeadline.tsx");
+  assert.ok(askDeadline(row,"assessment",[]));
+  assert.ok(!askDeadline(row,"interview",[]));
+  assert.ok(!askDeadline({...row,next_deadline:day},"assessment",[]));
+  for (const kind of ["assessment","take_home"]) {
+    const event = {application_id:row.id,kind,status:"scheduled"};
+    assert.ok(!askDeadline(row,"assessment",[event]));
+    assert.ok(!askDeadline(row,"assessment",[{...event,status:"to_book"}]));
+    assert.ok(askDeadline(row,"assessment",[{...event,status:"done"}]));
+    assert.ok(askDeadline(row,"assessment",[{...event,application_id:"other"}]));
+  }
+});
+
+test("the deadline prompt starts blank and writes a UK deadline, never a start", async () => {
+  const { default: Prompt, deadlineInput } = await import("../src/app/applications/AssessmentDeadline.tsx");
+  const html = renderToStaticMarkup(createElement(Prompt,{id:"1",onSkip(){},onSaved(){}}));
+  assert.match(html,/When does it close\?.*type="date".*type="time".*Save.*Skip/);
+  assert.doesNotMatch(html,/value="\d/);
+  const noon = Date.parse("2027-07-05T11:00Z");
+  assert.equal(deadlineInput("1","2027-07-04","",noon),null);
+  assert.equal(deadlineInput("1","2027-07-05","12:00",noon),null);
+  assert.equal(deadlineInput("1","2027-07-05","",noon)?.date_only,true);
+  const event = deadlineInput("1","2027-07-05","17:24",noon)!;
+  assert.equal(event.due_at,"2027-07-05T16:24:00.000Z");
+  assert.equal(event.starts_at,null);
+  assert.equal(event.date_only,false);
+  assert.equal(event.kind,"assessment");
+  const source = readFileSync("src/app/applications/ApplicationsBoard.tsx","utf8");
+  assert.equal(source.match(/deadlineRow\(row, /g)?.length,2);
+  assert.match(source,/!message && .*askDeadline/);
+});

@@ -27,7 +27,7 @@ import {
 } from "@/lib/knockouts";
 import { MAX_CV_CHARS, MAX_JD_CHARS, MAX_ELIGIBILITY_JSON, MAX_POOL_CHARS, MAX_CLAIMS_JSON, CV_TOO_LONG, JD_TOO_LONG, POOL_TOO_LONG } from "@/lib/limits";
 import { classifySeniority, seniorityFit } from "@/lib/seniority";
-import { companyWindow, type LoggedRow } from "@/lib/applicationLog";
+import { relatedEmployer, companyWindow, type LoggedRow } from "@/lib/applicationLog";
 import { readApplicationPages, type OrderableQuery } from "@/lib/applicationRows";
 import { DEFAULT_TIMEZONE, dayKey } from "@/lib/planTime";
 
@@ -222,6 +222,7 @@ export async function POST(req: NextRequest) {
     const recentCompanies = !windowRead.error && companyName
       ? companyWindow(windowRead.rows, { company_name: companyName, role: roleTitle || "Role", date_applied: today }, today)
       : null;
+    const owner = windowRead.error ? null : relatedEmployer(windowRead.rows, companyName, jobDescription, today);
     const quality = jdQuality(jobDescription);
     // Seniority read (lib/seniority): which level the posting is written
     // for, against the candidate's stated years — before a credit is spent.
@@ -278,6 +279,7 @@ export async function POST(req: NextRequest) {
         jdQuality: quality,
         duplicateOf,
         companyWindow: recentCompanies,
+        relatedEmployer: owner,
         fallback,
       });
     }
@@ -292,6 +294,7 @@ export async function POST(req: NextRequest) {
       jdQuality: quality,
       duplicateOf,
       companyWindow: recentCompanies,
+      relatedEmployer: owner,
       fallback,
     });
   } catch (error) {

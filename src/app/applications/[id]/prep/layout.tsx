@@ -1,5 +1,6 @@
-import type { Metadata, Viewport } from "next";
-import { charcoal } from "@/lib/design/tokens";
+import type { Metadata } from "next";
+import Paper from "../../../Paper";
+import "./sheet.css";
 
 // The page itself is a client component, so its title lives here. Behind
 // sign-in, so never indexed; the canonical is its own path (or none for a
@@ -10,8 +11,7 @@ export const metadata: Metadata = {
   alternates: { canonical: null },
 };
 
-export const viewport: Viewport = { themeColor: charcoal };
 
 export default function Layout({ children }: { children: React.ReactNode }) {
-  return children;
+  return <Paper>{children}</Paper>;
 }

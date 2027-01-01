@@ -1,0 +1,32 @@
+.paperPage .prepSheet main {
+  overflow-wrap: anywhere;
+}
+.prepSheet .prepView { gap: var(--space-3); margin-bottom: var(--space-5); }
+.prepSheet .prepView details { border-top: 1px solid var(--jh-line); }
+.prepSheet .prepView summary {
+  min-height: 44px;
+  padding-block: 12px;
+  cursor: pointer;
+  font-weight: 700;
+}
+.prepSheet main :is(button, a) { min-height: 44px; white-space: normal; }
+.prepSheet main a { display: inline-flex; align-items: center; }
+.prepSheet .prepGaps { margin: var(--space-2) 0; border-color: var(--jh-stamp-text); }
+.prepSheet .prepOpenerActions { flex-wrap: wrap; }
+.prepSheet .prepHead { margin-top: var(--space-4); }
+.prepSheet .prepQuestion { scroll-margin-top: 6rem; }
+.prepSheet .prepList { font-size: 1rem; }
+@media (prefers-reduced-motion: reduce) {
+  .prepSheet main * { transition: none; animation: none; }
+}
+@media print {
+  body:has(.prepSheet), .paperPage:has(.prepSheet), .prepSheet main {
+    background: #fff;
+    color: #000;
+  }
+  .prepSheet :is(header, nav, button, .prepBack, .prepHeadActions, .practiceKeys),
+  body:has(.prepSheet) :is(footer, .skipLink) { display: none; }
+  .prepSheet .prepView { display: block; }
+  .prepSheet details::details-content { content-visibility: visible; }
+  .prepSheet .prepQuestion { break-inside: avoid; }
+}

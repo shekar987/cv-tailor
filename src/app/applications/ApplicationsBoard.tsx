@@ -104,6 +104,7 @@ import TodaySection from "./TodaySection";
 import { todayCount, todayHint, todayOpen } from "@/lib/todaySection";
 import { usePhone } from "@/components/usePhone";
 import { nextStepAfterOutcome } from "@/lib/outcomeEmail";
+import AssessmentDeadline, { askDeadline } from "./AssessmentDeadline";
 import { trackedFetch, whenNoWrites, writeSeq, writesInFlight } from "@/lib/writeTracker";
 import type { TabKey } from "@/lib/applicationStage";
 import AppHeader from "@/components/ui/AppHeader";
@@ -1007,8 +1008,24 @@ export default function ApplicationsBoard() {
   const pageKey = [tabNow, attention ?? "", listSort, styleFilter, periodFilter, sortKey, sortDir, sheetMode ? "sheet" : "list", searchTerm].join("\u0000");
   const targeted = searchTerm && panel ? visible.findIndex(row => row.id === panel.id && row.company_name === searchTerm) : -1;
   const sheet = pageSlice(targeted >= 0 ? [visible[targeted]] : visible, paging.key === pageKey ? paging.page : 1);
-  const pageRows = sheet.items;
+  const [prompt, setPrompt] = useState<{id: string; view: string; skipped?: boolean} | null>(null);
+  useEffect(() => { setPrompt(current => current?.view === pageKey ? current : null); }, [pageKey]);
+  const promptRow = prompt?.view === pageKey ? rows.find(r => r.id === prompt.id && r.status === "assessment") : undefined;
+  // The status change can move this row out of the current filter.
+  const pinned = promptRow && !sheet.items.includes(promptRow) ? promptRow : null;
+  const pageRows = pinned ? [pinned, ...sheet.items] : sheet.items;
+  // Skip returns focus to the select. Keep that control mounted until focus leaves.
+  function releaseSkippedRow() {
+    setPrompt(current => current?.skipped ? null : current);
+  }
+  function deadlineRow(row: Application, columns: number) {
+    if (!prompt || prompt.skipped || promptRow?.id !== row.id) return null;
+    return <tr className="appsDetail stageListDetail"><td colSpan={columns}>
+      <AssessmentDeadline id={row.id} onSkip={() => setPrompt(pinned ? {...prompt, skipped:true} : null)} onSaved={() => setStageRefresh(n => n + 1)} />
+    </td></tr>;
+  }
   function goToPage(page: number) {
+    setPrompt(null);
     setPaging({ key: pageKey, page });
     setPanel(null);
   }
@@ -1464,7 +1481,7 @@ export default function ApplicationsBoard() {
     setRows((rs) => rs.map((r) => (r.id === row.id ? { ...r, pending_outcome: normalizePendingOutcome(data.pending_outcome) } : r)));
   }
 
-  async function changeStatus(row: Application, status: Status) {
+  async function changeStatus(row: Application, status: Status, fromSelect = false) {
     if (status === row.status) return;
     // A row that reached screening leaves on the user's word, in the dialog.
     if (needsConfirmation(row, status, false)) {
@@ -1489,6 +1506,11 @@ export default function ApplicationsBoard() {
       if (message === CONFIRMATION_MESSAGE) {
         openClose(row, reasonForStatus(status));
         return;
+      }
+      if (!message && fromSelect && !eventsError && askDeadline(row, status, events) && askDeadline(row, status, closedEvents.get(row.id) ?? [])) {
+        setPrompt({id: row.id, view: pageKey});
+      } else if (!message) {
+        setPrompt(current => current?.id === row.id ? null : current);
       }
       setActionError(message ?? "");
       setStageRefresh((n) => n + 1);
@@ -2340,7 +2362,7 @@ export default function ApplicationsBoard() {
                 id={`status-${row.id}`}
                 className="stagePillSelect"
                 value={row.status}
-                onChange={(e) => void changeStatus(row, e.target.value as Status)}
+                onBlur={releaseSkippedRow} onChange={(e) => void changeStatus(row, e.target.value as Status, true)}
                 aria-label={`Status for ${row.company_name}, shown as ${stageLabel}`}
                 data-stage-status
               >
@@ -2365,6 +2387,7 @@ export default function ApplicationsBoard() {
             <RowMenu label={`Actions for ${row.company_name}`} items={rowMenu(row, step, statusToMatch(row.status, stage))} />
           </td>
         </tr>
+        {deadlineRow(row, 4)}
         {banner && (
           <tr className="pendingRow" data-pending-row={row.company_name}>
             <td colSpan={4}>
@@ -2761,7 +2784,7 @@ export default function ApplicationsBoard() {
   }
 
   const hasRows = rows.length > 0 || (!fullLoaded && (serverCounts?.total ?? 0) > 0);
-  const showTable = visible.length > 0 || newRow !== null;
+  const showTable = pageRows.length > 0 || newRow !== null;
   // Before the full list is in, an empty view is one whose rows have not arrived (the first
   // page filters on the stored status, the tabs count the derived stage): never "No applications".
   const viewLoading = !fullLoaded && visible.length === 0 && newRow === null;
@@ -3138,10 +3161,10 @@ export default function ApplicationsBoard() {
         {hasRows && viewLoading && !winsOpen && (
           <Card data-view-loading><Skeleton lines={3} label="Loading these applications" /></Card>
         )}
-        {hasRows && !viewLoading && stageTabNow && visible.length === 0 && !newRow && noFilters && (
+        {hasRows && !viewLoading && stageTabNow && pageRows.length === 0 && !newRow && noFilters && (
           <p className="fitEvidence" data-live-empty>No open applications at this stage.</p>
         )}
-        {hasRows && !viewLoading && visible.length === 0 && !newRow && !winsOpen && !(stageTabNow && noFilters) && (
+        {hasRows && !viewLoading && pageRows.length === 0 && !newRow && !winsOpen && !(stageTabNow && noFilters) && (
           <Card variant="dashed">
             <EmptyState
               title={
@@ -3171,7 +3194,7 @@ export default function ApplicationsBoard() {
             <WinsView rows={rows} showStyle={isOwner} />
           </div>
         ) : !sheetMode ? (
-          visible.length > 0 && (
+          pageRows.length > 0 && (
             <div id="appsPanelRegion" role="tabpanel" aria-labelledby={attention || searchTerm ? undefined : `stage-tab-${tabNow}`} aria-label={attention || searchTerm ? viewLabel : undefined} className="stageListWrap" data-focused={targeted >= 0 || undefined} data-stage-table={attention ?? tabNow}>
               <table className="stageList">
                 <thead>
@@ -3481,9 +3504,10 @@ export default function ApplicationsBoard() {
                           <span className="appsStatusWrap">
                             <span className={"appsStatusDot " + STATUS_TONES[row.status]} aria-hidden="true" />
                             <select
+                              id={`status-${row.id}`}
                               className="appsCellSelect"
                               value={row.status}
-                              onChange={(e) => void changeStatus(row, e.target.value as Status)}
+                              onBlur={releaseSkippedRow} onChange={(e) => void changeStatus(row, e.target.value as Status, true)}
                               aria-label={`Status for ${row.company_name}`}
                             >
                               {STATUSES.map((s) => (
@@ -3579,6 +3603,7 @@ export default function ApplicationsBoard() {
                           )}
                         </td>
                       </tr>
+                      {deadlineRow(row, COL_COUNT)}
                       {open && (
                         <tr className="appsDetail">
                           <td colSpan={COL_COUNT}>{renderPanel(row)}</td>
@@ -3622,7 +3647,7 @@ export default function ApplicationsBoard() {
           <div className="appsFoot" data-apps-foot>
             <div className="appsFootLeft">
               <span data-apps-count>
-                {sheet.pages > 1 ? `Showing ${sheet.from}–${sheet.to} of ${visible.length} ${viewLabel}` : `Showing ${visible.length} of ${Math.max(viewTotal, visible.length)} ${viewLabel}`}
+                {pinned ? `Moved ${pinned.company_name} to Assessment.` : sheet.pages > 1 ? `Showing ${sheet.from}–${sheet.to} of ${visible.length} ${viewLabel}` : `Showing ${visible.length} of ${Math.max(viewTotal, visible.length)} ${viewLabel}`}
                 {!fullLoaded && <span className="appsFootNote" data-apps-loading-rest> · loading the rest</span>}
               </span>
               {!attention && !searchTerm && tabNow === "closed" && (

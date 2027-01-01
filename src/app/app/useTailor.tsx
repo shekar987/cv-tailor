@@ -298,6 +298,7 @@ type GateExtras = {
   // name (Wise is not Wise Owl Consulting). Warns at one, and the tracker
   // refuses a third. same_role is the same company and role inside 90 days.
   companyWindow: CompanyWindow | null;
+  relatedEmployer?: {name: string; count: number} | null;
   // What this company said about applying again, and the same role before
   // (lib/companyRules), read for the JD in the box when the pre-check ran.
   companyHits: { jd: string; hits: TriageHit[] } | null;
@@ -1203,6 +1204,7 @@ export function useTailor() {
           sponsorNote: typeof data.sponsorNote === "string" ? data.sponsorNote : null,
           companyHits: { jd: jobDescription, hits: companyHits },
           companyWindow: fromServer ?? localWindow,
+          relatedEmployer: data.relatedEmployer ?? null,
           seniority: data.seniority && typeof data.seniority === "object" && typeof data.seniority.reason === "string" ? (data.seniority as SeniorityFit) : null,
           evidence: data.evidence && typeof data.evidence === "object" && Array.isArray(data.evidence.items) ? (data.evidence as EvidenceMap) : null,
           gapCheck: normalizeGapCheck(data.gapCheck),

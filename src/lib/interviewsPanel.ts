@@ -13,7 +13,8 @@
 // follow-ups. dueWithin() is told to skip these kinds, so nothing shows twice.
 //
 // Relative .ts imports only, so it runs under node:test (tests/interviewsPanel).
-import { DAY_MS, DEFAULT_TIMEZONE, HOUR_MS, countdown, formatWhen } from "./planTime.ts";
+import { DAY_MS, DEFAULT_TIMEZONE, HOUR_MS, countdown, dayKey, formatWhen } from "./planTime.ts";
+import { bookingTime, isTest } from "./bookingTime.ts";
 import { normalizeStatus, type Status } from "./tracker.ts";
 import { findClashes, type ClashableEvent } from "./eventClashes.ts";
 
@@ -113,6 +114,8 @@ export type UpcomingItem = {
   /** ISO instant, or a YYYY-MM-DD for a date-only event, or null when it is only "to book". */
   at: string | null;
   dueOnly: string | null;
+  testDue: string | null;
+  testEnd: string | null;
   date_only: boolean;
   overdue: boolean;
   /** "Tue 24 Nov, 14:00" / "Tue 24 Nov" / "Not booked yet". */
@@ -175,6 +178,7 @@ export function upcomingInterviews(
 ): UpcomingItem[] {
   const byId = new Map(rows.map((r) => [r.id, r]));
   const horizon = now + days * DAY_MS;
+  const today = dayKey(now, DEFAULT_TIMEZONE);
   const earliest = now - backHours * HOUR_MS;
   const items: (UpcomingItem & { sort: number; _event: PanelEvent })[] = [];
   for (const e of events) {
@@ -182,12 +186,17 @@ export function upcomingInterviews(
     const row = byId.get(e.application_id);
     if (!row) continue;
     const at = ms(e);
-    // A dated booking must fall in the window; an undated "to book" one always shows.
-    if (at !== null && (at > horizon || at < earliest)) continue;
+    const timing = isTest(e.kind) ? bookingTime(e, today) : null;
+    const due = Date.parse(e.due_at ?? "");
+    const later = timing && e.starts_at && due > timing.at;
+    const target = later && timing.at <= now ? due : at;
+    // Keep the original start for calendar downloads, even if it fell outside the panel window.
+    const open = timing && timing.at <= now && now < timing.end;
+    if (!open && at !== null && (at > horizon || at < earliest)) continue;
     const dateOnly = !!e.date_only;
     const kindLabel = KIND_LABELS[e.kind] ?? e.kind;
     const em = endMs(e);
-    const isPast = e.status === "scheduled" && em !== null && em < now;
+    const isPast = e.status === "scheduled" && (timing ? timing.end <= now : em !== null && em < now);
     items.push({
       event_id: e.id,
       application_id: e.application_id,
@@ -198,18 +207,22 @@ export function upcomingInterviews(
       title: (e.title ?? "").trim() || `${kindLabel} · ${row.company_name}`,
       at: at === null ? null : dateOnly ? (e.starts_at ?? e.due_at ?? "").slice(0, 10) : new Date(at).toISOString(),
       dueOnly: e.starts_at ? null : e.due_at ?? null,
+      testDue: later ? e.due_at ?? null : null,
+      testEnd: later ? e.ends_at ?? null : null,
       date_only: dateOnly,
-      overdue: at !== null && at < now,
-      when: at === null ? "Not booked yet" : formatWhen(at, tz, dateOnly),
-      left: at === null ? "" : countdown(at, now, { due: true, dateOnly, tz }),
+      overdue: timing ? timing.end <= now : at !== null && at < now,
+      when: timing?.when ?? (at === null ? "Not booked yet" : formatWhen(at, tz, dateOnly)),
+      // A test with a start that is still ahead is not due yet.
+      left: target === null ? "" : countdown(target, now, { due: true, dateOnly, tz: timing ? DEFAULT_TIMEZONE : tz })
+        .replace(/^due/, timing && e.starts_at && timing.at > now ? (later ? "opens" : "starts") : "due"),
       location: (e.location_or_link ?? "").trim() || null,
-      prepHref: `/applications/${row.id}/prep`,
+      prepHref: timing ? "/interviews" : `/applications/${row.id}/prep`,
       currentStatus: normalizeStatus(row.status),
       impliedStatus: stageForKind(e.kind),
       needsMove: rowBehind(row, e.kind),
       isPast,
       clashes: [],
-      sort: at ?? Infinity,
+      sort: target ?? Infinity,
       _event: e,
     });
   }

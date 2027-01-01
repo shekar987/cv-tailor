@@ -296,7 +296,7 @@ test("the extra Applications panel counts down to a test deadline as due", () =>
   const [test] = upcomingInterviews(rows,[due],now);
   assert.match(test.left,/^due in /);
   const [booked] = upcomingInterviews(rows,[{...due,starts_at:due.due_at}],now);
-  assert.equal(booked.when, "Fri 20 Nov, 10:00");
+  assert.equal(booked.when, "Fri 20 Nov, 10:00 UK");
 });
 
 import { buildIcs } from "../src/lib/ics.ts";
@@ -347,9 +347,55 @@ test("other panel downloads keep the original bytes, including tests with real s
       const old = buildIcs({
         uid:"exercise@jobhuntz.app",title:"Exercise",start:starts_at || due_at!,dateOnly:date_only,
         durationMinutes:["interview","screening_call","video"].includes(kind) ? 45 : 60,
-        description:item.kindLabel+" — Engineer at Elm Harbour",location:"Room 1",stamp,
+        description:item.kindLabel+" — Engineer at Elm Harbour" + (starts_at && due_at && ["assessment","take_home"].includes(kind) ? (date_only ? "\nFinish by Sat 2 Jan" : "\nFinish before Sat 2 Jan, 20:42 UK") : ""),location:"Room 1",stamp,
       });
       assert.equal(panelIcs(item,stamp),old,kind);
     }
   }
+});
+
+test("tests use UK booking words and open Interviews without offering interview answers", () => {
+  for (const kind of ["assessment","take_home"]) {
+    const event = {...exercise,kind,due_at:"2027-01-02T20:42Z"};
+    const [item] = upcomingInterviews(calendarRows,[event],Date.parse(stamp),"America/New_York");
+    assert.equal(item.when,"Finish before Sat 2 Jan, 20:42 UK");
+    const html = render([item]);
+    assert.match(html,/href="\/interviews"/);
+    assert.doesNotMatch(html,/prep pack|\/prep/i);
+  }
+});
+
+test("an open test uses the deadline for its countdown and keeps the booked block in both calendars", async () => {
+  const { panelIcs } = await import("../src/app/applications/InterviewsPanel.tsx");
+  for (const kind of ["assessment","take_home"]) {
+    const event = {...exercise,kind,starts_at:"2027-06-01T10:00Z",ends_at:"2027-06-01T10:45Z",due_at:"2027-07-02T19:42Z",prep_notes:"Read first"};
+    const now = Date.parse("2027-07-02T19:12Z");
+    const [item] = upcomingInterviews(calendarRows,[event],now,"America/New_York");
+    assert.ok(item && !item.isPast && !item.overdue);
+    assert.equal(item.left,"due in 30m");
+    assert.match(item.when,/finish before Fri 2 Jul, 20:42 UK/);
+    const feed = eventToIcs(event,"https://www.jobhuntz.app");
+    assert.equal(feed.description,"Read first\nFinish before Fri 2 Jul, 20:42 UK");
+    for (const data of [buildIcs(feed),panelIcs(item,stamp)]) {
+      const text = data.replace(/\r\n /g,"").replaceAll("\\,",",");
+      assert.ok(text.includes("Finish before Fri 2 Jul, 20:42 UK"));
+      assert.match(text,/DTSTART:20270601T100000Z/);
+      assert.match(text,/DTEND:20270601T104500Z/);
+    }
+    const [day] = upcomingInterviews(calendarRows,[{...event,date_only:true}],now,"America/New_York");
+    assert.equal(day.left,"due today");
+    assert.ok(!day.overdue);
+    assert.match(panelIcs(day,stamp),/DTSTART;VALUE=DATE:20270601/);
+    assert.match(buildIcs(eventToIcs({...event,date_only:true},"")),/DTSTART;VALUE=DATE:20270601/);
+  }
+});
+
+test("a test that has not opened says when it opens, and only then counts down to its deadline", () => {
+  const exam = {...events[2], kind:"assessment", date_only:false, starts_at:"2026-11-26T10:00Z", due_at:"2026-11-30T10:00Z"};
+  const left = (event: Parameters<typeof upcomingInterviews>[1][number], at: string) => upcomingInterviews(rows,[event],Date.parse(at))[0].left;
+  assert.match(left(exam,"2026-11-24T09:00Z"),/^opens in 2 days$/);
+  assert.match(left(exam,"2026-11-26T11:00Z"),/^due in /);
+  assert.match(left({...exam,due_at:null},"2026-11-24T09:00Z"),/^starts in 2 days$/);
+  assert.equal(left({...exam,date_only:true},"2026-11-25T09:00Z"),"opens tomorrow");
+  assert.match(left({...exam,kind:"interview"},"2026-11-24T09:00Z"),/^due in 2 days$/);
 });
