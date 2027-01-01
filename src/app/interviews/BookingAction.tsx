@@ -48,6 +48,6 @@ function TestSteps({ item }: { item: Booking }) {
 export function BookingAction({ item, later = false }: { item: Booking; later?: boolean }) {
   if (item.test) return later ? null : <TestSteps key={item.id} item={item} />;
   if (!item.application) return later ? null : <Button href="/applications">Choose a job to prepare</Button>;
-  const href = `/applications/${item.application}/prep`;
+  const href = `/applications/${item.application}/prep?from=interviews`;
   return later ? <Link href={href}>Prepare</Link> : <Button href={href}>Prepare</Button>;
 }

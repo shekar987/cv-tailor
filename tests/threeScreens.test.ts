@@ -457,3 +457,45 @@ test("Tailor shows both sentences of a missing tool choice before making the CV"
   assert.equal(receipt?.reason,"It asks for Tableau or Looker. Your CV shows neither.");
   assert.equal(shownTriage.verdict,"apply","a stored row says the same");
 });
+
+test("only a displayed missing tool links to My CV without replacing the check",async()=>{
+  const {triageJd,buildTriageProfile}=await import("../src/lib/triage/jdTriage.ts");
+  const shownTriage = triageJd("Core Technical Skills\nTableau",buildTriageProfile({}, "Python, AWS, React"));
+  const html = checking({...checked, shownTriage});
+  const link = html.match(/<a [^>]+>Used it\? Add it<\/a>/)?.[0] ?? "";
+  assert.match(link,/href="\/profile"/);
+  assert.match(link,/target="_blank"/);
+  assert.match(link,/rel="noopener noreferrer"/);
+  assert.doesNotMatch(checking(checked),/Used it\?/);
+  assert.match(checking({...checked, shownTriage, companyBlocks:true}), /Tableau.*Used it\?/);
+  const gates = [{gate:{category:"sponsorship"}, verdict:"hard",reason:"No visa sponsorship."}];
+  const blocked = checking({...checked, shownTriage, gateRead:"skip", gateVerdicts:gates as TailorView["gateVerdicts"]});
+  assert.match(blocked,/No visa sponsorship/);
+  assert.doesNotMatch(blocked,/Used it\?/);
+  assert.equal(jobVerdict({...checked,shownTriage})?.stamp,jobVerdict(checked)?.stamp);
+});
+
+test("the prep page and PDF use British spelling while the category stays behavioral",()=>{
+  assert.match(readFileSync("src/app/applications/[id]/prep/page.tsx","utf8"),/behavioural, technical/);
+  assert.match(readFileSync("src/lib/buildPrepPdf.ts","utf8"),/behavioral: "Behavioural"/);
+});
+
+test("only an exact interviews origin returns there, including links from earlier packs",async()=>{
+  const { prepBack } = await import("../src/app/applications/[id]/prep/prepDisplay.ts");
+  assert.deepEqual(prepBack("interviews"),{href:"/interviews",label:"Back to interviews"});
+  for (const from of [undefined,"Interviews","interviews/","https://other.invalid",["interviews","other"]]) {
+    assert.deepEqual(prepBack(from),{href:"/applications",label:"Back to applications"});
+  }
+  for (const file of ["BookingAction","History"]) {
+    assert.match(readFileSync("src/app/interviews/"+file+".tsx","utf8"),/\/prep\?from=interviews/);
+  }
+});
+
+test("prep cost waits for usage and stays visible on a failed read", async()=>{
+  const { prepCost } = await import("../src/app/applications/[id]/prep/prepDisplay.ts");
+  for (const again of [false,true]) {
+    for (const usage of [undefined, {unlimited:true}]) assert.doesNotMatch(prepCost(usage,again),/counts as/i);
+    for (const usage of [null,{unlimited:false}]) assert.match(prepCost(usage,again),/counts as 1 tailored CV/i);
+    if (again) assert.match(prepCost({unlimited:true},again),/resets your ratings/);
+  }
+});

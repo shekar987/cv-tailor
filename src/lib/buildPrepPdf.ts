@@ -16,7 +16,7 @@ const MUTED: Rgb = [110, 110, 118];
 const AMBER: Rgb = hexToRgb("#8A5A12");
 
 const CATEGORY_LABEL: Record<PrepQuestion["category"], string> = {
-  behavioral: "Behavioral",
+  behavioral: "Behavioural",
   technical: "Technical",
   role: "Role & motivation",
   company: "Company",
