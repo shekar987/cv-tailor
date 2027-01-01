@@ -112,6 +112,7 @@ export type UpcomingItem = {
   title: string;
   /** ISO instant, or a YYYY-MM-DD for a date-only event, or null when it is only "to book". */
   at: string | null;
+  dueOnly: string | null;
   date_only: boolean;
   overdue: boolean;
   /** "Tue 24 Nov, 14:00" / "Tue 24 Nov" / "Not booked yet". */
@@ -196,6 +197,7 @@ export function upcomingInterviews(
       kindLabel,
       title: (e.title ?? "").trim() || `${kindLabel} · ${row.company_name}`,
       at: at === null ? null : dateOnly ? (e.starts_at ?? e.due_at ?? "").slice(0, 10) : new Date(at).toISOString(),
+      dueOnly: e.starts_at ? null : e.due_at ?? null,
       date_only: dateOnly,
       overdue: at !== null && at < now,
       when: at === null ? "Not booked yet" : formatWhen(at, tz, dateOnly),

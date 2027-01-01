@@ -18,22 +18,26 @@
 import { useState } from "react";
 import Icon from "../../components/ui/Icon.tsx";
 import { STATUS_LABELS } from "../../lib/tracker.ts";
+import { calendarUid, testDeadlineIcs } from "../../lib/eventToIcs.ts";
 import { buildIcs, icsFilename } from "../../lib/ics.ts";
 import { moreActionsLabel, panelHiddenCount, panelVisible, showAllLabel, type UpcomingItem } from "../../lib/interviewsPanel.ts";
 
-function downloadIcs(item: UpcomingItem) {
-  if (!item.at) return;
+export function panelIcs(item: UpcomingItem, stamp: string) {
+  if (!item.at) return "";
   const minutes = item.kind === "interview" || item.kind === "screening_call" || item.kind === "video" ? 45 : 60;
-  const ics = buildIcs({
-    uid: `${item.event_id}@jobhuntz.app`,
-    title: item.title,
-    start: item.at,
-    dateOnly: item.date_only,
-    durationMinutes: minutes,
+  const deadline = testDeadlineIcs(item.kind, item.title, item.dueOnly, item.date_only);
+  return buildIcs({
+    uid: calendarUid(item.event_id),
+    ...(deadline ?? { title: item.title, start: item.at, dateOnly: item.date_only, durationMinutes: minutes }),
     description: `${item.kindLabel} — ${item.role || "role"} at ${item.company_name}`,
     location: item.location ?? undefined,
-    stamp: new Date().toISOString(),
+    stamp,
   });
+}
+
+function downloadIcs(item: UpcomingItem) {
+  const ics = panelIcs(item, new Date().toISOString());
+  if (!ics) return;
   const url = URL.createObjectURL(new Blob([ics], { type: "text/calendar;charset=utf-8" }));
   const a = document.createElement("a");
   a.href = url;

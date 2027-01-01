@@ -13,3 +13,8 @@
   .nextBooking { animation: booking-in .22s ease-out; }
   @keyframes booking-in { from { opacity: 0; transform: translateY(5px); } }
 }
+
+.testSteps label { display: flex; align-items: center; gap: 12px; min-height: 44px; cursor: pointer; }
+.testSteps input[type="checkbox"] { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--jh-ink); }
+.testSteps > div { margin-top: 12px; color: var(--jh-ink-muted); }
+.testSteps a { display: inline-flex; align-items: center; min-height: 44px; margin-right: 4px; }

@@ -6,7 +6,7 @@ import { isClosed } from "./closing.ts";
 import type { DueItem } from "./deadlines.ts";
 import { DAY_MS, DEFAULT_TIMEZONE, dayKey } from "./planTime.ts";
 import { BOOKING_KINDS, type UpcomingItem } from "./interviewsPanel.ts";
-import { unreadAssessments } from "./interviewAgenda.ts";
+import { bookingTime, isTest, unreadAssessments } from "./interviewAgenda.ts";
 import { followupPriority, type PriorityRow } from "./followupPriority.ts";
 
 export type NeedRow = ContactFields & Omit<PriorityRow, "last_contact_from"> & {
@@ -24,7 +24,7 @@ export type Need = {
   /** Every open follow-up in the plan that is due for this job. One press settles them all. */
   reminders?: Pick<PlanEvent, "id" | "starts_at" | "ends_at" | "due_at">[];
   flags?: ApplicationFlags;
-  booking?: string;
+  booking?: string; when?: string;
   unknownDate?: boolean;
   unread?: boolean; test?: boolean; priority?: number;
   urgent: boolean; older: boolean;
@@ -48,6 +48,18 @@ export function needsYou(rows: readonly NeedRow[], radar: readonly DueItem[], up
   function offer(id: string, date: string | null | undefined, stamp: Need["stamp"], eventId?: string, prepHref?: string, kind?: string) {
     const row = byId.get(id);
     if (!row || isClosed(row) || !date) return;
+    const event = eventId ? byEvent.get(eventId) : undefined;
+    if (stamp === "PREPARE" && event && !event.starts_at && event.due_at && isTest(event.kind)) {
+      const timing = bookingTime(event, ukToday);
+      if (timing.end <= now) return;
+      if (event.date_only && Number.isFinite(timing.at)) date = dayKey(timing.at, DEFAULT_TIMEZONE);
+    }
+    // A test that has opened counts down to its deadline, not to the start that has gone.
+    if (stamp === "PREPARE" && event?.starts_at && event.due_at && isTest(event.kind)
+      && Date.parse(event.starts_at) <= now && Date.parse(event.due_at) > Date.parse(event.starts_at)) {
+      if (bookingTime(event, ukToday).end <= now) return;
+      date = event.date_only ? dayKey(Date.parse(event.due_at), DEFAULT_TIMEZONE) : event.due_at;
+    }
     const at = Date.parse(date);
     if (!Number.isFinite(at)) return;
     const timed = date.length > 10;
@@ -57,7 +69,7 @@ export function needsYou(rows: readonly NeedRow[], radar: readonly DueItem[], up
     const urgent = future && at <= horizon && stamp !== "REPLY";
     if ((stamp === "PREPARE" || stamp === "DEADLINE") && !urgent) return;
     const older = stamp === "FOLLOW UP" && at < cutoff;
-    const test = kind === "assessment" || kind === "take_home";
+    const test = !!kind && isTest(kind);
     const priority = stamp === "FOLLOW UP" ? followupPriority({ ...row, last_contact_from: null }) : undefined;
     const booking = kind === "work_trial" ? "Work trial" :
       kind === "screening_call" || kind === "call" || kind === "networking" ? "Call" : "Interview";
@@ -72,7 +84,7 @@ export function needsYou(rows: readonly NeedRow[], radar: readonly DueItem[], up
   for (const event of events) {
     if (!event.application_id || !["scheduled", "to_book"].includes(event.status)) continue;
     if (!BOOKING_KINDS.includes(event.kind)) continue;
-    const at = event.starts_at ?? event.due_at;
+    const at = event.starts_at || event.due_at;
     if (!at) continue;
     const date = event.date_only ? at.slice(0, 10) : at;
     const noPrepHref = event.kind === "call" || event.kind === "networking";
@@ -82,6 +94,7 @@ export function needsYou(rows: readonly NeedRow[], radar: readonly DueItem[], up
   for (const invite of unreadAssessments([...events], [...rows], now)) {
     const event = byEvent.get(invite.id);
     if (!event?.application_id || !event.created_at) continue;
+    if (!event.starts_at && event.due_at && bookingTime(event, ukToday).end <= now) continue;
     const row = byId.get(event.application_id);
     if (!row || isClosed(row) || first.has(row.id)) continue;
     first.set(row.id, { id: row.id, company: row.company_name, role: row.role, date: event.created_at,
@@ -103,8 +116,9 @@ export function needsYou(rows: readonly NeedRow[], radar: readonly DueItem[], up
     const row = byId.get(item.id)!;
     if (row.applicationFlags) item.flags = {ownAnswer:false, ...row.applicationFlags};
     if (item.stamp === "REPLY" && !row.last_contact_at) item.unknownDate = true;
-    if (item.stamp !== "FOLLOW UP") continue;
     const event = item.eventId ? byEvent.get(item.eventId) : undefined;
+    if (item.stamp === "PREPARE" && event && !item.unread) item.when = bookingTime(event, ukToday).when;
+    if (item.stamp !== "FOLLOW UP") continue;
     item.dateApplied = row.date_applied;
     item.rowDate = row.followup_date;
     const due = events.filter(e => e.application_id === item.id && e.kind === "follow_up" && e.status === "scheduled" &&

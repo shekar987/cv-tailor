@@ -3,6 +3,7 @@
 import { use, useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
+import { prepBack, prepCost } from "./prepDisplay";
 import { getUsage, type Usage } from "@/lib/usage";
 import { saveBlob } from "@/lib/saveBlob";
 import { packFromRow, prepPdfFilename, rewriteKey, type PrepPack, type PrepRewriteTarget } from "@/lib/prepPack";
@@ -43,14 +44,18 @@ const STAGES = [
   "Tracing every claim back to your CV",
 ];
 
-export default function PrepPage({ params }: { params: Promise<{ id: string }> }) {
+export default function PrepPage({ params, searchParams }: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ from?: string | string[] }>;
+}) {
+  const back = prepBack(use(searchParams).from);
   const { id } = use(params);
 
   const [load, setLoad] = useState<LoadState>("loading");
   const [row, setRow] = useState<Row | null>(null);
   const [pack, setPack] = useState<PrepPack | null>(null);
   const [warning, setWarning] = useState("");
-  const [usage, setUsage] = useState<Usage | null>(null);
+  const [usage, setUsage] = useState<Usage | null>();
   const [userId, setUserId] = useState<string | null>(null);
 
   const [ratings, setRatings] = useState<PrepRatings>({});
@@ -307,7 +312,7 @@ export default function PrepPage({ params }: { params: Promise<{ id: string }> }
           }
         />
         <p className="prepBack">
-          <Link href="/applications" className="inlineLink">← Back to applications</Link>
+          <Link href={back.href} className="inlineLink">← {back.label}</Link>
         </p>
 
         {load === "loading" && (
@@ -327,7 +332,7 @@ export default function PrepPage({ params }: { params: Promise<{ id: string }> }
 
         {load === "missing" && (
           <Card>
-            <EmptyState title="This application doesn't exist" actions={<Button href="/applications">Back to applications</Button>}>
+            <EmptyState title="This application doesn't exist" actions={<Button href={back.href}>{back.label}</Button>}>
               It may have been deleted, or the link is wrong.
             </EmptyState>
           </Card>
@@ -351,7 +356,7 @@ export default function PrepPage({ params }: { params: Promise<{ id: string }> }
           <Card variant="dashed" className="prepHero">
             <div className="label">What you&apos;ll get</div>
             <ul>
-              <li>8–10 likely questions for this exact role: behavioral, technical, motivation, company — and the honest gaps they&apos;ll probe.</li>
+              <li>8–10 likely questions for this exact role: behavioural, technical, motivation, company — and the honest gaps they&apos;ll probe.</li>
               <li>A STAR answer for each, built from your main CV and checked sentence by sentence: the CV lines it came from with a ✓ when they trace verbatim, and a mark on any sentence the check couldn&apos;t trace, with one click to rewrite it from CV facts alone.</li>
               <li>Questions worth asking them, and a 30-second opener.</li>
               <li>Practice mode: one question at a time, reveal the answer, rate yourself, review the shaky ones.</li>
@@ -365,7 +370,7 @@ export default function PrepPage({ params }: { params: Promise<{ id: string }> }
               </div>
             )}
             <p className="prepCost">
-              Counts as 1 tailored CV · saved with this application, so opening it again is free.
+              {prepCost(usage)}
               {usage && !usage.unlimited && remaining !== null && ` ${remaining} of ${usage.dailyLimit} tailored CVs left today.`}
             </p>
             {quotaExhausted && (
@@ -387,7 +392,7 @@ export default function PrepPage({ params }: { params: Promise<{ id: string }> }
               <div className="prepHeadActions">
                 {confirmRegen ? (
                   <>
-                    <span className="prepCost" style={{ marginTop: 0 }}>Making it again counts as 1 tailored CV and resets your ratings.</span>
+                    <span className="prepCost" style={{ marginTop: 0 }}>{prepCost(usage, true)}</span>
                     <Button variant="secondary" onClick={() => { setConfirmRegen(false); generate(true); }} disabled={generating}>
                       Confirm
                     </Button>

@@ -88,7 +88,7 @@ export default function History({interviews, packs, error, notice}: {
                   <span>
                     <strong>{p.company_name} — {p.role}</strong> · built {formatDate(p.prep_generated_at)} · {statusLabel(p.status)}
                   </span>
-                  <Link href={`/applications/${p.id}/prep`} className="inlineLink">
+                  <Link href={`/applications/${p.id}/prep?from=interviews`} className="inlineLink">
                     Open
                   </Link>
                 </li>

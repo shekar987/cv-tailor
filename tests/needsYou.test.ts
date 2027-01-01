@@ -266,3 +266,92 @@ test("both pages pick the same three when priority and date are equal", () => {
   assert.deepEqual(ids(rows),["a","b","c"]);
   assert.deepEqual(ids([...rows].reverse()),["a","b","c"]);
 });
+
+import { applicationTasks } from "../src/lib/todayList.ts";
+import { interviewAgenda } from "../src/lib/interviewAgenda.ts";
+import TodayTasks from "../src/app/today/TodayTasks.tsx";
+
+const exam: PlanEvent = { id:"exam", application_id:"1", title:"Exercise", kind:"assessment", status:"scheduled", due_at:"2027-01-02T20:42Z" };
+function compareBooking(event: PlanEvent, instant: string, expected: string) {
+  const time = Date.parse(instant);
+  const jobs = [{ ...row, followup_date:null }];
+  const next = interviewAgenda(jobs, [event], time).next[0];
+  assert.equal(next.when, expected);
+  const items = applicationTasks(jobs, [event], time);
+  const text = renderToStaticMarkup(createElement(TodayTasks,{items,remove(){}})).replace(/<[^>]+>/g,"");
+  assert.ok(text.includes(expected.startsWith("Finish") ? "Test, f"+expected.slice(1) : next.label+" "+expected), text);
+}
+
+test("Today and Interviews agree about timed tests and UK dates across New Year", () => {
+  for (const kind of ["assessment","take_home"] as const) {
+    const e = {...exam,kind};
+    compareBooking(e,"2026-12-31T21:00Z","Finish before Sat 2 Jan, 20:42 UK");
+    compareBooking(e,"2027-01-02T20:41Z","Finish before Sat 2 Jan, 20:42 UK");
+    const after = Date.parse("2027-01-02T20:43Z");
+    assert.equal(interviewAgenda([], [e], after).past.length,1);
+    assert.equal(applicationTasks([{...row,followup_date:null}], [e], after).length,0);
+    compareBooking({...e,date_only:true},"2027-01-02T23:59Z","Finish by Sat 2 Jan");
+    compareBooking({...e,starts_at:"2027-01-02T14:00Z"},"2027-01-01T14:00Z","Sat 2 Jan, 14:00 UK, finish before Sat 2 Jan, 20:42 UK");
+    compareBooking({...e,starts_at:e.due_at,due_at:null},"2027-01-01T14:00Z","Sat 2 Jan, 20:42 UK");
+    compareBooking({...e,starts_at:e.due_at,due_at:"2027-01-01T10:00Z"},"2027-01-01T14:00Z","Sat 2 Jan, 20:42 UK");
+  }
+  compareBooking({...exam,kind:"interview"},"2027-01-01T14:00Z","Sat 2 Jan, 20:42 UK");
+  assert.equal(interviewAgenda([], [{...exam,kind:"interview"}], Date.parse("2027-01-02T20:43Z")).next.length,1);
+});
+
+test("summer tests expire at UK midnight for a day and show BST for a time", () => {
+  const e = {...exam,due_at:"2027-07-02T19:42Z"};
+  compareBooking(e,"2027-07-02T18:00Z","Finish before Fri 2 Jul, 20:42 UK");
+  compareBooking({...e,date_only:true},"2027-07-02T22:59Z","Finish by Fri 2 Jul");
+  assert.equal(interviewAgenda([], [{...e,date_only:true}], Date.parse("2027-07-02T23:00Z")).past.length,1);
+});
+
+test("only dates more than six calendar months away include the year", () => {
+  for (const [date,year] of [["2026-12-30",""],["2026-07-01",""],["2026-06-30","2026"],["2027-07-01",""],["2027-07-02","2027"]]) {
+    const agenda = interviewAgenda([], [{...exam,due_at:date}], Date.parse("2027-01-01"));
+    const item = agenda.next[0] ?? agenda.past[0] ?? agenda.older[0];
+    assert.equal(item.when.match(/\((\d{4})\)/)?.[1] ?? "",year,date);
+  }
+});
+
+test("an expired test cannot return to Today as an unread invitation", () => {
+  const unread = {...exam,title:"[unread] Exercise",created_at:"2026-12-28T10:00Z"};
+  assert.equal(applicationTasks([{...row,followup_date:null}], [unread], Date.parse("2027-01-02T20:43Z")).length,0);
+});
+
+test("Applications uses the test time and opens the row rather than an interview pack", () => {
+  const render = (event: PlanEvent) => {
+    const items = applicationTasks([row], [event], Date.parse("2027-01-01T21:00Z"));
+    return renderToStaticMarkup(createElement(NeedsYou,{items,later:[],onOpen(){}}));
+  };
+  const html = render(exam);
+  assert.match(html,/Finish before Sat 2 Jan, 20:42 UK/);
+  assert.doesNotMatch(html,/Booked|\/prep/);
+  assert.match(html,/<button[^>]+aria-label="Open Oak [^"]+">Open<\/button>/);
+  assert.match(render({...exam,kind:"take_home",date_only:true}),/Finish by Sat 2 Jan/);
+  assert.match(render({...exam,starts_at:"2027-01-02T10:00Z"}),/Sat 2 Jan, 10:00 UK, finish before Sat 2 Jan, 20:42 UK/);
+  const interview = render({...exam,kind:"interview"});
+  assert.match(interview,/Booked/);
+  assert.match(interview,/href="\/applications\/1\/prep"/);
+});
+
+test("a test that has opened stays in view until its deadline, then asks what happened", () => {
+  for (const kind of ["assessment","take_home"] as const) {
+    const open = {...exam,kind,starts_at:"2026-12-17T10:00Z",due_at:"2027-01-03T20:00Z"};
+    const jobs = [{...row,followup_date:null}];
+    const at = (time: string) => interviewAgenda([], [open], Date.parse(time));
+    const before = at("2027-01-02T12:00Z");
+    assert.deepEqual([before.next.length,before.past.length,before.older.length],[1,0,0]);
+    compareBooking(open,"2027-01-02T12:00Z","Thu 17 Dec, 10:00 UK, finish before Sun 3 Jan, 20:00 UK");
+    const after = at("2027-01-03T20:01Z");
+    assert.deepEqual([after.next.length,after.past.length,after.older.length],[0,1,0]);
+    assert.equal(applicationTasks(jobs,[open],Date.parse("2027-01-03T20:01Z")).length,0);
+    assert.equal(at("2027-01-18T20:00Z").older.length,1);
+    const day = {...open,date_only:true};
+    assert.equal(interviewAgenda([], [day], Date.parse("2027-01-03T23:59Z")).next.length,1);
+    assert.equal(applicationTasks(jobs,[day],Date.parse("2027-01-03T23:59Z")).length,1);
+    assert.equal(interviewAgenda([], [day], Date.parse("2027-01-04T00:00Z")).past.length,1);
+  }
+  const interview = {...exam,kind:"interview" as const,starts_at:"2026-12-17T10:00Z",due_at:"2027-01-03T20:00Z"};
+  assert.equal(interviewAgenda([], [interview], Date.parse("2027-01-02T12:00Z")).older.length,1);
+});

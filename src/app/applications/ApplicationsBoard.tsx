@@ -1740,7 +1740,7 @@ export default function ApplicationsBoard() {
     const row = rows.find(r => r.id === item.id);
     if (!row) return;
     const event = events.find(e => e.id === item.eventId);
-    if (event) {
+    if (event && !(item.test && !item.unread)) {
       setEventForm({type: "edit", event, application: row});
       return;
     }

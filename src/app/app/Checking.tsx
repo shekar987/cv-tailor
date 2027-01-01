@@ -75,6 +75,7 @@ export function jobVerdict(view: TailorView) {
   const asked = question ? { ask: true } : {};
   const shown = question ?? lowPay ?? (reason === toolLine ? reason : reason.split(/(?<=[.!?])\s/)[0]);
   return { ...asked, stamp, formNote: formNote(view), sponsorNote: gateExtras.sponsorNote, reason: shown,
+    missingTool: !!toolLine && shown === toolLine,
     pay: pay ? { note: pay.text === shown ? undefined : pay.text, url: pay.url } : undefined, items: gateExtras?.evidence?.items ?? [] };
 }
 
@@ -122,7 +123,9 @@ export default function Checking({ receipt, choose, proceed, busy, idle, questio
       {!receipt ? <div className="checking-line" role="progressbar" aria-label="Checking" /> : <>
         <div className="job-verdict">
           {receipt.stamp && <strong data-stamp={receipt.stamp}>{receipt.stamp === "Apply" ? "FITS" : receipt.stamp}</strong>}
-          <p>{receipt.reason}</p>
+          <p>{receipt.reason}{"missingTool" in receipt && receipt.missingTool && <>{" "}
+            <small><Link className="inlineLink" href="/profile" target="_blank" rel="noopener noreferrer">Used it? Add it</Link></small>
+          </>}</p>
         </div>
         {"formNote" in receipt && receipt.formNote && <p className="gateNote" data-form-note>{receipt.formNote}</p>}
         {"sponsorNote" in receipt && receipt.sponsorNote && <div className="gateNote">

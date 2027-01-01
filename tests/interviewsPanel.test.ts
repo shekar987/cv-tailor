@@ -238,3 +238,118 @@ test("call and networking reminders stay off both agenda lists while real calls 
     assert.deepEqual(past.map(i=>i.id),["real"]);
   }
 });
+
+test("only the next test has a browser checklist and a safe optional link", async () => {
+  const { BookingAction } = await import("../src/app/interviews/BookingAction.tsx");
+  const render = (kind:string, location_or_link:string, later=false) => {
+    const item = interviewAgenda([], [{...events[0],kind,location_or_link}],now).next[0];
+    return renderToStaticMarkup(createElement(BookingAction,{ item, later }));
+  };
+  for (const kind of ["assessment","take_home"]) {
+    const link = "https://tests.example.org/stage/1";
+    const html = render(kind,link);
+    assert.equal(html.match(/type="checkbox"/g)?.length,3);
+    assert.equal(html.match(/<label/g)?.length,3);
+    assert.match(html,/Read the invitation email first\./);
+    assert.match(html,/Check how long it takes and leave an hour spare\./);
+    assert.match(html,/Try the provider&#x27;s free practice\./);
+    assert.match(html,/Open the test link/);
+    assert.ok(html.includes('href="'+link+'"'));
+    assert.match(html,/target="_blank"/);
+    assert.match(html,/rel="noopener noreferrer"/);
+    assert.match(html,/It may start the clock\./);
+    assert.doesNotMatch(html,/Prepare|<button/);
+    assert.equal(render(kind,link,true),"");
+    for (const bad of ["javascript:alert(1)","http://test.example.org","https://","https://example.org and notes","Room 5", "https://user:pass@example.org"]) {
+      assert.doesNotMatch(render(kind,bad), /<a |start the clock|Room 5/);
+    }
+  }
+  for (const kind of ["call","interview","work_trial"]) {
+    for (const later of [true,false]) assert.match(render(kind,"",later),/Prepare/);
+  }
+});
+
+test("only outcomes ending over 14 days ago are folded, newest end first", () => {
+  const boundary = now - 14 * 86400000;
+  const iso = (offset:number) => new Date(boundary + offset).toISOString();
+  const ended = (id:string, offset:number) => ({...events[0],id,starts_at:iso(-7200000),ends_at:iso(offset)});
+  const bookings = [ended("oldest",-120000), ended("exact",0), ended("newer",-1), ended("recent",60000)];
+  const agenda = interviewAgenda([], bookings, now);
+  assert.deepEqual(agenda.past.map(b=>b.id),["exact","recent"]);
+  assert.deepEqual(agenda.older.map(b=>b.id),["newer","oldest"]);
+  const old = interviewAgenda([], [ended("a",-1),ended("b",-2)], now);
+  assert.deepEqual([old.next.length,old.past.length,old.older.length],[0,0,2]);
+  assert.ok(bookings.every(b=>b.status==="scheduled"));
+});
+
+test("the outcome window uses a test deadline and the end of a UK date", () => {
+  const event = {...events[2], due_at:"2027-07-01T14:00Z"};
+  for (const date_only of [true,false]) {
+    const edge = Date.parse(date_only ? "2027-07-15T23:00Z" : "2027-07-15T14:00Z");
+    assert.equal(interviewAgenda([], [{...event,date_only}],edge).past.length,1);
+    assert.equal(interviewAgenda([], [{...event,date_only}],edge+1).older.length,1);
+  }
+});
+
+test("the extra Applications panel counts down to a test deadline as due", () => {
+  const due = {...events[2], date_only:false, due_at:"2026-11-20T10:00Z"};
+  const [test] = upcomingInterviews(rows,[due],now);
+  assert.match(test.left,/^due in /);
+  const [booked] = upcomingInterviews(rows,[{...due,starts_at:due.due_at}],now);
+  assert.equal(booked.when, "Fri 20 Nov, 10:00");
+});
+
+import { buildIcs } from "../src/lib/ics.ts";
+import { eventToIcs } from "../src/lib/eventToIcs.ts";
+
+const calendarRows = [{id:"elm",company_name:"Elm Harbour",role:"Engineer",status:"assessment"}];
+const exercise = {id:"exercise",application_id:"elm",title:"Exercise",status:"scheduled",location_or_link:"Room 1"};
+const stamp = "2027-01-01T09:00:00Z";
+
+test("test downloads match the feed UID, UK finish title and hour ending at the deadline", async () => {
+  const { panelIcs } = await import("../src/app/applications/InterviewsPanel.tsx");
+  for (const kind of ["assessment","take_home"]) {
+    for (const [due_at, start, end, time] of [
+      ["2027-01-02T20:42Z","20270102T194200Z","20270102T204200Z","20:42"],
+      ["2027-07-02T19:42Z","20270702T184200Z","20270702T194200Z","20:42"],
+      ["2027-01-02T00:15Z","20270101T231500Z","20270102T001500Z","00:15"],
+    ]) {
+      const event = {...exercise,kind,due_at};
+      const [item] = upcomingInterviews(calendarRows,[event],Date.parse(due_at)-60000);
+      const download = panelIcs(item,stamp).split("\r\n");
+      const feed = buildIcs(eventToIcs(event,"https://www.jobhuntz.app")).split("\r\n");
+      for (const line of ["UID:exercise@jobhuntz.app","SUMMARY:Finish before "+time+": Exercise","DTSTART:"+start,"DTEND:"+end]) {
+        assert.ok(download.includes(line),line);
+        assert.ok(feed.includes(line),line);
+      }
+    }
+  }
+});
+
+test("all-day test downloads keep the day and the feed UID", async () => {
+  const { panelIcs } = await import("../src/app/applications/InterviewsPanel.tsx");
+  for (const kind of ["assessment","take_home"]) {
+    const event = {...exercise,kind,due_at:"2027-01-02",date_only:true};
+    const [item] = upcomingInterviews(calendarRows,[event],Date.parse(stamp));
+    const download = panelIcs(item,stamp).split("\r\n");
+    for (const line of ["UID:exercise@jobhuntz.app","SUMMARY:Finish today: Exercise","DTSTART;VALUE=DATE:20270102","DTEND;VALUE=DATE:20270103"]) {
+      assert.ok(download.includes(line),line);
+    }
+  }
+});
+
+test("other panel downloads keep the original bytes, including tests with real starts", async () => {
+  const { panelIcs } = await import("../src/app/applications/InterviewsPanel.tsx");
+  for (const kind of PANEL_KINDS) for (const date_only of [false,true]) {
+    for (const starts_at of [null,"2027-01-02T10:00Z"]) for (const due_at of [null,"2027-01-02T20:42Z"]) {
+      if (!starts_at && (!due_at || kind === "assessment" || kind === "take_home")) continue;
+      const [item] = upcomingInterviews(calendarRows,[{...exercise,kind,date_only,starts_at,due_at}],Date.parse(stamp));
+      const old = buildIcs({
+        uid:"exercise@jobhuntz.app",title:"Exercise",start:starts_at || due_at!,dateOnly:date_only,
+        durationMinutes:["interview","screening_call","video"].includes(kind) ? 45 : 60,
+        description:item.kindLabel+" — Engineer at Elm Harbour",location:"Room 1",stamp,
+      });
+      assert.equal(panelIcs(item,stamp),old,kind);
+    }
+  }
+});
