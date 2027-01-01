@@ -11,7 +11,7 @@ import { runRules } from "../jd/rules.ts";
 import { parseMasterExperience } from "../bulletIds.ts";
 import { classifySeniority, seniorityFit, MID_MIN_YEARS, SENIOR_MIN_YEARS } from "../seniority.ts";
 import { rolesToSave } from "../targetRole.ts";
-import { buildTriageProfile, languagesIn, triageJd, type TriageHit } from "../triage/jdTriage.ts";
+import { buildTriageProfile, languagesIn, mainToolsIn, triageJd, triageLine, type TriageHit } from "../triage/jdTriage.ts";
 import type { Visitor } from "../visitor.ts";
 import { theirYears, YEARS, yearsLimit } from "../yearsLimit.ts";
 import { visaStretch } from "../visaSalary.ts";
@@ -21,7 +21,7 @@ import type { Posting } from "./feed.ts";
 import { readable, visitorEligibility } from "./visitorJobs.ts";
 
 /** `title` and `location` when a job board gave them; pasted text has neither. */
-export type Advert = { title?: string; location?: string; text: string };
+export type Advert = { company?: string; title?: string; location?: string; text: string };
 export type VisitorCheck = {
   location?: string;
   answer: "stop" | "fits" | "open";
@@ -235,6 +235,9 @@ function plainMust(lines: Line[], cv: string, answered: string[]): string | unde
   })?.text;
 }
 
+// What stands around the name of a tool and asks for nothing more.
+const AROUND_TOOL = /^(?:an?|the|and|or|in|of|with|using|for|is|are|be|to|you|your|have|has|must|should|need|required?|essential|strong|solid|good|deep|proven|hands-on|working|practical|experience|experienced|knowledge|skills?|skilled|expert|expertise|proficien\w+|fluen\w+|understanding|tools?|reporting|bi|such|as|like|e|g|similar|plus)$/i;
+
 const RANK = { "2:2": 1, "2:1": 2, first: 3 } as const;
 const HOLDS = { masters: /\bM\.?(?:Sc|A|Eng|Phil|Res|BA|Ed)\b|\bMaster['’]?s?\b|\bPh\.?D\b|\b[Dd]octora/, phd: /\bPh\.?D\b|\bDPhil\b|\b[Dd]octora/ };
 
@@ -270,7 +273,7 @@ export function visitorCheck(visitor: Visitor, advert: Advert): VisitorCheck {
   const most = visitor.years === "6+" ? Infinity : years;
 
   const gates = compareGates(detectGates(jobText), eligibility, undefined, cv);
-  const triage = triageJd(jobText, buildTriageProfile(eligibility, cv));
+  const triage = triageJd(jobText, buildTriageProfile(eligibility, cv), advert.company);
   const { red_flags: flags } = runRules(jobText, { staleDays: 30, salaryFloor: 0 });
   const flag = (code: string) => flags.find((one) => one.code === code)?.phrase;
   const hit = (...rules: TriageHit["rule"][]) => triage.hits.find((one) => rules.includes(one.rule));
@@ -399,15 +402,26 @@ export function visitorCheck(visitor: Visitor, advert: Advert): VisitorCheck {
   const matched = skills >= 3 && !hit("tech_required", "languages") && core.every((name) => own.includes(name));
   const match = `The role and ${skills} skills match your CV`;
   const details = advert.location ? {location:advert.location} : {};
-  const unseen = skills >= 3 ? notFound(lines, cv) : undefined;
-  ask(unseen && quote(unseen), "We did not find that in your CV. Is it true for you?");
-  const must = skills >= 3 ? plainMust(lines, cv, gates.filter(({ gate, verdict }) => verdict === "pass" || gate.value.kind === "degree").map(({ gate }) => bare(gate.requirement))) : undefined;
+  const tool = hit("tool_required");
+  // The tool itself is not asked about again. What else such a line asks for still is.
+  const whole = new Map<string, string>();
+  const withoutTools = lines.map(line => {
+    const { named: names, rest } = mainToolsIn(line.text, cv, advert.company);
+    if (!names) return line;
+    whole.set(rest, line.text);
+    return { ...line, text: rest };
+  });
+  const onlyTools = (text: string) => !(text.match(/[A-Za-z][\w+#'’-]*/g) ?? []).some(word => !AROUND_TOOL.test(word));
+  const unseen = skills >= 3 ? notFound(withoutTools, cv) : undefined;
+  ask(unseen && quote(whole.get(unseen) ?? unseen), "We did not find that in your CV. Is it true for you?");
+  const must = skills >= 3 ? plainMust(lines.filter((line, at) => withoutTools[at] === line || !onlyTools(withoutTools[at].text)), cv, gates.filter(({ gate, verdict }) => verdict === "pass" || gate.value.kind === "degree").map(({ gate }) => bare(gate.requirement))) : undefined;
   meet(must && quote(must));
 
   if (matched && !checks.length) {
     const offered = status !== "needs_sponsorship" || gates.some(({ gate }) => gate.value.kind === "sponsorship" && gate.value.sponsorship === "available");
     return { ...details, answer: "fits", title: "This job looks right for your CV", line: match + ", and we found nothing that rules you out. Read the whole advert before you apply.", job,
-      checks: offered ? [] : [/sponsor|\bvisas?\b/i.test(jobText) ? "Ask if they can sponsor your visa before you apply." : "The advert does not say if they sponsor visas. Ask them before you apply."] };
+      checks: [...(tool ? [triageLine(tool)] : []), ...(offered ? [] : [/sponsor|\bvisas?\b/i.test(jobText) ? "Ask if they can sponsor your visa before you apply." : "The advert does not say if they sponsor visas. Ask them before you apply."])] };
   }
+  if (tool) checks.push(triageLine(tool));
   return { ...details, answer: "open", title: checks.length ? "Check this first" : "We found nothing that rules you out", line: matched ? match + "." : NO_MATCH, checks: checks.slice(0, MAX_CHECKS), job };
 }

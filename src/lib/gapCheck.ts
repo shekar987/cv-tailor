@@ -56,6 +56,10 @@ const practice = (core: string) => new RegExp(String.raw`^(?:${core})(?:\s+(?:sk
 // The same work under its usual other names. Each `term` is a posting's whole
 // term; `shown` is what a CV line that does that work says instead.
 export const RENAME_RULES: { term: RegExp; shown: RegExp }[] = [
+  { term: /^(?:python\s+(?:unit\s+)?testing|testing\s+in\s+python)$/i, shown: /\b(?:pytest|unittest)\b/i },
+  { term: /^(?:javascript|typescript|frontend)\s+testing$/i, shown: /\b(?:jest|vitest|playwright|cypress|testing\s+library)\b/i },
+  { term: /^(?:orms?|object-relational\s+mapping)$/i, shown: /\b(?:prisma|sqlalchemy|django\s+orm|typeorm|sequelize|hibernate|entity\s+framework|drizzle)\b/i },
+  { term: /^(?:(?:modern|frontend)\s+)?build\s+tools$/i, shown: /\b(?:vite|webpack|esbuild|rollup|turbopack)\b/i },
   {
     term: practice(String.raw`troubleshoot(?:ing)?|debugging|debugging\s+and\s+troubleshooting|troubleshooting\s+and\s+debugging`),
     shown: /\b(?:debug(?:ged|ging)?|diagnos(?:ed|ing|is|e)|root[-\s]caus\w*|incidents?|outages?|on[-\s]call|resolv(?:ed|ing)\s+(?:\w+\s+){0,2}(?:issues?|bugs?|incidents?|tickets?|problems?|failures?)|fix(?:ed|ing)\s+(?:\w+\s+){0,2}(?:bugs?|defects?|failures?))\b/i,
@@ -79,7 +83,7 @@ export const RENAME_RULES: { term: RegExp; shown: RegExp }[] = [
 // "Version Control" looks named and "kubernetes" doesn't.)
 // Lookarounds, not \b: "C#", "C++" and ".NET" end or start on a symbol, where \b never matches.
 const PRODUCT_RE =
-  /(?<![\w.+#])(?:kubernetes|k8s|helm|terraform|docker|ansible|jenkins|nginx|aws|azure|gcp|google\s+cloud|salesforce|workday|intune|jamf|mdm|okta|saml|sso|ldap|active\s+directory|snowflake|dbt|databricks|spark|hadoop|kafka|airflow|splunk|datadog|grafana|prometheus|elasticsearch|redis|postgres(?:ql)?|mysql|mongodb|graphql|python|pandas|numpy|django|flask|fastapi|typescript|javascript|node(?:\.?js)?|react|angular|vue|svelte|java|kotlin|scala|rust|golang|ruby|rails|php|c\+\+|c#|\.net|swift|bash|powershell|selenium|cypress|playwright|jest|pytest|excel|jira|confluence|figma|sql\s+server|oracle|sap|tableau|power\s+bi|looker|linux|windows|macos|ios|android|dns|tcp\/?ip|bgp|vpns?|firewalls?|networking|xero|quickbooks|netsuite|accounting|bookkeeping)(?![\w+#])/i;
+  /(?<![\w.+#])(?:kubernetes|k8s|helm|terraform|docker|ansible|jenkins|nginx|aws|azure|gcp|google\s+cloud|salesforce|workday|intune|jamf|mdm|okta|saml|sso|ldap|active\s+directory|snowflake|dbt|databricks|spark|hadoop|kafka|airflow|splunk|datadog|grafana|prometheus|elasticsearch|redis|postgres(?:ql)?|mysql|mongodb|graphql|python|pandas|numpy|django|flask|fastapi|typescript|javascript|node(?:\.?js)?|react|angular|vue|svelte|java|kotlin|scala|rust|golang|ruby|rails|php|c\+\+|c#|\.net|swift|bash|powershell|selenium|cypress|playwright|jest|pytest|unittest|vitest|testing\s+library|prisma|sqlalchemy|typeorm|sequelize|hibernate|entity\s+framework|drizzle|vite|webpack|esbuild|rollup|turbopack|excel|jira|confluence|figma|sql\s+server|oracle|sap|tableau|power\s+bi|looker|linux|windows|macos|ios|android|dns|tcp\/?ip|bgp|vpns?|firewalls?|networking|xero|quickbooks|netsuite|accounting|bookkeeping)(?![\w+#])/i;
 const PRODUCT_ALL_RE = new RegExp(PRODUCT_RE.source, "gi");
 // The products a term names: the product list, the triage's languages, distinctive tokens.
 function productsIn(term: string): string[] {

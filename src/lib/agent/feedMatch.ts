@@ -61,13 +61,13 @@ export function feedVerdict(cvText: string, targets: readonly string[], settings
   const read = new Map<string, { gate?: ReturnType<typeof runFitGate>; triage?: ReturnType<typeof triageJd>; gates?: ReturnType<typeof compareGates> }>();
   const advert = (job: Posting) => {
     const jobText = job.title + "\n" + job.description;
-    const key = job.board + "\n" + jobText;
+    const key = job.company + "\n" + job.board + "\n" + jobText;
     let facts = read.get(key);
     if (!facts) read.set(key, facts = {});
     const known = facts;
     return {
       gate: () => known.gate ??= runFitGate({ jobText, ats: job.board, existingApps, person }),
-      triage: () => known.triage ??= triageJd(jobText, triageProfile),
+      triage: () => known.triage ??= triageJd(jobText, triageProfile, job.company),
       gates: () => known.gates ??= compareGates(detectGates(jobText), eligibility, undefined, cvText),
     };
   };
@@ -102,10 +102,12 @@ export function feedVerdict(cvText: string, targets: readonly string[], settings
     const soft = gates.find(item => item.verdict === "soft");
     const triage = about.triage();
     if (triage.verdict === "skip") return skip(triageLine(triage.hits[0]));
+    // A main tool changes the explanation, never the list or its limit.
+    const tool = triage.hits.find(h => h.rule === "tool_required");
     const stretch = language ?? visaStretch(job.description, job.title, job.company, eligibility.rightToWork.status) ?? soft?.reason ?? stretchReason(triage, eligibility.yearsExperience);
     if (stretch) return skip(stretch, "review");
     if (fit.fits === null && fit.level !== "unknown") return skip("Set your years of experience on My CV to check this level.", "review");
-    return { verdict: "Apply" as const, score, reason: `The role and ${score} skills match your CV.` };
+    return { verdict: "Apply" as const, score, reason: tool ? triageLine(tool) : `The role and ${score} skills match your CV.` };
   };
   // An early soft skip might have hidden a later hard failure.
   const canSuggest = (job: Posting) => {

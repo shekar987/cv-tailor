@@ -225,3 +225,101 @@ test("Go-To-Market, Go To Market, Go-Live and Go-Forward are never misread as th
   assert.equal(realGo.verdict, "skip");
   assert.ok(realGo.hits.some((h) => h.phrase.startsWith("Go ")));
 });
+
+import {buildTriageProfile, stretchReason, triageLine, TRIAGE_RULE_LABELS} from "../src/lib/triage/jdTriage.ts";
+import {bestOfThree} from "./support/timing.ts";
+const toolsCv="Rae Elm\nSkills: Python, React, AWS";
+const readTools=(line:string,cv=toolsCv,company="")=>triageJd("Software Engineer\nCore Technical Skills\n"+line,buildTriageProfile({},cv),company);
+test("main tool requirements review once, in advert order, with the same saved reason",()=>{
+  for(const [line,name] of [
+    ["Proficiency with data analytics and visualization tools (MS Excel, Power BI, Tableau)","Power BI"],
+    ["Expert, hands-on HubSpot skills: you can build and fix anything","HubSpot"],
+    ["Expert SQL and dbt: you write clean, tested models","dbt"],
+    ["Working fluency in Terraform, Kubernetes and GitHub Actions.","Kubernetes"],
+    ["Hands-on experience with Databricks, Azure, Terraform, and event-driven architecture","Databricks"],
+    ["Tableau or Looker","Tableau or Looker"],["Looker, Tableau or PowerBI","Looker, Tableau or Power BI"],
+    ["- Experience with ServiceNow","ServiceNow"],["Experience with SAP","SAP"],["k8s","Kubernetes"],
+    ["Strong Workday skills","Workday"],["Figma\nNetSuite","Figma"]
+  ]){
+    const t=readTools(line);
+    assert.equal(t.verdict,"apply",line);
+    assert.deepEqual(t.reasons,[],line);
+    assert.equal(t.hits.length,1);
+    const note=name.includes(",") ? "It asks for one of Looker, Tableau or Power BI. Your CV shows none of them." :
+      name.includes(" or ") ? "It asks for Tableau or Looker. Your CV shows neither." : "It asks for "+name+". Your CV does not show it.";
+    assert.equal(TRIAGE_RULE_LABELS[t.hits[0].rule],"Main tool");
+    assert.equal(t.hits[0].note,note);
+    assert.equal(triageLine(t.hits[0]),note);
+    assert.equal(stretchReason(normalizeTriage(t)),null,"a tool never changes the stamp");
+    assert.equal(readTools(line,toolsCv+", "+(name==="Power BI" ? "Power BI, Tableau" : name==="Figma" ? "Figma, NetSuite" : name)).hits.length,0,line);
+  }
+});
+test("only known CVs, all sections except learning, employer and choice exceptions",()=>{
+  const jd="Requirements\nTableau or Looker";
+  for(const cv of ["SKILLS\nLooker","Projects\nUsed Tableau","Career\nWorked in Looker"]){
+    assert.equal(triageJd(jd,buildTriageProfile({},cv)).verdict,"apply");
+  }
+  assert.equal(readTools("Power BI","PowerBI").verdict,"apply");
+  assert.equal(readTools("Kubernetes","k8s").verdict,"apply");
+  assert.equal(readTools("Figma",toolsCv,"Figma Ltd").verdict,"apply");
+  assert.equal(readTools("Salesforce",toolsCv,"Salesforce").verdict,"apply");
+  assert.equal(readTools("NetSuite",toolsCv+"\nCurrently learning: NetSuite").hits.length,1);
+  assert.equal(triageJd(jd,triageProfileOf(buildTriageProfile({},toolsCv))).hits.length,1);
+  for(const profile of [undefined,{}, {experience:"Python"},buildTriageProfile({},null)]) assert.equal(triageJd(jd,profile).hits.length,0);
+  assert.equal(triageJd("Responsibilities\nExperience with Figma",buildTriageProfile({},toolsCv)).hits.length,0);
+  assert.equal(readTools("Nice to have\nSalesforce").hits.length,0);
+});
+test("examples, preferences, employer language and ordinary words are not main tools",()=>{
+  for(const line of [
+    "At Figma we celebrate and support our differences.","When you join Salesforce, you'll be limitless in all areas of your life.",
+    "Curiosity and a willingness to learn Salesforce, Copado and the needs of a new platform.",
+    "Confidence with CRM/CSM tools (e.g., Salesforce, Planhat).",
+    "Prior experience with Salesforce.com CRM, Clari, or other CRM used to manage sales pipeline, required.",
+    "Experience with containerization technologies (e.g., Docker, Kubernetes).",
+    "Experience working with Kubernetes or other container orchestration systems.",
+    "Building your understanding of Databricks' commercial offerings to support sales teams",
+    "Experience using CRM tools, preferably Salesforce","a normal workday","Workday applications close on Friday",
+    "at Figma","join Salesforce","Databricks’ platform","Excel, Terraform and Slack",
+    "Expertise in tools like Tableau","CRM such as Salesforce","Kubernetes or similar","Looker or another reporting system",
+    "Experience with a CRM e.g. Salesforce","No SAP needed","Salesforce preferred","Figma is optional",
+    "We use Tableau to help our customers track progress.",
+    // Real lines from the job list that the first version read wrongly.
+    "Containers: primarily Docker, LXD/LXC, or Kubernetes.","Container, Kubernetes, or VM-based environments.",
+    "Hands-on experience with AWS, Azure, GCP or Snowflake, including cloud migration",
+    "experience with NetSuite or a comparable ERP.","Hands-on experience with HubSpot, Customer.io or a similar CRM and marketing automation platform",
+    "Experience with DevOps in cloud infrastructure (Kubernetes, etc.) — strong advantage",
+    "Hands-on SQL proficiency (Python/dbt is a strong advantage)","having expertise in Kubernetes and AWS would be valuable",
+    "You have hands-on experience with at least one major cloud data warehouse (BigQuery, Snowflake, Databricks, Athena or Redshift)",
+    "Experience in use of SQL or Snowflake for data self-serve","strong preference for Salesforce Marketing Cloud experience",
+    "Strong in Amplitude, Looker or Snowflake","Proficient in at least two of the following: Excel for BI, Tableau, Power BI",
+    "working knowledge of data management platforms (SQL, NoSQL, Spark/Databricks etc.)","Experience with a modern cloud ERP system, with Workday Financials a significant advantage"
+  ]) assert.equal(readTools(line).hits.filter(h=>h.rule==="tool_required").length,0,line);
+});
+test("the CV is read in any case, and an employer by its longer name",()=>{
+  for(const [tool,cv] of [["Tableau","TABLEAU"],["Looker","LOOKER"],["Snowflake","snowflake"],["Power BI","Power-BI"],["Power BI","power bi"],["SAP","sap"]])
+    assert.equal(readTools("Experience with "+tool,toolsCv+", "+cv).hits.length,0,cv);
+  assert.equal(readTools("Experience with SAP",toolsCv,"SAP SE").hits.length,0);
+  assert.equal(readTools("Experience with dbt",toolsCv,"dbt Labs").hits.length,0);
+  for(const line of ["Experience with BI tools (we use Looker)","Experience with CRM systems including Salesforce","Strong CRM knowledge, for example Salesforce","Experience with Salesforce would be great","You don't need experience with Tableau","Experience with Salesforce is helpful","Experience with a CRM (Salesforce, HubSpot)"])
+    assert.equal(readTools(line).hits.length,0,line);
+  for(const line of ["Fluency in Figma and Adobe Creative Cloud.","Strong Salesforce expertise, including building scalable reports"])
+    assert.equal(readTools(line).hits.length,1,line);
+});
+test("a tool never hides another reason",()=>{
+  const t=readTools("Experience with Tableau\nYou need 2+ years of experience in software");
+  assert.equal(t.verdict,"review");
+  assert.ok(!t.reasons.some(r=>/Tableau/.test(r)));
+});
+test("long punctuation is bounded with tools enabled",()=>{
+  for(const char of [" ","-","(",")","["]) {
+    const line=char.repeat(19000)+"x";
+    assert.ok(bestOfThree(()=>{readTools(line)})<250,char);
+  }
+});
+
+test("taking tools out of a line stays fast on a text made to be slow",async()=>{
+  const {mainToolsIn}=await import("../src/lib/triage/jdTriage.ts");
+  const tools="Tableau Looker Salesforce Snowflake Databricks HubSpot Kubernetes Figma";
+  for(const ch of ["a",".","-","a,","a/"," "]) assert.ok(bestOfThree(()=>{mainToolsIn(ch.repeat(Math.floor(19000/ch.length))+" "+tools,tools)})<250,ch);
+  assert.match(mainToolsIn("Redshift, BigQuery or Snowflake, and Kafka","Snowflake").rest,/^\W*and Kafka$/);
+});

@@ -32,7 +32,7 @@ const page = (name, path) => build({
     ` }));
   } }],
 }).then((out) => out.outputFiles[0].text);
-const scripts = Object.fromEntries(await Promise.all([["start", "./src/app/start/page"], ["try", "./src/app/try/page"], ["signup", "./src/app/auth/signup/page"], ["jobs", "./src/app/jobs/Jobs"], ["agent", "./src/app/agent/page"]].map(async ([name, path]) => [name, await page(name, path)])));
+const scripts = Object.fromEntries(await Promise.all([["start", "./src/app/start/page"], ["try", "./src/app/try/page"], ["check", "./src/app/check/page"], ["signup", "./src/app/auth/signup/page"], ["jobs", "./src/app/jobs/Jobs"], ["agent", "./src/app/agent/page"]].map(async ([name, path]) => [name, await page(name, path)])));
 const css = (files) => files.map(read).join("\n");
 const startHtml = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css(["src/app/globals.css", "src/app/design.css", "src/app/paperPage.css"])}:root{--font-geist-sans:system-ui}[data-look]{--jh-font-body:Inter,system-ui,sans-serif;--jh-font-stamp:Impact,sans-serif}</style><div data-look="verdict" class="paperPage" id="app"></div><script src="/start.js"></script>`;
 const jobsHtml = `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>${css(["src/app/globals.css", "src/app/design.css", "src/app/today/today.css", "src/app/jobs/jobs.css"])}:root{--font-geist-sans:system-ui}[data-look]{--jh-font-body:Inter,system-ui,sans-serif;--jh-font-stamp:Impact,sans-serif}</style><div data-look="verdict" class="td-root"><main class="td-main jobs" id="app"></main></div><script src="/jobs.js"></script>`;
@@ -69,6 +69,7 @@ const lib = (path) => build({ entryPoints: [path], bundle: true, write: false, f
   .then((out) => import("data:text/javascript;base64," + Buffer.from(out.outputFiles[0].contents).toString("base64")));
 const { savedChoices } = await lib("src/lib/targetRole.ts");
 // The answer about one job is the real one. Only the network is left out.
+const { checkAdvert } = await lib("src/lib/advertRules.ts");
 const { linkIn, visitorCheck } = await lib("src/lib/agent/visitorCheck.ts");
 const choices = (targetRoles) => savedChoices({ targetRoles });
 const store = process.env.PLAYWRIGHT_BROWSERS_PATH;
@@ -90,6 +91,13 @@ async function visit(width, height, cv, matching, device = {}) {
     const json = (data) => route.fulfill({ json: data });
     if (url.hostname !== "jobhuntz.app") return route.fulfill({ contentType: "text/html", body: "<h1>The form of an employer</h1>" });
     if (path === "/start") return route.fulfill({ contentType: "text/html", body: startHtml });
+    if (path === "/check") return route.fulfill({ contentType: "text/html", body: startHtml.replace("/start.js", "/check.js") });
+    if (path === "/api/check") {
+      const body = route.request().postDataJSON();
+      assert.deepEqual(Object.keys(body), ["job"]);
+      state.publicJob = body.job;
+      return json(checkAdvert({ text: body.job }));
+    }
     if (path === "/try") return route.fulfill({ contentType: "text/html", body: startHtml.replace("/start.js", "/try.js") });
     if (path === "/auth/signup") return route.fulfill({ contentType: "text/html", body: startHtml.replace("/start.js", "/signup.js") });
     if (path === "/api/try") {
@@ -105,7 +113,7 @@ async function visit(width, height, cv, matching, device = {}) {
       return route.fulfill(linkIn(job) ? { status: 422, json: { error: "We cannot read that site. Paste the job text instead." } } : { json: visitorCheck(visitor, { text: job }) });
     }
     if (path === "/jobs") return route.fulfill({ contentType: "text/html", body: jobsHtml });
-    if (/^\/(start|try|signup|jobs|agent)\.js$/.test(path)) return route.fulfill({ contentType: "application/javascript", body: scripts[path.slice(1, -3)] });
+    if (/^\/(start|try|check|signup|jobs|agent)\.js$/.test(path)) return route.fulfill({ contentType: "application/javascript", body: scripts[path.slice(1, -3)] });
     if (path === "/api/parse-cv") return json({ text: cv, characters: cv.length });
     if (path === "/api/extract-profile") return json({ profile, skills: [] });
     if (path === "/api/jobs" && state.pages) {
@@ -203,6 +211,62 @@ const files = {
 const upload = (tab) => tab.locator("input[type=file]").setInputFiles({ name: "Alex_Green_CV.pdf", mimeType: "application/pdf", buffer: Buffer.from("x") });
 
 try {
+  // JH-176: a shared link waits for a tap. Only the chosen advert follows the CV in this tab.
+  for (const [width, height] of [[375, 740], [1280, 860]]) {
+    const v = await visit(width, height, "", () => rows);
+    const { tab } = v;
+    const link = "https://job-boards.greenhouse.io/oakline/jobs/4012345";
+    const box = tab.getByRole("textbox");
+    const press = name => tab.getByRole("button", { name, exact: true }).press("Enter");
+    await tab.goto("https://jobhuntz.app/check?job=" + encodeURIComponent(link));
+    await tab.waitForFunction(url => document.querySelector("textarea")?.value === url, link);
+    assert.equal(v.state.publicJob, undefined);
+    await tab.goto("https://jobhuntz.app/check?job=javascript:alert(1)");
+    assert.equal(await box.inputValue(), "");
+    await v.narrow(); await v.shot("check-empty");
+    await press("Show me an example");
+    const example = await box.inputValue();
+    assert.ok(example.includes("Oakline") && example.length >= 200);
+    await press("Check this job");
+    await tab.getByText("3 RULES", {exact:true}).waitFor();
+    await v.narrow(); await v.shot("check-example");
+    await tab.evaluate(() => Object.defineProperty(navigator,"share",{value:({text})=>window.shared=text}));
+    await press("Share");
+    const shared = await tab.evaluate(()=>window.shared);
+    assert.match(shared,/Oakline/);
+    assert.ok(!shared.includes(example.split("\n")[2]) && shared.endsWith("https://www.jobhuntz.app/check"));
+    await press("Check another");
+    await box.fill("Software Engineer\n" + "We help small shops keep track of orders and stock. ".repeat(5));
+    await press("Check this job");
+    await tab.getByText("NO RULES FOUND",{exact:true}).waitFor();
+    await v.narrow(); await v.shot("check-none");
+    await press("Check another");
+    await box.fill("Software Engineer\nYou must have 3 years of experience with <b>Python</b>.\n" + "Build services. ".repeat(12));
+    await press("Check this job");
+    await tab.getByText("<b>Python</b>",{exact:false}).waitFor();
+    await press("Check another");
+    await box.fill(example);
+    await press("Check this job");
+    await tab.getByRole("link",{name:"See if my CV fits"}).click();
+    await press("Paste CV text instead");
+    await tab.getByLabel("CV text").fill(CV);
+    await press("Continue"); await press("2");
+    await tab.getByRole("button", { name: /I need sponsorship/ }).click();
+    await tab.getByRole("button", { name: "Check another job" }).waitFor();
+    assert.equal(v.state.checked.job, example);
+    assert.equal(v.state.asked, 1);
+    assert.equal(v.state.tried, undefined);
+    // A reload keeps the one job. "Check another job" keeps the screen, and the list lets go of it.
+    await tab.reload();
+    await tab.getByRole("button", { name: "Check another job" }).waitFor();
+    assert.equal(v.state.checked.job, example);
+    await press("Check another job");
+    await tab.reload();
+    await tab.getByRole("heading", { name: "Check a job", exact: true }).waitFor();
+    await press("See jobs for me");
+    await tab.waitForFunction(() => !sessionStorage.getItem("jh.check.job"));
+    await v.close();
+  }
   for (const change of [{town:"Leeds"},{order:"remote"}]) {
     const v=await visit(375,740,CV,()=>[]);
     const initial={town:"London",order:"near"};

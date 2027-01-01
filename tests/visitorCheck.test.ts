@@ -451,3 +451,47 @@ test("a visitor sees the same project-only review as a signed-in applicant",()=>
   const result=check(visitor,"Backend Developer\nRequirements\n- Experience with Node.js, AWS, Python and React",{title:"Backend Developer"});
   assert.ok(result.checks.includes("It asks for Node.js. Your CV shows it in a project, not in paid work."));
 });
+
+test("missing main tool is visible before applying and cannot remove a feed match",()=>{
+  const text=devAd("Core Technical Skills\nTableau or Looker\n");
+  const note="It asks for Tableau or Looker. Your CV shows neither.";
+  const result=visitorCheck(developer,{text});
+  assert.equal(result.answer,"fits","the same as on Jobs");
+  assert.ok(result.checks.includes(note));
+  const decide=feedVerdict(developer.cv,rolesToSave(developer.roles),visitorEligibility(developer),[],Date.now());
+  const job={title:"Software Engineer",description:text,company:"Oakline",location:"London",board:"ashby",url:"https://jobs.ashbyhq.com/a/1",posted_at:null};
+  const rated=decide(job as never);
+  assert.equal(rated.verdict,"Apply");
+  assert.equal(rated.reason,note);
+  const single={...job,description:text.replace("Tableau or Looker","Figma")};
+  assert.match(decide(single as never).reason,/asks for Figma/);
+  assert.doesNotMatch(decide({...single,company:"Figma"} as never).reason,/asks for Figma/);
+});
+
+test("a visitor gets one tool note and no second question for examples, aliases or employer names",()=>{
+  const read=(line:string,company="Elm",cv=developer.cv)=>visitorCheck({...developer,cv},{company,text:devAd("Requirements\n- "+line+"\n")}).checks;
+  assert.deepEqual(read("Experience with Tableau or Looker"),["It asks for Tableau or Looker. Your CV shows neither."]);
+  assert.deepEqual(read("Experience with Figma","Figma"),[]);
+  assert.deepEqual(read("Experience with Kubernetes","Elm",developer.cv+"\nk8s"),[]);
+  assert.deepEqual(read("Experience with reporting tools such as Tableau"),[]);
+});
+
+test("a missing tool is named under FITS, and the rest of its line is still read",()=>{
+  const fits=visitorCheck(developer,{text:devAd("Requirements\n")});
+  assert.equal(fits.answer,"fits");
+  const tool=visitorCheck(developer,{text:devAd("Requirements\n- Experience with Tableau\n")});
+  assert.equal(tool.answer,"fits");
+  assert.equal(tool.checks[0],"It asks for Tableau. Your CV does not show it.");
+  const line="Experience with Airflow, Spark, Kafka and warehouses such as Snowflake is essential";
+  const more=visitorCheck(developer,{text:devAd("Requirements\n- "+line+"\n")});
+  assert.equal(more.answer,"open");
+  assert.ok(more.checks.some(c=>c.includes(line)));
+  const ship="Experience with Tableau is essential and you must have worked in shipbuilding";
+  for(const cv of [developer.cv,developer.cv+"\nTableau"]) {
+    const other=visitorCheck({...developer,cv},{text:devAd("Requirements\n- "+ship+"\n")});
+    assert.equal(other.answer,"open");
+    assert.ok(other.checks.some(c=>c.includes(ship)));
+  }
+  for(const rest of ["Salesforce or HubSpot, plus Kafka and Terraform, is essential","Tableau and CI/CD with Kafka is essential"])
+    assert.ok(visitorCheck({...developer,cv:developer.cv+"\nSalesforce, Tableau"},{text:devAd("Requirements\n- Experience with "+rest+"\n")}).checks.some(c=>c.includes(rest)),rest);
+});

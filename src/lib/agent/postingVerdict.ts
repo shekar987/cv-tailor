@@ -39,7 +39,7 @@ export function postingVerdict({ title, company = "", text, ats, existingApps, e
   const gates = compareGates(detectGates(jobText), eligibility, undefined, masterCv);
   const hard = gates.find(item => item.verdict === "hard");
   if (hard) return { ...gate, verdict: "skip", reasons: [skipLabel(hard.reason)] };
-  const triage = triageJd(jobText, buildTriageProfile(eligibility, masterCv));
+  const triage = triageJd(jobText, buildTriageProfile(eligibility, masterCv), company);
   if (triage.verdict === "skip") return { ...gate, verdict: "skip", reasons: [triageLine(triage.hits[0])] };
   const question = openLanguage(gates);
   const kind = question ? gates.some(item => item.verdict === "unknown" && item.gate.value.kind === "sponsorship" && !!item.gate.value.check) ? "visa" as const

@@ -63,14 +63,17 @@ export function jobVerdict(view: TailorView) {
   const stretch = !!language || !!lowPay || gateRead === "long_shot" || !!against || view.seniorityBlocks || view.gapBlocks;
   const stamp = skip ? "Skip" : stretch ? "Stretch" : "Apply";
   const sponsorship = gateVerdicts.find(g => g.gate.category === "sponsorship" && g.verdict === "hard");
+  // A missing main tool is named. It never changes the stamp, so Jobs and Tailor say the same.
+  const tool = shownTriage?.hits.find(h => h.rule === "tool_required");
+  const toolLine = tool && triageLine(tool);
   const match = gateExtras.evidence?.items.find(item => item.evidence?.trim());
   const reason = sponsorship?.reason || stop?.reason || language || gateVerdicts.find(g => g.verdict === (skip ? "hard" : "soft"))?.reason ||
     (skip && shownTriage?.hits[0] && triageLine(shownTriage.hits[0])) || (stretch && against) || (view.seniorityBlocks && gateExtras?.seniority?.reason) ||
-    (skip ? "Check the job requirements before applying." : stretch ? "Your CV may not cover every requirement." : match ? `Your CV shows ${match.term}.` : "We found nothing in this advert that rules you out.");
+    (skip ? "Check the job requirements before applying." : stretch ? "Your CV may not cover every requirement." : toolLine ? toolLine : match ? `Your CV shows ${match.term}.` : "We found nothing in this advert that rules you out.");
   // The same for a rule they have not answered on My CV, such as clearance or contract work.
   const question = skip ? undefined : togetherOnce([language, ...(shownTriage?.hits ?? []).filter(hit => hit.ask).map(triageLine)]) || undefined;
   const asked = question ? { ask: true } : {};
-  const shown = question ?? lowPay ?? reason.split(/(?<=[.!?])\s/)[0];
+  const shown = question ?? lowPay ?? (reason === toolLine ? reason : reason.split(/(?<=[.!?])\s/)[0]);
   return { ...asked, stamp, formNote: formNote(view), sponsorNote: gateExtras.sponsorNote, reason: shown,
     pay: pay ? { note: pay.text === shown ? undefined : pay.text, url: pay.url } : undefined, items: gateExtras?.evidence?.items ?? [] };
 }

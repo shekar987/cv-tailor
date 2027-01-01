@@ -10,13 +10,13 @@
 import type { RouteSupabase } from "@/lib/routeAuth";
 import { triageJd, buildTriageProfile, type JdTriage } from "@/lib/triage/jdTriage";
 
-export async function triageForUser(supabase: RouteSupabase, userId: string, jd: string): Promise<JdTriage> {
+export async function triageForUser(supabase: RouteSupabase, userId: string, jd: string, employer?: string): Promise<JdTriage> {
   // Missing table or row: the answers are unknown and the rules say so.
   const [settings, cv] = await Promise.all([
     supabase.from("user_settings").select("eligibility").eq("user_id", userId).maybeSingle(),
     supabase.from("master_cvs").select("text").eq("user_id", userId).maybeSingle(),
   ]);
-  return triageJd(jd, buildTriageProfile(settings.data?.eligibility, cv.data?.text));
+  return triageJd(jd, buildTriageProfile(settings.data?.eligibility, cv.data?.text), employer);
 }
 
 export function withTriage(snapshot: Record<string, unknown> | null, triage: JdTriage | null): Record<string, unknown> | null {

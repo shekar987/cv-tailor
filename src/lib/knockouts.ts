@@ -956,13 +956,14 @@ const LICENCE_RE =
   /\b(?:hold(?:s|ing|er)?|valid|current|full|clean|possess(?:es|ing)?|have|has|with)\b[^.;\n]{0,30}?\b((?:uk\s+)?driving\s+licen[cs]e|(?:[A-Z]{2,6}(?:[- ][A-Z]{2,6})?\s+)?certif(?:ied|ication|icate)(?:\s+in\s+[\w\s]{2,30}?)?|registered\s+manager|PMP|CISSP|CISM|CISA|CCNP|CCNA|PRINCE2|ITIL(?:\s+v?\d)?|AWS\s+certified(?:\s+[\w\s]{2,30}?)?|azure\s+certified(?:\s+[\w\s]{2,30}?)?|CSCS\s+card|NEBOSH|IOSH|DBS\s+check|enhanced\s+DBS)\b/i;
 const MUST_BE_CERTIFIED_RE = /\bmust\s+be\b[^.;\n]{0,25}?\b(certified|chartered|licen[cs]ed|registered|accredited)\b/i;
 
-function detectLicence(u: Unit): Gate | null {
+function detectLicence(u: Unit, publicList = false): Gate | null {
   const t = u.text;
   const needs = requiredQualifications({ text: t, preferred: u.sectionPreferred && !MUST_RE.test(t), offer: u.offer });
   if (needs.length)
     return { category: "licence", requirement: snippet(t), strictness: "must", source: "detector", value: { kind: "licence", name: needs[0].join(" or ").slice(0, 60), needs } };
   const { must } = contextOf(u);
-  if (!must || u.heading) return null;
+  const driving = publicList && !u.offer && /^(?:a )?(?:full|valid|clean) (?:uk )?driving licen[cs]e(?: for [^.!?]+)?[.]?$/i.test(t);
+  if ((!must || u.heading) && !driving) return null;
   const m = LICENCE_RE.exec(t) || MUST_BE_CERTIFIED_RE.exec(t);
   // "Working towards ACCA certification" was read above and asks for nothing.
   if (!m || namesAQualification(m[0])) return null;
@@ -1038,7 +1039,7 @@ function gateKey(g: Gate): string {
   return `${g.category}|${normalizeForMatch(g.requirement).slice(0, 60)}`;
 }
 
-export function detectGates(jd: string): Gate[] {
+export function detectGates(jd: string, options?: { publicList: true }): Gate[] {
   const out: Gate[] = [];
   const seen = new Set<string>();
   const perCategory = new Map<GateCategory, number>();
@@ -1054,7 +1055,13 @@ export function detectGates(jd: string): Gate[] {
     read.add(line);
     for (const category of GATE_CATEGORIES) {
       if (category === "language" ? !languages : u.heading && category !== "licence" && category !== "sponsorship") continue;
-      const g = category === "sponsorship" ? detectSponsorship(u, asking) : DETECTORS[category](u);
+      // A public reading reports what is stated, without inferring visa policy
+      // from a right to work requirement or comparing it with a person's answers.
+      const publicList = options?.publicList;
+      const bareRight = publicList && u.heading && /^right to work in (?:the )?(?:UK|United Kingdom)$/i.test(u.text);
+      const g = category === "sponsorship" ? detectSponsorship(bareRight ? { ...u, heading: false } : u, asking)
+        : publicList && category === "licence" ? detectLicence(u, true) : DETECTORS[category](u);
+      if (publicList && g?.value.kind === "sponsorship" && asking.has(g)) g.value.sponsorship = "unstated";
       if (!g) continue;
       const k = gateKey(g);
       if (seen.has(k)) continue;
