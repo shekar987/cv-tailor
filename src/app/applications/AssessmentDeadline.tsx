@@ -47,7 +47,7 @@ export default function AssessmentDeadline({id, onSkip, onSaved}: {
         method: "POST", headers: {"Content-Type":"application/json"}, body: JSON.stringify(event),
       });
       if (!response.ok) throw new Error();
-      setSaved(bookingTime({...event, id}, dayKey(Date.now(), uk)).when);
+      setSaved(bookingTime(event, dayKey(Date.now(), uk)).when);
       focusStatus();
       onSaved();
     } catch {

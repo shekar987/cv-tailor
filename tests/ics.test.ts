@@ -93,12 +93,12 @@ test("a date-only test keeps its calendar day and UID", async () => {
   }
 });
 
-test("a real test start and legacy interview due time keep the previous ICS text", async () => {
+test("a real test keeps its slot and names its deadline, legacy interviews retain the previous ICS text", async () => {
   const { eventToIcs } = await import("../src/lib/eventToIcs.ts");
   const original = {uid:"oak-17@jobhuntz.app", title:"Numeracy", durationMinutes:60, url:origin+"/app/next"};
   const starts_at = "2027-01-02T10:00:00Z", ends_at = "2027-01-02T10:45:00Z";
   assert.equal(buildIcs(eventToIcs({...assessment, starts_at, ends_at}, origin)),
-    buildIcs({...original,start:starts_at,end:ends_at}));
+    buildIcs({...original,start:starts_at,end:ends_at,description:"Finish before Sat 2 Jan, 20:42 UK"}));
   for (const kind of ["interview","call","work_trial","deadline","follow_up"]) {
     assert.equal(buildIcs(eventToIcs({...assessment,kind},origin)),buildIcs({...original,start:assessment.due_at}));
   }

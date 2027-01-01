@@ -18,7 +18,8 @@
 import { useState } from "react";
 import Icon from "../../components/ui/Icon.tsx";
 import { STATUS_LABELS } from "../../lib/tracker.ts";
-import { calendarUid, testDeadlineIcs } from "../../lib/eventToIcs.ts";
+import { isTest } from "../../lib/bookingTime.ts";
+import { calendarUid, testDeadlineIcs, testDescription } from "../../lib/eventToIcs.ts";
 import { buildIcs, icsFilename } from "../../lib/ics.ts";
 import { moreActionsLabel, panelHiddenCount, panelVisible, showAllLabel, type UpcomingItem } from "../../lib/interviewsPanel.ts";
 
@@ -29,7 +30,9 @@ export function panelIcs(item: UpcomingItem, stamp: string) {
   return buildIcs({
     uid: calendarUid(item.event_id),
     ...(deadline ?? { title: item.title, start: item.at, dateOnly: item.date_only, durationMinutes: minutes }),
-    description: `${item.kindLabel} — ${item.role || "role"} at ${item.company_name}`,
+    ...(item.testEnd ? { end: item.testEnd } : {}),
+    description: testDescription(`${item.kindLabel} — ${item.role || "role"} at ${item.company_name}`,
+      item.kind, item.at, item.testDue, item.date_only),
     location: item.location ?? undefined,
     stamp,
   });
@@ -78,12 +81,11 @@ export default function InterviewsPanel({
             data-interview-item={item.kind}
             data-needs-move={item.needsMove ? "1" : undefined}
           >
-            {/* The one main action: open the prep pack for this interview. */}
             <a
               className="interviewsPanel__main"
               href={item.prepHref}
-              data-prep-link
-              aria-label={`${item.kindLabel} · ${item.company_name}${item.role ? ` · ${item.role}` : ""} — open prep pack`}
+              data-prep-link={isTest(item.kind) ? undefined : true}
+              aria-label={`${item.kindLabel} · ${item.company_name}${item.role ? ` · ${item.role}` : ""} — ${isTest(item.kind) ? item.when + ", open Interviews" : "open prep pack"}`}
             >
               <span className="interviewsPanel__kind">{item.kindLabel}</span>
               <span className="interviewsPanel__who">
@@ -143,16 +145,15 @@ export default function InterviewsPanel({
                     Cancelled
                   </button>
                 </span>
-              ) : (
-                /* Everything else behind one keyboard-reachable disclosure. */
+              ) : isTest(item.kind) && !item.at ? null : (
                 <details className="interviewsPanel__more">
                   <summary className="appsActionBtn interviewsPanel__moreBtn" aria-label={moreActionsLabel(item)}>
                     More
                   </summary>
                   <div className="interviewsPanel__menu" role="group" aria-label={moreActionsLabel(item)}>
-                    <a className="appsActionBtn" href={item.prepHref} data-prep-link-more>
+                    {!isTest(item.kind) && <a className="appsActionBtn" href={item.prepHref} data-prep-link-more>
                       Open prep pack
-                    </a>
+                    </a>}
                     {item.at && (
                       <button type="button" className="appsActionBtn" onClick={() => downloadIcs(item)} data-add-to-calendar>
                         Add to calendar
