@@ -3,7 +3,7 @@ import { skipLabel } from "../todayView.ts";
 import { fitPerson, runFitGate } from "../fitGate.ts";
 import { compareGates, detectGates, openLanguage } from "../knockouts.ts";
 import { classifySeniority, seniorityFit } from "../seniority.ts";
-import { companyNamesMatch } from "../companyMatch.ts";
+import { mayBeSameCompany } from "../companyMatch.ts";
 import { normaliseJobUrl } from "./ats.ts";
 import type { Posting } from "./feed.ts";
 import { checkCompanyRules, type CompanyRule } from "../companyRules.ts";
@@ -71,6 +71,14 @@ export function feedVerdict(cvText: string, targets: readonly string[], settings
       gates: () => known.gates ??= compareGates(detectGates(jobText), eligibility, undefined, cvText),
     };
   };
+  // One answer for an employer: its adverts are many, and a long tracker is read for each new name.
+  const lately = [...new Set(existingApps.filter(app => Date.parse(app.date_applied) >= now - 90 * 86400000).map(app => app.company))];
+  const asked = new Map<string, boolean>();
+  const appliedLately = (company: string) => {
+    let known = asked.get(company);
+    if (known === undefined) asked.set(company, known = lately.some(name => mayBeSameCompany(name, company)));
+    return known;
+  };
   const screen = (job: Posting) => {
     const date = job.posted_at ?? job.first_seen_at;
     if (date && Date.parse(date) < now - 180 * 86400000) return skip("This advert is over 6 months old.");
@@ -78,8 +86,7 @@ export function feedVerdict(cvText: string, targets: readonly string[], settings
     if (!overlap.hasRole(job.title)) return skip(roleReason);
     const rule = rules.length ? companyRule(job) : undefined;
     if (rule) return skip(`${rule[0].toUpperCase()}${rule.slice(1)}.`);
-    return existingApps.some(app => Date.parse(app.date_applied) >= now - 90 * 86400000 &&
-      companyNamesMatch(app.company, job.company)) ? "recent" : "read";
+    return appliedLately(job.company) ? "recent" : "read";
   };
   const decide = (job: Posting, check = screen(job)) => {
     if (typeof check !== "string") return check;

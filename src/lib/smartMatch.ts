@@ -9,6 +9,7 @@ import { generatedText, generatedProjects } from "./generatedText.ts";
 import { exampleLine, matchAtsKeywords } from "./atsMatch.ts";
 import { choicesIn, matchCoverage } from "./coverage.ts";
 import { parseMasterExperience, type MasterRole } from "./bulletIds.ts";
+import { splitItems } from "./skillsLines.ts";
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -34,24 +35,6 @@ export type SmartMatchResult = {
    * bullet that best satisfies it. Empty when no workerSelection is provided.
    */
   coveredBy: Record<string, string>;
-};
-
-// ── TL-4: worker selection types ──────────────────────────────────────────────
-
-/** Score assigned by the retrieval worker for one experience bullet. */
-export type WorkerBulletScore = {
-  id: string;
-  score: number;              // 0–1 blended (cosine × 0.7 + rule × 0.3) or pure rule score
-  coveredRequirement: string; // JD requirement this bullet best satisfies
-};
-
-/**
- * Optional parameter from the PC worker's "select" job. When present,
- * smartMatch() reorders evidenceIds by the worker's scores and builds coveredBy
- * from its covered_requirement annotations.
- */
-export type WorkerSelection = {
-  bulletScores: WorkerBulletScore[];
 };
 
 export type Project = {
@@ -201,7 +184,7 @@ function reorderSkillLine(line: string, kw: JdKeywords): string {
   const rest = line.slice(colonIdx + 1).trim();
 
   const separator = rest.includes("|") ? "|" : ",";
-  const items = rest.split(separator).map((s) => s.trim()).filter(Boolean);
+  const items = splitItems(rest, separator === ",");
   if (items.length <= 1) return line;
 
   const scored = items.map((item) => ({ item, score: scoreText(item, kw) }));
@@ -287,53 +270,6 @@ export function computeCoverage(cvText: string, kw: JdKeywords): { coverage: num
   return { coverage: total > 0 ? result.matched / total : 1, gaps };
 }
 
-// ── TL-4: worker selection helpers ────────────────────────────────────────────
-
-/**
- * Re-sort evidenceIds by the worker's bullet scores (descending). IDs not
- * present in the worker's list are appended in their original order.
- * Re-orders only — never drops a bullet.
- */
-function applyWorkerSelection(
-  evidenceIds: string[],
-  workerSelection: WorkerSelection,
-): string[] {
-  const scoreMap = new Map<string, number>();
-  for (const bs of workerSelection.bulletScores) {
-    scoreMap.set(bs.id, bs.score);
-  }
-  return [...evidenceIds].sort((a, b) => {
-    const sa = scoreMap.get(a) ?? -1;
-    const sb = scoreMap.get(b) ?? -1;
-    return sb - sa;
-  });
-}
-
-/**
- * Build coveredBy from the worker's covered_requirement annotations.
- * Maps each non-empty coveredRequirement → first 60 chars of that bullet's text.
- * The first bullet claiming each requirement wins.
- */
-function coveredByFromWorkerSelection(
-  workerSelection: WorkerSelection,
-  roles: MasterRole[],
-): Record<string, string> {
-  const bulletMap = new Map<string, string>();
-  for (const role of roles) {
-    for (const bullet of role.bullets) {
-      bulletMap.set(bullet.id, bullet.text);
-    }
-  }
-  const result: Record<string, string> = {};
-  for (const bs of workerSelection.bulletScores) {
-    if (!bs.coveredRequirement) continue;
-    if (bs.coveredRequirement in result) continue; // first bullet wins
-    const text = bulletMap.get(bs.id);
-    if (text) result[bs.coveredRequirement] = text.slice(0, 60);
-  }
-  return result;
-}
-
 function coveredByFromRules(
   roles: MasterRole[],
   kw: JdKeywords,
@@ -364,7 +300,6 @@ export function smartMatch(
   cvText: string,
   jdText: string,
   projects: Project[] = [],
-  workerSelection?: WorkerSelection,
 ): SmartMatchResult {
   const kw = parseJdKeywords(jdText);
 
@@ -373,20 +308,13 @@ export function smartMatch(
   const skills = reorderSkills(rawSkills, kw);
 
   const roles = parseMasterExperience(cvText);
-  const { text: experience, evidenceIds: rawEvidenceIds } = formatExperience(roles, kw, mainDuties(jdText));
+  const { text: experience, evidenceIds } = formatExperience(roles, kw, mainDuties(jdText));
 
   const projectsOut = formatProjects(projects, kw);
 
   const { coverage, gaps } = computeCoverage(cvText, kw);
 
-  // TL-4: when the PC worker provides a selection, reorder by its scores and
-  // build the coveredBy map. Fallback: deterministic rule-based coveredBy map.
-  const evidenceIds = workerSelection
-    ? applyWorkerSelection(rawEvidenceIds, workerSelection)
-    : rawEvidenceIds;
-  const coveredBy = workerSelection
-    ? coveredByFromWorkerSelection(workerSelection, roles)
-    : coveredByFromRules(roles, kw, cvText, skills);
+  const coveredBy = coveredByFromRules(roles, kw, cvText, skills);
 
   return {
     sections: {

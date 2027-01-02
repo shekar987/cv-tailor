@@ -128,16 +128,6 @@ export function createBargeIn(minSpeechMs = BARGE_IN_MIN_MS): BargeIn {
   };
 }
 
-/**
- * Whether the "On this device" recognition option may be offered: a real
- * WebGPU adapter (requestAdapter() returned one, not just navigator.gpu), a
- * desktop pointer and enough memory for a ~60 MB model. Chunk 31 ships the
- * gate; the on-device recogniser itself is a follow-up chunk.
- */
-export function onDeviceRecognitionAvailable(caps: { webgpu: boolean; coarsePointer: boolean; deviceMemory: number | null }): boolean {
-  return caps.webgpu && !caps.coarsePointer && (caps.deviceMemory ?? 8) >= 4;
-}
-
 // Barge-in also needs this level (RMS 0..1): a voice in the room, not the
 // interviewer's quieter echo from the speakers.
 export const BARGE_IN_MIN_LEVEL = 0.08;

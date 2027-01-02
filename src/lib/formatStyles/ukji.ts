@@ -7,7 +7,6 @@
 // 2026) — tests/promptSnapshot.test.ts proves, byte for byte, that passing
 // these blocks rebuilds the captured prompts. Change a passage here and that
 // test fails: UKJI is the control group for the CareerSet comparison.
-import { coverLetterPrompt } from "../../prompts/steps.ts";
 import { STYLE_RULES } from "./ids.ts";
 import type { FormatStyle } from "./types.ts";
 
@@ -21,8 +20,6 @@ export const UKJI_VERB_RULE = "- An inflated verb in a master bullet (Spearheade
 export const UKJI_EXPERIENCE_FORMAT = "If a role has a highlight/headline line under its header in the master CV (e.g. \"Highlight: …\"), do NOT drop it — output it as that role's FIRST bullet. Bold quantified wins with **.";
 // steps.ts poolProjectsPrompt, the per-project bullet paragraph.
 export const UKJI_POOL_BULLETS = "For each selected project write 3 tailored bullets (What + How + Result),\nfewer when its pool entry has fewer, using ONLY that project's own pool entry.\nThe first bullet shows what this job asks for most. Quantify only where the pool\nquantifies for that project. Bold quantified wins and exact JD-matching\ntechnologies the pool genuinely shows with **.";
-// The letter prompt asks for "230 to 330 words".
-export const UKJI_LETTER_WORDS = { min: 230, max: 330 } as const;
 
 export const UKJI: FormatStyle = {
   ...STYLE_RULES.ukji,
@@ -34,6 +31,5 @@ export const UKJI: FormatStyle = {
     // projectsPrompt carries no bold or shape sentence of its own.
     projectsBullets: "",
     poolBullets: UKJI_POOL_BULLETS,
-    coverLetter: (cv, claimsBlock, omitRightToWork, evidenceBlock) => coverLetterPrompt(cv, claimsBlock, omitRightToWork, evidenceBlock),
   },
 };

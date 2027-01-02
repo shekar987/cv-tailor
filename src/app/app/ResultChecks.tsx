@@ -1,5 +1,4 @@
 import Link from "next/link";
-import LocalTailorPanel from "../LocalTailorPanel";
 import { ChecksPassed } from "./CalmTailor";
 import { leadSkillsNotice } from "@/lib/variants";
 import { normalizeFormatStyle, STYLE_RULES } from "@/lib/formatStyles/ids";
@@ -11,11 +10,10 @@ import { type TailorView, clip, skillLinesNotice, fastCheckText } from "./useTai
 import { filterUnverifiedSentences } from "@/lib/supportCheck";
 
 export default function ResultChecks({ view }: { view: TailorView }) {
-  const { jobDescription, result, isUnlimited, styleLabel, graduateLayout, setStandardOrderFor, tailorSessionId, styleCheck, recheckLatest } = view;
+  const { result, isUnlimited, styleLabel, graduateLayout, setStandardOrderFor, tailorSessionId, styleCheck, recheckLatest } = view;
   if (!result) return null;
   const unverified = filterUnverifiedSentences(result.supportCheck?.unverified);
   return (<>
-            <LocalTailorPanel jobDescription={jobDescription} paidSummary={result.summary ?? ""} />
             <ChecksPassed>
             {result.supportCheck && !result.supportCheck.skipped && (result.supportCheck.changed.length > 0 || unverified.length > 0) && (
               <div className="limitNotice" role="status" data-support-check>

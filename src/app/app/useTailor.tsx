@@ -27,7 +27,7 @@ import { factGuardNotices, normalizeFactGuard, type FactGuardReport } from "@/li
 import { confirmSkill, jobTerms, supported } from "@/lib/tailorSupport";
 import { cvFingerprint, skillKey, normalizeClaims, checkClaims, seedClaimsFromCv, type ClaimsRegistry, type ClaimCheck } from "@/lib/claims";
 import { qualityReport, type QualityReport } from "@/lib/quality";
-import { type RepairChange, type LeftOutClaim } from "@/lib/claimRepair";
+import { type LeftOutClaim } from "@/lib/claimRepair";
 import { CLAIMS_CHECK_FAILED, claimsDownloadHeld } from "@/lib/claimsHold";
 import { buildEvidenceMap, graftRules, type EvidenceMap, type EvidenceItem } from "@/lib/evidenceMap";
 import { coreGapBanner, normalizeGapCheck, type GapCheck } from "@/lib/gapCheck";
@@ -350,20 +350,6 @@ function formatDay(iso: string): string {
 // user is about to send. "Start a new job" empties the workspace when they are done.
 type AppliedState = "idle" | "saving" | "saved" | "already" | "error";
 
-// What "Fix it" (/api/fix-claims) changed, and how: exact trims, one model
-// rewrite, then removal of anything still failing. `passed` = the claims
-// check of the fixed text no longer blocks.
-type ClaimFixReport = {
-  changes: RepairChange[];
-  model: { used: boolean; provider: string | null; fallback: boolean; rejected: number; error: string | null } | null;
-  passed: boolean;
-};
-const FIX_HOW_LABEL: Record<RepairChange["how"], string> = {
-  trimmed: "trimmed",
-  rewritten: "rewritten",
-  removed: "removed",
-  reordered: "reordered",
-};
 const clip = (t: string, n = 160) => (t.length > n ? `${t.slice(0, n - 1)}…` : t);
 // The JD box no longer holds this run's posting: both downloads and Applied
 // are held shut with this reason.
@@ -564,13 +550,7 @@ export function useTailor() {
   // Quality read of the preview AS EDITED (page estimate, duplicates, weak
   // bullets, filler); null = read the original result.
   const [liveQuality, setLiveQuality] = useState<QualityReport | null>(null);
-  // "Fix it": the claims repair of the edited preview (/api/fix-claims). The
-  // run as it stood before the fix is kept for one undo; previewKey remounts
-  // both memoised contentEditable previews so they show the fixed text.
-  const [fixingClaims, setFixingClaims] = useState(false);
-  const [claimFixReport, setClaimFixReport] = useState<ClaimFixReport | null>(null);
-  const [claimFixError, setClaimFixError] = useState("");
-  const [preFixResult, setPreFixResult] = useState<Result | null>(null);
+  // Remounts both memoised contentEditable previews so they show new text.
   const [previewKey, setPreviewKey] = useState(0);
   // Positioning variants (Customize) and the user's override for this run
   // (null = pick by the posting's role type; "none" = apply none).
@@ -1478,9 +1458,6 @@ export function useTailor() {
       setLiveRetired(null);
       setLiveQuality(null);
       setLiveStyleCheck(null);
-      setClaimFixReport(null);
-      setClaimFixError("");
-      setPreFixResult(null);
       setRanProvider(typeof data.provider === "string" ? data.provider : null);
       setTailorSessionId(sessionId);
       // The text this run was tailored from — the JD box for a JD run, the
@@ -1599,9 +1576,6 @@ export function useTailor() {
       setLiveRetired(null);
       setLiveQuality(null);
       setLiveStyleCheck(null);
-      setClaimFixReport(null);
-      setClaimFixError("");
-      setPreFixResult(null);
       setRanProvider(null);
     } catch {
       setError("Couldn't reach the server. Check your connection and try again.");
@@ -1735,11 +1709,6 @@ export function useTailor() {
     );
   }
 
-  // "Fix it": send the document AS EDITED to /api/fix-claims, which trims the
-  // flagged words exactly, rewrites what is left in one model call with the
-  // job's terms in view, and removes anything that still fails — so the
-  // result always passes. No tailor credit is spent. The fixed text replaces
-  // the run (and its saved workspace); Undo restores the text as it was.
   // The document as edited, in the pipeline's format, as the Applied snapshot
   // reads it: "Role | Company | Date" header lines, and the letter without the
   // date line the preview puts on top.
@@ -1762,64 +1731,6 @@ export function useTailor() {
       projects: (payload ? payload.projects : result?.projects ?? {}) as Record<string, string[]>,
       coverLetter: letter !== null ? letter.replace(/^\s*\d{1,2} [A-Z][a-z]+ \d{4}\s*(?:\n|$)/, "") : result?.coverLetter ?? "",
     };
-  }
-
-  async function fixClaims() {
-    if (!result || fixingClaims) return;
-    const sections = editedSections();
-    setFixingClaims(true);
-    setClaimFixError("");
-    try {
-      const res = await fetch("/api/fix-claims", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          sections,
-          cvText: masterCvText,
-          projectsPool: projectsPool || undefined,
-          claims,
-          jobDescription: resultJd ?? jobDescription,
-          analysis: result.analysis,
-          // The run's format style: the repair reads the skills block by it.
-          formatStyle: normalizeFormatStyle(result.formatStyle),
-          ...(isUnlimited ? { provider } : {}),
-        }),
-      });
-      const data = await res.json().catch(() => ({}));
-      const fixed = data?.sections;
-      if (!res.ok || !fixed || typeof fixed !== "object") {
-        setClaimFixError(
-          typeof data?.error === "string" ? data.error : "Couldn't fix the flagged claims just now. Edit the highlighted text instead — the re-check is free."
-        );
-        return;
-      }
-      const next = {
-        summary: typeof fixed.summary === "string" ? fixed.summary : sections.summary,
-        skills: typeof fixed.skills === "string" ? fixed.skills : sections.skills,
-        experience: typeof fixed.experience === "string" ? fixed.experience : sections.experience,
-        projects: fixed.projects && typeof fixed.projects === "object" ? (fixed.projects as Record<string, string[]>) : sections.projects,
-        coverLetter: typeof fixed.coverLetter === "string" ? fixed.coverLetter : sections.coverLetter,
-      };
-      // The same check the page runs on every edit, on the fixed text.
-      const check = claimCheckOf(next);
-      setPreFixResult({ ...result, ...sections, coverLetter: result.coverLetter ? sections.coverLetter : result.coverLetter, claimCheck: claimCheckOf(sections) });
-      setResult({ ...result, ...next, coverLetter: result.coverLetter ? next.coverLetter : result.coverLetter, claimCheck: check });
-      setLiveCheck(null);
-    setLiveRetired(null);
-      setLiveRetired(null);
-      setLiveQuality(null);
-      setLiveStyleCheck(null);
-      setPreviewKey((k) => k + 1);
-      setClaimFixReport({
-        changes: Array.isArray(data.changes) ? (data.changes as RepairChange[]) : [],
-        model: data.model && typeof data.model === "object" ? data.model : null,
-        passed: !check.blocking,
-      });
-    } catch {
-      setClaimFixError("Couldn't reach the server to fix the claims. Edit the highlighted text instead — the re-check is free.");
-    } finally {
-      setFixingClaims(false);
-    }
   }
 
   // "Swap" under the results: one other pool project written for this job, and only the
@@ -1877,17 +1788,6 @@ export function useTailor() {
     } finally {
       setSwapBusy(false);
     }
-  }
-
-  function undoClaimFix() {
-    if (!preFixResult) return;
-    setResult(preFixResult);
-    setPreFixResult(null);
-    setClaimFixReport(null);
-    setLiveCheck(null);
-    setLiveRetired(null);
-    setLiveQuality(null);
-    setPreviewKey((k) => k + 1);
   }
 
   // The preview's own "Fix it" button (beside the blocked Download) is
@@ -2310,9 +2210,6 @@ export function useTailor() {
     setResultSource(null);
     setTailorSessionId(null);
     setLiveQuality(null);
-    setClaimFixReport(null);
-    setClaimFixError("");
-    setPreFixResult(null);
     setAppliedError("");
     setAppliedNotice("");
     setAppliedConfirm(null);
@@ -2529,7 +2426,8 @@ export function useTailor() {
     if (empty.length > 0) {
       issues.push(`The ${empty.join(", ")} ${empty.length > 1 ? "sections" : "section"} came back empty this time.`);
     }
-    if (!result.atsScore?.keyword_coverage) issues.push("Search-visibility scoring didn't complete.");
+    // A free CV is scored only when we know the job's keywords, so no score there is no failure.
+    if (!result.isFreeMatch && !result.atsScore?.keyword_coverage) issues.push("Search-visibility scoring didn't complete.");
     // The server includes selectedProjects (possibly empty) whenever a pool
     // was sent — an empty array means the selection step failed and the
     // master-CV projects rendered instead.

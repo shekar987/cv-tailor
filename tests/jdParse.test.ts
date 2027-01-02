@@ -1,6 +1,4 @@
-// Tests for TL-3: JD parser (schema + rules + parse orchestrator).
-// Runs with: node --experimental-strip-types --test tests/jdParse.test.ts
-// No network calls; the LLM is mocked.
+// What lib/jd/rules reads from an advert.
 
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
@@ -13,14 +11,11 @@ import {
   extractYears,
   extractPostedDate,
   extractFixedStart,
-  extractCoreLanguage,
-  extractSeniority,
+  extractCoreLanguages,
   extractContractType,
   splitSections,
   runRules,
 } from "../src/lib/jd/rules.ts";
-import { parseJd } from "../src/lib/jd/parse.ts";
-import { verdictFromFlags, normalizeJdParse, type RedFlagCode } from "../src/lib/jd/schema.ts";
 
 const __dir = dirname(fileURLToPath(import.meta.url));
 const fixturesDir = resolve(__dir, "../fixtures/jds");
@@ -156,12 +151,12 @@ describe("extractFixedStart", () => {
 
 // ── Core language detection ───────────────────────────────────────────────────
 
-describe("extractCoreLanguage", () => {
+describe("extractCoreLanguages", () => {
   test("Java as core language in req section", () => {
     const lines = splitSections(
       "Requirements:\n- 3+ years of Java experience\n- Strong Java background required"
     );
-    const c = extractCoreLanguage(lines);
+    const [c] = extractCoreLanguages(lines);
     assert.ok(c);
     assert.match(c!.lang.toLowerCase(), /java/);
   });
@@ -170,15 +165,15 @@ describe("extractCoreLanguage", () => {
     const lines = splitSections(
       "What you'll need:\n- Proficiency in C#\n- Experience with .NET framework"
     );
-    const c = extractCoreLanguage(lines);
+    const [c] = extractCoreLanguages(lines);
     assert.ok(c);
   });
 
   test("Python NOT in undefendable list", () => {
     const lines = splitSections("Requirements:\n- Strong Python skills");
-    const c = extractCoreLanguage(lines);
+    const [c] = extractCoreLanguages(lines);
     // Python is not in UNDEFENDABLE_CORE_LANGS, so should not trigger
-    assert.equal(c, null);
+    assert.equal(c, undefined);
   });
 });
 
@@ -198,144 +193,14 @@ describe("extractContractType", () => {
   });
 });
 
-describe("extractSeniority", () => {
-  test("graduate scheme → graduate", () => {
-    assert.equal(extractSeniority("Graduate Software Engineer programme", null), "graduate");
-  });
-
-  test("senior engineer title → senior", () => {
-    assert.equal(extractSeniority("We are looking for a Senior Software Engineer.", null), "senior");
-  });
-
-  test("mid-level → mid", () => {
-    assert.equal(extractSeniority("This is a mid-level role for an experienced developer.", null), "mid");
-  });
-});
-
-// ── Verdict from flags ────────────────────────────────────────────────────────
-
-describe("verdictFromFlags", () => {
-  test("no flags → go", () => {
-    assert.equal(verdictFromFlags([]), "go");
-  });
-
-  test("warn only → check", () => {
-    assert.equal(verdictFromFlags([{ code: "FIXED_TERM", severity: "warn", label: "Fixed-term", phrase: "FTC" }]), "check");
-  });
-
-  test("hard flag → skip", () => {
-    assert.equal(verdictFromFlags([{ code: "YEARS_3_PLUS", severity: "hard", label: "3+ years", phrase: "3-5 years" }]), "skip");
-  });
-});
-
-// ── normalizeJdParse round-trip ───────────────────────────────────────────────
-
-describe("normalizeJdParse", () => {
-  test("valid parse passes through", () => {
-    const raw = {
-      title: "Engineer", company: "", location: "", remote_policy: "hybrid",
-      seniority: "junior", years_required: null, must_have: [], nice_to_have: [],
-      tools: [], salary: null, contract_type: "permanent", start_date: null,
-      closing_date: null, posted_or_updated: null, red_flags: [], verdict: "go",
-      verdict_reasons: [], parsed_at: new Date().toISOString(), rules_only: true,
-    };
-    const r = normalizeJdParse(raw);
-    assert.ok(r);
-    assert.equal(r!.title, "Engineer");
-  });
-
-  test("invalid input returns null", () => {
-    assert.equal(normalizeJdParse({ verdict: "maybe" }), null);
-  });
-});
-
-// ── LLM mock ─────────────────────────────────────────────────────────────────
-
-const mockLlm = {
-  async complete(_opts: unknown) {
-    return {
-      seniority: "junior",
-      must_have: [
-        { skill: "React", category: "technical", source_phrase: "experience with React components" },
-        // This phrase is NOT in the JD — should be dropped by honesty filter
-        { skill: "Kubernetes", category: "technical", source_phrase: "Kubernetes orchestration in production" },
-      ],
-      nice_to_have: [],
-    };
-  },
-};
-
-describe("parseJd LLM mock", () => {
-  test("drops LLM items whose source_phrase is not in JD", async () => {
-    const jd = [
-      "Frontend Developer",
-      "Requirements:",
-      "- experience with React components",
-      "- Good communication",
-    ].join("\n");
-
-    const result = await parseJd(jd, { llm: mockLlm });
-    const skills = result.must_have.map((r) => r.skill);
-    // React should be included (phrase is in JD)
-    // Kubernetes should be dropped (phrase not in JD)
-    assert.ok(!skills.includes("Kubernetes"), `Kubernetes should be dropped; got: ${skills.join(", ")}`);
-  });
-
-  test("no LLM call when rules find enough must-haves", async () => {
-    let called = false;
-    const trackingLlm = {
-      async complete(_opts: unknown) {
-        called = true;
-        return { seniority: "mid", must_have: [], nice_to_have: [] };
-      },
-    };
-
-    // JD with 4+ clear requirement bullets
-    const jd = [
-      "Software Engineer",
-      "Requirements:",
-      "- Python 3.x development experience",
-      "- PostgreSQL database skills",
-      "- Docker containerisation",
-      "- REST API design and implementation",
-      "- Junior level role, 1 year experience welcome",
-    ].join("\n");
-
-    await parseJd(jd, { llm: trackingLlm });
-    // With 4+ must-haves detected, LLM should not be called
-    // (unless seniority is unknown — which it might be here; acceptable either way)
-    // The important guarantee is that if called, it still runs the honesty filter
-    assert.ok(true); // structural test — LLM mock doesn't throw
-  });
-});
-
 // ── 20-JD fixture integration ─────────────────────────────────────────────────
 
 describe("20 fixture JDs", () => {
-  const expected: Array<{ file: string; verdict: string; flags: string[] }> = JSON.parse(
-    readFileSync(resolve(fixturesDir, "expected.json"), "utf-8")
-  );
-
-  for (const exp of expected) {
-    test(`${exp.file}: verdict=${exp.verdict}, flags=[${exp.flags.join(",")}]`, async () => {
-      const jdText = readFileSync(resolve(fixturesDir, exp.file), "utf-8");
-      const result = await parseJd(jdText, { salaryFloor: 35_000, staleDays: 60 });
-
-      // Verdict must match
-      assert.equal(
-        result.verdict,
-        exp.verdict,
-        `${exp.file}: expected verdict "${exp.verdict}", got "${result.verdict}". Flags: ${result.red_flags.map((f) => f.code).join(", ")}`
-      );
-
-      // Every expected flag must be present
-      const gotCodes = new Set(result.red_flags.map((f) => f.code));
-      for (const code of exp.flags) {
-        assert.ok(
-          gotCodes.has(code as RedFlagCode),
-          `${exp.file}: expected flag "${code}" missing. Got: ${[...gotCodes].join(", ")}`
-        );
-      }
+  const expected: Array<{ file: string; flags: string[] }> = JSON.parse(readFileSync(resolve(fixturesDir, "expected.json"), "utf-8"));
+  for (const { file, flags } of expected) {
+    test(`${file}: ${flags.join(", ") || "no flags"}`, () => {
+      const found = new Set<string>(runRules(readFileSync(resolve(fixturesDir, file), "utf-8"), { salaryFloor: 35_000, staleDays: 60 }).red_flags.map((f) => f.code));
+      for (const code of flags) assert.ok(found.has(code), `${file}: ${code} is missing. Got: ${[...found].join(", ")}`);
     });
   }
 });

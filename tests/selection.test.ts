@@ -7,7 +7,6 @@ import assert from "node:assert/strict";
 import {
   smartMatch,
   type Project,
-  type WorkerSelection,
 } from "../src/lib/smartMatch.ts";
 import { parseMasterExperience } from "../src/lib/bulletIds.ts";
 
@@ -331,80 +330,6 @@ describe("selection — coveredBy entries", () => {
 
 });
 
-// ── Tests: WorkerSelection ─────────────────────────────────────────────────────
-
-describe("selection — WorkerSelection parameter", () => {
-
-  it("without workerSelection: same result as before the extension", () => {
-    const r = smartMatch(SELECTION_CV, JD_7_FULLSTACK, NO_PROJECTS);
-    // Without workerSelection it should still produce valid output
-    assert.ok(r.evidenceIds.length > 0, "should have evidenceIds");
-    assert.ok(typeof r.coverage === "number", "coverage should be a number");
-  });
-
-  it("with workerSelection: bullet with highest score appears first in evidenceIds", () => {
-    const roles = parseMasterExperience(SELECTION_CV);
-    const allBullets = roles.flatMap((r) => r.bullets);
-    if (allBullets.length < 3) {
-      // Skip if not enough bullets
-      assert.ok(true, "skipped — not enough bullets");
-      return;
-    }
-    // Give the third bullet the highest worker score so it should rank first
-    const [b1, b2, b3] = allBullets;
-    const workerSelection: WorkerSelection = {
-      bulletScores: [
-        { id: b3.id, score: 0.99, coveredRequirement: "testing" },
-        { id: b2.id, score: 0.60, coveredRequirement: "REST APIs" },
-        { id: b1.id, score: 0.30, coveredRequirement: "Node.js" },
-      ],
-    };
-    const r = smartMatch(SELECTION_CV, JD_2_BACKEND, NO_PROJECTS, workerSelection);
-    const idxB3 = r.evidenceIds.indexOf(b3.id);
-    const idxB1 = r.evidenceIds.indexOf(b1.id);
-    assert.ok(idxB3 !== -1, `b3 (${b3.id}) should be in evidenceIds`);
-    assert.ok(idxB1 !== -1, `b1 (${b1.id}) should be in evidenceIds`);
-    assert.ok(idxB3 < idxB1, `b3 (score 0.99) should precede b1 (score 0.30) — idxB3=${idxB3}, idxB1=${idxB1}`);
-  });
-
-  it("with workerSelection: coveredBy contains the worker's coveredRequirement", () => {
-    const roles = parseMasterExperience(SELECTION_CV);
-    if (roles.length === 0 || roles[0].bullets.length === 0) {
-      assert.ok(true, "skipped — no bullets");
-      return;
-    }
-    const b1 = roles[0].bullets[0];
-    const workerSelection: WorkerSelection = {
-      bulletScores: [
-        { id: b1.id, score: 0.95, coveredRequirement: "Node.js" },
-      ],
-    };
-    const r = smartMatch(SELECTION_CV, JD_2_BACKEND, NO_PROJECTS, workerSelection);
-    assert.ok(
-      "Node.js" in r.coveredBy,
-      `coveredBy should contain "Node.js" from workerSelection, got keys: ${Object.keys(r.coveredBy).join(", ")}`,
-    );
-  });
-
-  it("with workerSelection: bullets not in selection still appear (not dropped)", () => {
-    const roles = parseMasterExperience(SELECTION_CV);
-    const allBullets = roles.flatMap((r) => r.bullets);
-    if (allBullets.length < 2) { assert.ok(true, "skipped"); return; }
-    const [b1] = allBullets;
-    const workerSelection: WorkerSelection = {
-      bulletScores: [
-        { id: b1.id, score: 0.95, coveredRequirement: "testing" },
-        // b2, b3... not listed
-      ],
-    };
-    const r = smartMatch(SELECTION_CV, JD_2_BACKEND, NO_PROJECTS, workerSelection);
-    // All bullets should still appear in evidenceIds (worker scores just reorder)
-    assert.equal(r.evidenceIds.length, allBullets.length,
-      "All bullets should appear — worker selection reorders, not filters");
-  });
-
-});
-
 // ── Tests: determinism ─────────────────────────────────────────────────────────
 
 describe("selection — determinism", () => {
@@ -421,17 +346,6 @@ describe("selection — determinism", () => {
       assert.equal(r1.coverage, r2.coverage, `coverage not deterministic`);
       assert.deepEqual(r1.coveredBy, r2.coveredBy, `coveredBy not deterministic`);
     }
-  });
-
-  it("workerSelection: same input → same output", () => {
-    const roles = parseMasterExperience(SELECTION_CV);
-    if (!roles[0]?.bullets[0]) { assert.ok(true, "skipped"); return; }
-    const b = roles[0].bullets[0];
-    const ws: WorkerSelection = { bulletScores: [{ id: b.id, score: 0.9, coveredRequirement: "React" }] };
-    const r1 = smartMatch(SELECTION_CV, JD_1_FRONTEND, NO_PROJECTS, ws);
-    const r2 = smartMatch(SELECTION_CV, JD_1_FRONTEND, NO_PROJECTS, ws);
-    assert.deepEqual(r1.evidenceIds, r2.evidenceIds);
-    assert.deepEqual(r1.coveredBy, r2.coveredBy);
   });
 
 });

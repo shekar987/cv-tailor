@@ -368,6 +368,11 @@ Agile
     assert.ok(tsIdx !== -1 && tsIdx < awsIdx, `TypeScript (${tsIdx}) should come before AWS (${awsIdx})`);
   });
 
+  it("reorderSkills: a skill with a list in brackets stays one skill", () => {
+    const kw = parseJdKeywords(JD_TYPESCRIPT_REQUIRED);
+    assert.equal(reorderSkills("Cloud: AWS (Lambda, S3, RDS), Azure, TypeScript", kw), "Cloud: TypeScript, AWS (Lambda, S3, RDS), Azure");
+  });
+
   it("computeCoverage returns 1 when no required terms exist", () => {
     const { coverage } = computeCoverage("any cv text", { required: [], preferred: [], general: [] });
     assert.equal(coverage, 1);

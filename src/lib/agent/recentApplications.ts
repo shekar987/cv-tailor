@@ -1,6 +1,6 @@
 import { likePattern } from "../applicationRows.ts";
 import { isEnding } from "../closing.ts";
-import { companyNamesMatch } from "../companyMatch.ts";
+import { mayBeSameCompany } from "../companyMatch.ts";
 import type { RouteSupabase } from "../routeAuth";
 import { isSubmitted } from "../tracker.ts";
 import { normaliseJobUrl } from "./ats.ts";
@@ -31,7 +31,7 @@ type QueueRow = { id: string; company: string | null; application_id?: string | 
 export function previousApplication(job: QueueRow, history: PastApplication[]) {
   if (!job.company) return;
   const prior = history.find(row => row.id !== job.application_id && row.session !== "extension-" + job.id &&
-    companyNamesMatch(row.company, job.company));
+    mayBeSameCompany(row.company, job.company));
   if (!prior) return;
   return { applicationId: prior.id, date: shortDay(prior.date_applied) };
 }
@@ -56,7 +56,7 @@ function ownRows(job: Tracked, rows: readonly TrackerRow[]) {
   const link = vacancy(job.job_url);
   // Its own link comes first in the notes. A later one can be another job that they mention, so there the employer has to agree.
   return rows.filter(row => isSubmitted(row.status ?? "") && (row.id === job.application_id || linksIn(row.notes)[0] === link ||
-    (linksIn(row.notes).includes(link) && !!job.company && !!row.company_name && companyNamesMatch(row.company_name, job.company))));
+    (linksIn(row.notes).includes(link) && !!job.company && !!row.company_name && mayBeSameCompany(row.company_name, job.company))));
 }
 /** The day the tracker has for it. Of two applications for one job, the last one. */
 export function sentOn(job: Tracked, rows: readonly TrackerRow[]): string | null {

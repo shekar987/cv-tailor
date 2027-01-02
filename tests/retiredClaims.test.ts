@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  applyRetired, applyRetiredToBullets, applyRetiredToProfile, findRetired, formatRetiredClaims, mergeReports, normalizeRetiredClaims, parseRetiredClaims, retiredBlockMessage,
+  applyRetired, applyRetiredToProfile, findRetired, formatRetiredClaims, mergeReports, normalizeRetiredClaims, parseRetiredClaims, retiredBlockMessage,
   MAX_RETIRED_CLAIMS,
 } from "../src/lib/retiredClaims.ts";
 import { fixAreasCount } from "../src/lib/letterLint.ts";
@@ -138,12 +138,6 @@ test("what the preview cannot edit is fixed, and addresses and names are left al
   assert.deepEqual(out.certifications, ["Kept"]);
   assert.equal(out.projects[0].name, "Sharded platform architecture", "the check holds a name, which the user can edit");
   assert.equal(out.projects[0].tech, "React, Docker");
-});
-
-test("project bullets: replaced, or gone when nothing is left; other values untouched", () => {
-  const r = applyRetiredToBullets({ "0": ["Built idempotent Payments flows", "Designed a sharded platform architecture", "Kept"], "1": "not a list" }, RULES);
-  assert.deepEqual(r.projects, { "0": ["Built Payments flows", "Kept"], "1": "not a list" });
-  assert.deepEqual(applyRetiredToBullets(null, RULES).projects, {});
 });
 
 test("reports merge without repeats, and the message names what is held", () => {

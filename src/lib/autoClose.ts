@@ -60,8 +60,6 @@ export function confirmationAdded(before: string | null | undefined, after: stri
   return sentences.some((s) => occurrences(s, phrase) > 0 && !NOT_DONE_RE.test(s)) ? phrase : null;
 }
 
-export const AUTO_CLOSE_KINDS = ["screening_questions", "deadline"] as const;
-
 /** Whether a confirmation can close this item. */
 export function closesOnConfirmation(kind: string, title: string): boolean {
   if (kind === "screening_questions") return true;

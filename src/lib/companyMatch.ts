@@ -26,3 +26,26 @@ export function companyNamesMatch(a: string | null | undefined, b: string | null
   if (short.length < 4) return false;
   return ` ${long} `.includes(` ${short} `);
 }
+
+// Words a company's name carries or drops depending on who writes it.
+const CORPORATE_WORDS = new Set(["s", "p", "a", "spa", "ag", "sa", "se", "bv", "nv", "llp", "lp", "uk", "group", "holdings", "plc", "ltd", "limited", "inc", "gmbh", "co", "corp", "corporation", "the", "llc"]);
+
+/** The same company, by its whole name: "Bending Spoons S.p.A." is "Bending Spoons", "Eleven Labs" is "ElevenLabs", "Wise" is not "Wise Owl Consulting". */
+export function sameCompany(a: string | null | undefined, b: string | null | undefined): boolean {
+  const key = (s: string | null | undefined) =>
+    normalizeCompanyName(s)
+      .split(" ")
+      .filter((t) => t && !CORPORATE_WORDS.has(t))
+      .join("");
+  const x = key(a);
+  return x.length > 0 && x === key(b);
+}
+
+/**
+ * For a stop before something is sent: yes when either comparison says yes. Each of them misses names that the other
+ * one knows: "Arm Holdings" and "Arm", "Monzo Bank" and "Monzo". One stop too many costs a click. One too few sends a
+ * second application to the same people.
+ */
+export function mayBeSameCompany(a: string | null | undefined, b: string | null | undefined): boolean {
+  return companyNamesMatch(a, b) || sameCompany(a, b);
+}

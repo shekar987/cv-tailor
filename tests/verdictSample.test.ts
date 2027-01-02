@@ -91,8 +91,3 @@ it("shows a mix of jobs and keeps the stamp separate from the evidence button",(
   assert.doesNotMatch(html,/<button[^>]+jh-stamp/);
   assert.match(html,/Show CV evidence/);
 });
-
-it("the design sample shows FITS as a plain label",async()=>{
-  const {readFileSync}=await import("node:fs");
-  assert.match(readFileSync("src/app/design/page.tsx","utf8"),/<span className="jh-stamp jh-stamp--apply">FITS<\/span>/);
-});

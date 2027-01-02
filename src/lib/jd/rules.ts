@@ -22,18 +22,16 @@
 import { extractSalary as statedPay } from "../applicationSnapshot.ts";
 import { residenceIn } from "../ownRules.ts";
 import { flippedMinimum, pairedMinimum, theirYears, yearsLimit } from "../yearsLimit.ts";
-import type { RedFlag, RedFlagCode, Requirement, JdSalary, YearsRequired } from "./schema.ts";
-import { RED_FLAG_SEVERITY, RED_FLAG_LABELS } from "./schema.ts";
+
+export type RedFlagCode = "CONTRACT_OR_DAY_RATE" | "FIXED_TERM" | "SECURITY_CLEARANCE" | "UK_RESIDENCE_5Y" | "NO_SPONSORSHIP_EVER" | "YEARS_3_PLUS"
+  | "SENIORITY_MID_SENIOR" | "UNDEFENDABLE_CORE_SKILL" | "SALARY_BELOW_FLOOR" | "STALE_POSTING" | "FIXED_START_DATE";
+export type RedFlag = { code: RedFlagCode; phrase: string };
+type JdSalary = { min: number | null; max: number | null; currency: string; period: "annual" | "daily" | "hourly" | "unknown"; source_phrase: string };
+type YearsRequired = { min: number | null; max: number | null; source_phrase: string };
 
 // ── Shared constants ──────────────────────────────────────────────────────────
 
 const MAX_PHRASE = 180;
-
-// Languages an advert can build the whole job on. lib/fitGate then looks for them in the reader's CV.
-export const UNDEFENDABLE_CORE_LANGS = new Set([
-  "java", "c#", "csharp", "c++", "cpp", ".net", "dotnet",
-  "go", "golang", "rust", "kotlin", "php",
-]);
 
 // ── Section classification (mirrors jdTriage) ─────────────────────────────────
 
@@ -282,88 +280,6 @@ export function extractCoreLanguages(lines: SplitLine[]): CoreLanguage[] {
   return found;
 }
 
-// Extract the core language when it appears in a req section.
-export function extractCoreLanguage(lines: SplitLine[]): CoreLanguage | null {
-  return extractCoreLanguages(lines)[0] ?? null;
-}
-
-// ── Skills extraction ─────────────────────────────────────────────────────────
-
-// A known technical skills dictionary with synonyms.
-const TECH_SYNONYMS: Record<string, string[]> = {
-  "Python": ["python", "django", "flask", "fastapi", "pytorch", "tensorflow"],
-  "JavaScript": ["javascript", "js", "node.js", "nodejs", "react", "vue", "angular", "next.js"],
-  "TypeScript": ["typescript", "ts"],
-  "SQL": ["sql", "mysql", "postgresql", "postgres", "sqlite", "oracle", "mssql"],
-  "AWS": ["aws", "amazon web services", "lambda", "s3", "ec2", "ecs", "eks", "rds"],
-  "Docker": ["docker", "containers", "containerisation", "containerization"],
-  "Kubernetes": ["kubernetes", "k8s"],
-  "Git": ["git", "github", "gitlab", "bitbucket", "version control"],
-  "CI/CD": ["ci/cd", "cicd", "jenkins", "github actions", "gitlab ci", "circle ci", "travis"],
-  "Automated testing": ["automated testing", "test automation", "pytest", "jest", "selenium", "playwright"],
-  "REST API": ["rest api", "restful", "api design", "openapi", "swagger"],
-  "Agile": ["agile", "scrum", "kanban", "jira", "sprint"],
-  "Linux": ["linux", "unix", "bash", "shell scripting"],
-  "Machine learning": ["machine learning", "ml", "data science", "scikit-learn", "sklearn"],
-};
-
-// Categorise a skill term.
-function categoriseSkill(skill: string): Requirement["category"] {
-  const lc = skill.toLowerCase();
-  const techKeywords = ["python", "javascript", "typescript", "java", "c#", "go", "rust",
-    "sql", "aws", "docker", "kubernetes", "react", "node", "git", "api", "linux",
-    "cloud", "database", "testing", "ci/cd", ".net", "angular", "vue", "redis",
-    "kafka", "spark", "terraform", "ml", "ai", "llm", "gcp", "azure"];
-  if (techKeywords.some((k) => lc.includes(k))) return "technical";
-
-  const qualKeywords = ["degree", "qualification", "phd", "msc", "bsc", "master", "bachelor",
-    "certified", "certification", "licence", "license"];
-  if (qualKeywords.some((k) => lc.includes(k))) return "qualification";
-
-  const softKeywords = ["communication", "teamwork", "leadership", "problem.solving", "attention",
-    "analytical", "collaborative", "proactive", "self.starter", "organised", "organised"];
-  if (softKeywords.some((k) => lc.includes(k))) return "soft";
-
-  return "unknown";
-}
-
-// Extract bullet-level skills from req/nice lines.
-export function extractSkills(lines: SplitLine[]): {
-  must_have: Requirement[];
-  nice_to_have: Requirement[];
-} {
-  const must: Requirement[] = [];
-  const nice: Requirement[] = [];
-
-  for (const line of lines) {
-    if (line.section === "other") continue;
-    if (!line.text || line.text.length < 3) continue;
-
-    // Only process bullet-shaped lines or short req lines
-    const isBullet = BULLET_RE.test(line.raw);
-    const isShort = line.text.length < 200;
-    if (!isBullet && !isShort) continue;
-
-    const text = line.text.replace(BULLET_RE, "").trim();
-    if (!text || text.length < 3 || text.length > 180) continue;
-
-    // Skip headings (already handled above)
-    if (asHeading(line.raw)) continue;
-
-    const req: Requirement = {
-      skill: text.slice(0, 150),
-      category: categoriseSkill(text),
-      source_phrase: text.slice(0, 200),
-      section: line.section === "nice" ? "nice_to_have" : "must_have",
-    };
-
-    if (line.section === "nice") nice.push(req);
-    else must.push(req);
-  }
-
-  return { must_have: must.slice(0, 30), nice_to_have: nice.slice(0, 20) };
-}
-
 // ── Tool extraction ───────────────────────────────────────────────────────────
 
 // Known tools and frameworks — a broad but closed list.
@@ -398,41 +314,6 @@ export function extractTools(jd: string): string[] {
   return [...seen].slice(0, 30);
 }
 
-// ── Seniority ─────────────────────────────────────────────────────────────────
-
-export function extractSeniority(jd: string, yearsMin: number | null): "graduate" | "junior" | "mid" | "senior" | "unknown" {
-  // Graduate / intern signals
-  if (/\b(?:graduate\b|entry[\s-]level|early[\s-]career|internship|intern\b|placement\s+(?:student|year)|industrial\s+placement|apprentice|trainee)\b/i.test(jd)) {
-    return "graduate";
-  }
-
-  // Senior signals
-  if (/\b(?:senior|staff\s+engineer|principal|lead\s+(?:engineer|developer|software)|head\s+of\s+engineering|engineering\s+manager|architect)\b/i.test(jd)) {
-    return "senior";
-  }
-
-  // Mid signals
-  const asksForYears = [...jd.matchAll(/\b(?:[3-9]|\d{2})\s*\+?\s*years?\b/gi)].some((m) =>
-    yearsLimit(jd.slice(Math.max(0, m.index - 90), m.index), jd.slice(m.index + m[0].length, m.index + m[0].length + 120), m[0].includes("+")) !== "most");
-  if (asksForYears || /\b(?:mid[\s-]?level|intermediate)\b/i.test(jd)) {
-    return "mid";
-  }
-
-  // Junior signals
-  if (/\b(?:junior|associate\s+(?:engineer|developer)|entry[\s-]level|graduate)\b/i.test(jd)) {
-    return "junior";
-  }
-
-  // Infer from years
-  if (yearsMin !== null) {
-    if (yearsMin >= 5) return "senior";
-    if (yearsMin >= 3) return "mid";
-    if (yearsMin <= 1) return "junior";
-  }
-
-  return "unknown";
-}
-
 function hasContractorCue(jd: string): string | null {
   const re = /\bday[\s-]rates?\b|\b(?:inside|outside)\s+IR35\b|\bIR35\b|\bcontract(?:or)?\s+(?:role|position|basis)\b|\bfreelance\b|\bself[\s-]employed\b/gi;
   let m: RegExpExecArray | null;
@@ -464,21 +345,9 @@ export function extractContractType(jd: string): "permanent" | "fixed_term" | "c
   return "unknown";
 }
 
-// ── Remote policy ─────────────────────────────────────────────────────────────
-
-export function extractRemotePolicy(jd: string): "remote" | "hybrid" | "onsite" | "unknown" {
-  if (/\b(?:fully\s+remote|100%\s+remote|remote\s+first|remote[\s-]first|remote\s+only|work\s+from\s+anywhere)\b/i.test(jd)) {
-    return "remote";
-  }
-  if (/\bhybrid\b/i.test(jd)) return "hybrid";
-  if (/\b(?:on[\s-]?site|in[\s-]?office|office[\s-]based|in\s+person|on\s+location)\b/i.test(jd)) return "onsite";
-  if (/\b(?:remote\s+(?:option|possible|considered|welcome)|can\s+be\s+remote)\b/i.test(jd)) return "remote";
-  return "unknown";
-}
-
 // ── Meta (title, company, location) ──────────────────────────────────────────
 
-export function extractMeta(jd: string): { title: string; company: string; location: string } {
+export function extractMeta(jd: string): { title: string; company: string } {
   const lines = jd.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
 
   // Title: usually the first meaningful line
@@ -493,40 +362,21 @@ export function extractMeta(jd: string): { title: string; company: string; locat
     if (companyLabel) company = companyLabel[1].trim();
   }
 
-  // Location: "Location: X", a city name in the first 500 chars
-  let location = "";
-  const locLabel = jd.match(/(?:^|\n)\s*(?:location|based|office|city|place)\s*[:\-–]\s*([^\n]{2,80})/i);
-  if (locLabel) location = locLabel[1].trim();
-  else {
-    const locMatch = jd.slice(0, 500).match(/\b(?:London|Manchester|Edinburgh|Bristol|Birmingham|Leeds|Cambridge|Oxford|Glasgow|Liverpool|Sheffield|Newcastle|Nottingham|Cardiff|Belfast|Dublin|Remote)\b/i);
-    if (locMatch) location = locMatch[0];
-  }
-
   return {
     title: title.slice(0, 200),
     company: company.slice(0, 200),
-    location: location.slice(0, 200),
   };
 }
 
 // ── Red flag assembly ─────────────────────────────────────────────────────────
 
 function makeFlag(code: RedFlagCode, phrase: string): RedFlag {
-  return { code, severity: RED_FLAG_SEVERITY[code], label: RED_FLAG_LABELS[code], phrase: phrase.slice(0, MAX_PHRASE) };
+  return { code, phrase: phrase.slice(0, MAX_PHRASE) };
 }
 
 export interface RulesOutput {
-  meta: { title: string; company: string; location: string };
-  remote_policy: "remote" | "hybrid" | "onsite" | "unknown";
-  seniority: "graduate" | "junior" | "mid" | "senior" | "unknown";
+  meta: { title: string; company: string };
   years_required: YearsRequired | null;
-  contract_type: "permanent" | "fixed_term" | "contract" | "internship" | "unknown";
-  salary: JdSalary | null;
-  posted_phrase: string | null;
-  start_date: string | null;
-  must_have: Requirement[];
-  nice_to_have: Requirement[];
-  tools: string[];
   red_flags: RedFlag[];
 }
 
@@ -536,9 +386,6 @@ export interface RulesOutput {
 // "will not provide sponsorship at any time", etc.
 const NO_SPONSOR_EVER =
   /(?:no\s+current\s+or\s+future\s+visa\s+support|will\s+not\s+(?:support|provide|offer)\s+(?:visa\s+)?sponsorship\s+(?:now\s+or\s+in\s+the\s+future|at\s+any\s+time)|must\s+not\s+require\s+(?:(?:visa\s+)?sponsorship|right\s+to\s+work\s+(?:support|sponsorship))\s+(?:now\s+or\s+in\s+the\s+future|at\s+any\s+time)|unable\s+to\s+(?:offer|provide|support)\s+(?:\w+\s+){0,4}sponsorship[^.]{0,60}(?:now\s+or\s+in\s+the\s+future|at\s+any\s+(?:time|point))|unable\s+to\s+sponsor\s+(?:work\s+)?(?:visa\s+)?(?:holders?[^.]{0,30})?(?:now\s+or\s+in\s+the\s+future|at\s+any\s+time)|no\s+sponsorship\s+(?:now\s+or\s+)?in\s+the\s+future|cannot\s+offer\s+(?:any\s+)?sponsorship(?:[^.]{0,30}future)?)/i;
-
-const CONTRACT_OR_DAY =
-  /\bday[\s-]rates?\b|\b(?:inside|outside)\s+IR35\b|\bIR35\b|\bcontract(?:or)?\s+(?:role|position)\b/i;
 
 const FIXED_TERM_DETECT =
   /\bfixed[\s-]+term\b|\bFTC\b|\bmaternity\s+(?:leave\s+)?cover\b/i;
@@ -558,8 +405,7 @@ export function runRules(jd: string, opts: { salaryFloor?: number; staleDays?: n
   const salary = extractSalary(jd);
   const years = extractYears(jd);
   const contract_type = extractContractType(jd);
-  const { must_have, nice_to_have } = extractSkills(lines);
-  const coreLang = extractCoreLanguage(lines);
+  const coreLang = extractCoreLanguages(lines)[0];
   const posted = extractPostedDate(jd);
   const fixedStart = extractFixedStart(jd);
 
@@ -627,19 +473,5 @@ export function runRules(jd: string, opts: { salaryFloor?: number; staleDays?: n
     flags.push(makeFlag("FIXED_START_DATE", fixedStart));
   }
 
-  return {
-    meta,
-    // Read only when asked for: the fit gate runs this on thousands of adverts and never needs them.
-    get remote_policy() { return extractRemotePolicy(jd); },
-    get seniority() { return extractSeniority(jd, years?.min ?? null); },
-    get tools() { return extractTools(jd); },
-    years_required: years,
-    contract_type,
-    salary,
-    posted_phrase: posted?.phrase ?? null,
-    start_date: fixedStart,
-    must_have,
-    nice_to_have,
-    red_flags: flags,
-  };
+  return { meta, years_required: years, red_flags: flags };
 }

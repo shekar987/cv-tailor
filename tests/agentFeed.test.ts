@@ -1,6 +1,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
+import { withServerOnly } from "./support/serverOnly.mjs";
 import { parseBoard, boardUrl } from "../src/lib/agent/feed.ts";
 
 import { matches } from "../src/lib/agent/feedMatch.ts";
@@ -269,7 +270,7 @@ test("refresh isolates failed reads and writes, prunes only complete employers, 
 });
 
 test("daily routes reject missing authorization and split all boards within Hobby limits",async()=>{
-  const {GET,maxDuration} = await import("../src/app/api/cron/job-feed/[part]/route.ts");
+  const {GET,maxDuration} = await withServerOnly(() => import("../src/app/api/cron/job-feed/[part]/route.ts"));
   const {feedBoards} = await import("../src/lib/agent/feedStore.ts");
   const {employers} = await import("../src/lib/agent/employers.ts");
   const paths = JSON.parse(readFileSync("vercel.json","utf8")).crons;
@@ -727,7 +728,7 @@ test("board POST uses the signed-in user's cap, accepts the selected stretch and
       called++;
       assert.equal(user,"me");
       assert.equal(jobs[0].user_id,"me");
-      assert.equal(jobs[0].mode,"dry_run");
+      assert.equal(jobs[0].mode,undefined);
       assert.equal(feed[0].url,rows[0].url);
       assert.equal(accepted,true);
     },

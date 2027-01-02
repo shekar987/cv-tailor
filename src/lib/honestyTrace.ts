@@ -6,8 +6,7 @@
 // A claim is traced when:
 //   1. Every number it names appears verbatim in the master CV text.
 //   2. Every proper noun (mid-sentence capitalised word) appears in the master CV.
-//   3. Its content words overlap enough with at least one profile bullet (threshold 0.35),
-//      or, as a fallback, with the master CV lines as a whole.
+//   3. Its content words overlap enough with the master CV lines (threshold 0.35).
 //
 // Reuses:
 //   - lib/claims      extractFigures  (figure extraction)
@@ -15,14 +14,12 @@
 //
 // Import-free from external packages; runs under node:test with no @/ alias.
 
-import type { StructuredProfile } from "./profile/schema.ts";
 import { extractFigures } from "./claims.ts";
 import { contentOverlap } from "./supportCheck.ts";
 
 export type TraceResult = {
   sentence: string;
   traced: boolean;
-  sourceId?: string; // bullet id when a profile item matched
   reason: string;
 };
 
@@ -67,16 +64,10 @@ function properNouns(sentence: string): string[] {
     .filter((w) => w && /^[A-Z]/.test(w) && !SKIP_CAPITALS.has(w));
 }
 
-// Flatten a profile bullet into a single text string for contentOverlap.
-function bulletText(b: { text: string; tools: string[]; metrics: { value: string }[]; source: { text: string } }): string {
-  return [b.source.text, b.text, ...b.tools, ...b.metrics.map((m) => m.value)].join(" ");
-}
-
 // ── Main export ───────────────────────────────────────────────────────────────
 
 export function traceSentence(
   sentence: string,
-  profile: StructuredProfile,
   masterText: string,
 ): TraceResult {
   const trimmed = sentence.trim();
@@ -106,39 +97,12 @@ export function traceSentence(
     }
   }
 
-  // ── Content overlap against each profile bullet ───────────────────────────
-  let bestId: string | undefined;
-  let bestOv = 0;
-
-  for (const exp of profile.experience) {
-    for (const b of exp.bullets) {
-      const ov = contentOverlap(trimmed, [bulletText(b)]);
-      if (ov > bestOv) { bestOv = ov; bestId = b.id; }
-    }
-  }
-  for (const proj of profile.projects) {
-    const projContext = [...proj.tools];
-    for (const b of proj.bullets) {
-      const ov = contentOverlap(trimmed, [bulletText(b), ...projContext]);
-      if (ov > bestOv) { bestOv = ov; bestId = b.id; }
-    }
-  }
-
-  if (bestOv >= TRACE_THRESHOLD) {
-    return {
-      sentence: trimmed,
-      traced: true,
-      sourceId: bestId,
-      reason: `matched ${bestId} (overlap ${bestOv.toFixed(2)})`,
-    };
-  }
-
-  // ── Fallback: content overlap against all master CV lines ─────────────────
+  // ── Content overlap with the master CV's own lines ────────────────────────
   const masterLines = masterText.split(/\n/).filter(Boolean);
   const masterOv = contentOverlap(trimmed, masterLines);
   if (masterOv >= TRACE_THRESHOLD) {
     return { sentence: trimmed, traced: true, reason: `master text (overlap ${masterOv.toFixed(2)})` };
   }
 
-  return { sentence: trimmed, traced: false, reason: "no profile item matches" };
+  return { sentence: trimmed, traced: false, reason: "nothing in the CV matches" };
 }

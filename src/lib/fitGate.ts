@@ -9,9 +9,8 @@
 // Storage: verdicts are stored in apply_events with step "fit_gate" and
 // data: { verdict, reasons, matched, total } — no migration needed.
 
-import { runRules, extractCoreLanguages, splitSections, CLEARANCE_DETECT, type RulesOutput } from "./jd/rules.ts";
-import type { RedFlag } from "./jd/schema.ts";
-import { companyNamesMatch } from "./companyMatch.ts";
+import { runRules, extractCoreLanguages, splitSections, CLEARANCE_DETECT, type RedFlag, type RulesOutput } from "./jd/rules.ts";
+import { mayBeSameCompany } from "./companyMatch.ts";
 import { monthLabel, normalizeCountry, normalizeEligibility, type Eligibility } from "./knockouts.ts";
 import { judgeClearance, judgeContract, judgeFixedTerm, judgeResidence, judgeSponsorship, judgeYears, residenceIn, type Judged } from "./ownRules.ts";
 import { MID_MIN_YEARS, SENIOR_MIN_YEARS } from "./seniority.ts";
@@ -66,13 +65,6 @@ export type FitGateOutput = {
    * Always empty for strong.
    */
   reasons: string[];
-  /**
-   * Number of must-have requirements matched by the CV.
-   * Currently always 0 — matching against the CV is deferred to the worker.
-   */
-  matched: number;
-  /** Total must-have requirements extracted from the posting. */
-  total: number;
   /** Set when only the user knows the answer, such as a language or a qualification the advert needs. Nothing is made until they say yes. */
   ask?: "language" | "qualification" | "visa" | "answer";
 };
@@ -200,8 +192,6 @@ export function runFitGate(input: FitGateInput): FitGateOutput {
     return {
       verdict: "skip",
       reasons: ["Workday uses CAPTCHA — the agent can't submit here automatically."],
-      matched: 0,
-      total: 0,
     };
   }
 
@@ -209,15 +199,13 @@ export function runFitGate(input: FitGateInput): FitGateOutput {
   // Queue-time gate: the text hasn't been fetched. Only the CAPTCHA check runs
   // before this point; everything else needs the posting.
   if (!jobText.trim()) {
-    return { verdict: "strong", reasons: [], matched: 0, total: 0 };
+    return { verdict: "strong", reasons: [] };
   }
 
   // ── 3. Rule-based analysis ──────────────────────────────────────────────────
   // staleDays: 30 — the chunk spec treats "older than 30 days" as a skip, so
   // we override the default 60-day threshold to fire STALE_POSTING earlier.
   const rules = runRules(jobText, { staleDays: 30, salaryFloor: person.payFloor });
-
-  const total = rules.must_have.length;
 
   // ── 4. 90-day duplicate ─────────────────────────────────────────────────────
   // Fuzzy company name match: "Ellipse" = "Ellipse Analytics Ltd".
@@ -227,12 +215,10 @@ export function runFitGate(input: FitGateInput): FitGateOutput {
     for (const app of existingApps) {
       const appTime = new Date(app.date_applied).getTime();
       if (Number.isNaN(appTime)) continue;
-      if (now - appTime <= NINETY_DAYS_MS && companyNamesMatch(extractedCompany, app.company)) {
+      if (now - appTime <= NINETY_DAYS_MS && mayBeSameCompany(extractedCompany, app.company)) {
         return {
           verdict: "skip",
           reasons: [`Already applied to ${app.company} within the last 90 days.`],
-          matched: 0,
-          total,
         };
       }
     }
@@ -246,7 +232,7 @@ export function runFitGate(input: FitGateInput): FitGateOutput {
   const asks = [...new Set(against.filter((judged) => judged.ask).map((judged) => judged.reason))];
   const reasons = (stops.length ? stops.map((judged) => judged.reason)
     : [asks.join(" "), ...against.filter((judged) => !judged.ask).map((judged) => judged.reason)].filter(Boolean)).slice(0, 3);
-  if (stops.length > 0) return { verdict: "skip", reasons, matched: 0, total };
-  if (against.length > 0) return { verdict: "stretch", reasons, matched: 0, total, ...(asks.length ? { ask: "answer" as const } : {}) };
-  return { verdict: "strong", reasons: [], matched: 0, total };
+  if (stops.length > 0) return { verdict: "skip", reasons };
+  if (against.length > 0) return { verdict: "stretch", reasons, ...(asks.length ? { ask: "answer" as const } : {}) };
+  return { verdict: "strong", reasons: [] };
 }

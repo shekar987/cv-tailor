@@ -44,7 +44,7 @@ const job = (more: object = {}) => ({ id: "job", status: "processing", company: 
   created_at: ago(600), last_error: null, tailored_cv: files, ...more }) as unknown as ListedJob;
 const draw = async (item: ListedJob, byHand: boolean, more: object = {}) => {
   const { JobCard } = await import("../src/app/agent/JobCard.tsx");
-  const html = renderToStaticMarkup(createElement(JobCard, { job: item as never, step: nextStep(item, now, byHand), main: false, now, oneClick: false, off: false, busy: false, held: false, fieldsOpen: false, on: {} as never, ...more }));
+  const html = renderToStaticMarkup(createElement(JobCard, { job: item as never, step: nextStep(item, now, byHand), main: false, now, oneClick: false, off: false, busy: false, held: false, on: {} as never, ...more }));
   const [shown, rest = ""] = html.split('<details class="ad-rest">');
   const names = (part: string) => [...part.matchAll(/<(?:button|a|label) [^>]*class="(?:ad-main|ad-setup-btn|ad-quiet)[^"]*"[^>]*>([^<]+)/g)].map(match => match[1]);
   return { shown, buttons: names(shown), more: names(rest), lines: shown.match(/<p /g)?.length ?? 0 };

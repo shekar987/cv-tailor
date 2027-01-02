@@ -64,6 +64,6 @@ it("Today uses the same menu and keeps existing signed-in addresses", () => {
 it("Apply has one name on every page: no screen calls it Auto-apply (JH-127)", () => {
   const read = (path: string) => readFileSync(new URL("../src/" + path, import.meta.url), "utf8");
   for (const path of ["components/ui/AppHeader.tsx", "app/agent/layout.tsx", "app/agent/page.tsx", "app/today/TodayBoard.tsx", "app/jobs/JobResults.tsx",
-    "app/settings/page.tsx", "app/LocalSummaryCompare.tsx", "app/privacy/page.tsx", "lib/agent/jobsBoard.ts"]) assert.doesNotMatch(read(path), /auto-apply/i, path);
+    "app/settings/page.tsx", "app/privacy/page.tsx", "lib/agent/jobsBoard.ts"]) assert.doesNotMatch(read(path), /auto-apply/i, path);
   assert.match(read("app/agent/layout.tsx"), /title: "Apply"/);
 });

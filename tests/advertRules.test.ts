@@ -1,5 +1,6 @@
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { withServerOnly } from "./support/serverOnly.mjs";
 import { advertRules, checkAdvert } from "../src/lib/advertRules.ts";
 import { boardLink, carriedJob, carryJob, dropJob, shareText } from "../src/lib/checkShare.ts";
@@ -138,4 +139,67 @@ test("years asked of the reader are never taken for the company's", () => {
   for (const text of ["Over 5 years of experience with AWS, Docker, and Kubernetes.","With 3+ years of experience in Java, Spring, and SQL, you will build services.","With at least 5 years of experience, our ideal candidate leads a team."])
     assert.equal(advertRules(text)[0]?.topic,"years",text);
   for (const text of ["At least 12 months' experience","one (1) year experience","a decade of experience"]) assert.ok(!checkAdvert({text}).silent.includes("years of experience"),text);
+});
+
+test("the public stamp counts possible barriers only, keeping wishes and positive visa information readable", () => {
+  const wishes = ["A degree is preferred.", "SC clearance is desirable.", "Nice to have\n3 years of experience in retail."];
+  for (const text of wishes) {
+    const result = checkAdvert({text});
+    assert.equal(result.ruleCount,0,text);
+    assert.ok(result.rows[0]?.optional,text);
+  }
+  const mixed = checkAdvert({text:"We cannot sponsor visas.\nYou must have 3 years of experience, ideally in retail.\nA degree is preferred."});
+  assert.equal(mixed.ruleCount,2);
+  assert.deepEqual(mixed.rows.filter(r=>r.optional).map(r=>r.quote),[wishes[0]]);
+  for (const text of ["We can sponsor visas.", "Visa sponsorship may be available.", "Join our team."]) {
+    assert.equal(checkAdvert({text}).ruleCount,0,text);
+  }
+  assert.equal(checkAdvert({text:"Active SC clearance required, DV preferred"}).ruleCount,1);
+});
+
+test("only a clear role and employer open a single paragraph", () => {
+  const intro = "Junior Web Developer at Fernhollow Studio, Bristol.";
+  const result = checkAdvert({text:intro+" We are hiring a developer. "+"Build tools for shops. ".repeat(12)});
+  assert.equal(result.title,"Junior Web Developer");
+  assert.equal(result.company,"Fernhollow Studio");
+  for (const text of ["We are hiring a developer at Fernhollow Studio. Join our team.", "You will work as a developer at Elm House", "Our team is hiring a nurse. We are based in York.",
+    "We work at Elm Harbour. Our founder was an engineer.", "Junior Web Developer at home. You will support customers.",
+    "Developer at least 3 years of experience. We are hiring.", "You will be a developer at Elm Harbour. Help us build."]) {
+    const got = checkAdvert({text});
+    assert.equal(got.title,"Job advert",text);
+    assert.equal(got.company,undefined,text);
+  }
+  assert.equal(checkAdvert({text:intro,title:"Board role",company:"Board name"}).title,"Board role");
+  assert.equal(checkAdvert({text:"Junior Web Developer\nBristol\nJoin us."}).title,"Junior Web Developer");
+});
+
+test("Closes quotes only explicit application dates and only marks known past dates in the UK", () => {
+  const now = Date.parse("2027-07-05T23:05:00Z");
+  for (const [line, passed] of [
+    ["Applications close on 5 July 2027.",true],["Closing date: 6th July 2027.",false],
+    ["Apply by 16/05/2027.",true],["Application deadline: 2027-08-09.",false],
+    ["Please submit your application by 12 September 2026.",true],["Applications close at 5pm on 1 January 2027.",true],
+    ["The closing date for applications is Friday 8 January 2027.",true],["Applications close on 2 January.",false],
+    ["Closes: January 8, 2027.",true],["Deadline: 8 January 2027.",true],["Applications are open until 9 August 2027.",false],
+  ] as const) {
+    const text = "Posted on 22 June 2025. "+line+" Interviews start on 7 February 2028.";
+    const result = checkAdvert({text},now);
+    assert.deepEqual(result.closing,{quote:line,passed},line);
+    assert.equal(result.ruleCount,0);
+    assert.ok(!shareText(result,text).includes(line));
+  }
+  for (const text of ["Interview deadline: 12 May 2025.", "Interview date: 12 May 2025.", "Start date: 29 June 2026.", "Founded in 2010.",
+    "Posted on 7 April 2026.", "Apply within 5 days.", "No closing date. Interviews on 8 January 2027.",
+    "Applications may close early. Start date: 12 April 2027.", "Applications close 31 February 2027.",
+    "The shop closes on 10 December 2026.", "Apply by email. Posted on 4 May 2025.", "Closing date: TBC, interviews on 12 May 2027."]) {
+    assert.equal(checkAdvert({text},now).closing,null,text);
+  }
+});
+
+test("only the employer's own no is a refusal: not a question to the reader, advice, a card, or another country", () => {
+  const { harmless, refusals } = JSON.parse(readFileSync(new URL("./fixtures/visa-lines.json", import.meta.url), "utf8")) as Record<"harmless" | "refusals", string[]>;
+  const refuses = (text: string) => advertRules(text).some((row) => row.label === "No visa sponsorship");
+  assert.ok(harmless.length > 200 && refusals.length > 45);
+  assert.deepEqual(harmless.filter(refuses), []);
+  assert.deepEqual(refusals.filter((text) => !refuses(text)), []);
 });

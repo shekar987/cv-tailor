@@ -9,35 +9,6 @@
 // Imports ./supportCheck.ts (the one content-word overlap) and the evidence
 // map's types, so it runs under node:test.
 import { contentOverlap } from "./supportCheck.ts";
-import type { EvidenceMap, EvidenceItem } from "./evidenceMap.ts";
-
-// The requirements a numbered point may be built on: the ones the master CV
-// shows — paid work, a personal project, or a listed skill — in importance
-// order, each with where the evidence is. A point on anything else names a
-// gap, which the JD-copy guard removes (lib/jdCopyGuard).
-export const MAX_ELIGIBLE_POINTS = 12;
-export function eligiblePointsBlock(map: EvidenceMap | null | undefined): string {
-  const ok = (map?.items ?? []).filter((i) => i.status === "experience" || i.status === "project" || i.status === "listed");
-  if (ok.length === 0) return "";
-  const rank: Record<EvidenceItem["importance"], number> = { required: 0, preferred: 1, keyword: 2 };
-  const seen = new Set<string>();
-  const lines: string[] = [];
-  for (const i of [...ok].sort((a, b) => rank[a.importance] - rank[b.importance])) {
-    const k = i.term.toLowerCase();
-    if (seen.has(k)) continue;
-    seen.add(k);
-    const where = i.where ? `: ${i.where}` : "";
-    const note =
-      i.status === "experience"
-        ? `paid work shows it${where}`
-        : i.status === "project"
-          ? `only a personal project shows it${where} — the point must name the project and say it is one`
-          : "listed on the CV only — name it, never describe work done with it";
-    lines.push(`- ${i.term} (${note})`);
-    if (lines.length >= MAX_ELIGIBLE_POINTS) break;
-  }
-  return `\nELIGIBLE REQUIREMENTS for the numbered points — the posting's own words, each one the master CV shows; a point on any other requirement is removed by a deterministic check:\n${lines.join("\n")}\n`;
-}
 
 // ── The interest line ────────────────────────────────────────────────────────
 

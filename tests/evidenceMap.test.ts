@@ -13,7 +13,6 @@ import {
   poolCoverageBlock,
   roleLabel,
   evidenceCounts,
-  normalizeEvidenceMap,
   requirementParts,
 } from "../src/lib/evidenceMap.ts";
 import type { ClaimsRegistry } from "../src/lib/claims.ts";
@@ -209,12 +208,6 @@ test("pool coverage names what each project's own text shows", () => {
   const block = poolCoverageBlock(POOL, map);
   assert.match(block, /Tracksy: [^\n]*Testing/);
   assert.match(block, /Notewise: [^\n]*Python/);
-});
-
-test("a map from the client is coerced before it may enter a prompt", () => {
-  const m = normalizeEvidenceMap({ items: [{ term: "Go", status: "nonsense", importance: "required", kind: "technical", evidence: 5 }, { nope: 1 }] });
-  assert.deepEqual(m?.items, [{ term: "Go", importance: "required", kind: "technical", status: "gap", evidence: null, where: null }]);
-  assert.equal(normalizeEvidenceMap("x"), null);
 });
 
 test("a job noun from the posting's title is never a technology the CV must not name", () => {

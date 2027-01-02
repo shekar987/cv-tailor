@@ -664,9 +664,6 @@ export function answersByQuestion(plan: InterviewPlan, transcript: TranscriptEnt
 const TRY_OVERLAP = 0.5;
 const TRY_MIN_WORDS = 6;
 
-// The honest stand-in for a result the answer never gave: the rewrite leaves
-// this in place of an invented figure. Detected loosely so it is never flagged.
-export const RESULT_PLACEHOLDER = "Add your real result here.";
 const RESULT_PLACEHOLDER_RE = /\badd (?:your|a|the) (?:real |own )?(?:result|figure|number|outcome|metric|measure)\b/i;
 export const isResultPlaceholder = (s: string): boolean => RESULT_PLACEHOLDER_RE.test(s);
 

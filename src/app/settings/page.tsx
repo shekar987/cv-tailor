@@ -23,7 +23,6 @@ import Skeleton from "@/components/ui/Skeleton";
 import StatusText from "@/components/ui/StatusText";
 import { getUserSettings, savePreferences } from "@/lib/cvStore";
 import { normalizePreferences, type Preferences } from "@/lib/preferences";
-import { engineLabel, formatGbp, type TailoringEngine } from "@/lib/tailorJobs";
 
 // The key tagline is settingsTagline(true), shown only after GET /api/keys
 // says this account is the admin. Everyone else keeps the user line.
@@ -135,14 +134,11 @@ function SettingsContent() {
   const [calError, setCalError] = useState("");
   const [calCopied, setCalCopied] = useState(false);
 
-  // Tailoring engine (Chunk TL-1). The whole Preferences object is held so a
+  // The whole Preferences object is held so a
   // save writes it back WHOLE without wiping other switches; null until a read
   // succeeds (a failed read must not overwrite with defaults).
   const [prefs, setPrefs] = useState<Preferences | null>(null);
   const [prefsReadFailed, setPrefsReadFailed] = useState(false);
-  const [engineSaving, setEngineSaving] = useState(false);
-  const [engineError, setEngineError] = useState("");
-  const [savedGbp, setSavedGbp] = useState<number | null>(null);
   // FT-9: Laptop AI toggle state.
   const [laptopAiSaving, setLaptopAiSaving] = useState(false);
   const [laptopAiError, setLaptopAiError] = useState("");
@@ -151,9 +147,9 @@ function SettingsContent() {
   const [capable,setCapable] = useState<boolean|null>(null);
   useEffect(() => { void checkWebGpuCapable().then(setCapable); }, []);
   useEffect(() => {
-    if (advanced.current && (prefsReadFailed || engineError || laptopAiError || Object.values(slotErrors).some(Boolean)))
+    if (advanced.current && (prefsReadFailed || laptopAiError || Object.values(slotErrors).some(Boolean)))
       advanced.current.open = true;
-  }, [loaded,prefsReadFailed,engineError,laptopAiError,slotErrors]);
+  }, [loaded,prefsReadFailed,laptopAiError,slotErrors]);
 
   async function calendar(action: "google" | "copy" | "replace") {
     if (calGenerating || (!calFeedUrl && calFeedActive !== false && action !== "replace")) return;
@@ -184,23 +180,6 @@ function SettingsContent() {
       setCalError(link && action === "copy" ? "Select the link below and copy it." : "Could not get your calendar link. Try again.");
     } finally {
       setCalGenerating(false);
-    }
-  }
-
-  async function setEngine(engine: TailoringEngine) {
-    if (!prefs || engineSaving || prefs.tailoringEngine === engine) return;
-    const next: Preferences = { ...prefs, tailoringEngine: engine };
-    setPrefs(next);
-    setEngineSaving(true);
-    setEngineError("");
-    try {
-      const res = await savePreferences({tailoringEngine:engine});
-      if (!res.ok) throw new Error();
-    } catch {
-      setPrefs(old => old && {...old, tailoringEngine:prefs.tailoringEngine});
-      setEngineError("Could not save that. Try again.");
-    } finally {
-      setEngineSaving(false);
     }
   }
 
@@ -310,7 +289,7 @@ function SettingsContent() {
         .then((d) => setCalFeedActive(typeof d?.active === "boolean" ? d.active : null))
         .catch(() => setCalFeedActive(null));
 
-      // Tailoring engine + the £-saved counter. A failed read leaves prefs null
+      // A failed read leaves prefs null
       // so the toggle stays locked rather than overwriting stored preferences.
       getUserSettings()
         .then((s) => {
@@ -318,10 +297,6 @@ function SettingsContent() {
           else setPrefs(normalizePreferences(s.preferences));
         })
         .catch(() => setPrefsReadFailed(true));
-      fetch("/api/tailor-jobs")
-        .then((r) => r.ok ? r.json() : null)
-        .then((d) => { if (typeof d?.savedGbp === "number") setSavedGbp(d.savedGbp); })
-        .catch(() => setSavedGbp(null));
 
       setLoaded(true);
     }
@@ -464,40 +439,12 @@ function SettingsContent() {
       <summary>Advanced</summary>
       {usage && !usage.unlimited && resetsIn(usage.resetAt) && <p>Today’s limit {resetsIn(usage.resetAt)}.</p>}
       {showKeys && usage?.unlimited === false && <p>{settingsTagline(showKeys)}</p>}
-          <Card variant="ruled" data-tailoring-engine>
+          {usage && <Card variant="ruled">
             <div className="keyCardHeader">
-              <span className="keyLabel">Tailoring engine</span>
+              <span className="keyLabel">How your CVs are made</span>
             </div>
-            <p className="keyRole">
-              {usage?.unlimited === false && <>Premium uses the {usage.claudeLimit} included AI CVs. Then Smart Match is free. </>}
-              To write CVs on your own computer, set up Local on the Apply page.
-            </p>
-            {usage && <p data-routing={routing.next}>{routing.headline} {routing.detail}</p>}
-            {prefsReadFailed ? (
-              <StatusText role="alert">Couldn&apos;t load your settings. Refresh to change the engine.</StatusText>
-            ) : !prefs ? (
-              <Skeleton lines={2} label="Loading your engine choice" />
-            ) : (
-              <>
-                <fieldset className="engineChoice" disabled={engineSaving}>
-                  <legend className="srOnly">Tailoring engine</legend>
-                  {(["premium", "local"] as TailoringEngine[]).map((opt) => (
-                    <label key={opt} className="engineOption" data-engine-option={opt} data-selected={prefs.tailoringEngine === opt}>
-                      <input
-                        type="radio"
-                        name="tailoring-engine"
-                        checked={prefs.tailoringEngine === opt}
-                        onChange={() => setEngine(opt)}
-                      />
-                      <span>{engineLabel(opt)}</span>
-                    </label>
-                  ))}
-                </fieldset>
-                {engineError && <StatusText role="alert">{engineError}</StatusText>}
-                {savedGbp !== null && savedGbp > 0 && <p className="keyRole" data-saved-counter>Saved so far: {formatGbp(savedGbp)}.</p>}
-              </>
-            )}
-          </Card>
+            <p data-routing={routing.next}>{routing.headline} {routing.detail}</p>
+          </Card>}
 
           {showKeys && SLOTS.map((slot) => {
             const saved = savedKeys[slot.provider];

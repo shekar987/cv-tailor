@@ -10,8 +10,7 @@
 // the posting, the research and the evidence map. The style changes WORDING
 // and SHAPE; every honesty check, the bullet-id protocol and the credit cost
 // are shared with UKJI.
-import { careersetCoverLetterPrompt } from "../../prompts/steps.ts";
-import { STYLE_RULES, CAREERSET_TOOL_GROUPS } from "./ids.ts";
+import { STYLE_RULES } from "./ids.ts";
 import type { FormatStyle, SummaryFormCtx } from "./types.ts";
 
 export { CAREERSET_BANNED_WORDS, CAREERSET_EQUIVALENCES, CAREERSET_LETTER_BANNED, CAREERSET_FIXED_LINE, CAREERSET_INTEREST_OPENING, CAREERSET_THANKS } from "./ids.ts";
@@ -62,8 +61,6 @@ export const CAREERSET: FormatStyle = {
     experienceFormat: CAREERSET_EXPERIENCE_FORMAT,
     projectsBullets: CAREERSET_PROJECTS_BULLETS,
     poolBullets: CAREERSET_POOL_BULLETS,
-    coverLetter: careersetCoverLetterPrompt,
   },
 };
 
-export const CAREERSET_GROUPS = CAREERSET_TOOL_GROUPS;

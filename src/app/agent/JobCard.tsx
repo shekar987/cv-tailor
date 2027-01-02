@@ -6,7 +6,6 @@ import { boardOf } from "@/lib/agent/oneClick";
 import { formDestination } from "@/lib/agent/sidePanel";
 import { AppliedBefore } from "./ApplyDesk";
 import { ByHand } from "./ByHand";
-import { FieldsDrawer } from "./FieldsDrawer";
 import { CvLinks, HeldCv } from "./HeldCv";
 import type { Job } from "./job";
 import { More } from "./More";
@@ -72,10 +71,9 @@ export type CardActions = {
   sent: (job: Job) => Promise<boolean>;
   /** The same, from "More": the page says it when it could not be saved. */
   wasSent: (job: Job) => void;
-  fields: (job: Job) => void;
 };
 
-export function JobCard({ job: listed, step, main, now, oneClick, off, busy, held, fieldsOpen, on }: {
+export function JobCard({ job: listed, step, main, now, oneClick, off, busy, held, on }: {
   job: Job;
   step: Step | null;
   /** The orange button of the page is on this card. */
@@ -89,7 +87,6 @@ export function JobCard({ job: listed, step, main, now, oneClick, off, busy, hel
   busy: boolean;
   /** The CV may not be changed now: it is busy, or forms are being filled. */
   held: boolean;
-  fieldsOpen: boolean;
   on: CardActions;
 }) {
   const job = asReady(listed), title = jobTitle(job), button = main ? "ad-main" : "ad-setup-btn";
@@ -101,7 +98,6 @@ export function JobCard({ job: listed, step, main, now, oneClick, off, busy, hel
     job.stopped === "sending" && quiet("It was sent", () => on.wasSent(job)),
     job.appliedBefore && open && quiet("Apply anyway", () => on.anyway(job)),
     step !== "retry" && (job.status === "needs_human" || (job.status === "needs_review" && job.cv_hold?.kind !== "needs_check")) && quiet("Retry", () => on.retry(job)),
-    (job.observer || job.screenshot_url) && quiet(fieldsOpen ? "Hide fields" : "Fields", () => on.fields(job)),
     step !== "leave" && (open || job.status === "failed") && quiet("Take it off this list", () => on.leave(job), held),
   ].filter(Boolean);
   const next = (label: string, press: () => void, disabled = false) => <button type="button" className={button} disabled={disabled} onClick={press}>{label}</button>;
@@ -124,7 +120,6 @@ export function JobCard({ job: listed, step, main, now, oneClick, off, busy, hel
             open && job.tailored_cv && <CvLinks key="cv" jobId={job.id} cv letter={!!job.tailored_cv.letterFileName} own={job.tailored_cv.source === "own"} busy={held} onOwn={file => on.own(job, file)} />,
             ...rest]}</More>
         </div>}
-      {fieldsOpen && <FieldsDrawer observer={job.observer ?? null} screenshotUrl={job.screenshot_url} />}
     </article>
   );
 }

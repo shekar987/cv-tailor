@@ -4,34 +4,15 @@
 // page fit's protected lines. UKJI's behaviour is pinned beside each.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { eligiblePointsBlock, interestReason, interestLineSupported, checkInterestLine, tidyNumberedPoints, countNumberedPoints, insertIntoClose, protectedLetterLines, cleanLetterBannedWords, INTEREST_MIN_OVERLAP } from "../src/lib/letterStyle.ts";
+import { interestReason, interestLineSupported, checkInterestLine, tidyNumberedPoints, countNumberedPoints, insertIntoClose, protectedLetterLines, cleanLetterBannedWords, INTEREST_MIN_OVERLAP } from "../src/lib/letterStyle.ts";
 import { normalizeLetter, insertBeforeSignoff } from "../src/lib/letterFormat.ts";
 import { fitLetterToOnePage } from "../src/lib/letterFit.ts";
 import { applyLetterLint } from "../src/lib/letterLint.ts";
 import { CAREERSET } from "../src/lib/formatStyles/careerset.ts";
 import { UKJI } from "../src/lib/formatStyles/ukji.ts";
-import type { EvidenceMap } from "../src/lib/evidenceMap.ts";
 
 const OPENING = CAREERSET.letter.interestOpening!;
 const JD = "Enablis puts engineers directly with clients, taking AI from a business problem to a working, tested solution. You will build AI prototypes and applications with Python. Desirable: experience with AI coding agents such as Claude Code.";
-
-test("eligiblePointsBlock lists only requirements the master CV shows, required first, with where the evidence is", () => {
-  const map: EvidenceMap = {
-    items: [
-      { term: "Kubernetes", importance: "required", kind: "technical", status: "gap", evidence: null, where: null },
-      { term: "Python", importance: "required", kind: "technical", status: "experience", evidence: "Delivered 20+ API modules in Python", where: "Full Stack Engineer, Northgate Systems" },
-      { term: "Terraform", importance: "keyword", kind: "technical", status: "project", evidence: "Provisioned with Terraform", where: "CampaignPulse" },
-      { term: "AWS", importance: "preferred", kind: "technical", status: "listed", evidence: null, where: null },
-      { term: "Rust", importance: "required", kind: "technical", status: "learning", evidence: null, where: null },
-      { term: "python", importance: "keyword", kind: "technical", status: "experience", evidence: null, where: null },
-    ],
-  };
-  const block = eligiblePointsBlock(map);
-  assert.equal(block, "\nELIGIBLE REQUIREMENTS for the numbered points — the posting's own words, each one the master CV shows; a point on any other requirement is removed by a deterministic check:\n- Python (paid work shows it: Full Stack Engineer, Northgate Systems)\n- AWS (listed on the CV only — name it, never describe work done with it)\n- Terraform (only a personal project shows it: CampaignPulse — the point must name the project and say it is one)\n");
-  assert.doesNotMatch(block, /Kubernetes|Rust/, "a gap and a learning skill are never eligible");
-  assert.equal(eligiblePointsBlock({ items: [] }), "");
-  assert.equal(eligiblePointsBlock(null), "");
-});
 
 test("the interest line: the reason after the opening must share its content words with the posting or the research", () => {
   const good = `${OPENING} Enablis puts engineers directly with clients, taking AI from a business problem to a working, tested solution.`;

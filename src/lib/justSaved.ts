@@ -96,11 +96,3 @@ export function writeJustSaved(userId: string | null, marker: JustSaved): void {
   }
 }
 
-export function clearJustSaved(userId: string | null): void {
-  if (!userId || typeof window === "undefined") return;
-  try {
-    window.localStorage.removeItem(justSavedKey(userId));
-  } catch {
-    // Nothing to do.
-  }
-}

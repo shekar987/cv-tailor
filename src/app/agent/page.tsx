@@ -16,7 +16,6 @@ import StatusText from "@/components/ui/StatusText";
 import { useConfirm } from "@/components/ConfirmDialog";
 import { useBrowser } from "@/components/useBrowser";
 import { createClient } from "@/lib/supabase/client";
-import { workerPresence } from "@/lib/agent/deviceStatus";
 import { formatDate } from "@/lib/formatDate";
 import ApplyDesk from "./ApplyDesk";
 import type { Job } from "./job";
@@ -24,7 +23,7 @@ import { JobCard, type CardActions } from "./JobCard";
 import { SentJob, SentNotice, sentMessage } from "./SentJob";
 import { OneClickSetup } from "./OneClickSetup";
 import { clickCounts, onePerEmployer, runSummary } from "@/lib/agent/oneClickSend";
-import { companyNamesMatch } from "@/lib/companyMatch";
+import { mayBeSameCompany } from "@/lib/companyMatch";
 import { SetupDrawer } from "./SetupDrawer";
 import { lookupRegisterNotes } from "./registerNotes";
 import { chromeLastSeen, chromeLine, noteChromeSeen, savedSponsorshipAnswer } from "./sendFacts";
@@ -63,29 +62,12 @@ export default function AgentPage() {
 
   // The paste box.
   const [urls, setUrls] = useState("");
-  const [mode, setMode] = useState<"dry_run" | "submit">("dry_run");
   const [queuing, setQueuing] = useState(false);
   const [queueResult, setQueueResult] = useState<{
     queuedCount: number;
     duplicates: string[];
     rejected: Array<{ url: string; reason: string }>;
   } | null>(null);
-
-  // Which job rows have their "Fields" drawer open.
-  const [openFields, setOpenFields] = useState<Set<string>>(() => new Set());
-  const toggleFields = useCallback((id: string) => {
-    setOpenFields((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }, []);
-
-  // The one-time device token.
-  const [creatingDevice, setCreatingDevice] = useState(false);
-  const [newToken, setNewToken] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
 
   // Chrome extension detection (content-site.ts posts JH_EXT_HELLO on load).
   const [extId, setExtId] = useState<string | null>(null);
@@ -102,6 +84,8 @@ export default function AgentPage() {
   // The site takes a connection for a day. The extension renews it when it is asked again.
   const stale = !!devices?.some((d) => d.id === pairedId && now - Date.parse(d.created_at) > 86_400_000);
   const extConnected = !extOld && !stale && !!pairedId && !!devices?.some((d) => d.id === pairedId && !d.revoked);
+  /** Everything else that can still act for this account. This list is the only way to stop a browser that was lost or sold. */
+  const otherDevices = (devices ?? []).filter((d) => !d.revoked && !(extConnected && d.id === pairedId));
   const [timedOut, setTimedOut] = useState(false);
   const connection = connectionMode(browser, extConnected, extOld || pairedId === null, timedOut);
   const checking = connection === "checking";
@@ -331,7 +315,7 @@ export default function AgentPage() {
       const res = await fetch("/api/agent/jobs", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ urls, mode, oneClick: policy.oneClick && !byHand }), // "Prepare" is not a press to send.
+        body: JSON.stringify({ urls, oneClick: policy.oneClick && !byHand }), // "Prepare" is not a press to send.
       });
       const data = await res.json().catch(() => ({}));
       if (res.status === 503 && data.error === "needs_migration") {
@@ -415,53 +399,11 @@ export default function AgentPage() {
     await patchJob(job.id, "retry", { checked });
   }
 
-  async function switchToSubmit(job: Job) {
-    const ok = await confirm({
-      title: "Switch this job to submit mode?",
-      message:
-        "In submit mode the worker fills in the form AND presses submit for real. In dry run it stops before submitting so you can check everything first. You can switch back any time.",
-      confirmLabel: "Switch to submit",
-      cancelLabel: "Keep dry run",
-      danger: true,
-    });
-    if (ok) await patchJob(job.id, "set_mode", { mode: "submit" });
-  }
-
-  async function createDevice() {
-    if (creatingDevice) return;
-    setCreatingDevice(true);
-    setError("");
-    setNewToken(null);
-    setCopied(false);
-    try {
-      const res = await fetch("/api/agent/devices", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ name: "My PC" }),
-      });
-      const data = await res.json().catch(() => ({}));
-      if (res.status === 503 && data.error === "needs_migration") {
-        setNeedsMigration(true);
-        return;
-      }
-      if (!res.ok) {
-        setError(data.error || "Could not create a device token.");
-        return;
-      }
-      setNewToken(data.token as string);
-      await loadDevices();
-    } catch {
-      setError("Couldn't reach the server. Try again.");
-    } finally {
-      setCreatingDevice(false);
-    }
-  }
-
   async function revokeDevice(id: string) {
     const ok = await confirm({
-      title: "Revoke this device?",
-      message: "Its token stops working immediately. You can connect a new device whenever you like.",
-      confirmLabel: "Revoke",
+      title: "Disconnect this browser?",
+      message: "It stops filling in forms for you straight away. You can connect it again at any time.",
+      confirmLabel: "Disconnect",
       cancelLabel: "Keep it",
       danger: true,
     });
@@ -476,16 +418,6 @@ export default function AgentPage() {
       await loadDevices();
     } catch {
       /* ignore */
-    }
-  }
-
-  async function copyToken() {
-    if (!newToken) return;
-    try {
-      await navigator.clipboard.writeText(newToken);
-      setCopied(true);
-    } catch {
-      setCopied(false);
     }
   }
 
@@ -612,7 +544,7 @@ export default function AgentPage() {
   /** The jobs a press goes on to: one at each employer, as many as today's limit allows. */
   function plan(batch: Job[], oneClick: boolean) {
     const open = batch.filter(job => !job.appliedBefore);
-    const { run, later } = oneClick ? onePerEmployer(open, companyNamesMatch) : { run: open, later: [] };
+    const { run, later } = oneClick ? onePerEmployer(open, mayBeSameCompany) : { run: open, later: [] };
     return { run, later, list: run.slice(0, Math.max(0, left)) };
   }
   // "fill": fill and wait for Send. "send": the user pressed Send on the review.
@@ -738,7 +670,6 @@ export default function AgentPage() {
     </main>
   </div>;
 
-  const activeDevices = (devices ?? []).filter((d) => !d.revoked);
   const chromeStatus = devices && !needsMigration ? chromeLine({ connected: extConnected, practice: practiceOn,
     lastSeen: extId ? null : chromeLastSeen(() => localStorage, now) }) : "";
   const sentItems = (jobs ?? []).filter(j => groupOf(j) === "sent").map(j => <SentJob saving={undoSaving} key={j.id} job={j} now={now} undo={() => void undoSent(j.id)} />);
@@ -771,7 +702,6 @@ export default function AgentPage() {
     leave: job => freed(job, () => patchJob(job.id, "cancel")),
     sent: keepAsSent,
     wasSent: job => void sentMyself(job.id),
-    fields: job => toggleFields(job.id),
   };
   // Forms that are filled, or that wait for an answer, are on the desk. Every other job has a card.
   const idle = unfinished.filter(job => !working[job.id]);
@@ -786,7 +716,7 @@ export default function AgentPage() {
   // Which links work is worth reading before the first job, or when a link goes in.
   const pasteHelp = main === "paste" || !!urls;
   const card = (job: Job) => <JobCard key={job.id} job={job} step={nextStep(job, now, byHand)} main={main === job.id} now={now} oneClick={policy.oneClick}
-    off={!canRun || applying || saving} busy={cvBusy === job.id} held={!!cvBusy || applying} fieldsOpen={openFields.has(job.id)} on={on} />;
+    off={!canRun || applying || saving} busy={cvBusy === job.id} held={!!cvBusy || applying} on={on} />;
   const checkExtra = cards("check").map(card);
   // The jobs just answered go first, so the daily limit never spends the press on another one.
   const next = plan([...first.filter(job => answered.has(job.id)), ...first.filter(job => !answered.has(job.id)),
@@ -931,6 +861,17 @@ export default function AgentPage() {
             {extConnected && <button type="button" className="ad-quiet" onClick={() => pairedId && revokeDevice(pairedId)}>Disconnect</button>}
           </div>
         )}
+        {!needsMigration && !!otherDevices.length && (
+          <section className="ad-part" data-devices>
+            <h3>Also connected</h3>
+            {otherDevices.map(device => (
+              <div className="ad-bar" key={device.id}>
+                <span>{device.name}, since {formatDate(device.created_at)}</span>
+                <button type="button" className="ad-quiet" onClick={() => revokeDevice(device.id)}>Disconnect</button>
+              </div>
+            ))}
+          </section>
+        )}
 
         {browser === "chrome" && !extConnected && devices && !needsMigration && (
           <section className="ad-part" data-ext-card>
@@ -954,80 +895,6 @@ export default function AgentPage() {
           </section>
         )}
 
-        {!byHand && <details>
-          <summary>For testers: PC worker and devices</summary>
-          <p className="ad-note">These settings only affect the PC worker, not Chrome.</p>
-          <fieldset className="agentMode">
-            <legend className="ad-note">PC worker only</legend>
-            <label>
-              <input type="radio" name="mode" checked={mode === "dry_run"} onChange={() => setMode("dry_run")} />{" "}
-              Dry run — fill in, stop before submit
-            </label>
-            <label>
-              <input type="radio" name="mode" checked={mode === "submit"} onChange={() => setMode("submit")} />{" "}
-              Submit for real
-            </label>
-          </fieldset>
-          {unfinished
-            .filter((j) => !["submitted", "cancelled", "processing", "claimed"].includes(j.status))
-            .map((j) => (
-              <div className="agentDeviceRow" key={j.id}>
-                <span>
-                  {jobTitle(j)} · {j.mode === "submit" ? "Submit" : "Dry run"}
-                </span>{" "}
-                {j.mode === "dry_run" ? (
-                  <button type="button" className="ad-quiet" onClick={() => switchToSubmit(j)}>
-                    Switch PC to submit
-                  </button>
-                ) : (
-                  <button type="button" className="ad-quiet" onClick={() => patchJob(j.id, "set_mode", { mode: "dry_run" })}>
-                    Back to dry run
-                  </button>
-                )}
-              </div>
-            ))}
-          <section data-devices>
-            <h3>Connect a device</h3>
-            <p className="ad-note">
-              The PC worker signs in with a one-time token, so it never needs your password. Create one here,
-              paste it into the worker on your computer, and it starts claiming jobs from this queue.
-            </p>
-            {newToken && (
-              <div className="agentToken" role="status" data-new-token>
-                <p>Your device token — copy it now. You won&apos;t see it again.</p>
-                <code>{newToken}</code>
-                <button type="button" className="ad-quiet" onClick={copyToken}>{copied ? "Copied ✓" : "Copy token"}</button>
-              </div>
-            )}
-            <button type="button" className="ad-quiet" onClick={createDevice} disabled={creatingDevice}>
-              {creatingDevice ? "Creating…" : "Connect a device"}
-            </button>
-            {devices && devices.length > 0 && (
-              <ul data-device-rows>
-                {devices.map((d) => {
-                  const presence = workerPresence(d.last_seen_at, now);
-                  const lastSeen =
-                    presence.state === "never"
-                      ? "Never connected"
-                      : `Worker last seen: ${presence.relative ?? formatDate(d.last_seen_at)}`;
-                  return (
-                    <li key={d.id} data-device-row data-worker-state={d.revoked ? "revoked" : presence.state}>
-                      <strong>{d.name}</strong>
-                      {d.revoked ? " Revoked" : presence.state === "never" ? null : presence.online ? " Worker online" : " Worker offline"}
-                      <span className="ad-note"> {lastSeen}</span>
-                      {!d.revoked && (
-                        <button type="button" className="ad-quiet" onClick={() => revokeDevice(d.id)}>Revoke</button>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-            {devices && activeDevices.length === 0 && !newToken && (
-              <p className="ad-note">No device connected yet.</p>
-            )}
-          </section>
-        </details>}
       </SetupDrawer>
       </main>
     </div>

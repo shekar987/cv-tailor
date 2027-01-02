@@ -3,8 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  activeEvents, activeApplications, bookingReply, buildFunnel, buildPlan, describeTiming, funnelChartData, conflictsFor, daysSinceContact, eventDays, feedbackRequest, findConflicts, followUpNudge,
-  nextEventByApplication, priorityScore, readEventInput, readWindowInput, stageWeight, suggestSlots, windowOnDay,
+  activeEvents, activeApplications, bookingReply, buildFunnel, buildPlan, describeTiming, funnelChartData, conflictsFor, daysSinceContact, eventDays, feedbackRequest, findConflicts, followUpNudge, priorityScore, readEventInput, readWindowInput, stageWeight, suggestSlots, windowOnDay,
   type AvailabilityWindow, type PlanApplication, type PlanEvent,
 } from "../src/lib/plan.ts";
 import { safeNextPath } from "../src/lib/safeNext.ts";
@@ -459,33 +458,14 @@ test("a window is one day or one weekday, with an end after its start", () => {
   assert.ok("error" in readWindowInput({ ...base, end_time: "08:00", date: "2026-11-04" }));
 });
 
-test("the calendar's dots and the stage tabs' next event", () => {
+test("the calendar's dots", () => {
   const events = [
     ev("a", { application_id: "a1", starts_at: at("2026-11-04", "10:00") }),
     ev("b", { application_id: "a1", due_at: at("2026-11-06", "18:00"), kind: "deadline" }),
-    ev("c", { application_id: "a2", starts_at: at("2026-10-01", "10:00") }),
     ev("d", { application_id: "a3", status: "done", starts_at: at("2026-11-05", "10:00") }),
-    ev("e", { application_id: "a4", status: "to_book" }),
   ];
   assert.equal(eventDays(events).get("2026-11-04"), 1);
   assert.equal(eventDays(events).has("2026-11-05"), true);
-  const next = nextEventByApplication(events, NOW);
-  assert.equal(next.get("a1")?.next?.id, "a");
-  assert.equal(next.get("a1")?.deadline?.id, "b");
-  assert.equal(next.get("a2")?.next?.id, "c", "an open event in the past stays, as it does on the plan");
-  const both = nextEventByApplication([
-    ev("old", { application_id: "a8", starts_at: at("2026-10-20", "10:00") }),
-    ev("older", { application_id: "a8", starts_at: at("2026-10-10", "10:00") }),
-    ev("soon", { application_id: "a8", starts_at: at("2026-11-04", "10:00") }),
-    ev("later", { application_id: "a8", starts_at: at("2026-11-09", "10:00") }),
-  ], NOW);
-  assert.equal(both.get("a8")?.next?.id, "soon", "tomorrow's interview, not one from last month");
-  const onlyPast = nextEventByApplication([ev("older", { application_id: "a7", starts_at: at("2026-10-10", "10:00") }), ev("old", { application_id: "a7", starts_at: at("2026-10-20", "10:00") })], NOW);
-  assert.equal(onlyPast.get("a7")?.next?.id, "old", "with nothing ahead, the latest one past");
-  const overdueDeadline = nextEventByApplication([ev("late", { application_id: "a9", kind: "take_home", due_at: at("2026-10-31", "18:00") })], NOW);
-  assert.equal(overdueDeadline.get("a9")?.deadline?.id, "late", "a missed deadline stays visible");
-  assert.equal(next.has("a3"), false);
-  assert.equal(next.get("a4")?.next?.id, "e");
 });
 
 test("the chart's links are valid node indexes, with no empty node or link", () => {

@@ -1,4 +1,4 @@
-import { sameCompany } from "./companyRules.ts";
+import { sameCompany } from "./companyMatch.ts";
 import type { LoggedRow } from "./applicationLog.ts";
 import { apiStatus } from "./tracker.ts";
 

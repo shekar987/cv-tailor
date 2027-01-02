@@ -78,11 +78,6 @@ export default function PrivacyPage() {
           before a confirmation arrived is stored as &ldquo;Submitted, unconfirmed&rdquo; until a confirmation is logged, when it becomes Applied.
         </li>
         <li>
-          <strong>Cold leads</strong> you or an assistant save before a cold email: the person&apos;s name, role, company, the published
-          address, the page it was found on, whether the mailbox check said verified, catch-all or failed, and the last day that
-          company was contacted. A catch-all address and a company contacted in the last 90 days are not emailed.
-        </li>
-        <li>
           <strong>Outreach log.</strong> LinkedIn invites and direct messages you or an assistant record, with the day. A caller&apos;s
           name, if one was sent, is stored and shown only for an admin account. They are counted on the Applications page. Until a
           row is logged, those two targets show as unknown.

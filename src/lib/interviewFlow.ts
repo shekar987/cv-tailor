@@ -98,16 +98,3 @@ export function flow(state: FlowState, event: FlowEvent): FlowState {
 
 // ── When is a spoken answer finished? ────────────────────────────────────────
 
-export const MIN_AUTO_WORDS = 5;
-export const COUNTDOWN_DELAY_MS = 1000;
-
-export type SilenceDecision = { action: "wait" } | { action: "countdown"; progress: number } | { action: "submit" };
-
-// `silentMs`: how long since the last speech result. After a short grace the
-// countdown ring fills over `windowMs`; any new speech resets it. Short
-// fragments ("um, so…") never auto-send.
-export function silenceDecision(silentMs: number, words: number, windowMs: number): SilenceDecision {
-  if (words < MIN_AUTO_WORDS || silentMs < COUNTDOWN_DELAY_MS) return { action: "wait" };
-  const progress = (silentMs - COUNTDOWN_DELAY_MS) / Math.max(1, windowMs);
-  return progress >= 1 ? { action: "submit" } : { action: "countdown", progress };
-}

@@ -15,7 +15,7 @@
 //
 // Relative .ts imports only, so it runs under node:test (tests/followupPriority).
 import { isAutomatedOrParserEmail } from "./contactCheck.ts";
-import { isFollowupDueToday, type DueRow } from "./followupsDue.ts";
+import { type DueRow } from "./followupsDue.ts";
 import { normalizeStatus, type Status } from "./tracker.ts";
 
 /** A row has reached the screen or beyond: the follow-up is part of a live conversation. */
@@ -62,24 +62,3 @@ export function byFollowupPriority<T extends PriorityRow>(rows: readonly T[]): R
     .sort((a, b) => b.priority - a.priority || (a.row.followup_date ?? "9999").localeCompare(b.row.followup_date ?? "9999"));
 }
 
-export const TODAYS_FOLLOWUPS_LIMIT = 15;
-
-export type TodaysFollowups<T extends PriorityRow> = {
-  /** The top `limit` due-today rows, highest priority first. */
-  items: RankedFollowup<T>[];
-  /** How many are due today or earlier in all (the rest are below the fold). */
-  total: number;
-  /** total minus what is shown. */
-  hidden: number;
-};
-
-/**
- * "Today's follow-ups": the rows due today or earlier (lib/followupsDue), ranked by
- * priority, capped at `limit`. `today` is YYYY-MM-DD. The cap is what stops a 344-strong
- * overdue backlog from burying the one interview follow-up that matters this morning.
- */
-export function todaysFollowups<T extends PriorityRow>(rows: readonly T[], today: string, limit = TODAYS_FOLLOWUPS_LIMIT): TodaysFollowups<T> {
-  const due = rows.filter((r) => isFollowupDueToday(r, today));
-  const ranked = byFollowupPriority(due);
-  return { items: ranked.slice(0, limit), total: ranked.length, hidden: Math.max(0, ranked.length - limit) };
-}

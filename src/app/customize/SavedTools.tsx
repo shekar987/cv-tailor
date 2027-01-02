@@ -1,4 +1,3 @@
-import Link from "next/link";
 import Button from "@/components/ui/Button";
 import StatusText from "@/components/ui/StatusText";
 import { formatDate } from "@/lib/formatDate";
@@ -35,9 +34,5 @@ export default function SavedTools({ cvSavedAt, confirmReplace, setConfirmReplac
         )}
       </div>
     </div>
-    <p className="cvSavedMeta profileFactsLink">
-      <Link href="/profile" className="inlineLink" data-profile-facts-link>Your profile facts →</Link>{" "}
-      the numbers and skills behind every tailored CV, each traced to a line of this CV.
-    </p>
   </>;
 }

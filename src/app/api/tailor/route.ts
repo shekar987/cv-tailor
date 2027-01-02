@@ -9,11 +9,10 @@ import { finishWording, editWording, findRetired, mergeReports, locateRetired, t
 import { projectLabels, withProjectLabels } from "@/lib/projectLabels";
 import { NextRequest, NextResponse } from "next/server";
 import { signedIn, unauthorized, readJsonBody, invalidBody } from "@/lib/routeAuth";
-import { callLLM, Provider, ProviderRateLimitError, ProviderCreditError, MODELS } from "@/lib/claude";
+import { callLLM, type Provider, ProviderRateLimitError, ProviderCreditError, MODELS } from "@/lib/claude";
 import { checkBurstLimit } from "@/lib/apiRateLimit";
 import { resolveLlmRoute, formatDuration, loadOwnOpenRouterKey } from "@/lib/llmRouting";
 import { isAdminEmail } from "@/lib/admin";
-import { tailorPostWhenNoAiCredit } from "@/lib/smartMatchFallback";
 import { chooseFallback, openRouterLimitMessage, fallbackExhaustedMessage, type FallbackReason } from "@/lib/fallbackRoute";
 import { MAX_CV_CHARS, MAX_JD_CHARS, MAX_POOL_CHARS, MAX_CLAIMS_JSON, MAX_ELIGIBILITY_JSON, CV_TOO_LONG, JD_TOO_LONG, POOL_TOO_LONG, CLAUDE_LIFETIME_LIMIT } from "@/lib/limits";
 import { buildLetterFromEvidence, letterFrame, roleNames, safeLetterEdit } from "@/lib/letterFromEvidence";
@@ -41,7 +40,6 @@ import {
   experiencePrompt,
   projectsPrompt,
   poolProjectsPrompt,
-  COMPANY_RESEARCH_PROMPT,
   coverLetterFixPrompt,
   claimsRepairPrompt,
   supportCheckPrompt,
@@ -100,7 +98,7 @@ import {
 } from "@/lib/supportCheck";
 import { jdCopyTerms, jdCopyProblems, jdCopyHits } from "@/lib/jdCopyGuard";
 import { normalizeLetter, insertBeforeSignoff } from "@/lib/letterFormat";
-import { eligiblePointsBlock, checkInterestLine, tidyNumberedPoints, countNumberedPoints, insertIntoClose, protectedLetterLines, cleanLetterBannedWords } from "@/lib/letterStyle";
+import { checkInterestLine, tidyNumberedPoints, countNumberedPoints, insertIntoClose, protectedLetterLines, cleanLetterBannedWords } from "@/lib/letterStyle";
 import { reconcileAtsScore, presentForPrompt, renderBandBlock } from "@/lib/visibilityVerdict";
 import { applyFormatRules, formatRulesFor } from "@/lib/formatRules";
 import { applyBulletStyle, cappedOpeningVerbs, diversifyProjectOpeningVerbs, type MasterCvNote, type StylePassReport } from "@/lib/stylePass";
@@ -191,11 +189,9 @@ async function runPipeline(opts: {
   precomputedAnalysis?: unknown;
   companyName?: unknown;
   companyFromAddress?: boolean;
-  // Sanitized Stage 3 research. When present, the wave-1 synthetic
-  // company-research call is SKIPPED (real scraped facts beat a model's
-  // guesses, and the research run already paid for itself by saving this
-  // call) and the profile rides along in every step's context. ABSOLUTE_RULES
-  // still bound what the steps may do with the vocabulary (rule 6).
+  // Sanitized Stage 3 research: facts read from the company's own pages, or
+  // nothing. They ride along in every step's context. ABSOLUTE_RULES still
+  // bound what the steps may do with the vocabulary (rule 6).
   companyResearch?: Record<string, unknown> | null;
   // Advanced customization: the user's full project pool (free text). When
   // present, the projects step SELECTS the 2 most relevant pool projects and
@@ -357,11 +353,7 @@ async function runPipeline(opts: {
 
   // Wave 1 — parallel; individual step failures produce empty values,
   // but ProviderRateLimitError propagates.
-  const [research, summaryRaw, skillsRaw, experienceRaw, projects] = await Promise.all([
-    companyResearch
-      ? Promise.resolve<unknown>(companyResearch) // real scraped research — skip the synthetic call
-      : callLLM({ provider, apiKeyOverride, system: COMPANY_RESEARCH_PROMPT, userInput: analysisStr, expectJson: true })
-          .catch(swallowStep({})),
+  const [summaryRaw, skillsRaw, experienceRaw, projects] = await Promise.all([
     callLLM({ provider, apiKeyOverride, system: summaryPrompt(cv, claimsBlock, variantBlock, roleTitle, "", evidenceBlock, asIdentity, summaryForm), userInput: analysisStr })
       .catch(swallowStep("")),
     callLLM({ provider, apiKeyOverride, system: skillsPrompt(cv, claimsBlock, variantBlock, evidenceBlock, style.prompts.skillsShape), userInput: analysisStr })
@@ -948,7 +940,7 @@ async function runPipeline(opts: {
   // What the screen says the CV "never shows": not a term one of its tools covers.
   const shownGaps = essentialGaps.length ? matchCoverage([cv, projectsPool].join("\n"), essentialGaps).missedKeywords : [];
   const letterDraft: unknown = letterLinted ? letterLinted.text : letterNormalized.letter;
-  const letterSources = [jd, cv, projectsPool, JSON.stringify(research ?? {}), JSON.stringify(analysis ?? {})];
+  const letterSources = [jd, cv, projectsPool, JSON.stringify(companyResearch ?? {}), JSON.stringify(analysis ?? {})];
   // interestLine / points (lib/letterStyle, CareerSet): whether the interest
   // line's reason came from the posting or the research, and how many
   // numbered points stand after every pass.
@@ -996,7 +988,7 @@ async function runPipeline(opts: {
   // (lib/letterStyle): the "because" clause's content words against them —
   // never the CV, never invented; an unsupported reason goes.
   if (typeof coverLetter === "string" && style.letter.interestOpening) {
-    const r = checkInterestLine(coverLetter, style.letter.interestOpening, [jd, JSON.stringify(research ?? {}), JSON.stringify(analysis ?? {})]);
+    const r = checkInterestLine(coverLetter, style.letter.interestOpening, [jd, JSON.stringify(companyResearch ?? {}), JSON.stringify(analysis ?? {})]);
     coverLetter = r.text;
     letterCheck.interestLine = { status: r.line === null ? "missing" : r.kept ? "kept" : "removed", line: r.line };
   }
@@ -1491,7 +1483,6 @@ async function runPipeline(opts: {
 
   return {
     analysis,
-    research,
     // The format style this run was made with (lib/formatStyles); the preview,
     // the downloads and the Applied snapshot read it.
     formatStyle: style.id,
@@ -1714,14 +1705,7 @@ export async function POST(req: NextRequest) {
         const used = typeof prof.claude_tailors_used === "number" ? prof.claude_tailors_used : 0;
         if (used >= CLAUDE_LIFETIME_LIMIT) {
           // A stored key does not keep a non-admin on the AI path.
-          const smart = tailorPostWhenNoAiCredit({
-            isAdmin: false,
-            unlimited: false,
-            claudeUsed: used,
-            claudeLimit: CLAUDE_LIFETIME_LIMIT,
-            hasOwnKey: false,
-          });
-          if (smart) return NextResponse.json(smart.body, { status: smart.status });
+          return NextResponse.json({ mode: "smart" });
         }
       }
     }
@@ -1861,8 +1845,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         {
           error:
-            "Tailoring is temporarily unavailable — the shared Claude account has run out of credit. " +
-            "This isn't your account: add your own free OpenRouter key in Settings and tailoring runs on it instead.",
+            "AI CVs are not available right now. This is on our side, not yours. You can still make this CV free with Smart Match.",
           errorType: "provider_credit",
         },
         { status: 503 }

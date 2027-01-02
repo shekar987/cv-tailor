@@ -303,8 +303,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         {
           error:
-            "The pre-check is temporarily unavailable — the shared Claude account has run out of credit. " +
-            "This isn't your account: add your own free OpenRouter key in Settings.",
+            "The free check is not available right now. This is on our side, not yours. You can still make your CV.",
           errorType: "provider_credit",
         },
         { status: 503 }

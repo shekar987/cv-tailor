@@ -202,9 +202,6 @@ function textToParagraphs(text: string, mode: "plain" | "skills", d: Density): P
     });
 }
 
-// Projects: fixed name/tech/links from PROJECTS_META + tailored bullets from the chain (object form).
-type ProjectsPayload = Record<string, unknown>;
-
 // Build projects from the user's project metadata + tailored bullets (keyed by index).
 function buildProjects(projectsMeta: any[], tailoredBullets: any, d: Density): Paragraph[] {
   const out: Paragraph[] = [];

@@ -12,13 +12,12 @@
 // Engineer in Test"; a place after the title ("- London") is not part of it.
 // A row that is not a cold email must name the CV file and its A/B letter
 // (checkCvAbTag), or say "none" when no CV was sent; a cold email is left alone.
-import { sameCompany, sameRole } from "./companyRules.ts";
+import { sameRole } from "./companyRules.ts";
+import { sameCompany } from "./companyMatch.ts";
 import { STATUS_LABELS, apiStatus, isLiveCompanyApplication, normalizeStatus } from "./tracker.ts";
 import { formatDate } from "./formatDate.ts";
 
 export const LOG_DUPLICATE_DAYS = 90;
-// No longer applied. logged_by is optional; a missing one is stored as unnamed.
-export const LOG_DEFAULT_LOGGED_BY = "assistant";
 
 // The text fields the form may carry; anything else is refused, so a typo
 // ("company" for "company_name") is an error rather than a silently empty field.

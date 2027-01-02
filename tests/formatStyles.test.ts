@@ -111,7 +111,6 @@ test("the server styles are the import-free rules plus the prompts", () => {
   assert.equal(CAREERSET.letter, STYLE_RULES.careerset.letter);
   assert.equal(STYLE_RULES.ukji.check, false);
   assert.equal(STYLE_RULES.careerset.check, true);
-  assert.equal(typeof UKJI.prompts.coverLetter, "function");
 });
 
 test("the registry and styleFor", () => {

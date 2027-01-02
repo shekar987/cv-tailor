@@ -1,8 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import {
-  ARCHIVE_AFTER_DAYS, CADENCE_DAYS, CLOSE_AFTER_FOLLOWUPS, archiveCandidates, cadenceStep, canAutoClose,
-  closeNoResponseCandidates, daysSinceApplied, isAtsOnly, nextCadenceDate, offerArchive, offerCloseNoResponse,
+import { CADENCE_DAYS, CLOSE_AFTER_FOLLOWUPS, cadenceStep, canAutoClose,
+  closeNoResponseCandidates, daysSinceApplied, isAtsOnly, nextCadenceDate, offerCloseNoResponse,
 } from "../src/lib/cadence.ts";
 
 const today = "2026-11-19";
@@ -33,7 +32,6 @@ test("never-auto-close: a row at interview or screening is never a close candida
     const row = { status, date_applied: appliedDaysAgo(60) };
     assert.equal(canAutoClose(row), false, `${status} is live`);
     assert.equal(offerCloseNoResponse(row, today), false);
-    assert.equal(offerArchive(row, today), false);
   }
 });
 
@@ -42,7 +40,6 @@ test("never-auto-close: a row where a human replied is never a close candidate",
   assert.equal(canAutoClose(row), false);
   assert.equal(isAtsOnly(row), false);
   assert.equal(offerCloseNoResponse(row, today), false);
-  assert.equal(offerArchive(row, today), false);
 });
 
 test("offerCloseNoResponse: ATS-only Applied row past the third follow-up", () => {
@@ -55,14 +52,7 @@ test("offerCloseNoResponse: ATS-only Applied row past the third follow-up", () =
   assert.equal(offerCloseNoResponse({ status: "applied", date_applied: appliedDaysAgo(30), referral: true }, today), false);
 });
 
-test("offerArchive needs more than 45 days and confirmation (candidate only)", () => {
-  assert.equal(ARCHIVE_AFTER_DAYS, 45);
-  assert.equal(offerArchive({ status: "applied", date_applied: appliedDaysAgo(46) }, today), true);
-  assert.equal(offerArchive({ status: "applied", date_applied: appliedDaysAgo(45) }, today), false, "exactly 45 is not past 45");
-  assert.equal(offerArchive({ status: "applied", date_applied: appliedDaysAgo(100), last_contact_from: "them" as const }, today), false);
-});
-
-test("the candidate lists only return rows that pass the guard", () => {
+test("the candidate list only returns rows that pass the guard", () => {
   const rows = [
     { id: "ats-old", status: "applied", date_applied: appliedDaysAgo(50) },
     { id: "live", status: "interview", date_applied: appliedDaysAgo(50) },
@@ -70,7 +60,6 @@ test("the candidate lists only return rows that pass the guard", () => {
     { id: "fresh", status: "applied", date_applied: appliedDaysAgo(5) },
   ];
   assert.deepEqual(closeNoResponseCandidates(rows, today).map((r) => r.id), ["ats-old"]);
-  assert.deepEqual(archiveCandidates(rows, today).map((r) => r.id), ["ats-old"]);
 });
 
 test("due API authenticates and pages only eligible rows, counting beyond the first read", async () => {

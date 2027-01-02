@@ -5,7 +5,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { traceSentence } from "../src/lib/honestyTrace.ts";
-import type { StructuredProfile } from "../src/lib/profile/schema.ts";
 
 // ── Fixture master CV text ────────────────────────────────────────────────────
 
@@ -22,85 +21,10 @@ Education: BSc Computer Science, University of Exeter, 2020
 OpenBench (personal benchmarking tool) | Python, Rust, SQLite, pytest
 - Wrote benchmark tests covering 200 edge cases using pytest and Rust.`;
 
-// ── Fixture structured profile ────────────────────────────────────────────────
-
-const src = (text: string) => ({ section: "experience", line: null, text });
-
-const PROFILE: StructuredProfile = {
-  version: 1,
-  updated_at: "2026-11-27T00:00:00Z",
-  experience: [
-    {
-      id: "E1",
-      employer: "Zyntax Digital",
-      title: "Software Engineer",
-      dates: "Jan 2022 – Present",
-      location: "London, UK",
-      bullets: [
-        {
-          id: "E1.1",
-          text: "Cut deployment time by 40% by introducing GitHub Actions CI/CD.",
-          verbs: ["cut"],
-          tools: ["GitHub Actions", "CI/CD"],
-          metrics: [{ id: "E1.1m1", label: "deployment time", value: "40%", unit: "%", direction: "down", source: src("Cut deployment time by 40%") }],
-          source: src("Cut deployment time by 40% by introducing GitHub Actions CI/CD."),
-        },
-        {
-          id: "E1.2",
-          text: "Reduced PostgreSQL query time by 25% through connection pooling.",
-          verbs: ["reduced"],
-          tools: ["PostgreSQL"],
-          metrics: [{ id: "E1.2m1", label: "query time", value: "25%", unit: "%", direction: "down", source: src("Reduced PostgreSQL query time by 25%") }],
-          source: src("Reduced PostgreSQL query time by 25% through connection pooling."),
-        },
-        {
-          id: "E1.3",
-          text: "Led 3 engineers to deliver a React dashboard for finance reporting.",
-          verbs: ["led"],
-          tools: ["React"],
-          metrics: [{ id: "E1.3m1", label: "engineers", value: "3", unit: "", direction: "none", source: src("Led 3 engineers") }],
-          source: src("Led 3 engineers to deliver a React dashboard for finance reporting."),
-        },
-        {
-          id: "E1.4",
-          text: "Built Python microservices handling 500 requests per second with FastAPI REST endpoints.",
-          verbs: ["built"],
-          tools: ["Python", "FastAPI", "REST"],
-          metrics: [{ id: "E1.4m1", label: "requests per second", value: "500", unit: "rps", direction: "none", source: src("handling 500 requests per second") }],
-          source: src("Built Python microservices handling 500 requests per second with FastAPI REST endpoints."),
-        },
-      ],
-    },
-  ],
-  skills: [],
-  projects: [
-    {
-      id: "P1",
-      name: "OpenBench",
-      label: "personal benchmarking tool",
-      tools: ["Python", "Rust", "SQLite", "pytest"],
-      bullets: [
-        {
-          id: "P1.1",
-          text: "Wrote benchmark tests covering 200 edge cases using pytest and Rust.",
-          verbs: ["wrote"],
-          tools: ["pytest", "Rust"],
-          metrics: [{ id: "P1.1m1", label: "edge cases", value: "200", unit: "", direction: "none", source: src("covering 200 edge cases") }],
-          source: src("Wrote benchmark tests covering 200 edge cases using pytest and Rust."),
-        },
-      ],
-    },
-  ],
-  education: [],
-  certifications: [],
-  summary_facts: [],
-  unmapped: [],
-};
-
 // ── Helper ────────────────────────────────────────────────────────────────────
 
 function trace(sentence: string) {
-  return traceSentence(sentence, PROFILE, MASTER);
+  return traceSentence(sentence, MASTER);
 }
 
 // ── Traceable sentences (must all pass traced=true) ───────────────────────────

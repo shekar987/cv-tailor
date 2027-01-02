@@ -171,13 +171,6 @@ export function tabForStatus(status: unknown): TabKey | null {
   return stored ? tabOfStage(stored) : null;
 }
 
-/** The stored status a row could be moved to, to match what it shows; null when it already does. */
-export function statusToMatch(status: unknown, stage: StageKey): Status | null {
-  const stored = normalizeStatus(status);
-  if (!stored || tabOfStage(stored) === tabOfStage(stage)) return null;
-  return tabOfStage(stage) === "assessment" ? "assessment" : null;
-}
-
 // ── Next step ───────────────────────────────────────────────────────────────
 
 export type Urgency = "red" | "amber" | "none";

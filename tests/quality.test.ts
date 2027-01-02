@@ -7,8 +7,6 @@ import {
   hasEvidence,
   weakBullets,
   inflationHits,
-  orderingSignature,
-  orderingDiffers,
   qualityReport,
   isRelevanceBoltOn,
   relevanceBoltOns,
@@ -85,15 +83,6 @@ test("inflationHits counts the words a recruiter reads past", () => {
   const hits = inflationHits("A results-driven, passionate expert leveraging cutting-edge tooling at scale. Passionate about seamless delivery.");
   assert.deepEqual(hits.map((h) => `${h.word}:${h.count}`), ["passionate:2", "at-scale:1", "cutting-edge:1", "expert:1", "leveraging:1", "results-driven:1", "seamless:1"]);
   assert.deepEqual(inflationHits("Cut latency 40% with PostgreSQL indexing."), []);
-});
-
-test("orderingSignature / orderingDiffers compare the first bullets per role", () => {
-  const a = role("Engineer", ["Alpha bullet one.", "Beta bullet two.", "Gamma three.", "Delta four."]);
-  const b = role("Engineer", ["Gamma three.", "Alpha bullet one.", "Beta bullet two.", "Delta four."]);
-  assert.deepEqual(orderingSignature(a), [["alpha bullet one.", "beta bullet two.", "gamma three."]]);
-  assert.equal(orderingDiffers(a, b), true);
-  assert.equal(orderingDiffers(a, a), false);
-  assert.equal(orderingDiffers("", a), false);
 });
 
 test("relevance bolt-ons: a bullet that ends by narrating its relevance to the employer is rejected", () => {
