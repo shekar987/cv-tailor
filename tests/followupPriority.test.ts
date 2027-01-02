@@ -27,14 +27,15 @@ test("assessment and offer count as progressed stages", () => {
   assert.ok(followupPriority(due({ status: "offer" })) >= 1000);
 });
 
-test("byFollowupPriority ranks high first, oldest date breaking a tie", () => {
+test("byFollowupPriority ranks high first, and the one that fell due last breaks a tie", () => {
   const rows = [
     { id: "a", followup_date: "2026-11-15", status: "applied" },
     { id: "b", followup_date: "2026-11-01", status: "applied" },
-    { id: "c", followup_date: "2026-11-18", status: "interview" },
+    { id: "c", followup_date: "2026-11-02", status: "interview" },
+    { id: "d", followup_date: null, status: "applied" },
   ];
   const ranked = byFollowupPriority(rows).map((r) => r.row.id);
-  assert.deepEqual(ranked, ["c", "b", "a"], "interview first, then the older ATS follow-up");
+  assert.deepEqual(ranked, ["c", "a", "b", "d"], "interview first, then the newer chase, and a row with no date last");
 });
 
 test("ATS parser and no-reply addresses never receive the named-contact priority boost", () => {

@@ -23,6 +23,7 @@
 
 import { matchNamedKeywords } from "./atsMatch.ts";
 import { jobHeaderLines, sectionsOf as sectionOfEachLine } from "./cvLines.ts";
+import { everydayWord, writtenAsName } from "./everydayNames.ts";
 import { FLAT_SKILLS, type SkillsShape } from "./formatStyles/ids.ts";
 import { parseSkillsBlock, toolItems, toolLines, writeToolLines, addToolItem } from "./skillsLines.ts";
 import { unglue } from "./textRuns.ts";
@@ -335,7 +336,12 @@ const SHOWN_BY: readonly [RegExp, RegExp][] = [
   [/^rest(?:ful)? apis?(?: (?:design|development))?$/i, /\bREST(?:ful)? APIs?\b|\bAPI (?:modules|endpoints|services)\b|\bFastAPI\b/],
 ];
 function usedAtWork(experience: string, name: string): boolean {
-  return matchNamedKeywords(experience, [name]).matched > 0 || SHOWN_BY.some(([skill, work]) => skill.test(name.trim()) && work.test(experience));
+  if (SHOWN_BY.some(([skill, work]) => skill.test(name.trim()) && work.test(experience))) return true;
+  // "REST/GraphQL": one of the two is enough, as it is in the matcher.
+  const parts = name.split("/").filter((part) => part.trim());
+  if (parts.length > 1 && parts.some(everydayWord)) return parts.some((part) => usedAtWork(experience, part));
+  const word = everydayWord(name);
+  return word ? writtenAsName(experience, word) : matchNamedKeywords(experience, [name]).matched > 0;
 }
 
 export function skillsFromCv(cvText: string): { name: string; level: ClaimLevel }[] {
@@ -411,27 +417,34 @@ export function seedClaims(cvText: string, guesses: { name: string; level: Claim
 /**
  * A registry is stored once, so a wrong reading of the CV would stay in it. A "project" level that
  * was only our own guess gives way when a job on the CV names the skill, as it does in mergeClaims.
+ * A "production" guess gives way when its only evidence was an everyday word ("go live" for Go).
  * A level the user set stays. Done on every read and never saved by itself, so a better reading of
  * the CV later corrects it again. The same object comes back when nothing changed.
  */
 export function raiseGuesses<T extends ClaimsRegistry | null>(registry: T, cvText: string): T {
   if (!registry) return registry;
   const experience = sectionsOf(cvText).experience.join("\n");
-  const guessed = (s: ClaimSkill) => !s.confirmed && !s.manual && s.level === "project" && usedAtWork(experience, s.name);
-  if (!registry.skills.some(guessed)) return registry;
-  return { ...registry, skills: registry.skills.map((s) => (guessed(s) ? { ...s, level: "production" as const } : s)) };
+  const level = (s: ClaimSkill): ClaimLevel =>
+    s.confirmed || s.manual ? s.level
+      : s.level === "project" && usedAtWork(experience, s.name) ? "production"
+      : s.level === "production" && experience && everydayWord(s.name) && !usedAtWork(experience, s.name) ? "project" : s.level;
+  const skills = registry.skills.map((s) => { const now = level(s); return now === s.level ? s : { ...s, level: now }; });
+  return skills.some((s, i) => s !== registry.skills[i]) ? { ...registry, skills } : registry;
 }
 
 // Re-seeding after "Read my CV again": a level already stored is kept, whether
 // the user confirmed it or set it by hand. New skills arrive unconfirmed. Only
-// our own guess "project" gives way, when a job on the CV now names the skill.
+// our own guess gives way: "project" when a job on the CV now names the skill,
+// "production" when its evidence was an everyday word.
 // Skills no longer on the CV drop out. The registry stays confirmed if it was.
 export function mergeClaims(existing: ClaimsRegistry | null, seed: ClaimsRegistry): ClaimsRegistry {
   if (!existing) return seed;
   const byKey = new Map(existing.skills.map((s) => [skillKey(s.name), s]));
   const skills: ClaimSkill[] = seed.skills.map((s) => {
     const prev = byKey.get(skillKey(s.name));
-    if (!prev || (!prev.confirmed && !prev.manual && prev.level === "project" && s.level === "production")) return s;
+    const ourGuess = prev && !prev.confirmed && !prev.manual;
+    if (!prev || (ourGuess && prev.level === "project" && s.level === "production")
+      || (ourGuess && prev.level === "production" && s.level === "project" && everydayWord(s.name))) return s;
     return { ...prev };
   });
   for (const s of existing.skills) {

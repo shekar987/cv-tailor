@@ -255,6 +255,10 @@ test("the summary counts every job checked with correct grammar", async () => {
   assert.equal(todaySummary(1,0),"1 job checked, 0 skipped.");
   assert.equal(todaySummary(2,1),"2 jobs checked, 1 skipped.");
   assert.equal(todaySummary(0,0),"0 jobs checked, 0 skipped.");
+  // Every job left is at an employer with an application already: there is nothing to choose.
+  assert.equal(todaySummary(2,0,2),"No new job today.");
+  assert.equal(todaySummary(3,1,2),"No new job today.");
+  assert.equal(todaySummary(3,0,2),"3 jobs checked, 0 skipped.");
 });
 
 test("Today shows both flags and disables the apply action while a referral is pending", async () => {
