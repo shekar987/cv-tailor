@@ -23,8 +23,7 @@
 //   sign-off, the address), no other company is named that way, and one application of
 //   that company is clearly ahead. One sign, a name inside a longer name, or a name found
 //   loose in the text is listed for the user to judge and never called sure.
-import { companyNamesMatch, normalizeCompanyName } from "./companyMatch.ts";
-import { sameCompany } from "./companyRules.ts";
+import { companyNamesMatch, normalizeCompanyName, sameCompany } from "./companyMatch.ts";
 import { isEnding } from "./closing.ts";
 import { MAX_APPENDED_NOTE } from "./notesWrite.ts";
 import { dayMonthYear } from "./planTime.ts";

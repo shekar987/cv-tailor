@@ -2426,7 +2426,8 @@ export function useTailor() {
     if (empty.length > 0) {
       issues.push(`The ${empty.join(", ")} ${empty.length > 1 ? "sections" : "section"} came back empty this time.`);
     }
-    if (!result.atsScore?.keyword_coverage) issues.push("Search-visibility scoring didn't complete.");
+    // A free CV is scored only when we know the job's keywords, so no score there is no failure.
+    if (!result.isFreeMatch && !result.atsScore?.keyword_coverage) issues.push("Search-visibility scoring didn't complete.");
     // The server includes selectedProjects (possibly empty) whenever a pool
     // was sent — an empty array means the selection step failed and the
     // master-CV projects rendered instead.

@@ -23,7 +23,7 @@ The core product promise: **nothing is invented**. Every claim in the output mus
 
 | Layer | Technology |
 |---|---|
-| Framework | Next.js 16.2.7 (App Router) |
+| Framework | Next.js 16.5.3 (App Router) |
 | UI | React 19.2.4 + TypeScript 5 |
 | Styling | Vanilla CSS with design tokens in `src/app/globals.css`; Geist via `next/font`. (Tailwind was installed but never imported, so it generated nothing — removed.) |
 | AI | Anthropic SDK (`@anthropic-ai/sdk`) via Claude by default; OpenRouter / Gemini adapters in `src/lib/claude.ts` for the owner account and for users' own keys |
@@ -165,7 +165,7 @@ callClaude({ ... }).catch(() => null)   // nullable steps (atsScore)
 
 **Look for existing code first.** Before adding a helper, a route, or a prompt, check `src/lib/`, `src/app/api/`, and `src/prompts/`. Most things you'd reach for already exist (`callClaude`, `checkBurstLimit`, `parseCvFile`, `pdfText`, the Supabase clients).
 
-**Paid calls cost real money.** `/api/tailor` (since 26 Sep including one Sonnet call for the summary/letter fact check and at most one claims-repair call), `/api/analyze`, `/api/extract-profile`, `/api/research`, `/api/extras`, `/api/fix-claims` and `/api/prep` spend Claude credits on the owner's key (`/api/parse-cv` is burst-limited but makes no model call). When testing locally, one run is a test; a loop is a bill. Before repeatedly re-running a paid step to debug it, ask — and prefer testing prompt changes with `expectJson`/parsing logic isolated from the live call where you can.
+**Paid calls cost real money.** `/api/tailor` (since 26 Sep including one Sonnet call for the summary/letter fact check and at most one claims-repair call), `/api/analyze`, `/api/extract-profile`, `/api/research`, `/api/extras` and `/api/prep` spend Claude credits on the owner's key (`/api/parse-cv` is burst-limited but makes no model call). When testing locally, one run is a test; a loop is a bill. Before repeatedly re-running a paid step to debug it, ask — and prefer testing prompt changes with `expectJson`/parsing logic isolated from the live call where you can.
 
 **Self-improvement loop.** When you hit a failure that wasn't obvious from the code — a runtime quirk, a Supabase/PostgREST behaviour, a Next.js 16 difference, an OneDrive corruption — after fixing it, add a short entry to `docs/gotchas.md` and its title to *Known gotchas* below so the next session doesn't rediscover it. That is how every entry in that section got there.
 
@@ -241,7 +241,7 @@ The app has a deliberate look — a dark, warm, amber-accented interface — and
 
 ### Wording: plain words and one name per thing (12 Nov 2026, Chunk 25)
 
-A first-time user with English as a second language met jargon and three names for one thing. Every string a person reads now follows these rules, and `docs/wording-audit.md` is the record (3,281 strings read by `scripts/wording-extract.mjs`, 539 changed). **Older passages of this file still quote the old names; the table is what the screen says now.**
+A first-time user with English as a second language met jargon and three names for one thing. Every string a person reads now follows these rules. **Older passages of this file still quote the old names; the table is what the screen says now.**
 
 - British English; short sentences; one idea per sentence; a button says what happens next; no idioms; no em dash in new text; a term that must stay is explained once in brackets.
 - **One name per thing.** Never bring an old name back in new copy:
@@ -265,7 +265,6 @@ A first-time user with English as a second language met jargon and three names f
 - Internal names did not move: files, routes, CSS classes, data attributes, `STATUSES`, and `lib/tracker` `API_STATUS` (the sweeps' contract still answers "Ghosted"). Privacy and terms, the API routes' own error text, the generated documents and every prompt were left alone; a prompt still says "master CV" to the model.
 - Tailor's first button is "Check this job (free)"; "Tailor my CV →" comes after the check. The usage line reads "Free tailored CVs: 3 of 3 left · Today: 3 of 3 left".
 - Applications' two analytics cards are one **Insights** section, folded until 10 applications have a result (`lib/insights` `INSIGHTS_OPEN_AT`, `insightsOpenByDefault`, `insightsClosedLine`); it says how many it has and opens by hand.
-- To check new copy: `node scripts/wording-extract.mjs <files>` lists every string with its line. It reads strings passed to `.push(...)` too (the first pass skipped them and missed three notices).
 
 ---
 
@@ -307,12 +306,11 @@ OPENROUTER_MODEL=cohere/north-mini-code:free  # optional pin; unset = the chain 
 GEMINI_API_KEY=AIza...            # env key for the gemini provider
 GEMINI_MODEL=gemini-2.5-flash
 
-# Not read by the app. Present locally only for the smoke-test scripts (admin API for a
-# throwaway user) — never reference it from src/.
+# Server only, past the row rules: src/lib/supabase/secret.ts and src/lib/publicJobs.ts. The smoke-test scripts use it too.
 SUPABASE_SECRET_KEY=sb_secret_...
 ```
 
-The env var is `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (not the legacy `ANON_KEY` name). Its value starts `sb_publishable_...` — the new Supabase key format. The only server-side privilege escalation in the app goes through SECURITY DEFINER functions.
+The env var is `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` (not the legacy `ANON_KEY` name). Its value starts `sb_publishable_...` — the new Supabase key format. Server-side privilege goes through SECURITY DEFINER functions, and through `src/lib/supabase/secret.ts` (`SUPABASE_SECRET_KEY`) for the few requests where nobody is signed in: the job feed, the public job list, the free try-out and the calendar link. Each of those says which rows it may read.
 
 ---
 

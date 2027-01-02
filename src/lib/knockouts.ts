@@ -1077,6 +1077,9 @@ export function detectGates(jd: string, options?: { publicList: true }): Gate[] 
   return answered();
 }
 
+/** A sentence about a job or an office in another country. Its rules are not the rules here. */
+export const aboutAbroad = (sentence: string) => ABROAD_RE.test(sentence) && !HOME_RE.test(sentence);
+
 /** The same reading for a whole advert, for the public list: "silent" when it only asks for the right to work. A no wins. */
 export function sponsorshipIn(jd: string): "no" | "yes" | "silent" {
   const answers = new Set(toUnits(jd).map((u) => { const says = sponsorAnswer(u.text); return says === "yes" && u.heading && LABEL_RE.test(u.text) ? null : says; }));

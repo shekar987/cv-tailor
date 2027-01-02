@@ -11,7 +11,7 @@
 // the candidate the CV does not support is flagged for the page to mark; a
 // company claim the job description and research do not state is removed.
 // The rewrite action sends the flagged sentences of one question, the angle
-// or the opener to ONE model call (the /api/fix-claims pattern: burst-limited,
+// or the opener to ONE model call (burst-limited,
 // never metered, callForUser's own-key fallback) and takes each replacement
 // only when it passes the same check; a model failure still answers with the
 // sentences removed, so the pack always reflects what stands.

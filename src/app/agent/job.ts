@@ -15,7 +15,7 @@ export type Job = ListedJob & {
   confirmation_url: string | null;
   application_id?: string | null;
   applicationFlags?: ApplicationFlags;
-  fit_gate?: { verdict: "strong" | "stretch" | "skip"; reasons: string[]; matched: number; total: number } | null;
+  fit_gate?: { verdict: "strong" | "stretch" | "skip"; reasons: string[] } | null;
   cv_hold?: { kind: "needs_check" | "waiting"; message: string | null; flaggedLines: string[]; waitUntil: string | null } | null;
   tailored_cv?: {
     cvFileName: string | null;

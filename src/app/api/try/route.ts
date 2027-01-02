@@ -1,9 +1,9 @@
 // Jobs for a visitor who has no account yet (JH-118). The CV text comes in, is compared with
 // the public job list and is gone when the answer is sent: it is not stored and not logged.
 import { NextRequest } from "next/server";
-import { createClient } from "@supabase/supabase-js";
 import { declaresMoreThan, readJsonBody, invalidBody } from "@/lib/routeAuth";
 import type { RouteSupabase } from "@/lib/routeAuth";
+import { secretClient } from "@/lib/supabase/secret";
 import { jobsForVisitor } from "@/lib/agent/visitorJobs";
 import { registerNote } from "@/lib/sponsorRegister";
 import { asVisitor } from "@/lib/visitor";
@@ -24,10 +24,9 @@ export async function POST(req: NextRequest) {
   const busy = await tooMany(req, "try", "make a free account and see your jobs at once");
   if (busy) return busy;
 
-  const url = process.env.NEXT_PUBLIC_SUPABASE_URL, key = process.env.SUPABASE_SECRET_KEY;
-  if (!url || !key) return reply({ error: FAILED }, 503);
+  const server = secretClient();
+  if (!server) return reply({ error: FAILED }, 503);
   try {
-    const server = createClient(url, key, { auth: { persistSession: false, autoRefreshToken: false } });
     return reply(await jobsForVisitor(server as unknown as RouteSupabase, visitor, registerNote, req.nextUrl.searchParams.get("order")));
   } catch (error) {
     console.error("Try without an account failed:", error instanceof Error ? error.name : "unknown");

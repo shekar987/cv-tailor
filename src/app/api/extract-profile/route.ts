@@ -116,8 +116,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         {
           error:
-            "Extraction is temporarily unavailable — the shared Claude account has run out of credit. " +
-            "This isn't your account: add your own free OpenRouter key in Settings and it runs on that instead.",
+            "We can't read your CV right now. This is on our side, not yours. Please try again later.",
           errorType: "provider_credit",
         },
         { status: 503 }

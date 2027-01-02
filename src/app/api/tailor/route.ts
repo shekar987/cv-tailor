@@ -9,7 +9,7 @@ import { finishWording, editWording, findRetired, mergeReports, locateRetired, t
 import { projectLabels, withProjectLabels } from "@/lib/projectLabels";
 import { NextRequest, NextResponse } from "next/server";
 import { signedIn, unauthorized, readJsonBody, invalidBody } from "@/lib/routeAuth";
-import { callLLM, Provider, ProviderRateLimitError, ProviderCreditError, MODELS } from "@/lib/claude";
+import { callLLM, type Provider, ProviderRateLimitError, ProviderCreditError, MODELS } from "@/lib/claude";
 import { checkBurstLimit } from "@/lib/apiRateLimit";
 import { resolveLlmRoute, formatDuration, loadOwnOpenRouterKey } from "@/lib/llmRouting";
 import { isAdminEmail } from "@/lib/admin";
@@ -189,11 +189,9 @@ async function runPipeline(opts: {
   precomputedAnalysis?: unknown;
   companyName?: unknown;
   companyFromAddress?: boolean;
-  // Sanitized Stage 3 research. When present, the wave-1 synthetic
-  // company-research call is SKIPPED (real scraped facts beat a model's
-  // guesses, and the research run already paid for itself by saving this
-  // call) and the profile rides along in every step's context. ABSOLUTE_RULES
-  // still bound what the steps may do with the vocabulary (rule 6).
+  // Sanitized Stage 3 research: facts read from the company's own pages, or
+  // nothing. They ride along in every step's context. ABSOLUTE_RULES still
+  // bound what the steps may do with the vocabulary (rule 6).
   companyResearch?: Record<string, unknown> | null;
   // Advanced customization: the user's full project pool (free text). When
   // present, the projects step SELECTS the 2 most relevant pool projects and
@@ -1847,8 +1845,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         {
           error:
-            "Tailoring is temporarily unavailable — the shared Claude account has run out of credit. " +
-            "This isn't your account: add your own free OpenRouter key in Settings and tailoring runs on it instead.",
+            "AI CVs are not available right now. This is on our side, not yours. You can still make this CV free with Smart Match.",
           errorType: "provider_credit",
         },
         { status: 503 }

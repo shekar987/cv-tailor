@@ -12,12 +12,12 @@ import {
   nextSeptember,
   readCooldowns,
   ruleExists,
-  sameCompany,
   type CompanyRule,
   type CooldownRow,
   type RuleDraft,
   type RuleType,
 } from "../../lib/companyRules";
+import { sameCompany } from "../../lib/companyMatch";
 
 type Props = {
   applicationId: string;

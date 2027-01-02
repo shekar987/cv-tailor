@@ -362,8 +362,7 @@ Each bullet is a plain string with no leading dash. Order "selected" most
 relevant first.`;
 
 // Stage 3 — builds the company profile from REAL scraped content (homepage,
-// about page, live job-ad keywords), unlike COMPANY_RESEARCH_PROMPT above
-// which synthesizes from the JD analysis alone.
+// about page, live job-ad keywords). Nothing about a company is guessed from the advert.
 export const COMPANY_PROFILE_PROMPT = `You build a factual company profile from scraped public content — the company's homepage, about page, careers signals, and keywords from their live job ads.
 
 You will receive a JSON input: { domain, page_title, meta_description, homepage_text, about_text, website_stack, job_ad_stack_keywords, sample_job_titles }.
@@ -659,11 +658,11 @@ Subject: <subject line>
 
 <body>`;
 
-// The "Fix it" button on /app (/api/fix-claims): the sentences the claims
+// The claims pass of a tailor: the sentences the claims
 // check still flags after lib/claimRepair's exact trims, each rewritten once
 // so the CV passes and still reads for THIS job. Every replacement is
 // re-checked on its own before it is applied, and a sentence whose rewrite
-// still fails is removed — so the button always ends in a CV that passes.
+// still fails is removed — so the pass always ends in a CV that passes.
 export const claimsRepairPrompt = (
   cv: string,
   claimsBlock: string,

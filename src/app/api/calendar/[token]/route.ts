@@ -1,18 +1,14 @@
-// Private ICS calendar feed — no session required; authenticated by the token in the URL.
+// The private calendar link from Settings: /api/calendar/<64-hex-chars>.ics
 //
-// URL shape: /api/calendar/<64-hex-chars>.ics
-// The token is stripped of the ".ics" suffix and hashed with SHA-256; the hash is
-// looked up in calendar_feeds (bypassing RLS with a service-role-less server client
-// that cannot touch any other table). A wrong or old token → 404.
+// A calendar app asks for it with no session and no cookie, so the token in the address is the only key.
+// The database keeps its SHA-256 and nothing else. The row rules let nobody in without a session, which is
+// why every link answered 404 until 2 Jan 2027: this route now reads with the server's own key, finds the one
+// owner of that token and reads the open events of that owner only. A wrong or replaced token: 404.
 //
-// All open events for the feed's owner are returned. UIDs are stable:
-//   <event-id>@jobhuntz.app
-// so a calendar subscription can delete and re-add events by UID across refreshes.
-//
-// Rate-limited by token (10 requests per hour) to protect the database.
+// UIDs are stable (<event-id>@jobhuntz.app), so a calendar updates an event and never doubles it.
 import { NextRequest, NextResponse } from "next/server";
 import { createHash } from "node:crypto";
-import { createClient } from "@/lib/supabase/server";
+import { secretClient } from "@/lib/supabase/secret";
 import { buildIcs, type IcsEvent } from "@/lib/ics";
 import { eventToIcs } from "@/lib/eventToIcs";
 import { checkBurstLimit } from "@/lib/apiRateLimit";
@@ -40,14 +36,11 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ toke
 
     const tokenHash = hashToken(token);
 
-    // Use the server client (reads the user's row; RLS on calendar_feeds allows own rows only,
-    // but here we bypass that intentionally with a direct hash match via a cookie-less client
-    // that has no session — the token IS the credential). We use a service-role-less approach:
-    // the query is against calendar_feeds, which has no RLS on SELECT for anonymous unless
-    // explicitly granted. Because we revoked anon in the migration, we need the server client
-    // that uses the service role key when available, or the publishable key otherwise. The
-    // token match is the security boundary.
-    const supabase = await createClient();
+    const supabase = secretClient();
+    if (!supabase) {
+      console.error("calendar feed: SUPABASE_SECRET_KEY is not set");
+      return new NextResponse("Not available now", { status: 503 });
+    }
 
     const { data: feedRow, error: feedError } = await supabase
       .from("calendar_feeds")
@@ -59,8 +52,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ toke
       return new NextResponse("Not found", { status: 404 });
     }
     if (feedError) {
+      // Not 404: a calendar app takes that for "this calendar is gone".
       console.error("calendar feed lookup error:", feedError.message);
-      return new NextResponse("Not found", { status: 404 });
+      return new NextResponse("Not available now", { status: 503 });
     }
     if (!feedRow) {
       return new NextResponse("Not found", { status: 404 });
@@ -77,11 +71,13 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ toke
 
     if (eventsError) {
       console.error("calendar feed events error:", eventsError.message);
-      return new NextResponse("Not found", { status: 404 });
+      return new NextResponse("Not available now", { status: 503 });
     }
 
     const baseUrl = new URL(req.url).origin;
-    const icsEvents: IcsEvent[] = (events ?? []).map((ev) => eventToIcs(ev as unknown as Record<string, unknown>, baseUrl));
+    // "To book" has no day yet, and a calendar has no place for that.
+    const icsEvents: IcsEvent[] = (events ?? []).filter((ev) => ev.starts_at || ev.due_at)
+      .map((ev) => eventToIcs(ev as unknown as Record<string, unknown>, baseUrl));
 
     const icsContent = buildIcs(icsEvents);
 
@@ -95,6 +91,6 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ toke
     });
   } catch (err) {
     console.error("calendar GET threw:", err instanceof Error ? err.message : "unknown");
-    return new NextResponse("Not found", { status: 404 });
+    return new NextResponse("Not available now", { status: 503 });
   }
 }

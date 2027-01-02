@@ -508,6 +508,8 @@ test("a queue row ignores its own logged application even before its link is sav
   assert.equal(previousApplication(row,[own]),undefined);
   assert.deepEqual(previousApplication(row,[own,{...own,id:"older",session:null,date_applied:"2026-11-04"}]),
     {applicationId:"older",date:"4 Nov"});
+  // The tracker has "Arm Holdings", the advert says "Arm": a second application must not go out by itself.
+  assert.deepEqual(previousApplication({id:"row", company:"Arm"},[{...own,id:"older",session:null,company:"Arm Holdings"}]),{applicationId:"older",date:"7 Nov"});
 });
 
 test("a job that was only saved never counts as an application", async () => {

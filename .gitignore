@@ -50,21 +50,8 @@ next-env.d.ts
 # Tailoring evaluation harness outputs (paid runs, local only)
 eval/out/
 
-# Local Agent (agent/) — Python worker
-/agent/.env
-/agent/logs/
-/agent/.venv/
-/agent/dist/
-__pycache__/
-*.pyc
-.pytest_cache/
-.ruff_cache/
-
-# Chunk 35: the generated observer screenshot sample (made by
-# scripts/agent_observer_sample.py; regenerated, not committed).
-/scripts/.agent-observer-sample/
-# ...but the template IS committed (the broad .env* rule above hides it).
-!/agent/.env.example
+# What the old Python worker left on a computer (its code went on 2 Jan 2027)
+/agent/
 
 # Local WebLLM inspection and package tarballs. Never commit these.
 /_webllm_inspect/

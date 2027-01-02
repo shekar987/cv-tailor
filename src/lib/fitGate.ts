@@ -10,7 +10,7 @@
 // data: { verdict, reasons, matched, total } — no migration needed.
 
 import { runRules, extractCoreLanguages, splitSections, CLEARANCE_DETECT, type RedFlag, type RulesOutput } from "./jd/rules.ts";
-import { companyNamesMatch } from "./companyMatch.ts";
+import { mayBeSameCompany } from "./companyMatch.ts";
 import { monthLabel, normalizeCountry, normalizeEligibility, type Eligibility } from "./knockouts.ts";
 import { judgeClearance, judgeContract, judgeFixedTerm, judgeResidence, judgeSponsorship, judgeYears, residenceIn, type Judged } from "./ownRules.ts";
 import { MID_MIN_YEARS, SENIOR_MIN_YEARS } from "./seniority.ts";
@@ -215,7 +215,7 @@ export function runFitGate(input: FitGateInput): FitGateOutput {
     for (const app of existingApps) {
       const appTime = new Date(app.date_applied).getTime();
       if (Number.isNaN(appTime)) continue;
-      if (now - appTime <= NINETY_DAYS_MS && companyNamesMatch(extractedCompany, app.company)) {
+      if (now - appTime <= NINETY_DAYS_MS && mayBeSameCompany(extractedCompany, app.company)) {
         return {
           verdict: "skip",
           reasons: [`Already applied to ${app.company} within the last 90 days.`],

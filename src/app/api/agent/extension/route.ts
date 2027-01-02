@@ -14,7 +14,7 @@ import { createHash } from "node:crypto";
 import type { ApplyStatus } from "../../../../../extension/src/lib/types";
 import { boardOf, PROTOCOL, queueState } from "@/lib/agent/oneClick";
 import { clickCounts, livePress, oneClickStops, OLD_CV, UNCHECKED_CV } from "@/lib/agent/oneClickSend";
-import { companyNamesMatch } from "@/lib/companyMatch";
+import { mayBeSameCompany } from "@/lib/companyMatch";
 
 import { claimRetry, readControls } from "@/lib/agent/controls";
 import { readStoppedRun } from "@/lib/agent/stoppedRun";
@@ -187,7 +187,7 @@ export async function POST(req: NextRequest) {
     // Whatever its status now: a cancelled or retried job may still have gone out.
     const { data: others } = await db.from("apply_jobs").select("id,company").eq("user_id", userId).neq("id", jobId)
       .order("created_at", { ascending: false }).limit(1000).throwOnError();
-    const same = others.filter(row => row.company && companyNamesMatch(row.company, job.company)).map(row => row.id);
+    const same = others.filter(row => row.company && mayBeSameCompany(row.company, job.company)).map(row => row.id);
     if (!same.length) return false;
     const { data: approved } = await db.from("apply_events").select("id").eq("user_id", userId).eq("step", "send_approved")
       .in("job_id", same.slice(0, 100)).limit(1).throwOnError();

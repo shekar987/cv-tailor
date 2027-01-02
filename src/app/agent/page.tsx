@@ -23,7 +23,7 @@ import { JobCard, type CardActions } from "./JobCard";
 import { SentJob, SentNotice, sentMessage } from "./SentJob";
 import { OneClickSetup } from "./OneClickSetup";
 import { clickCounts, onePerEmployer, runSummary } from "@/lib/agent/oneClickSend";
-import { companyNamesMatch } from "@/lib/companyMatch";
+import { mayBeSameCompany } from "@/lib/companyMatch";
 import { SetupDrawer } from "./SetupDrawer";
 import { lookupRegisterNotes } from "./registerNotes";
 import { chromeLastSeen, chromeLine, noteChromeSeen, savedSponsorshipAnswer } from "./sendFacts";
@@ -544,7 +544,7 @@ export default function AgentPage() {
   /** The jobs a press goes on to: one at each employer, as many as today's limit allows. */
   function plan(batch: Job[], oneClick: boolean) {
     const open = batch.filter(job => !job.appliedBefore);
-    const { run, later } = oneClick ? onePerEmployer(open, companyNamesMatch) : { run: open, later: [] };
+    const { run, later } = oneClick ? onePerEmployer(open, mayBeSameCompany) : { run: open, later: [] };
     return { run, later, list: run.slice(0, Math.max(0, left)) };
   }
   // "fill": fill and wait for Send. "send": the user pressed Send on the review.

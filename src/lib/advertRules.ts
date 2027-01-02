@@ -1,4 +1,4 @@
-import { detectGates, sponsorAnswer, type Gate } from "./knockouts.ts";
+import { aboutAbroad, detectGates, sponsorAnswer, type Gate } from "./knockouts.ts";
 import { theirYears } from "./yearsLimit.ts";
 import { titleIn, type Advert } from "./agent/visitorCheck.ts";
 import { advertClosing } from "./advertClosing.ts";
@@ -15,13 +15,25 @@ const VISA_LABELS = ["No visa sponsorship", "They can sponsor a visa", "Sponsors
 const MAYBE = /\bsponsor\w*\b[^.;,]{0,30}\b(?:may|might|could)\b|\b(?:may|might|could)\b[^.;,]{0,30}\bsponsor|\bwhere\s+(?:applicable|appropriate|possible|eligible)\b|\bcase[- ]by[- ]case\b|\bsubject\s+to\b|\bsome\s+(?:roles|positions|cases)\b/i;
 // The work itself, a sports club, or a refusal to refuse: none of these is a rule about the applicant's visa.
 const NOT_THEIRS = /^\W*(?:you(?:['’]ll| will)?\s+(?:advise|manage|handle|support|explain|draft|review|help|process)\b|(?:advis|manag|handl|process|draft)ing\b)|\bsponsor\w*\s+(?:deals?|proposals?)\b|\bsponsor\w*\s+(?:requests?|enquir\w+)\s+(?:from|by|for)\s+(?:\w+\s+){0,2}(?:clubs?|charit\w+|events?|teams?|organi[sz]ations?|societ\w+)\b|\bnot\s+(?:refuse|reject|exclude|rule\s+out)\b/i;
-const NO_VISAS = /\b(?:cannot|can['’]?t|unable\s+to|not\s+able\s+to|do\s+not|don['’]t|will\s+not|won['’]t)\s+(?:currently\s+)?(?:provide|offer|support|arrange|give)\s+(?:any\s+|work\s+)?visas?\b(?!\s*cards?)|\b(?:cannot|can['’]?t|unable\s+to|not\s+able\s+to|do\s+not|will\s+not)\s+(?:consider|accept|employ|hire)\b[^.;]{0,40}\b(?:need|require)s?\s+(?:a\s+|an?\s+work\s+)?(?:visas?|sponsorship)\b/i;
+// The employer says no about its own jobs here: "We are not able to provide work visas", "Unable to offer visas for this role".
+// Advice, letters, dependants, Visa the card, what other employers do and what you explain to clients are something else,
+// so the sentence has to begin with the employer, or with a few words and a comma, and it has to end with the visa.
+const WE_CANNOT = String.raw`^\W*(?:[^.;:,]{0,60}[:,]\s*|(?:unfortunately|sadly|sorry|currently|please note(?: that)?|note that|at (?:this|the) (?:time|moment)|for this (?:role|position|job)) ){0,2}(?:(?:but|and|so) )?(?:(?:we|the company|our company|this company|this role|this position)(?:'re| are| is)? (?:(?:currently|unfortunately|also|therefore) )?)?(?:cannot|can't|unable to|not able to|do not|don't|does not|doesn't|will not|won't) (?:currently )?`;
+const FOR_THIS = String.raw`for (?:this|the|these|our) (?:[\w-]+ ){0,2}(?:roles?|positions?|jobs?|vacanc(?:y|ies)|posts?|programmes?|schemes?|internships?)|at (?:this|the) (?:time|moment|stage|point)|at present|right now|currently|sorry|unfortunately`;
+const NO_VISAS = new RegExp([
+  `${WE_CANNOT}(?:(?:provide|offer|arrange|give) (?:an? |any )?(?:(?:uk|work|skilled worker) )*visas?|support (?:any |work )?visas)(?=\\s*(?:[.!;)]|$)|,? (?:${FOR_THIS})\\b)`,
+  `${WE_CANNOT}(?:consider|accept|employ|hire|take on|progress) (?:applications from )?(?:any )?(?:candidates|applicants|people|anyone|those|someone) (?:who|that) (?:(?:will|would|currently) )?(?:need|require)s? (?:an? )?(?:(?:uk|work) )?(?:visas?|sponsorship)\\b(?! checks?)`,
+].join("|"), "i");
 const NOT_THIS = /\bsponsor\w*\b[^.;]{0,60}\bnot\s+(?:available\s+)?(?:for\s+|in\s+)?this\s+(?:one|role|position|job|vacancy|post)\b/i;
+// A label or a question about what the employer does, so a "No" below it is the employer's. "Do you need sponsorship?" asks the reader.
+const LABEL_US = /^\W*(?:(?:uk|work|skilled worker)\s+)?(?:visa\s+)?sponsorships?(?:\s+(?:available|offered|provided|possible))?(?:\s+for\s+this\s+(?:role|position|job))?\W*$/i;
+const ASKS_US = /^\W*(?:(?:do|can|will|could|would)\s+(?:you|we|the\s+(?:company|employer)|your\s+company)\s+(?:(?:currently|also)\s+)?(?:sponsor(?:\s+(?:my|an?|any|the|uk|work|skilled\s+worker))*\s+visas?|(?:offer|provide|support|give|consider)\s+(?:(?:uk|visa|any)\s+)*sponsorship)|(?:visa\s+)?sponsorships?\s+(?:available|offered|provided|possible)|is\s+(?:there\s+)?(?:(?:any|uk|visa|work)\s+)*sponsorship\s+(?:available|offered|provided|possible|an\s+option)|is\s+this\s+(?:role|position|job)\s+(?:eligible|open)\s+(?:for|to)\s+(?:visa\s+)?sponsorship)(?:\s+(?:for|with|on|at)\s+(?:this|the)\s+(?:role|position|job|time|moment))?\s*\?\W*$/i;
 function visaLabel(sentence: string, asksForCitizens: boolean): typeof VISA_LABELS[number] | undefined {
   if (NOT_THEIRS.test(sentence)) return undefined;
-  if (NO_VISAS.test(sentence) || NOT_THIS.test(sentence)) return "No visa sponsorship";
+  const plain = sentence.replace(/[’‘]/g, "'").replace(/\s+/g, " ");
+  if ((NO_VISAS.test(plain) && !aboutAbroad(plain)) || NOT_THIS.test(sentence)) return "No visa sponsorship";
   // "Visa sponsorship offered? No" is a question with its answer.
-  const says = sponsorAnswer(sentence.replace(/\?\s+(?=\S)/, ": "));
+  const says = sponsorAnswer(ASKS_US.test(sentence.split("?")[0] + "?") ? sentence.replace(/\?\s+(?=\S)/, ": ") : sentence);
   if (asksForCitizens && !/\bsponsor/i.test(sentence)) return "Citizenship or a permanent right to work";
   if (says === "no") return "No visa sponsorship";
   if (/\bsponsor/i.test(sentence) && MAYBE.test(sentence)) return "Sponsorship may be possible";
@@ -30,7 +42,6 @@ function visaLabel(sentence: string, asksForCitizens: boolean): typeof VISA_LABE
   if (/\bsponsor/i.test(sentence) && /\bwelcome\b/i.test(sentence)) return "Sponsorship may be possible";
   return says === "asks" ? "About visa sponsorship" : "Right to work";
 }
-const TOPIC_ONLY = /^[^.!]{0,60}\b(?:sponsor\w*|visas?)\b[^.!]{0,40}$/i;
 const SHORT_NO = /^\W*(?:no|none|n\/a|unavailable|unfortunately\s+not|(?:no,?\s+)?(?:we\s+(?:do\s+not|don['’]t|cannot|can['’]t)|not\s+(?:currently\s+)?(?:available|offered|provided|possible))(?:\s+(?:for|at|in)\s+this\s+(?:role|position|job|time))?)\s*[.!]?\s*$/i;
 function visaRow(gates: Gate[], text: string): Row | undefined {
   const found = gates.flatMap(g => {
@@ -43,8 +54,7 @@ function visaRow(gates: Gate[], text: string): Row | undefined {
     for (const [at, line] of lines.entries()) {
       if (line.length > 400 || !/\bsponsor|\bvisas?\b/i.test(line)) continue;
       const next = lines[at + 1] ?? "";
-      // "Visa sponsorship: Yes" is answered already, whatever stands below it.
-      const answered = TOPIC_ONLY.test(line) && SHORT_NO.test(next) && !/\byes\b/i.test(line) && sponsorAnswer(line) !== "yes";
+      const answered = (LABEL_US.test(line) || ASKS_US.test(line)) && SHORT_NO.test(next);
       if (!answered && (line.length < 9 || visaLabel(line, false) !== VISA_LABELS[0])) continue;
       found.push({ topic: "sponsorship", optional: false, label: VISA_LABELS[0], quote: (answered ? line + (/[?:]$/.test(line) ? " " : ": ") + next : line).slice(0, 200) });
       break;

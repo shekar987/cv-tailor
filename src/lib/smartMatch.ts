@@ -9,6 +9,7 @@ import { generatedText, generatedProjects } from "./generatedText.ts";
 import { exampleLine, matchAtsKeywords } from "./atsMatch.ts";
 import { choicesIn, matchCoverage } from "./coverage.ts";
 import { parseMasterExperience, type MasterRole } from "./bulletIds.ts";
+import { splitItems } from "./skillsLines.ts";
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -183,7 +184,7 @@ function reorderSkillLine(line: string, kw: JdKeywords): string {
   const rest = line.slice(colonIdx + 1).trim();
 
   const separator = rest.includes("|") ? "|" : ",";
-  const items = rest.split(separator).map((s) => s.trim()).filter(Boolean);
+  const items = splitItems(rest, separator === ",");
   if (items.length <= 1) return line;
 
   const scored = items.map((item) => ({ item, score: scoreText(item, kw) }));

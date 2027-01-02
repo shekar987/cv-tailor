@@ -134,7 +134,7 @@ function SettingsContent() {
   const [calError, setCalError] = useState("");
   const [calCopied, setCalCopied] = useState(false);
 
-  // Tailoring engine (Chunk TL-1). The whole Preferences object is held so a
+  // The whole Preferences object is held so a
   // save writes it back WHOLE without wiping other switches; null until a read
   // succeeds (a failed read must not overwrite with defaults).
   const [prefs, setPrefs] = useState<Preferences | null>(null);
@@ -289,7 +289,7 @@ function SettingsContent() {
         .then((d) => setCalFeedActive(typeof d?.active === "boolean" ? d.active : null))
         .catch(() => setCalFeedActive(null));
 
-      // Tailoring engine + the £-saved counter. A failed read leaves prefs null
+      // A failed read leaves prefs null
       // so the toggle stays locked rather than overwriting stored preferences.
       getUserSettings()
         .then((s) => {
@@ -439,15 +439,12 @@ function SettingsContent() {
       <summary>Advanced</summary>
       {usage && !usage.unlimited && resetsIn(usage.resetAt) && <p>Today’s limit {resetsIn(usage.resetAt)}.</p>}
       {showKeys && usage?.unlimited === false && <p>{settingsTagline(showKeys)}</p>}
-          <Card variant="ruled" data-tailoring-engine>
+          {usage && <Card variant="ruled">
             <div className="keyCardHeader">
-              <span className="keyLabel">Tailoring engine</span>
+              <span className="keyLabel">How your CVs are made</span>
             </div>
-            <p className="keyRole">
-              {usage?.unlimited === false && <>Premium uses the {usage.claudeLimit} included AI CVs. Then Smart Match is free. </>}
-            </p>
-            {usage && <p data-routing={routing.next}>{routing.headline} {routing.detail}</p>}
-          </Card>
+            <p data-routing={routing.next}>{routing.headline} {routing.detail}</p>
+          </Card>}
 
           {showKeys && SLOTS.map((slot) => {
             const saved = savedKeys[slot.provider];

@@ -1,6 +1,5 @@
 // Claims repair: make a tailored CV and its cover letter pass the claims
-// check without another tailor. Used by /api/fix-claims (the "Fix it" button
-// on /app) and by the tailor route's own claims pass.
+// check without another tailor. Used by the tailor route's own claims pass.
 //
 // Three stages, cheapest first — every change is reported:
 // 1. Surgical (no model): remove only the flagged skill's own words where
@@ -12,9 +11,9 @@
 //    business-document generation" on facial recognition instead — and
 //    dropped an "11". A regex cannot misattribute.)
 // 2. The model rewrites what is left, one sentence per item, with the job's
-//    terms in view (/api/fix-claims; claimsRepairPrompt). A rewrite that
+//    terms in view (claimsRepairPrompt). A rewrite that
 //    breaks a rule on its own is not applied.
-// 3. Drop: a sentence that still fails is removed, so one click always ends
+// 3. Drop: a sentence that still fails is removed, so it always ends
 //    in a CV that passes.
 //
 // Imports only ./claims.ts and ./atsMatch.ts, so it runs under node:test.

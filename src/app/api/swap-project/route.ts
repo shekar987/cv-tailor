@@ -1,7 +1,7 @@
 import { generatedText } from "@/lib/generatedText";
 // "Swap" on /app (4 Nov 2026, Chunk 14): one other pool project written for this job, in
 // one model call, and nothing else re-run. Burst-limited and not metered, the policy of
-// /api/fix-claims, but on the wallet the user's next tailor would use: someone with no free
+// a claims repair, but on the wallet the user's next tailor would use: someone with no free
 // tailors left swaps on their own key, never on the shared account. The server reads no
 // per-user content table: the cards, CV and registry arrive in the body, as on /api/tailor.
 // The name, dates, tech and label come from the card, never the model; the bullets take the
@@ -66,7 +66,7 @@ export async function POST(req: NextRequest) {
       const own = await loadOwnOpenRouterKey(supabase, userId);
       if (own.error) return NextResponse.json({ error: "Couldn't read your saved key. Your CV is unchanged, so try again, or re-enter the key in Settings." }, { status: 503 });
       if (!own.key) {
-        return NextResponse.json({ error: "You've used your free tailors, so a swap needs your own OpenRouter key. Add it in Settings. Your CV is unchanged.", errorType: "needs_openrouter_key" }, { status: 402 });
+        return NextResponse.json({ error: "A swap needs AI, and your free AI CVs are used. Your CV is unchanged. You can still edit the project in the preview.", errorType: "smart_match" }, { status: 402 });
       }
       path = "own_key";
     }

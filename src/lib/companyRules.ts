@@ -21,7 +21,7 @@
 //   "Software Engineer in Test"), a trailing place aside ("… - London", "(Remote)").
 // checkCompanyRules() answers TriageHits, so the badge /app already shows says
 // "Skip: reapply after 5 Jul 2027, from "wait at least one year"".
-import { normalizeCompanyName } from "./companyMatch.ts";
+import { normalizeCompanyName, sameCompany } from "./companyMatch.ts";
 import { STATUS_LABELS, normalizeStatus, type Status } from "./tracker.ts";
 import { addDays, dayMonthYear } from "./planTime.ts";
 import type { JdTriage, TriageHit } from "./triage/jdTriage.ts";
@@ -72,20 +72,6 @@ export type RuleDraft = {
 
 export function companyKey(name: string | null | undefined): string {
   return normalizeCompanyName(name);
-}
-
-// Words a company's name carries or drops depending on who writes it.
-const CORPORATE_WORDS = new Set(["s", "p", "a", "spa", "ag", "sa", "se", "bv", "nv", "llp", "lp", "uk", "group", "holdings", "plc", "ltd", "limited", "inc", "gmbh", "co", "corp", "corporation", "the", "llc"]);
-
-/** The same company, by its whole name: "Bending Spoons S.p.A." is "Bending Spoons", "Eleven Labs" is "ElevenLabs", "Wise" is not "Wise Owl Consulting". */
-export function sameCompany(a: string | null | undefined, b: string | null | undefined): boolean {
-  const key = (s: string | null | undefined) =>
-    normalizeCompanyName(s)
-      .split(" ")
-      .filter((t) => t && !CORPORATE_WORDS.has(t))
-      .join("");
-  const x = key(a);
-  return x.length > 0 && x === key(b);
 }
 
 // A trailing part of a title that only says where: "- London", "(Remote)", ", UK".

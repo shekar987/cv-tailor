@@ -1,5 +1,6 @@
 import { test, mock } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { withServerOnly } from "./support/serverOnly.mjs";
 import { advertRules, checkAdvert } from "../src/lib/advertRules.ts";
 import { boardLink, carriedJob, carryJob, dropJob, shareText } from "../src/lib/checkShare.ts";
@@ -193,4 +194,12 @@ test("Closes quotes only explicit application dates and only marks known past da
     "The shop closes on 10 December 2026.", "Apply by email. Posted on 4 May 2025.", "Closing date: TBC, interviews on 12 May 2027."]) {
     assert.equal(checkAdvert({text},now).closing,null,text);
   }
+});
+
+test("only the employer's own no is a refusal: not a question to the reader, advice, a card, or another country", () => {
+  const { harmless, refusals } = JSON.parse(readFileSync(new URL("./fixtures/visa-lines.json", import.meta.url), "utf8")) as Record<"harmless" | "refusals", string[]>;
+  const refuses = (text: string) => advertRules(text).some((row) => row.label === "No visa sponsorship");
+  assert.ok(harmless.length > 200 && refusals.length > 45);
+  assert.deepEqual(harmless.filter(refuses), []);
+  assert.deepEqual(refusals.filter((text) => !refuses(text)), []);
 });
