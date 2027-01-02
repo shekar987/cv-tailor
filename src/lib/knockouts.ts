@@ -16,7 +16,7 @@
 
 import { LANGUAGES_HEADING, isLanguageLine, languageQuestion, namesALanguage, requiredLanguages, spokenLanguages } from "./spokenLanguage.ts";
 import { heldQualifications, namesAQualification, qualificationQuestion, requiredQualifications } from "./professionalQualification.ts";
-import { pairedMinimum, yearsLimit } from "./yearsLimit.ts";
+import { employersYears, pairedMinimum, yearsLimit } from "./yearsLimit.ts";
 
 export type GateCategory =
   | "sponsorship"
@@ -743,7 +743,7 @@ function detectYears(unit: Unit): Gate | null {
   if (!Number.isFinite(years) || years > 40) return null;
   const at = m.index + m[0].search(/\d/);
   const before = text.slice(0, at);
-  if (THEIR_YEARS_RE.test(before.slice(-120))) return null;
+  if (THEIR_YEARS_RE.test(before.slice(-120)) || employersYears(text)) return null;
   // "Between 3 and 5 years": the first number is the least.
   const low = /\bbetween ([1-9]\d?) and $/i.exec(before.slice(-20));
   if (low) return must || preferred ? gate(parseInt(low[1], 10), subject) : null;

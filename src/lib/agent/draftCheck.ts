@@ -1,10 +1,10 @@
-import { checkClaims, normalizeClaims } from "../claims.ts";
+import { checkClaims, normalizeClaims, raiseGuesses } from "../claims.ts";
 import { buildEvidenceMap, graftRules } from "../evidenceMap.ts";
 import { parseJdKeywords } from "../smartMatch.ts";
 
 export function safeDraft(text: string, cv: string, saved: string[], claims?: unknown) {
   if (!cv.trim() || !text.trim() || text.length > 2000) return false;
-  const registry = normalizeClaims(claims);
+  const registry = raiseGuesses(normalizeClaims(claims), cv);
   const keywords = parseJdKeywords(text);
   const tools = [
     ...(text.match(/\b[A-Z][a-zA-Z0-9+#.]+\b/g) ?? []).filter((s) => s.length > 1),

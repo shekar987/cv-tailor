@@ -78,6 +78,7 @@ export async function POST(req: NextRequest) {
   // ── Read master CV (never from the body) ──────────────────────────────────
 
   let masterText = "";
+  let projectsText = "";
   {
     const first = await supabase.from("master_cvs").select("text, projects_pool").maybeSingle();
     if (first.error && isMissingColumn(first.error)) {
@@ -92,6 +93,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "Could not load your main CV." }, { status: 500 });
     } else {
       masterText = typeof first.data?.text === "string" ? first.data.text.trim() : "";
+      projectsText = typeof first.data?.projects_pool === "string" ? first.data.projects_pool : "";
     }
   }
 
@@ -149,6 +151,7 @@ export async function POST(req: NextRequest) {
     row,
     recentTexts: recentTexts.length > 0 ? recentTexts : undefined,
     masterText,
+    projectsText,
     retiredClaims,
   });
 

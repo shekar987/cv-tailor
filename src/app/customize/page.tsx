@@ -42,6 +42,7 @@ import {
   normalizeClaims,
   normalizeSkillGuesses,
   skillKey,
+  raiseGuesses,
   seedClaimsFromCv,
   mergeClaims,
   extractFigures,
@@ -668,7 +669,7 @@ export default function CustomizePage() {
             registry = seeded;
             void saveClaims(seeded);
           }
-        }
+        } else registry = raiseGuesses(registry, stored?.text ?? "");
         setClaims(registry);
         setVariantsColumnMissing(settings.variantsColumnMissing);
         prefsReady.current = !settings.readFailed;

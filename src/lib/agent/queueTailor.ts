@@ -10,7 +10,7 @@
 
 import { tailorSectionsForAgent } from "@/app/api/tailor/route";
 import { checkBurstLimit } from "@/lib/apiRateLimit";
-import { normalizeClaims, type ClaimsRegistry } from "@/lib/claims";
+import { normalizeClaims, raiseGuesses, type ClaimsRegistry } from "@/lib/claims";
 import { fetchPage, FetchPageError, UnsafeUrlError } from "@/lib/fetchPage";
 import { FORMAT_STYLES } from "@/lib/formatStyles";
 import { normalizeFormatStyle } from "@/lib/formatStyles/ids";
@@ -148,7 +148,7 @@ async function loadContext(supabase: Supabase, userId: string, freeOnly = false)
   const profile = profileRes.data?.data ? normalizeProfile(profileRes.data.data) : null;
   const settings = (settingsRes.data ?? {}) as { eligibility?: unknown; claims?: unknown; preferences?: unknown };
   const preferences = normalizePreferences(settings.preferences);
-  const claims = normalizeClaims(settings.claims);
+  const claims = raiseGuesses(normalizeClaims(settings.claims), masterCv);
   const { budget, resetAt } = budgetFromProfile(profRes.data, admin && !!ownKey.key);
   const projects: Project[] = (profile?.projects ?? []).map((project) => ({
     name: project.name,

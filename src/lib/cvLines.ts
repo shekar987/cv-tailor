@@ -95,10 +95,24 @@ export const undated = (line: string) => closed(line.replace(DATES, " ")).replac
 export const DATE_RANGE = /\b(?:19|20)\d\d\)?\s*(?:[-–—]|to)\s*(?:[A-Za-z]{3,9}\.?\s+|\d{1,2}[/.])?(?:(?:19|20)\d\d|present|current|now|date)\b/i;
 const YEAR_END = /\b(?:19|20)\d\d\)?$/;
 export const STUDY = /\b(?:BSc|BA|BTech|BEng|MSc|MA|MEng|MBA|PhD|PGCE|A-?levels?|GCSEs?|degree|university|college|school|project|volunteer\w*)\b/i;
-const datedJob = (lines: readonly string[], i: number) => DATE_RANGE.test(lines[i]) && !STUDY.test(lines[i]) && [0, 1, 2].some((up) => {
+// "Team Lead, PaperTrail (MSc Industrial Placement)" is a job, whatever the degree beside it. "(volunteer placement)" is not.
+const studies = (line: string) => STUDY.test(line.replace(/\([^()]*\b(?:placement|internship)\b[^()]*\)/gi, (b) => (/\b(?:volunt\w*|unpaid|project)\b/i.test(b) ? b : "")));
+const datedJob = (lines: readonly string[], i: number) => DATE_RANGE.test(lines[i] ?? "") && !studies(lines[i]) && [0, 1, 2].some((up) => {
   const line = (lines[i - up] ?? "").trim();
-  return line.length < 120 && !BULLET.test(line) && TITLE.test(line) && !STUDY.test(line);
+  return line.length < 120 && !BULLET.test(line) && TITLE.test(line) && !studies(line);
 });
+// "Final Year Project", "Student Societies", "Currently Learning": another part of the CV, whatever stands below it.
+const OTHER_PART = /\b(?:projects?|personal|apps?|open[- ]?source|hackathons?|jams?|entrepreneur\w*|competitions?|challenges?|simulations?|virtual|dissertation|thesis|research|academic|educational?|stud(?:y|ies|ying|ents?)|learning|familiar|courses?|coursework|bootcamps?|development|degree|(?:extra|co)?[- ]?curriculars?|societ(?:y|ies)|clubs?|volunt\w*|communit(?:y|ies)|charit\w*|mentoring|engagement|sports?|military|interests?|hobbies|other)\b|^university(?: (?:work|life))?$/i;
+/** Which lines name the employer or the job title of a dated job right beside them. Blank lines do not count. */
+export function jobHeaderLines(lines: readonly string[]): boolean[] {
+  const filled = lines.flatMap((l, i) => (l.trim() ? [i] : []));
+  const text = filled.map((i) => lines[i].trim());
+  const out = lines.map(() => false);
+  filled.forEach((i, k) => {
+    out[i] = (TITLE.test(text[k]) || !OTHER_PART.test(text[k])) && [k - 1, k, k + 1, k + 2].some((at) => datedJob(text, at));
+  });
+  return out;
+}
 /** Does the CV show a dated job somewhere? Then a tailored CV with no jobs in it is our mistake, not the user's history. */
 export const showsAJob = (cv: string) => (cv || "").split("\n").filter((l) => l.trim()).some((_, i, lines) => datedJob(lines, i));
 
@@ -113,7 +127,9 @@ const WORKPLACE = /\b(?:ltd|limited|plc|inc|llp|group|hospital|council|trust|nhs
  */
 export function sectionsOf(cv: readonly string[]): (Section | null)[] {
   const lines = cv.map((l) => l.trim());
-  const kinds = lines.map((line): Section | null => sectionOf(line) ?? (CAPS_LINE.test(line) && !TITLE.test(line) && !WORKPLACE.test(line) ? "other" : null));
+  // "HSBC" over "Software Engineer, 2022 – Present" is where the person worked, not the next heading.
+  const ofAJob = jobHeaderLines(lines);
+  const kinds = lines.map((line, i): Section | null => sectionOf(line) ?? (CAPS_LINE.test(line) && !TITLE.test(line) && !WORKPLACE.test(line) && !ofAJob[i] ? "other" : null));
   const caps = (line: string) => line === line.toUpperCase();
   const alike = (a: string, b: string) => caps(a) === caps(b) && (a.endsWith(":") || !b.endsWith(":"));
   const jobsBelow = (from: number, stop: (i: number) => boolean) => {

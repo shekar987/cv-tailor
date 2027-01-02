@@ -1,5 +1,5 @@
 import { nextCadenceDate } from "@/lib/cadence";
-import { addDays, DAY_MS } from "@/lib/planTime";
+import { addDays, DAY_MS, dayMonthYear } from "@/lib/planTime";
 import type { Need } from "@/lib/needsYou";
 import { applicationTasks } from "@/lib/todayList";
 
@@ -26,8 +26,16 @@ async function put(url: string, body: object) {
   return response.json();
 }
 
+/** Takes the day to write again off an ended application, and leaves that day in its notes. */
+export async function dropReminder(item: Need) {
+  const saved = await put("/api/applications", {id:item.id, followup_date:null, append_note:`Will not write again (the day was ${dayMonthYear(item.date)}).`});
+  if (!saved.ok || saved.applied === false) throw new Error();
+}
+
 export async function saveReminder(item: Need, sent: boolean, today: string) {
-  const target = sent ? nextCadenceDate({date_applied:item.dateApplied}, today) : addDays(today, 7);
+  // An ended application has no next chase: once he has written, its day is done.
+  const next = item.again ? null : nextCadenceDate({date_applied:item.dateApplied}, today);
+  const target = sent ? next : addDays(today, 7);
   // Neither press loses a later date the user set.
   const followup_date = item.rowDate && item.rowDate > (target ?? today) ? item.rowDate : target;
   const saved = await put("/api/applications", {id:item.id, followup_date, ...(sent && {last_contact_from:"me"})});

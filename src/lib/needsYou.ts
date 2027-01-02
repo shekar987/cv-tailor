@@ -1,8 +1,8 @@
 import type { ApplicationFlags } from "./applicationFlags.ts";
 import type { PlanEvent } from "./plan.ts";
-import { type ContactFields } from "./tracker.ts";
+import { isWriteAgainDate, type ContactFields } from "./tracker.ts";
 import { isFollowupDueToday } from "./followupsDue.ts";
-import { isClosed } from "./closing.ts";
+import { isClosed, isEnding } from "./closing.ts";
 import type { DueItem } from "./deadlines.ts";
 import { DAY_MS, DEFAULT_TIMEZONE, dayKey } from "./planTime.ts";
 import { BOOKING_KINDS, type UpcomingItem } from "./interviewsPanel.ts";
@@ -19,6 +19,8 @@ export type Need = {
   id: string; company: string; role: string; date: string;
   stamp: "REPLY" | "FOLLOW UP" | "PREPARE" | "DEADLINE";
   dateApplied?: string | null; contactName?: string | null;
+  /** A message that answered no advert: its role is a label, not a job. */
+  cold?: boolean;
   /** The row's own follow-up date, when it has one. */
   rowDate?: string | null;
   /** Every open follow-up in the plan that is due for this job. One press settles them all. */
@@ -27,6 +29,8 @@ export type Need = {
   booking?: string; when?: string;
   unknownDate?: boolean;
   unread?: boolean; test?: boolean; priority?: number;
+  /** The application has ended, and this is the day set to write to them again. */
+  again?: boolean;
   urgent: boolean; older: boolean;
   prepHref?: string; eventId?: string;
 };
@@ -101,6 +105,10 @@ export function needsYou(rows: readonly NeedRow[], radar: readonly DueItem[], up
       stamp: "PREPARE", test: true, unread: true, urgent: false, older: false, eventId: event.id });
   }
   for (const row of rows) {
+    if (isEnding(row.status) && !first.has(row.id) && row.followup_date && row.followup_date <= today && isWriteAgainDate(row.followup_date, row.date_applied)) {
+      first.set(row.id, { id: row.id, company: row.company_name, role: row.role, date: row.followup_date,
+        stamp: "FOLLOW UP", again: true, urgent: false, older: false });
+    }
     if (isClosed(row)) continue;
     if (row.last_contact_from === "them") offer(row.id, row.last_contact_at || today, "REPLY");
     if (isFollowupDueToday(row, today)) offer(row.id, row.followup_date, "FOLLOW UP");
@@ -120,6 +128,7 @@ export function needsYou(rows: readonly NeedRow[], radar: readonly DueItem[], up
     if (item.stamp === "PREPARE" && event && !item.unread) item.when = bookingTime(event, ukToday).when;
     if (item.stamp !== "FOLLOW UP") continue;
     item.dateApplied = row.date_applied;
+    item.cold = /^cold[-_]email$/i.test(row.source ?? "");
     item.rowDate = row.followup_date;
     const due = events.filter(e => e.application_id === item.id && e.kind === "follow_up" && e.status === "scheduled" &&
       Date.parse(e.starts_at ?? e.due_at ?? "") <= horizon);

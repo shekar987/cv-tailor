@@ -38,8 +38,8 @@ const RULES: [RegExp, string][] = [
   [/\baging\b/gi, "ageing"],
   [/\bgray(s|er|est|ish)?\b/gi, "grey$1"],
   [/\baluminum\b/gi, "aluminium"],
-  // program → programme only for a scheme, never software
-  [new RegExp(String.raw`\b(${SCHEME_BEFORE})\s+program(s|me|mes)?\b`, "gi"), "$1 programme$2"],
+  // program → programme only for a scheme, never software. "Programme" is already right: matching it made "Programmeme".
+  [new RegExp(String.raw`\b(${SCHEME_BEFORE})\s+program(s)?\b`, "gi"), "$1 programme$2"],
   [new RegExp(String.raw`\bprogram(s)?\s+(${SCHEME_AFTER})\b`, "gi"), "programme$1 $2"],
 ];
 

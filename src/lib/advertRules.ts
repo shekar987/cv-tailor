@@ -70,11 +70,6 @@ function onlyAWish(gate: Gate) {
   if (gate.strictness !== "preferred") return false;
   return !WISH.test(gate.requirement) || WISH.test(gate.requirement.replace(DETAIL, ""));
 }
-// "With 70,000 partners and 25+ years of experience, Oakline is ...": the company's own years. Any word about the
-// applicant, or about what is needed, keeps it a rule.
-const COMPANY_YEARS = /^\W*(?:[Ww]ith|[Oo]ver|[Aa]fter|[Ff]or)\b[^.]{0,160}\byears\b[^.]{0,40},\s*(?:[A-Z][\w&'-]*(?:\s[A-Z][\w&'-]*){0,3}(?:,\s*(?:part|a|an|the)\b|\s(?:is|are|has|have|was|helps?|builds?)\b)|we(?:['’]re|['’]ve|\s(?:are|have|help|build|know))\b)/;
-const ABOUT_THEM = /\b(?:you|your|candidates?|applicants?|must|requir\w+|essential|need\w*|minimum|at least|looking|expect\w*)\b/i;
-const companyYears = (t: string) => theirYears(t) || (COMPANY_YEARS.test(t) && !ABOUT_THEM.test(t));
 
 const SAYS_VISA = /\bsponsor|\bvisas?\b|\bwork permits?\b|\bskilled worker\b/i;
 const SAYS_YEARS = /\b(?:\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|twelve|fifteen|several|multiple|few|many)\b\s*(?:\(\d{1,2}\)\s*)?(?:\+|plus|or more)?\s*(?:(?:-|\u2013|\u2014|to)\s*\d{1,2}\s*\+?\s*)?(?:full |solid |recent )?(?:years?|yrs?)\b|\bdecades?\b|\b\d{1,2}\s*\+?\s*months?\b|\b(?:a|one)\s+years?\b/i;
@@ -84,7 +79,7 @@ function read(text: string, title?: string) {
   const gates = detectGates(title ? title + "\n" + text : text, { publicList: true });
   const rows: Row[] = [];
   for (const topic of topics) {
-    const matches = gates.filter(g => g.category === topic && !(topic === "years" && companyYears(g.requirement)));
+    const matches = gates.filter(g => g.category === topic && !(topic === "years" && theirYears(g.requirement)));
     if (topic === "sponsorship") {
       const row = visaRow(matches, text);
       if (row) rows.push(row);

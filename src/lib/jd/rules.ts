@@ -115,7 +115,7 @@ const YEARS_RE = new RegExp(
   `(?<![\\w.£$€%])(${NUM_PAT})(?:\\s*(?:\\+|plus))?(?:\\s*(?:-|–|—|to|and)\\s*(${NUM_PAT}))?(?:\\s*\\+)?\\s*(?:full\\s+|calendar\\s+)?years?\\b`,
   "gi"
 );
-const YEARS_BEFORE_SKIP = /(?:within|in\s+the\s+(?:last|past|next|first)|over\s+the\s+(?:last|past|next)|every|up\s+to|less\s+than|under|after|for(?:\s+(?:over|more\s+than|nearly|almost))?|aged?|since)\s*$/i;
+const YEARS_BEFORE_SKIP = /(?:within|in\s+the\s+(?:last|past|next|first)|over\s+the\s+(?:last|past|next)|every|up\s+to|less\s+than|under|after|for(?:\s+(?:over|more\s+than|nearly|almost))?|aged?|since|(?<!experience\s)\b(?:duration|length)\s*[:–-]?|\b(?:lasts?|lasting))\s*$/i;
 const YEARS_AFTER_SKIP = /^\s*(?:old\b|of\s+age\b|ago\b|later\b|from\s+now\b|in\s+a\s+row\b|running\b|in\s+succession\b|['']?\s*(?:fixed|FTC\b|contract|maternity|secondment|placement|scheme|programme|program\b|graduate|rotation))/i;
 const YEARS_AFTER_REQ = /^\s*(?:['']\s*)?(?:(?:of\s+)?(?:[\w-]+\s+){0,4}?(?:experience|engineering|development|programming|coding)\b|exp\b|in\s+(?:a|an|the|software|industry|engineering|commercial|professional|production|web|backend|frontend|data)\b|working\b|as\s+an?\b|building\b|commercial\b|professional\b|hands-on\b|relevant\b)/i;
 

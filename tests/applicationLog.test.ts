@@ -49,9 +49,11 @@ test("cv_reference: a valid A/B tag is stored", () => {
   assert.deepEqual(checkCvAbTag({ ...manual, cvReference: `  ${TAG}  ` }), { ok: true, cvReference: TAG });
   assert.equal(checkCvAbTag({ ...manual, cvReference: "notes.docx | AB:B" }).ok, true);
   assert.equal(checkCvAbTag({ ...manual, cvReference: "AB:Z" }).ok, true);
-  // A second letter is not a word boundary, and a lower-case letter is not a variant.
-  assert.equal(checkCvAbTag({ ...manual, cvReference: "file.pdf | AB:AB" }).ok, false);
+  // A variant may have a name of several letters (AB:EXP-TOP), in capitals: a lower-case
+  // letter is not a variant, and a name that breaks off ("AB:EXP-") is a slip, not a tag.
+  assert.equal(checkCvAbTag({ ...manual, cvReference: "file.pdf | AB:EXP-TOP" }).ok, true);
   assert.equal(checkCvAbTag({ ...manual, cvReference: "file.pdf | ab:a" }).ok, false);
+  assert.equal(checkCvAbTag({ ...manual, cvReference: "file.pdf | AB:EXP-" }).ok, false);
 });
 
 test("cv_reference: missing or with no A/B letter is refused", () => {

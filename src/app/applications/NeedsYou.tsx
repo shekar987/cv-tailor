@@ -16,7 +16,7 @@ export default function NeedsYou({ items, later, onOpen, children }: { later: Ne
     });
     return <article className="need" data-need={item.stamp} key={item.id}>
       <div><strong>{item.company}</strong><span>{item.role}</span></div>
-      <b data-urgent={item.urgent}>{item.stamp === "REPLY" ? "Replied: your move" : item.stamp}</b>
+      <b data-urgent={item.urgent}>{item.stamp === "REPLY" ? "Replied: your move" : item.again ? "WRITE AGAIN" : item.stamp}</b>
       {!(item.stamp === "REPLY" && item.date.length === 10) && <time dateTime={item.date}>{test && item.when ? item.when : <>{reason[item.stamp]} {date}{timed && " UK"}</>}</time>}
       {!test && item.prepHref ? <a href={item.prepHref} aria-label={`Prepare for ${item.company}`}>Open</a> :
         <button onClick={() => onOpen(item)} aria-label={`Open ${item.company} — ${item.role}`}>Open</button>}

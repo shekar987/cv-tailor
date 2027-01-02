@@ -220,7 +220,7 @@ test("a copyable follow-up uses only stored details, with or without a name and 
   }
 });
 
-test("Today reads live rows only, without text, and agrees with Applications on the same rows", async () => {
+test("Today reads live rows and days to write again, without text, and agrees with Applications on the same rows", async () => {
   const {readTodayRows} = await import("../src/lib/todayRows.ts");
   const {applicationTasks} = await import("../src/lib/todayList.ts");
   const rows = [
@@ -228,10 +228,13 @@ test("Today reads live rows only, without text, and agrees with Applications on 
     {...row,id:"offer",status:"offer",next_deadline:"2026-12-20T10:00Z"},
     {...row,id:"ready",status:"ready to submit",next_deadline:"2026-12-20T10:00Z"},
     ...Array.from({length:505},(_,i)=>({...row,id:String(i),status:i===504?"screening":"applied"}))];
+  const ended = {...row,status:"rejected",date_applied:"2026-09-30"};
+  const closedRows = [{...ended,id:"again",followup_date:"2026-12-15"}, {...ended,id:"old-chase",followup_date:"2026-10-14"},
+    {...ended,id:"no-date",date_applied:null}];
   const columns: string[] = [];
   const db = {from(table:string) {
     assert.equal(table,"applications");
-    let select = "", flag = "", live = false, closed = false, own = false;
+    let select = "", flag = "", live = false, closed = false, own = false, until = "";
     return {
       select(value:string){columns.push(value);select=value;return this;},
       eq(k:string,v:string){own=k==="user_id" && v==="caller";return this;},
@@ -242,6 +245,13 @@ test("Today reads live rows only, without text, and agrees with Applications on 
       },
       is(k:string,v:null){closed=k==="closed_at" && v===null;return this;},
       filter(_key:string,_op:string,value:string){flag=value;return this;},
+      lte(k:string,v:string){assert.equal(k,"followup_date");until=v;return this;},
+      limit(){
+        assert.ok(own && /^\d{4}-\d{2}-\d{2}$/.test(until));
+        assert.match(flag,/rejected/);
+        assert.doesNotMatch(flag,/applied|offer|accepted|interview/i);
+        return {data:closedRows,error:null};
+      },
       order(){return this;},
       range(a:number,b:number){
         assert.ok(own && live && closed);
@@ -250,14 +260,86 @@ test("Today reads live rows only, without text, and agrees with Applications on 
     };
   }};
   const light = await readTodayRows(db as never,"caller");
-  assert.equal(light.length,508);
+  assert.equal(light.length,509);
+  assert.deepEqual(light.filter(r=>r.status==="rejected").map(r=>r.id),["again"]);
   assert.doesNotMatch(columns.join(","),/notes|description|gates|letter|tailored_cv/);
   for (const key of ["last_contact_from","followup_date","contact_email","next_deadline","date_applied"]) assert.ok(columns.join().includes(key));
   const events: PlanEvent[] = [{id:"event",application_id:"3",kind:"interview",status:"scheduled",starts_at:day+"T13:00Z",title:"Interview"}];
-  const full = rows.map(r=>r.id==="0"?{...r,applicationFlags:{referralPending:true}}:r);
+  const full = [...rows,...closedRows].map(r=>r.id==="0"?{...r,applicationFlags:{referralPending:true}}:r);
   const expected = todayList(needsYou(full,dueWithin(full,now,48,"Europe/London",events,new Set(PANEL_KINDS)),upcomingInterviews(full,events,now),now,day,events)).today;
   assert.deepEqual(applicationTasks(light,events,now),expected);
   for (const id of ["reply","offer","ready"]) assert.equal(expected.find(n=>n.id===id)?.stamp,id==="reply"?"REPLY":"DEADLINE");
+});
+
+test("a day to write again comes back once, above the chases, and only when it was set for that", () => {
+  const ended = {...row,status:"rejected",date_applied:"2026-10-25"};
+  const pick = (extra:object, time=now, today=day) => needsYou([{...ended,...extra}],[],[],time,today);
+  assert.deepEqual(pick({followup_date:"2026-12-15"}).map(n=>[n.stamp,n.again,n.rowDate,n.dateApplied]),[["FOLLOW UP",true,"2026-12-15","2026-10-25"]]);
+  for (const status of ["withdrawn","ghosted","Rejected"]) assert.equal(pick({status,followup_date:"2026-12-15"}).length,1,status);
+  assert.equal(pick({closed_at:"2026-11-12T12:00:00Z",followup_date:"2026-12-15"}).length,1);
+  // Not yet, a chase nobody cleared, a won job, or an application with no date sent.
+  for (const extra of [{followup_date:"2026-12-20"},{followup_date:"2026-11-08"},{status:"accepted",followup_date:"2026-12-15"},{date_applied:null,followup_date:"2026-12-15"}]) {
+    assert.deepEqual(pick(extra),[],JSON.stringify(extra));
+  }
+  const rows = [...Array.from({length:5},(_,i)=>({...row,id:String(i),status:"interview"})),{...ended,id:"again",followup_date:"2026-12-01"}];
+  const list = todayList(needsYou(rows,[],[],now,day));
+  assert.equal(list.today[0].id,"again");
+  assert.equal(list.today.length,4);
+  // Five days to write again on one day: three places of their own, and the chases keep theirs.
+  const many = [...rows,...["b","c","d"].map(id => ({...ended,id,followup_date:"2026-12-01"}))];
+  const both = todayList(needsYou(many,[],[],now,day));
+  assert.deepEqual(both.today.map(n=>!!n.again),[true,true,true,false,false,false]);
+  assert.equal(both.later.length,3);
+  const html = renderToStaticMarkup(createElement(NeedsYou,{items:list.today,later:[],onOpen(){}}));
+  assert.match(html,/WRITE AGAIN/);
+  assert.equal(html.match(/>FOLLOW UP</g)?.length,3);
+});
+
+test("a day to write again has its own words and a way out, and a cold message is never called an application", async () => {
+  const {followupMessage} = await import("../src/lib/followupMessage.ts");
+  const fact = {company:"Cedar Quay",role:"Library Assistant",contactName:"Jo",dateApplied:"2026-10-25"};
+  const again = followupMessage({...fact,again:true});
+  assert.match(again,/^Hello Jo,\n\nI applied for the Library Assistant role at Cedar Quay on 25 Oct 2026\. It did not work out then/);
+  assert.match(again,/Are you hiring for a role like this now/);
+  assert.doesNotMatch(again,/any news|next step/);
+  assert.match(followupMessage({company:"Cedar Quay (via an agency)",role:"Library Assistant (remote)"}),/^Hello,\n\nI applied for the Library Assistant role at Cedar Quay\. /);
+  assert.match(followupMessage({...fact,role:"Engineer (Backend)"}),/for the Engineer \(Backend\) role/);
+  const [coldItem] = needsYou([{...row,source:"cold-email",role:"Software Engineer"}],[],[],now,day);
+  assert.equal(coldItem.cold,true);
+  assert.match(followupMessage(coldItem),/I wrote to you about work at Oak/);
+  assert.doesNotMatch(followupMessage(collect([row])[0]),/I wrote to you/);
+  for (const role of ["Cold email (speculative)","Junior Engineer (cold email)","Engineer (cold outreach)","Speculative"]) {
+    for (const message of [followupMessage({...fact,role}),followupMessage({...fact,role,again:true})]) {
+      assert.match(message,/I wrote to you about work at Cedar Quay on 25 Oct 2026\./);
+      assert.match(message,/Are you hiring now/);
+      assert.doesNotMatch(message,/applied|application|cold|speculative|role at/i);
+      const words = message.trim().split(/\s+/).length;
+      assert.ok(words>=50 && words<=90,String(words));
+      assert.doesNotMatch(message,/—|–/);
+    }
+  }
+  const {default:TodayTasks} = await import("../src/app/today/TodayTasks.tsx");
+  const items = needsYou([{...row,status:"rejected",date_applied:"2026-10-25",followup_date:"2026-12-15"}],[],[],now,day);
+  const html = renderToStaticMarkup(createElement(TodayTasks,{items,remove(){}}));
+  assert.match(html,/Closed\. Write to them again from <time dateTime="2026-12-15">Tue 15 Dec</);
+  for (const press of ["Not now","Write it","Copy","I sent it","Drop it"]) assert.ok(html.includes(press),press);
+  const chase = renderToStaticMarkup(createElement(TodayTasks,{items:collect([row]),remove(){}}));
+  assert.doesNotMatch(chase,/Drop it|again/);
+});
+
+test("writing again or dropping it clears the day, and Not now moves it a week", async t => {
+  const {saveReminder,dropReminder} = await import("../src/app/today/reminders.ts");
+  const [item] = needsYou([{...row,status:"rejected",date_applied:"2026-10-25",followup_date:"2026-12-15"}],[],[],now,day);
+  const put = t.mock.method(globalThis,"fetch",async()=>Response.json({ok:true}));
+  const sent = () => JSON.parse(String(put.mock.calls.at(-1)!.arguments[1]?.body));
+  await saveReminder(item,true,day);
+  assert.deepEqual(sent(),{id:"1",followup_date:null,last_contact_from:"me"});
+  await dropReminder(item);
+  assert.deepEqual(sent(),{id:"1",followup_date:null,append_note:"Will not write again (the day was 15 Dec 2026)."});
+  await saveReminder(item,false,day);
+  assert.deepEqual(sent(),{id:"1",followup_date:"2026-12-26"});
+  put.mock.mockImplementation(async()=>Response.json({applied:false},{status:202}));
+  await assert.rejects(dropReminder(item));
 });
 
 test("both pages pick the same three when priority and date are equal", () => {

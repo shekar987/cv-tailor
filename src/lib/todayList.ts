@@ -9,13 +9,14 @@ function order(item: Need) {
   return item.stamp === "REPLY" ? 2 : 1;
 }
 
-/** needsYou owns eligibility. Only reminders compete for the three places. */
+/** needsYou owns eligibility. Only reminders compete for the three places. A day to write again comes once, so it has its own. */
 export function todayList(items: readonly Need[]) {
   const tasks = items.filter(n => n.stamp !== "FOLLOW UP").sort((a,b) =>
     order(a) - order(b) || Date.parse(a.date) - Date.parse(b.date) || a.id.localeCompare(b.id, "en", {numeric: true}));
-  const reminders = items.filter(n => n.stamp === "FOLLOW UP").sort((a,b) =>
+  const again = items.filter(n => n.again);
+  const reminders = items.filter(n => n.stamp === "FOLLOW UP" && !n.again).sort((a,b) =>
     (b.priority ?? 0) - (a.priority ?? 0) || Date.parse(a.date) - Date.parse(b.date) || a.id.localeCompare(b.id, "en", {numeric: true}));
-  return { today: tasks.concat(reminders.slice(0, 3)), later: reminders.slice(3) };
+  return { today: tasks.concat(again.slice(0, 3), reminders.slice(0, 3)), later: again.slice(3).concat(reminders.slice(3)) };
 }
 
 export function applicationTasks(rows: NeedRow[], events: (PlanEvent & {created_at?: string | null})[], now: number) {
