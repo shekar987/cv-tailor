@@ -44,8 +44,18 @@ export const YEARS = /(?<![\w.,£$€%-])(\d{1,2}|one|two|three|four|five|six|se
 
 const THEIRS = /\b(?:our|we|we['’](?:ve|re)|us|founders?|founded|established|combined|alongside|learn(?:ing)? from|who (?:has|have))\b/i;
 const SEEKS = /\b(?:you|your|looking for|need|require\w*|seek\w*|want|ask|expect|candidates?|applicants?|someone|must)\b/i;
+// "With 70,000 partners and 25+ years of experience, Oakline is ...", "With over 20 years of experience in the online
+// grocery industry, we strive ...": the employer's own years. Any word about the applicant, or about what is needed,
+// keeps it a rule.
+const EMPLOYERS_YEARS = /^\W*(?:[Ww]ith|[Oo]ver|[Aa]fter|[Ff]or)\b[^.]{0,160}\byears\b[^.]{0,120},\s*(?:[A-Z][\w&'-]*(?:\s[A-Z][\w&'-]*){0,3}(?:,\s*(?:part|a|an|the)\b|\s(?:is|are|has|have|was|helps?|builds?)\b)|we\b)/;
+const ABOUT_THEM = /\b(?:you|your|candidates?|applicants?|must|requir\w+|essential|need\w*|minimum|at least|looking|expect\w*|seek\w*|want\w*|hir(?:e|ing)|plus|bonus|desirable|preferred|advantage\w*|ideal\w*|role|person)\b|,\s*(?:[A-Z][\w&'-]*\s){0,3}(?:Engineers?|Developers?)\s(?:is|are)\b/i;
+// A firm counts in tens of years. "Over 5 years of experience with Java, Kotlin is a plus" is asking.
+const TEN_OR_MORE = /\b(?:[1-9]\d|ten|twelve|fifteen|twenty|thirty|forty|fifty)\s?(?:\+|plus)?\s?years\b/i;
+export const employersYears = (text: string) => EMPLOYERS_YEARS.test(text) && TEN_OR_MORE.test(text) && !ABOUT_THEM.test(text);
+
 /** "Our founders have 15 years of experience", "with 40 years behind us": the years are the company's. */
 export function theirYears(text: string): boolean {
+  if (employersYears(text)) return true;
   const at = text.search(YEARS), before = text.slice(0, Math.max(0, at));
   return at >= 0 && !SEEKS.test(before) && (THEIRS.test(before.slice(-80)) || /\b(?:behind|between) us\b|\bunder our belt\b/i.test(text.slice(at, at + 80)));
 }

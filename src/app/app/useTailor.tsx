@@ -25,7 +25,7 @@ import { coveredByTool, matchCoverage } from "@/lib/coverage";
 import { checkContact, contactBlockMessage } from "@/lib/contactCheck";
 import { factGuardNotices, normalizeFactGuard, type FactGuardReport } from "@/lib/factGuard";
 import { confirmSkill, jobTerms, supported } from "@/lib/tailorSupport";
-import { cvFingerprint, skillKey, normalizeClaims, checkClaims, seedClaimsFromCv, type ClaimsRegistry, type ClaimCheck } from "@/lib/claims";
+import { cvFingerprint, skillKey, normalizeClaims, checkClaims, raiseGuesses, seedClaimsFromCv, type ClaimsRegistry, type ClaimCheck } from "@/lib/claims";
 import { qualityReport, type QualityReport } from "@/lib/quality";
 import { type LeftOutClaim } from "@/lib/claimRepair";
 import { CLAIMS_CHECK_FAILED, claimsDownloadHeld } from "@/lib/claimsHold";
@@ -829,7 +829,7 @@ export function useTailor() {
             registry = seeded;
             void saveClaims(seeded);
           }
-        }
+        } else registry = raiseGuesses(registry, stored.text);
         setClaims(registry);
         setVariants(normalizeVariants(settings.variants));
         const savedPreferences = normalizePreferences(settings.preferences);
@@ -1059,7 +1059,7 @@ export function useTailor() {
       setError("Could not load your latest CV and skills. Check My CV and try again.");
       return null;
     }
-    const registry = normalizeClaims(settings.claims) ?? seedClaimsFromCv(cv.data.text);
+    const registry = raiseGuesses(normalizeClaims(settings.claims), cv.data.text) ?? seedClaimsFromCv(cv.data.text);
     const preferences = normalizePreferences(settings.preferences);
     setPreferences(preferences);
     const cards = preferences.projectCards;

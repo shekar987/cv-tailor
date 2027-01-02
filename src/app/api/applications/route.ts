@@ -14,7 +14,7 @@ import { matchCoverage } from "@/lib/coverage";
 import { seniorityOf } from "@/lib/insights";
 import { GATE_CATEGORIES } from "@/lib/knockouts";
 import { SENT_CV_BUCKET, normalizeSentCv, ownedSentCv, ownsPath } from "@/lib/sentCv";
-import { apiStatus, oldStatusLabel, clearsFollowup, followupClearedNote, appendNoteLine, confirmationPromotesUnconfirmed, normalizeStatus } from "@/lib/tracker";
+import { apiStatus, oldStatusLabel, clearsFollowup, followupClearedNote, isWriteAgainDate, appendNoteLine, confirmationPromotesUnconfirmed, normalizeStatus } from "@/lib/tracker";
 import { isFormatStyleId, type FormatStyleId } from "@/lib/formatStyles/ids";
 import { normalizeStyleCheck } from "@/lib/styleCheck";
 import { REFERRAL_MIGRATION_HINT } from "@/lib/referrals";
@@ -24,7 +24,7 @@ import {
   storedValuesFor, toListRow, toLiteRow, toPageRow, type ListFilters, type OrderableQuery,
 } from "@/lib/applicationRows";
 import {
-  FOLLOWUP_ERROR, MAX_NOTES, clampOptional, followupTooEarly, readLoggedBy, resolveSentDate, validateEditable,
+  FOLLOWUP_ERROR, MAX_CV_REF, MAX_NOTES, clampOptional, followupTooEarly, readLoggedBy, resolveSentDate, validateEditable,
 } from "@/lib/applicationFields";
 import { isAdminEmail } from "@/lib/admin";
 import { notesForViewer, reconcileNotes, snapshotWithoutCaller, stripAgentMarks } from "@/lib/notePrivacy";
@@ -46,7 +46,6 @@ const REFERRAL_KEYS = ["referral", "referrer_name", "req_id", "referral_status"]
 // staleness (2 minutes) depends on a request never outliving it.
 export const maxDuration = 60;
 
-const MAX_CV_REF = 200;
 const MAX_SESSION_ID = 64;
 const PATH = "/api/applications";
 // A dateless row on a database that still requires a date (before migration 20261112120000).
@@ -1184,7 +1183,7 @@ async function updateApplication(req: NextRequest) {
     // The date rule spans two columns; when the patch carries only one of
     // them, compare against what's stored. Closing the row (Rejected /
     // Withdrawn) also needs what's stored: an open follow-up is cleared and
-    // the old date written into the notes (lib/tracker).
+    // the old date written into the notes, but a date to write again stays (lib/tracker).
     const closing = fields.status !== undefined && clearsFollowup(fields.status);
     let dateApplied = fields.date_applied;
     let followup = "followup_date" in fields ? (fields.followup_date ?? null) : undefined;
@@ -1225,8 +1224,11 @@ async function updateApplication(req: NextRequest) {
       if (dateApplied === undefined) dateApplied = (existing.date_applied as string | null) ?? null;
       if (followup === undefined) followup = (existing.followup_date as string | null) ?? null;
       const stored = (existing.followup_date as string | null) ?? null;
-      if (closing && stored && !("followup_date" in fields)) {
-        const today = new Date().toISOString().slice(0, 10);
+      const today = new Date().toISOString().slice(0, 10);
+      // A row that had already ended keeps the day it was given, however near that day is now.
+      const since = isEnding(existing.status) ? ((existing.date_applied as string | null) ?? null) : today;
+      const writeAgain = isEnding(fields.status) && isWriteAgainDate(stored, since);
+      if (closing && stored && !("followup_date" in fields) && !writeAgain) {
         const notes = appendNoteLine(
           "notes" in fields ? fields.notes : (existing.notes as string | null),
           followupClearedNote(stored, fields.status as string, today)

@@ -50,7 +50,7 @@ import { BULLET, sectionsOf, tidyGlyph } from "../cvLines.ts";
 import { parseMasterExperience } from "../bulletIds.ts";
 import { judgeClearance, judgeContract, judgeFixedTerm, judgeResidence, judgeSponsorship, judgeYears, residenceIn, type Judged } from "../ownRules.ts";
 import type { Eligibility, EmploymentType } from "../knockouts.ts";
-import { flippedMinimum, yearsLimit } from "../yearsLimit.ts";
+import { employersYears, flippedMinimum, yearsLimit } from "../yearsLimit.ts";
 
 export type TriageVerdict = "apply" | "review" | "skip";
 export type TriageRule =
@@ -172,7 +172,7 @@ const YEARS_RE = new RegExp(
 );
 // A span of time, not a requirement: "within 2 years", "in the last 3 years",
 // "for over 10 years", "18 years old", "5 years ago".
-const YEARS_BEFORE_SKIP = /(?:within|in\s+the\s+(?:last|past|next|first)|over\s+the\s+(?:last|past|next)|(?:last|past|next|first)|every|up\s+to|less\s+than|under|after|for(?:\s+(?:over|more\s+than|nearly|almost))?|aged?|since)\s*$/i;
+const YEARS_BEFORE_SKIP = /(?:within|in\s+the\s+(?:last|past|next|first)|over\s+the\s+(?:last|past|next)|(?:last|past|next|first)|every|up\s+to|less\s+than|under|after|for(?:\s+(?:over|more\s+than|nearly|almost))?|aged?|since|(?<!experience\s)\b(?:duration|length)\s*[:–-]?|\b(?:lasts?|lasting))\s*$/i;
 // … and the length of a contract ("a 2 year fixed-term contract", "1 year FTC").
 const YEARS_AFTER_SKIP = /^\s*(?:old\b|of\s+age\b|ago\b|later\b|from\s+now\b|['’]?\s*(?:fixed|FTC\b|contract|maternity|secondment|placement|scheme|programme|program\b|graduate|rotation))/i;
 // What follows a requirement: "of experience", "' experience", "in software",
@@ -556,7 +556,7 @@ function yearsHits(ctx: Ctx, profile: TriageProfile | undefined, add: (h: Triage
   const s = ctx.sentence;
   if (!/year/i.test(s)) return;
   // The residence rule owns "lived in the UK for 5 years".
-  if (residenceIn(s).length) return;
+  if (residenceIn(s).length || employersYears(s)) return;
   for (const m of s.matchAll(YEARS_RE)) {
     const at = m.index ?? 0;
     const before = s.slice(Math.max(0, at - 30), at);

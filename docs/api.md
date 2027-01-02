@@ -71,6 +71,13 @@ A filter narrows `total` and the pages to the matching rows.
   it with `PATCH /api/applications/{id}/pending-outcome`; the user confirms.
 - Send an `Idempotency-Key` header (a fresh UUID per intended write) so a retry
   after a timeout returns the first answer instead of writing twice.
+- A row logged without its CV can be completed: PUT `{ id, cv_reference }`
+  (text, 200 characters at most; 2 Jan 2027).
+- Ending a row (Rejected, Withdrawn, Ghosted) clears its follow-up date, unless
+  that date is 31 days or more ahead: that is a day to write to them again, so
+  it stays and Today shows it when it comes (2 Jan 2027). To set one on a row
+  that has already ended, PUT `{ id, followup_date }`. It is shown when it is
+  31 days or more after the date applied.
 
 ## Logging one application — `POST /api/applications/log`
 
@@ -83,11 +90,12 @@ Multipart. One call creates the tracker row and, when sent, stores the files
 
 `cv_reference` is required when the row is not a cold email. A cold email is
 `source` `cold-email`, or a role that starts with "Cold email". Every other
-row must send a non-empty `cv_reference` matching `/AB:[A-Z]\b/`, the file
-that was sent and its A/B letter:
+row must send a non-empty `cv_reference` with a tag: the file that was sent,
+then `AB:` and a letter or the test's own name in capitals:
 
 ```
 Alex_Morgan_CV.pdf | AB:A
+Alex_Morgan_CV.pdf | AB:EXP-TOP
 ```
 
 Send `none` (any case) when no CV was sent, such as an application by email.

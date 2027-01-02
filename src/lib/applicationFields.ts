@@ -28,6 +28,7 @@ export const MAX_SALARY = 100;
 export const MAX_NOTES = MAX_NOTES_CHARS;
 export const MAX_EMAIL = 254;
 export const MAX_OUTCOME_REASON = 500;
+export const MAX_CV_REF = 200;
 
 export const DATE_REQUIRED =
   "Enter the date applied (YYYY-MM-DD). Only a Ready to submit row may leave it out; once a row is sent it needs the date it was sent.";
@@ -67,6 +68,7 @@ export type Editable = {
   pending_outcome?: PendingOutcome | null;
   undo_snapshot?: UndoSnapshot | null;
   applied_from_email?: string | null;
+  cv_reference?: string | null;
   next_deadline?: string | null;
   deadline_note?: string | null;
 } & ReferralFields;
@@ -216,6 +218,14 @@ export function validateEditable(body: Record<string, unknown>, partial: boolean
     if (body.outcome_reason !== null && typeof body.outcome_reason !== "string") return { error: "Enter the reason as text." };
     if (reason.length > MAX_OUTCOME_REASON) return { error: `Keep the reason under ${MAX_OUTCOME_REASON} characters.` };
     fields.outcome_reason = reason || null;
+  }
+
+  // Which CV went with it, for a row that was logged without one. A create stores it itself.
+  if (partial && "cv_reference" in body) {
+    if (body.cv_reference != null && typeof body.cv_reference !== "string") return { error: "cv_reference must be text.", field: "cv_reference" };
+    const reference = typeof body.cv_reference === "string" ? body.cv_reference.trim() : "";
+    if (reference.length > MAX_CV_REF) return { error: `cv_reference is too long (max ${MAX_CV_REF} characters).`, field: "cv_reference" };
+    fields.cv_reference = reference || null;
   }
 
   // Which inbox the application used and what is due next (lib/deadlines), on create

@@ -7,7 +7,7 @@
 // Imports only ./companyMatch.ts so node:test can run it (tests/tracker.test.ts).
 
 import { companyNamesMatch } from "./companyMatch.ts";
-import { addDays, mondayOf } from "./planTime.ts";
+import { addDays, daysBetween, mondayOf } from "./planTime.ts";
 
 // "saved" is a row the user has prepared but not yet sent (shown as "Ready to
 // submit"): it sits in the tracker so nothing is lost, but it is not an
@@ -216,6 +216,17 @@ export const CLOSED_STATUSES: ReadonlySet<string> = new Set<Status>(["rejected",
 
 export function clearsFollowup(status: string): boolean {
   return CLOSED_STATUSES.has(normalizeStatus(status) ?? "");
+}
+
+// A date more than a month ahead is not a chase but "write to them again": an employer who said
+// "we may hire again in the spring". It outlives the application, so an ending keeps it, and Today
+// shows it when it comes. Every chase date ever cleared here was 9 days ahead or less; the two that
+// were 57 and 65 days ahead were invitations, and both were lost (2 Jan 2027).
+const WRITE_AGAIN_DAYS = 31;
+
+/** `from`: today when the row is being closed, the date applied once it is. */
+export function isWriteAgainDate(followup: string | null | undefined, from: string | null | undefined): boolean {
+  return !!followup && !!from && daysBetween(from, followup) >= WRITE_AGAIN_DAYS;
 }
 
 export function followupClearedNote(followup: string, status: string, today: string): string {

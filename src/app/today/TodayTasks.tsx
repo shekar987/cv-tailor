@@ -4,7 +4,7 @@ import { followupMessage } from "@/lib/followupMessage";
 import type { Need } from "@/lib/needsYou";
 import { localIsoDate } from "@/lib/applicationSnapshot";
 import { DEFAULT_TIMEZONE, formatWhen, shortDay } from "@/lib/planTime";
-import { saveReminder } from "./reminders";
+import { dropReminder, saveReminder } from "./reminders";
 
 function Task({item, onSaved}: {item: Need; onSaved: (message: string) => void}) {
   const [editing, setEditing] = useState(false);
@@ -14,18 +14,22 @@ function Task({item, onSaved}: {item: Need; onSaved: (message: string) => void})
   const reminder = item.stamp === "FOLLOW UP";
   const prepare = item.stamp === "PREPARE" && !item.test;
   const finish = item.test && item.when?.startsWith("Finish ");
-  const reason = reminder ? "Follow up by" : item.unread ? "Unread test invite from" :
+  const reason = item.again ? "Closed. Write to them again from" : reminder ? "Follow up by" : item.unread ? "Unread test invite from" :
     finish ? "Test," : item.test ? "Test" : prepare ? item.booking : item.stamp === "REPLY" ? "Reply received" : "Deadline";
   const date = item.when ? (finish ? item.when.replace(/^Finish/, "finish") : item.when) : item.date.length === 10 ? shortDay(item.date) :
     formatWhen(Date.parse(item.date), DEFAULT_TIMEZONE) + " UK";
   const label = item.company + ", " + item.role;
 
-  async function save(sent: boolean) {
+  async function save(press: "sent" | "later" | "drop") {
     setSaving(true);
     setNotice("");
     try {
-      const next = await saveReminder(item, sent, localIsoDate(new Date()));
-      onSaved(sent ? `Contact with ${item.company} recorded.` : `Moved ${item.company} to ${shortDay(next!)}.`);
+      if (press === "drop") {
+        await dropReminder(item);
+        return onSaved(`${item.company} will not come back here.`);
+      }
+      const next = await saveReminder(item, press === "sent", localIsoDate(new Date()));
+      onSaved(press === "sent" ? `Contact with ${item.company} recorded.` : `Moved ${item.company} to ${shortDay(next!)}.`);
     } catch {
       setSaving(false);
       setNotice("Could not save this change. Please try again.");
@@ -50,7 +54,7 @@ function Task({item, onSaved}: {item: Need; onSaved: (message: string) => void})
       <p className="td-where">{reason} {!item.unknownDate && <time dateTime={item.date}>{date}</time>}</p>
     </div>
     {reminder ? <div className="td-task-buttons">
-      <button type="button" className="td-quiet" disabled={saving} onClick={() => void save(false)}>
+      <button type="button" className="td-quiet" disabled={saving} onClick={() => void save("later")}>
         Not now<span className="srOnly"> for {label}</span>
       </button>
       <button type="button" className="td-tailor" disabled={saving} aria-expanded={editing}
@@ -59,13 +63,14 @@ function Task({item, onSaved}: {item: Need; onSaved: (message: string) => void})
       {prepare ? "Prepare" : "Open"}<span className="srOnly"> {label}</span>
     </a>}
     {reminder && <div className="td-draft" hidden={!editing}>
-      <label>Follow up with {item.company}
+      <label>{item.again ? "Write to" : "Follow up with"} {item.company}
         <textarea ref={text} rows={8} defaultValue={followupMessage(item)} />
       </label>
       <p>Jobhuntz never sends this message.</p>
       <div className="td-task-buttons">
         <button type="button" className="td-tailor" onClick={copy}>Copy</button>
-        <button type="button" className="td-quiet" disabled={saving} onClick={() => void save(true)}>I sent it</button>
+        <button type="button" className="td-quiet" disabled={saving} onClick={() => void save("sent")}>I sent it</button>
+        {item.again && <button type="button" className="td-quiet" disabled={saving} onClick={() => void save("drop")}>Drop it</button>}
       </div>
     </div>}
     <div role="status">{saving ? "Saving…" : notice}</div>

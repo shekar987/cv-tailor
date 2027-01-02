@@ -1,10 +1,13 @@
 import type { RouteSupabase } from "./routeAuth";
 import type { NeedRow } from "./needsYou.ts";
 import { storedInList } from "./applicationRows.ts";
-import { STATUSES, CLOSED_STATUSES } from "./tracker.ts";
+import { isEnding } from "./closing.ts";
+import { londonToday } from "./todayView.ts";
+import { STATUSES, CLOSED_STATUSES, isWriteAgainDate } from "./tracker.ts";
 
 const ended = storedInList(STATUSES.filter(s => CLOSED_STATUSES.has(s)));
-const base = "id,company_name,role,status,date_applied,followup_date";
+const endings = storedInList(STATUSES.filter(s => isEnding(s)));
+const base = "id,company_name,role,status,source,date_applied,followup_date";
 const contact = base + ",last_contact_from,last_contact_at";
 const referral = contact + ",referral,referrer_name,referral_status";
 const closed = referral + ",closed_at,outcome:pending_outcome->>outcome,outcome_date:pending_outcome->>date,dismissed:pending_outcome->dismissed";
@@ -13,7 +16,20 @@ const pageSize = 500;
 
 type Light = NeedRow & {outcome?: string; outcome_date?: string; dismissed?: boolean};
 
+/** Ended applications whose day to write again has come. An old chase date left on one is not that. */
+async function readWriteAgain(db: RouteSupabase, userId: string): Promise<NeedRow[]> {
+  const {data,error} = await db.from("applications").select(base).eq("user_id",userId)
+    .filter("status","in",endings).lte("followup_date",londonToday()).order("followup_date",{ascending:false}).limit(pageSize);
+  if (error || !data) throw new Error("Could not read applications");
+  return (data as unknown as NeedRow[]).filter(row => isWriteAgainDate(row.followup_date,row.date_applied));
+}
+
 export async function readTodayRows(db: RouteSupabase, userId: string): Promise<NeedRow[]> {
+  const [live, again] = await Promise.all([readLiveRows(db,userId), readWriteAgain(db,userId)]);
+  return [...live, ...again];
+}
+
+async function readLiveRows(db: RouteSupabase, userId: string): Promise<NeedRow[]> {
   for (const columns of [cold + ",next_deadline", cold, closed, referral, contact, base]) {
     function query(fields: string) {
       const q = db.from("applications").select(fields).eq("user_id",userId).not("status","in",ended);

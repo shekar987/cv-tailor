@@ -31,7 +31,7 @@
 // Relative .ts imports only, so it runs under node:test and from scripts/.
 import { formatDate } from "./formatDate.ts";
 import { MAX_NOTES_CHARS } from "./limits.ts";
-import { CLOSED_STATUSES, followupClearedNote, normalizeStatus, statusLabel, storedStatusValues, type Status } from "./tracker.ts";
+import { CLOSED_STATUSES, followupClearedNote, isWriteAgainDate, normalizeStatus, statusLabel, storedStatusValues, type Status } from "./tracker.ts";
 
 export const CADENCE_DAYS = 35;
 export const READY_STALE_DAYS = 3;
@@ -379,7 +379,7 @@ export async function runCleanup(db: CleanupDb, req: CleanupRequest, today: stri
       // 4. Last, the most advanced status (an ending clears the follow-up, as the tracker's PUT does).
       if (target !== keepNow) {
         const patch: { status: string; followup_date?: null } = { status: target };
-        if (CLOSED_STATUSES.has(target) && keep.followup_date) patch.followup_date = null;
+        if (CLOSED_STATUSES.has(target) && keep.followup_date && (target === "accepted" || !isWriteAgainDate(keep.followup_date, CLOSED_STATUSES.has(keepNow) ? keep.date_applied : today))) patch.followup_date = null;
         if ((await db.update(keep.id, patch, { status: keepValues })) === 1) {
           if (patch.followup_date === null && keep.followup_date) await db.appendNote(keep.id, followupClearedNote(keep.followup_date, target, today));
           keep.status = target;

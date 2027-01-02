@@ -430,7 +430,8 @@ export function isColdEmailRow(row: { source?: string | null; role?: string | nu
 // Same cap as a tailored row (POST /api/applications). The tag is judged on the
 // text that will be stored, so a longer value cannot pass and then be cut short of it.
 export const CV_REFERENCE_MAX = 200;
-export const CV_AB_TAG_RE = /AB:[A-Z]\b/;
+// A letter ("AB:A") or the test's own name ("AB:EXP-TOP").
+export const CV_AB_TAG_RE = /AB:[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*\b(?!-)/;
 export const CV_AB_TAG_HINT = "cv_reference must look like '<file>.pdf | AB:A', or 'none' when no CV was sent";
 // Stored as the word, not null: null also means nobody recorded it.
 export const NO_CV_SENT = "none";
@@ -455,8 +456,8 @@ function cvReferenceValue(value: unknown): { stored: string | null; tagged: bool
 /**
  * Whether this log may be saved, and the cv_reference to store.
  * Cold email (source "cold-email", or a role that starts "Cold email") is not
- * part of the experiment. Anything else needs a non-empty reference matching
- * /AB:[A-Z]\b/, unless allow_untagged is 1 (then it saves with warning "untagged_cv").
+ * part of the experiment. Anything else needs a non-empty reference with a tag
+ * (CV_AB_TAG_RE), unless allow_untagged is 1 (then it saves with warning "untagged_cv").
  * "none" says no CV was sent (an application by email, say). It is not believed
  * when the same call carries a CV file.
  */

@@ -22,6 +22,7 @@
 // browser (the live re-check) and under node:test.
 
 import { matchNamedKeywords } from "./atsMatch.ts";
+import { jobHeaderLines, sectionsOf as sectionOfEachLine } from "./cvLines.ts";
 import { FLAT_SKILLS, type SkillsShape } from "./formatStyles/ids.ts";
 import { parseSkillsBlock, toolItems, toolLines, writeToolLines, addToolItem } from "./skillsLines.ts";
 import { unglue } from "./textRuns.ts";
@@ -241,7 +242,10 @@ export function sectionsOf(cvText: string): Record<CvSection, string[]> {
   // A known section heading ("SKILLS", "CERTIFICATIONS") means the CV is
   // sectioned; a name line in capitals ("SMOKE TESTER") does not.
   let sectioned = false;
-  for (const raw of (cvText || "").split(/\r?\n/)) {
+  const lines = (cvText || "").split(/\r?\n/);
+  const kinds = sectionOfEachLine(lines);
+  const ofAJob = jobHeaderLines(lines);
+  for (const [i, raw] of lines.entries()) {
     const t = raw.trim();
     if (!t) continue;
     if (HEADING_RE.test(t) && t.length <= 45) {
@@ -252,6 +256,14 @@ export function sectionsOf(cvText: string): Record<CvSection, string[]> {
       const knownHeading = SKILLS_HEADING_RE.test(h) || EXPERIENCE_HEADING_RE.test(h) || PROJECTS_HEADING_RE.test(h) || KNOWN_HEADING_RE.test(h);
       if (current === "skills" && !knownHeading && t.length <= 30 && /[a-z]/.test(t) && !/:$/.test(t)) {
         out.skills.push(t);
+        continue;
+      }
+      // An employer or a job title on a line of its own looks like a heading too. Until 2 Jan 2027
+      // "University of East London" under the first job ended the Experience section, and every skill
+      // used in paid work was held to come from personal projects only. It has to stand beside a dated
+      // job: "Final Year Project" or "Open Source" after the last job still ends the paid work.
+      if (!knownHeading && current === "experience" && kinds[i] === "work" && ofAJob[i]) {
+        out.experience.push(t);
         continue;
       }
       current = SKILLS_HEADING_RE.test(h) ? "skills" : EXPERIENCE_HEADING_RE.test(h) ? "experience" : PROJECTS_HEADING_RE.test(h) ? "projects" : "other";
@@ -316,6 +328,16 @@ function unglueItem(item: string): string[] {
   return out.map((s) => cleanSkill(s)).filter(Boolean);
 }
 
+// Work shows a skill by its own name, and two more word for word: PostgreSQL work is SQL work, FastAPI
+// services are REST APIs. namesRequirement is too generous here: "manual testing" would show test automation.
+const SHOWN_BY: readonly [RegExp, RegExp][] = [
+  [/^(?:sql|relational databases?)$/i, /\b(?:PostgreSQL|Postgres|MySQL|MariaDB|SQLite|SQL Server|T-SQL|PL\/SQL)\b/i],
+  [/^rest(?:ful)? apis?(?: (?:design|development))?$/i, /\bREST(?:ful)? APIs?\b|\bAPI (?:modules|endpoints|services)\b|\bFastAPI\b/],
+];
+function usedAtWork(experience: string, name: string): boolean {
+  return matchNamedKeywords(experience, [name]).matched > 0 || SHOWN_BY.some(([skill, work]) => skill.test(name.trim()) && work.test(experience));
+}
+
 export function skillsFromCv(cvText: string): { name: string; level: ClaimLevel }[] {
   const sec = sectionsOf(cvText);
   const names: string[] = [];
@@ -330,15 +352,13 @@ export function skillsFromCv(cvText: string): { name: string; level: ClaimLevel 
     if (isTech) names.push(...splitSkillItems(line.replace(TECH_LINE_PREFIX_RE, "")));
   }
   const experience = sec.experience.join("\n");
-  const projects = sec.projects.join("\n");
   const seen = new Set<string>();
   const out: { name: string; level: ClaimLevel }[] = [];
   for (const name of names) {
     const k = skillKey(name);
     if (!k || seen.has(k)) continue;
     seen.add(k);
-    const level: ClaimLevel = experience && matchNamedKeywords(experience, [name]).matched > 0 ? "production" : "project";
-    void projects;
+    const level: ClaimLevel = usedAtWork(experience, name) ? "production" : "project";
     out.push({ name, level });
     if (out.length >= MAX_CLAIM_SKILLS) break;
   }
@@ -357,17 +377,16 @@ export function seedClaimsFromCv(cvText: string, modelGuesses: { name: string; l
     const k = skillKey(g.name);
     if (!k || seen.has(k)) continue;
     seen.add(k);
-    const evidenced = experience && matchNamedKeywords(experience, [g.name]).matched > 0;
+    const evidenced = usedAtWork(experience, g.name);
     // A model's "learning" guess is not evidence. Studying language is applied
     // in seedClaims, and only to a skill the CV does not already show in a job.
     extra.push({ name: g.name, level: evidenced ? "production" : "project" });
   }
   const seeded = seedClaims(cvText, [...det, ...extra]);
   // A job entry wins over a studying line: the skill was used at work.
-  if (!experience) return seeded;
   return {
     ...seeded,
-    skills: seeded.skills.map((s) => (matchNamedKeywords(experience, [s.name]).matched > 0 ? { ...s, level: "production" as const } : s)),
+    skills: seeded.skills.map((s) => (usedAtWork(experience, s.name) ? { ...s, level: "production" as const } : s)),
   };
 }
 
@@ -387,6 +406,20 @@ export function seedClaims(cvText: string, guesses: { name: string; level: Claim
     return { name: g.name, level, confirmed: false };
   });
   return { version: 1, skills, confirmedAt: null, seededFrom: cvFingerprint(cvText) };
+}
+
+/**
+ * A registry is stored once, so a wrong reading of the CV would stay in it. A "project" level that
+ * was only our own guess gives way when a job on the CV names the skill, as it does in mergeClaims.
+ * A level the user set stays. Done on every read and never saved by itself, so a better reading of
+ * the CV later corrects it again. The same object comes back when nothing changed.
+ */
+export function raiseGuesses<T extends ClaimsRegistry | null>(registry: T, cvText: string): T {
+  if (!registry) return registry;
+  const experience = sectionsOf(cvText).experience.join("\n");
+  const guessed = (s: ClaimSkill) => !s.confirmed && !s.manual && s.level === "project" && usedAtWork(experience, s.name);
+  if (!registry.skills.some(guessed)) return registry;
+  return { ...registry, skills: registry.skills.map((s) => (guessed(s) ? { ...s, level: "production" as const } : s)) };
 }
 
 // Re-seeding after "Read my CV again": a level already stored is kept, whether
@@ -499,7 +532,7 @@ const UNIT_SYNONYMS: Record<string, string> = {
 };
 // Count nouns: "3 drift incidents", "8 analysts". Part of UNITS below, and
 // the nouns the one-describing-word rewrite (ADJ_COUNT_RE) recognises.
-const COUNT_NOUNS =
+export const COUNT_NOUNS =
   "users?|customers?|clients?|requests?|transactions?|orders?|events?|records?|rows?|services?|microservices?|endpoints?|apis?|tests?|pipelines?|deployments?|releases?|incidents?|bugs?|reports?|dashboards?|models?|features?|repos?|repositories|projects?|servers?|nodes?|clusters?|regions?|components?|screens?|pages?|articles?|documents?|files?|candidates?|applications?|hires?|students?|members?|accounts?|devices?|vehicles?|locations?|branches?|products?|skus?|queries|jobs?|tasks?|issues?|prs?|commits?|lines?|teams?|engineers?|developers?|analysts?|journalists?|merchants?|shoppers?|templates?|libraries|alerts?|environments?|integrations?|tables?|checks?|journeys?|flows?|stages?|steps?|sprints?|systems?|platforms?|tools?|languages?|frameworks?|modules?|packages?|containers?|images?|functions?|topics?|partitions?|schemas?|indexes|migrations?|workflows?|dags?|notebooks?|experiments?|versions?|datasets?|sources?|feeds?|countries|markets?|stores?|sites?|tickets?|people";
 const UNITS =
   `%|percent|x|k|m|mm|bn|b|million|billion|thousand|ms|s|sec|secs|seconds?|min|mins|minutes?|hrs?|hours?|days?|weeks?|months?|years?|yrs?|kb|mb|gb|tb|pb|qps|rps|tps|fps|${COUNT_NOUNS}`;

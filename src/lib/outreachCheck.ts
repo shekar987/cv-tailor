@@ -26,7 +26,8 @@
 
 import { applyRetired, type RetiredClaim } from "./retiredClaims.ts";
 import { mentionsAvailability } from "./rightToWorkText.ts";
-import { extractFigures } from "./claims.ts";
+import { COUNT_NOUNS, extractFigures } from "./claims.ts";
+import { TITLE } from "./cvLines.ts";
 import { isAutomatedOrParserEmail } from "./contactCheck.ts";
 import { hasPendingEnding } from "./followupsDue.ts";
 import { LIVE_STATUSES } from "./tracker.ts";
@@ -58,6 +59,8 @@ export type OutreachCheckInput = {
   recentTexts?: string[];
   /** The user's master CV text — read server-side, never from the body. */
   masterText: string;
+  /** Their saved projects, read the same way: a number that stands there is theirs too. */
+  projectsText?: string;
   /** The user's own retired phrases (from user_settings.preferences.retiredClaims). */
   retiredClaims?: readonly RetiredClaim[];
 };
@@ -126,13 +129,48 @@ const DEGREE_MONTH_RE = new RegExp(
 const MAY_DEGREE_RE = new RegExp(
   String.raw`\bMay\b([^.\n]{0,40})\b(${DEGREE_WORD})\b|\b(${DEGREE_WORD})\b([^.\n]{0,40})\bMay\b`
 );
+const ANY_MONTH = new RegExp(String.raw`\b(${MONTH_NAMES}|may)\b\.?(?:,?\s+(?:of\s+)?((?:19|20)\d{2}))?`, "gi");
+// "In October you said ... my MSc": the month belongs to what someone else did.
+const SOMEONE_ELSE = /\b(?:you|they|he|she|we (?:spoke|talked|met|discussed|agreed))\b/i;
 
-function degreeMonthPhrase(text: string): string | null {
-  const hit = DEGREE_MONTH_RE.exec(text) ?? MAY_DEGREE_RE.exec(text);
-  if (!hit) return null;
-  const phrase = hit[0].replace(/\s+/g, " ").trim();
-  return phrase.length > 80 ? phrase.slice(0, 80) + "…" : phrase;
+/** "jan" and "jan 2027": when the degree ends on the CV, the last month on its own line. A job beside the same university is no such line. */
+function degreeMonthsOnCv(masterText: string): Set<string> {
+  const known = new Set<string>();
+  for (const line of masterText.split(/\n/)) {
+    if (!/\b(?:msc|graduating)\b/i.test(line) || TITLE.test(line) || /\bplacement\b/i.test(line.replace(/\([^()]*\)/g, ""))) continue;
+    const last = [...line.matchAll(ANY_MONTH)].at(-1);
+    if (!last) continue;
+    const month = last[1].slice(0, 3).toLowerCase();
+    known.add(month);
+    if (last[2]) known.add(month + " " + last[2]);
+  }
+  return known;
 }
+
+function degreeMonthPhrase(text: string, masterText: string): string | null {
+  const known = degreeMonthsOnCv(masterText);
+  for (const source of [DEGREE_MONTH_RE, MAY_DEGREE_RE]) {
+    const re = new RegExp(source.source, source.flags + "g");
+    for (let hit = re.exec(text); hit; hit = re.exec(text)) {
+      // The next month may share its degree with this one: "In January I started an MSc that ends in June".
+      re.lastIndex = hit.index + 1;
+      if (SOMEONE_ELSE.test(hit[0])) continue;
+      // The year may follow the match: "MSc, January 2028".
+      const months = [...text.slice(hit.index, hit.index + hit[0].length + 9).matchAll(ANY_MONTH)];
+      if (months.length && months.every(([, month, year]) => known.has(month.slice(0, 3).toLowerCase() + (year ? " " + year : "")))) continue;
+      const phrase = hit[0].replace(/\s+/g, " ").trim();
+      return phrase.length > 80 ? phrase.slice(0, 80) + "…" : phrase;
+    }
+  }
+  return null;
+}
+
+// "27 November for the AI Engineer role" holds no number of engineers, and "(25940)" is the job's reference.
+// A number that counts what follows it is a claim: "In May 30 clients moved", "my last job 10000 visitors".
+const COUNTS_NOTHING = String.raw`(?!\s{0,3}(?:%|percent\b|(?:[a-z-]{1,20}\s)?(?:${COUNT_NOUNS})\b))`;
+const A_DAY = new RegExp(String.raw`\b\d{1,2}(?:st|nd|rd|th)?\s{1,3}(?:of\s{1,3})?(?:${MONTH_NAMES}|may)\b|\b(?:${MONTH_NAMES}|may)\s{1,3}\d{1,2}(?:st|nd|rd|th)?\b${COUNTS_NOTHING}`, "gi");
+const A_REFERENCE = new RegExp(String.raw`(?<=\b(?:role|job|post|position|vacancy|advert|application|engineer|developer|analyst|consultant|scheme|programme)\s{0,3})\(\s{0,3}\d{4,}\s{0,3}\)${COUNTS_NOTHING}|\b(?:ref(?:erence)?|req(?:uisition)?|vacancy|job|role)\.?\s{0,3}(?:(?:no\.?|number|id)\s{0,3})?(?:[:#]\s{0,3})?\d{4,}\b(?=\s{0,3}(?:[).,;:?!]|$|(?:in|at|on|for|and|as|with|is|was|by|via|from|to)\b))`, "gi");
+const withoutDates = (text: string) => text.replace(A_DAY, (m) => " ".repeat(m.length)).replace(A_REFERENCE, (m) => " ".repeat(m.length));
 const MIN_OVERLAP_OUTREACH = 0.3;
 
 // ── A web address in the greeting, or a Google redirect ──────────────────────
@@ -186,7 +224,7 @@ function googleRedirectHit(text: string): string | null {
 // ── Main checker ──────────────────────────────────────────────────────────────
 
 export function checkOutreach(input: OutreachCheckInput): OutreachCheckResult {
-  const { text, kind, recipient, row, recentTexts, masterText, retiredClaims = [] } = input;
+  const { text, kind, recipient, row, recentTexts, masterText, projectsText = "", retiredClaims = [] } = input;
   const blocks: OutreachFlag[] = [];
   const warns: OutreachFlag[] = [];
 
@@ -241,8 +279,8 @@ export function checkOutreach(input: OutreachCheckInput): OutreachCheckResult {
   }
 
   // ── 5. Numbers not in master CV ───────────────────────────────────────────
-  const masterClean = masterText.replace(/,/g, "");
-  for (const fig of extractFigures(text)) {
+  const masterClean = (masterText + "\n" + projectsText).replace(/,/g, "");
+  for (const fig of extractFigures(withoutDates(text))) {
     const num = numericPart(fig.key, fig.text);
     const numRe = num ? new RegExp(`(?<!\\d)${num.replace(/\./g, "\\.")}(?!\\d)`) : null;
     if (num && numRe && !numRe.test(masterClean)) {
@@ -274,15 +312,15 @@ export function checkOutreach(input: OutreachCheckInput): OutreachCheckResult {
   }
 
   // ── 7. A month next to MSc, UEL or graduating ──────────────────────────────
-  // "graduating in June" and "MSc, January 2027" name a date the CV must not
-  // invent in a draft. The month has to sit beside those words; a month on
-  // its own, or the degree with no month, is left alone.
-  const degreeMonth = degreeMonthPhrase(text);
+  // "graduating in June" names a date a draft must not invent. The month has to
+  // sit beside those words; a month on its own, or the degree with no month, is
+  // left alone, and so is the month the CV itself gives for the degree.
+  const degreeMonth = degreeMonthPhrase(text, masterText);
   if (degreeMonth) {
     blocks.push({
       code: "degree_month",
       phrase: degreeMonth,
-      fix: "Remove the month next to MSc, UEL or graduating. A draft must not name when a degree finishes.",
+      fix: "Remove the month next to MSc, UEL or graduating, or use the one on your main CV.",
     });
   }
 
