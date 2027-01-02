@@ -194,7 +194,6 @@ test("Settings uses Verdict paper with one closed Advanced box and honest usage"
   assert.match(page,/Your account[^]*data-cal-feed[^]*data-your-data[^]*<details[^]*<summary>Advanced<\/summary>[^]*data-tailoring-engine[^]*data-laptop-ai/);
   assert.match(page,/advanced\.current\.open = true/);
   assert.match(page,/usage\?\.unlimited === false && [^\n]*Premium uses the/);
-  assert.match(page,/savedGbp > 0 && <p[^>]*data-saved-counter/);
   assert.doesNotMatch(page,/open-weight model|the worker|WebGPU|Clear cached model|feed URL|Folio|saved £0\.00/);
   assert.match(page,/calendar\/render\?cid=/);
   assert.match(page,/!calFeedUrl && calFeedActive !== false && action !== "replace"/);

@@ -20,8 +20,6 @@ import { normalizeStatus, type Status } from "./tracker.ts";
 // "after 3 follow-ups" counts against: three follow-ups have passed once T+21 is reached.
 export const CADENCE_DAYS = [7, 14, 21, 30] as const;
 export const CLOSE_AFTER_FOLLOWUPS = 3; // the T+21 point: three follow-ups, no reply
-export const CLOSE_AFTER_DAYS = CADENCE_DAYS[CLOSE_AFTER_FOLLOWUPS - 1]; // 21
-export const ARCHIVE_AFTER_DAYS = 45;
 
 // A live conversation: never auto-closed, never archived, whatever the dates say.
 const LIVE_STAGES: ReadonlySet<Status> = new Set<Status>(["screening", "interview", "assessment", "offer"]);
@@ -99,31 +97,11 @@ export function offerCloseNoResponse(row: CadenceRow, today: string): boolean {
   return cadenceStep(row, today) >= CLOSE_AFTER_FOLLOWUPS;
 }
 
-/**
- * A row to OFFER for "Archived – no response": older than 45 days with no contact at all.
- * Same guard; a live or human-replied row is never archived.
- */
-export function offerArchive(row: CadenceRow, today: string): boolean {
-  if (!canAutoClose(row) || !isAtsOnly(row)) return false;
-  const days = daysSinceApplied(row, today);
-  return days !== null && days > ARCHIVE_AFTER_DAYS;
-}
-
 /** The ids of every row an offer applies to, for the bulk confirm. */
 export function closeNoResponseCandidates<T extends CadenceRow & { id: string }>(rows: readonly T[], today: string): T[] {
   return rows.filter((r) => offerCloseNoResponse(r, today));
 }
-export function archiveCandidates<T extends CadenceRow & { id: string }>(rows: readonly T[], today: string): T[] {
-  return rows.filter((r) => offerArchive(r, today));
-}
 
-// What the bulk close writes (the route's own PUT reads these): "No reply" and a stamped
-// reason. The undo sets the status back to Applied.
-export const CLOSE_NO_RESPONSE_STATUS = "Ghosted"; // lib/tracker API spelling → "ghosted"
-export const CLOSE_NO_RESPONSE_REASON = "ghosted";
 export function closeNoResponseNote(today: string): string {
   return `Closed as No response on ${today}: no reply after the follow-up cadence.`;
-}
-export function archiveNote(today: string): string {
-  return `Archived as No response on ${today}: ${ARCHIVE_AFTER_DAYS}+ days with no contact.`;
 }

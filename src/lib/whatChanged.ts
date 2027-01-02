@@ -39,9 +39,6 @@ export type WhatChangedGroup =
   | { id: "reworded"; title: "Reworded"; items: RewordedItem[] }
   | { id: "kept"; title: "Kept"; items: KeptItem[] };
 
-export type CvSections = { experience: string; projects: Record<string, string[]> };
-
-const HEADER_LINE = /^[^•\-*\s].*\|.*\|/;
 const BULLET_LINE = /^\s*[-•*]\s+/;
 
 export function whatChangedCounts(src: WhatChangedSource | null | undefined): WhatChangedCounts | null {
@@ -93,27 +90,6 @@ export function headersMatchNote(headers: HeaderLock | null | undefined): string
   if (!headers) return null;
   if (headers.locked.length === 0) return null;
   return "Dates, titles and employers match your main CV";
-}
-
-export function putBackBullet(sections: CvSections, item: LeftOutItem): CvSections {
-  if (item.where === "project") {
-    const key = String(item.projectIndex ?? 0);
-    const list = [...(sections.projects[key] ?? [])];
-    if (!list.some((b) => sameBullet(b, item.text))) list.push(item.text);
-    return { experience: sections.experience, projects: { ...sections.projects, [key]: list } };
-  }
-  return { experience: insertExperienceBullet(sections.experience, item.role, item.text), projects: sections.projects };
-}
-
-export function undoPutBack(sections: CvSections, item: LeftOutItem): CvSections {
-  if (item.where === "project") {
-    const key = String(item.projectIndex ?? 0);
-    const list = [...(sections.projects[key] ?? [])];
-    const at = lastIndexOfBullet(list, item.text);
-    if (at >= 0) list.splice(at, 1);
-    return { experience: sections.experience, projects: { ...sections.projects, [key]: list } };
-  }
-  return { experience: removeExperienceBullet(sections.experience, item.role, item.text), projects: sections.projects };
 }
 
 export function pageLimitNote(
@@ -201,65 +177,6 @@ function collectRole(
 
 function foldHeader(h: string): string {
   return h.toLowerCase().replace(/[–—]/g, "-").replace(/\s+/g, " ").trim();
-}
-
-function sameBullet(a: string, b: string): boolean {
-  return a.replace(BULLET_LINE, "").trim() === b.replace(BULLET_LINE, "").trim();
-}
-
-function lastIndexOfBullet(list: string[], text: string): number {
-  for (let i = list.length - 1; i >= 0; i--) if (sameBullet(list[i], text)) return i;
-  return -1;
-}
-
-function isHeaderLine(line: string): boolean {
-  const t = line.trim();
-  if (!t || BULLET_LINE.test(t)) return false;
-  if (t.startsWith("@@JOB@@")) return true;
-  return HEADER_LINE.test(t);
-}
-
-function headerMatches(line: string, role: string): boolean {
-  const t = line.trim();
-  if (t.startsWith("@@JOB@@")) {
-    const parts = t.replace("@@JOB@@", "").split("@@");
-    return foldHeader(`${parts[0] ?? ""} | ${parts[1] ?? ""}`) === foldHeader(role) || foldHeader(parts[0] ?? "") === foldHeader(role);
-  }
-  return foldHeader(t) === foldHeader(role);
-}
-
-function roleRange(lines: string[], role: string): { start: number; end: number } | null {
-  let start = -1;
-  for (let i = 0; i < lines.length; i++) {
-    if (!isHeaderLine(lines[i])) continue;
-    if (start === -1 && headerMatches(lines[i], role)) start = i;
-    else if (start !== -1) return { start, end: i };
-  }
-  return start === -1 ? null : { start, end: lines.length };
-}
-
-function insertExperienceBullet(experience: string, role: string, text: string): string {
-  const lines = experience.split("\n");
-  const range = roleRange(lines, role);
-  if (!range) return experience;
-  let insertAt = range.end;
-  while (insertAt > range.start + 1 && !lines[insertAt - 1].trim()) insertAt--;
-  const bullet = BULLET_LINE.test(text) ? text : `• ${text}`;
-  lines.splice(insertAt, 0, bullet);
-  return lines.join("\n");
-}
-
-function removeExperienceBullet(experience: string, role: string, text: string): string {
-  const lines = experience.split("\n");
-  const range = roleRange(lines, role);
-  if (!range) return experience;
-  for (let i = range.end - 1; i > range.start; i--) {
-    if (sameBullet(lines[i], text)) {
-      lines.splice(i, 1);
-      return lines.join("\n");
-    }
-  }
-  return experience;
 }
 
 function makeBullet(doc: Document, item: LeftOutItem): HTMLLIElement {

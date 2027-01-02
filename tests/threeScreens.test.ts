@@ -463,7 +463,7 @@ test("only a displayed missing tool links to My CV without replacing the check",
   const shownTriage = triageJd("Core Technical Skills\nTableau",buildTriageProfile({}, "Python, AWS, React"));
   const html = checking({...checked, shownTriage});
   const link = html.match(/<a [^>]+>Used it\? Add it<\/a>/)?.[0] ?? "";
-  assert.match(link,/href="\/profile"/);
+  assert.match(link,/href="\/customize#claims"/);
   assert.match(link,/target="_blank"/);
   assert.match(link,/rel="noopener noreferrer"/);
   assert.doesNotMatch(checking(checked),/Used it\?/);

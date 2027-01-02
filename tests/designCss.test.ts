@@ -4,7 +4,6 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import {
   charcoal,
   cssVariables,
-  reducedMotionVariables,
   verdict,
   verdictReducedMotionVariables,
   VIEW_TRANSITION_MS,
@@ -73,38 +72,23 @@ function blocksFor(source: string, selector: string): string[] {
   return found;
 }
 
-function lookProperties(look: "verdict" | "trace" | "board"): Record<string, string> {
+function lookProperties(): Record<string, string> {
   const plain = stripMedia(stripComments(css));
-  const blocks = blocksFor(plain, `[data-look="${look}"]`);
-  assert.ok(blocks.length > 0, `${look} has a variable block`);
+  const blocks = blocksFor(plain, '[data-look="verdict"]');
+  assert.ok(blocks.length > 0, "the look has a variable block");
   return Object.assign({}, ...blocks.map(declarations));
 }
 
 test("design.css contains every token variable, unchanged", () => {
-  for (const look of ["verdict", "trace", "board"] as const) {
-    const found = lookProperties(look);
-    const expected = cssVariables(look);
-    for (const key of Object.keys(expected)) {
-      assert.equal(found[key], expected[key], `${look} ${key}`);
-    }
-    const names = Object.keys(found).filter((key) => key.startsWith("--jh-"));
-    assert.deepEqual(names.sort(), Object.keys(expected).sort());
-  }
+  const found = lookProperties();
+  const expected = cssVariables();
+  for (const key of Object.keys(expected)) assert.equal(found[key], expected[key], key);
+  const names = Object.keys(found).filter((key) => key.startsWith("--jh-"));
+  assert.deepEqual(names.sort(), Object.keys(expected).sort());
+  assert.doesNotMatch(css, /data-look="(?!verdict)/, "one look");
 });
 
 test("reduced motion in design.css zeroes every duration", () => {
-  const media = stripComments(css).match(
-    /@media \(prefers-reduced-motion: reduce\)\s*\{([\s\S]*?)\}/,
-  );
-  assert.ok(media, "prefers-reduced-motion block");
-  const inner = media[1]!.slice(media[1]!.indexOf("{") + 1);
-  const found = declarations(inner);
-  const expected = reducedMotionVariables();
-  assert.equal(Object.keys(expected).length, 3);
-  for (const key of Object.keys(expected)) {
-    assert.equal(found[key], "0ms", key);
-    assert.equal(found[key], expected[key], key);
-  }
   const verdictBlock = stripComments(css).match(
     /@media \(prefers-reduced-motion: reduce\)\s*\{[\s\S]*?\[data-look="verdict"\]\s*\{([^}]*)\}/,
   );
@@ -118,17 +102,9 @@ test("reduced motion in design.css zeroes every duration", () => {
   }
 });
 
-test("the stylesheet is imported once, and the preview is not in the nav", () => {
+test("the stylesheet is imported once, with the fonts of the paper look and no others", () => {
   const layout = readFileSync(new URL("../src/app/layout.tsx", import.meta.url), "utf8");
   assert.equal([...layout.matchAll(/import "\.\/design\.css"/g)].length, 1);
-  const page = readFileSync(new URL("../src/app/design/page.tsx", import.meta.url), "utf8");
-  assert.ok(page.includes("index: false"));
-  const verdictAt = page.indexOf('data-look="verdict"');
-  const traceAt = page.indexOf('data-look="trace"');
-  assert.ok(verdictAt !== -1 && verdictAt < traceAt);
-  assert.ok(page.includes('data-look="board"'));
-  assert.ok(page.includes("verdictFontClass"));
-  assert.ok(page.includes("bigShouldersStencilClass"));
   const fonts = readFileSync(new URL("../src/app/design/fonts.ts", import.meta.url), "utf8");
   const stencil = readFileSync(
     new URL("../src/app/fonts/bigShouldersStencil.ts", import.meta.url),
@@ -141,28 +117,22 @@ test("the stylesheet is imported once, and the preview is not in the nav", () =>
   assert.match(fonts, /Familjen_Grotesk/);
   assert.match(fonts, /weight:\s*\["400", "500", "600", "700"\]/);
   assert.match(fonts, /JetBrains_Mono/);
+  // Every font in this file is preloaded by every page on paper. Four that only a preview page used once went out with all of them.
+  assert.equal(fonts.match(/variable: "--font-/g)?.length, 2);
   assert.match(fonts, /weight:\s*"500"/);
-  assert.match(css, /@property\s+--n\s*\{[^}]*syntax:\s*"<integer>"/);
-  assert.match(css, /@property\s+--n\s*\{[^}]*initial-value:\s*0/);
   assert.match(
     css,
     new RegExp(
       `::view-transition-old\\(root\\),\\s*::view-transition-new\\(root\\)\\s*\\{[^}]*animation-duration:\\s*${VIEW_TRANSITION_MS}ms`,
     ),
   );
-  for (const name of ["apply", "skip", "ready", "needs-you", "sent-postmark"]) {
+  for (const name of ["apply", "skip", "ready"]) {
     assert.match(css, new RegExp(`\\.jh-stamp--${name}\\b`));
   }
   assert.match(css, /\[data-look="verdict"\] \.jh-btn--primary\s*\{[^}]*background:\s*var\(--jh-stamp\)/);
   assert.match(css, /\[data-look="verdict"\] \.jh-btn--primary\s*\{[^}]*color:\s*var\(--jh-ink\)/);
   assert.match(css, /\[data-look="verdict"\] \.jh-btn--secondary\s*\{[^}]*background:\s*var\(--jh-ink\)/);
-  assert.match(css, /\[data-look="verdict"\] \.jh-btn--quiet\s*\{[^}]*border:\s*1px solid var\(--jh-ink\)/);
   assert.match(css, /\[data-look="verdict"\] \.jh-btn:hover\s*\{[^}]*box-shadow:\s*var\(--jh-shadow-hover\)/);
-  const header = readFileSync(
-    new URL("../src/components/ui/AppHeader.tsx", import.meta.url),
-    "utf8",
-  );
-  assert.equal(header.includes("/design"), false);
 });
 
 // ── A page on paper is paper to every edge of the window (JH-140) ───────────
@@ -198,7 +168,7 @@ test("the browser's own bar has the colour of the page, on every page", () => {
     assert.equal(bar, paper ? "verdict.paper" : "charcoal", page);
     seen[paper ? "paper" : "dark"]++;
   }
-  assert.deepEqual(seen, { paper: 22, dark: 5 });
+  assert.deepEqual(seen, { paper: 22, dark: 3 });
   // The 404 page is on paper since JH-129, so it keeps the bar of the root layout.
   assert.match(source("not-found.tsx"), /<Paper>/);
   assert.doesNotMatch(source("not-found.tsx"), /themeColor/);

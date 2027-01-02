@@ -3,13 +3,11 @@ import type { Ats } from "@/lib/agent/ats";
 import type { ListedJob } from "@/lib/agent/applyDesk";
 import type { ApplicationFlags } from "@/lib/applicationFlags";
 import type { ApplyStatus } from "../../../extension/src/lib/types";
-import type { ObserverData } from "./FieldsDrawer";
 
 export type JobEvent = { ts: string; level: string; step: string | null; message: string | null } | null;
 
 export type Job = ListedJob & {
   ats: Ats;
-  mode: "dry_run" | "submit";
   attempts: number;
   claimed_at?: string | null;
   heartbeat_at?: string | null;
@@ -17,9 +15,6 @@ export type Job = ListedJob & {
   confirmation_url: string | null;
   application_id?: string | null;
   applicationFlags?: ApplicationFlags;
-  screenshot_path?: string | null;
-  screenshot_url?: string | null;
-  observer?: ObserverData | null;
   fit_gate?: { verdict: "strong" | "stretch" | "skip"; reasons: string[]; matched: number; total: number } | null;
   cv_hold?: { kind: "needs_check" | "waiting"; message: string | null; flaggedLines: string[]; waitUntil: string | null } | null;
   tailored_cv?: {

@@ -10,11 +10,6 @@ export type SummaryFormCtx = {
   availabilityAppended: boolean;
 };
 
-// The letter prompt's shape, shared by both styles' functions. pointsBlock:
-// the requirements the letter may build its numbered points on (CareerSet;
-// ignored by UKJI's prompt).
-export type LetterPromptFn = (cv: string, claimsBlock?: string, omitRightToWork?: boolean, evidenceBlock?: string, pointsBlock?: string) => string;
-
 export type FormatStyle = StyleRules & {
   // The passages of the writing prompts that differ by style (prompts/steps.ts
   // takes each as a parameter beside variantBlock / evidenceBlock).
@@ -25,6 +20,5 @@ export type FormatStyle = StyleRules & {
     experienceFormat: string;
     projectsBullets: string;
     poolBullets: string;
-    coverLetter: LetterPromptFn;
   };
 };

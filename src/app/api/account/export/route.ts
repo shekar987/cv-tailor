@@ -56,7 +56,7 @@ export async function GET() {
       return section("applications", rows, error);
     }
 
-    const [profile, masterCv, cvProfile, settings, applications, interviews, research, keys, events, availability, notesHistory, companyRules, idempotency, coldLeads, outreachLog, applyJobs, applyEvents] = await Promise.all([
+    const [profile, masterCv, cvProfile, settings, applications, interviews, research, keys, events, availability, notesHistory, companyRules, idempotency, outreachLog, applyJobs, applyEvents] = await Promise.all([
       read("profiles", "tailor_count, tailor_count_reset_at, claude_tailors_used, is_unlimited, section_order"),
       read("master_cvs", "text, projects_pool, updated_at"),
       read("cv_profiles", "data, updated_at"),
@@ -73,7 +73,6 @@ export async function GET() {
       read("company_rules", "*", "created_at"),
       // Chunk 22 (migration 20261112120000): the Idempotency-Keys a script sent, with the answers kept.
       read("api_idempotency", "key, method, path, status_code, response, created_at", "created_at"),
-      read("cold_leads", "id, name, role, company, email, source_url, verify_result, last_contact_on, created_at, updated_at", "created_at"),
       read("outreach_log", "id, kind, logged_on, note, logged_by, created_at", "created_at"),
       readPaged("apply_jobs", "created_at"),
       readPaged("apply_events", "ts"),
@@ -132,7 +131,6 @@ export async function GET() {
       notesHistory,
       companyRules,
       idempotencyKeys: idempotency,
-      coldLeads,
       outreachLog,
       applyJobs,
       applyEvents,

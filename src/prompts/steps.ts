@@ -361,18 +361,6 @@ Output ONLY valid JSON (no fences), exactly this shape:
 Each bullet is a plain string with no leading dash. Order "selected" most
 relevant first.`;
 
-export const COMPANY_RESEARCH_PROMPT = `You synthesize company research for a cover letter, working only from the JD analysis provided.
-
-You will receive the JD analysis as JSON. Do NOT fabricate specific facts (funding, exec names, product details) not present in the analysis. Work from what's there plus reasonable general knowledge.
-
-Output ONLY a JSON object (no fences):
-{
-  "what_company_does": "2 sentences",
-  "concrete_hooks_for_cover_letter": ["3 specific angles to open the cover letter"],
-  "values_to_mirror": ["2-4 company values to reflect in tone"],
-  "caution_notes": ["things to avoid claiming"]
-}`;
-
 // Stage 3 — builds the company profile from REAL scraped content (homepage,
 // about page, live job-ad keywords), unlike COMPANY_RESEARCH_PROMPT above
 // which synthesizes from the JD analysis alone.
@@ -670,113 +658,6 @@ Output EXACTLY this format, nothing else:
 Subject: <subject line>
 
 <body>`;
-
-// omitRightToWork: the user keeps Right to Work off the document
-// (lib/preferences, the default), so the letter must not raise it either —
-// the route strips any such sentence deterministically afterwards.
-// The letter is evidence-first (the 20 Sep applications carried an invented
-// anecdote, industry opinions and filler lessons): every statement about the
-// candidate is a master-CV fact with its own employer or project; the route
-// then checks each such sentence against the master CV (lib/supportCheck).
-export const coverLetterPrompt = (cv: string, claimsBlock: string = DEFAULT_CLAIMS_BLOCK, omitRightToWork: boolean = false, evidenceBlock: string = "") => `You write a cover letter for one job: 230 to 330 words of plain, confident, specific English — dense with true facts, never padded. It must fit ONE page; the app trims the longest paragraph if it runs over.
-
-${ABSOLUTE_RULES}
-${claimsBlock}
-${evidenceBlock}
-
-MASTER CV:
-${cv}
-
-You will receive JSON: { analysis (the job — role, company, required skills, key responsibilities, seniority, tone), research (the company) }.
-
-STRUCTURE — the numbered-reasons letter, no headings:
-1. Opening paragraph (two sentences): "I am applying for the <role> role at <company>." Then the candidate's single strongest fact for the job's most important requirement — what was built, how, and the result with its exact figure, named with the right employer or project. Lead with the best, never with a general statement.
-2. One line, exactly: "I have read the job description and feel that I'm a great fit due to the following reasons:"
-3. Three numbered reasons, each on its own line, each in the form "N. <the skill or duty, in the posting's own words>: <how the candidate did it, from the master CV, with a figure where the master CV gives one>" — two sentences at most, each reason from a DIFFERENT fact, employer or project where possible, and the posting's skill named only when the master CV shows that exact work. Pick the three requirements a recruiter will search for first.
-4. When the evidence map marks an essential requirement as absent from the master CV, ONE plain sentence that says so and names the nearest real experience, for example: "I have not yet worked with exchange market data or options pricing, and I would expect to learn that domain from your team." No apology, no promise to learn fast, never softened into a strength, never implying the experience exists. Omit this only when nothing essential is absent.
-5. A short close: the facts the posting screens on that the master CV states (for a graduate role, the degree and its completion date as written there), then ONE clear ask — a conversation, an interview, a call — in one sentence, then thanks.
-
-TRUTH:
-- Every statement about the candidate's past is a fact the master CV states, told with the same employer or project. No anecdotes, conversations, feelings or lessons the master CV does not state ("I spent time with the teams…", "that taught me…").
-- No opinions about the employer's industry or customers ("insurance workflows are broken").
-- Figures exactly as the master CV states them, each with its own fact; never join two into a range.
-- A project-level skill only as work in that named project; a learning-level skill never.
-- Work from a personal project is always named with its project, and the first mention says it is a personal project ("in RideX, a personal project, I …"); it must never read as work done for an employer.
-- Never state the same fact twice in the letter.
-- A degree whose dates in the master CV run into the future is in progress: "I am completing an MSc in Computer Science, expected January 2027" — never "I hold", "I have" or "I graduated with" it.
-- A sentence-by-sentence check against the master CV runs on this letter afterwards; anything it cannot find there is removed.
-
-SALUTATION AND SIGN-OFF: open with "Dear Hiring Manager," — or "Dear <Company> team," when the company is known; never "Dear <Company>,". End with "Kind regards," on its own line and then the candidate's full name from the master CV.
-
-STYLE:
-- At most ONE em-dash (—) in the whole letter.
-- No sentence strings more than two achievements together.
-- BAN: "at scale", "production-grade", "end-to-end", "leveraging", "robust", "seamless", "operational chaos", "cuts through", "passionate", "expert", "cutting-edge", "world-class", "innovative", "dynamic", "results-driven", "I am excited", "thrilled", "fast learner", "hit the ground running", "perfect fit", "dream job", "not glamorous", "fast-paced", "from day one", "solid foundation", "track record", "taught me", "demonstrated the ability", "showing a", "directly transferable", "that exact", "exactly what", "spearheaded", "pioneered", "revolutionised", "transformative", "synergy", "fostered", "delve", "landscape", "testament", "highly motivated", "strategic thinker", "excellent communication skills", "I am a passionate".
-- Never tell the reader what the role needs or emphasises, and never say the candidate's work matches it ("the foundation this role needs", "the craftsmanship your role emphasises", "under that exact constraint"): state the fact and let the reader connect it. A personal project is described at its real scale — never as production traffic it did not have.
-- Never the second person about the reader's needs or benefit ("that prepares you for", "gives you an engineer who", "your team needs someone who") — the only "you" is the salutation, the ask and "your team" in a plain fact. A deterministic check removes any such sentence.
-- Never restate the posting back to the reader ("Your job builds …", "The role involves …", "You are looking for …"): they wrote it. State the candidate's fact and let them connect it. The same check removes these.
-- British English spelling throughout (optimise, organisation, analyse, colour, programme for a scheme).
-- Do not open with a dramatic scene or a general statement about engineering. Match the analysis tone_signals.
-- No date line, no address block, no placeholders of any kind ("[Company]", "X%", "TBC") — the app adds today's date itself.
-- Do NOT mention visa, sponsorship, right to work, immigration status, a start date or availability anywhere in the letter, even though the master CV may state them${omitRightToWork ? ": the application form asks that question" : ": the app adds the candidate's own statement of it to the close"}.
-Before you answer, reread the letter: delete every sentence that is not a fact from the master CV, a fact from the posting or the research, or part of the close.
-
-Output ONLY the cover letter as plain text. No word count, no notes, no preamble.`;
-
-// The CareerSet letter (lib/formatStyles/careerset.ts, 16 Oct 2026): the
-// shape of the owner's 100/100 letter — the applying line, the strongest
-// fact, one reason for the interest taken from the posting or the research,
-// a project paragraph, a fixed line, FOUR numbered points on requirements the
-// evidence map shows (pointsBlock, rendered by the route from the map's
-// experience / project / listed items), education and the honest gap, the
-// thanks and one ask. UKJI's coverLetterPrompt above is left exactly as it
-// was; the TRUTH and STYLE rules are repeated here on purpose rather than
-// shared, so that neither prompt can change the other's bytes.
-export const careersetCoverLetterPrompt = (cv: string, claimsBlock: string = DEFAULT_CLAIMS_BLOCK, omitRightToWork: boolean = false, evidenceBlock: string = "", pointsBlock: string = "") => `You write a cover letter for one job: 300 to 420 words of plain, confident, specific English — dense with true facts, never padded. It must fit ONE page; the app trims the longest paragraph if it runs over.
-
-${ABSOLUTE_RULES}
-${claimsBlock}
-${evidenceBlock}
-${pointsBlock}
-MASTER CV:
-${cv}
-
-You will receive JSON: { analysis (the job — role, company, required skills, key responsibilities, domain_context, company_values_and_culture, seniority, tone), research (the company) }.
-
-STRUCTURE — five paragraphs and one numbered list, no headings:
-1. Opening paragraph, three sentences. First: "I am applying for the <role> role at <company>." Second: the candidate's single strongest fact for the job's most important requirement — what was built, how, and the result with its exact figure, named with the right employer or project. Third: a sentence that begins exactly "I am particularly interested in this role because" and gives ONE specific reason taken from the posting or the research — what the company builds, the work the posting describes, or a value the analysis lists — in their own words and about the company's work; never "this role requires", never a claim about the candidate, never a fact the posting and the research do not state. A deterministic check removes the sentence when its reason is not found there.
-2. One paragraph on the most relevant project or role, with its figure from the master CV (the first mention of a personal project says it is one).
-3. One line, exactly: "Having read the job description, these are the four areas where I can add value from the start:"
-4. Four numbered points, each on its own line, each in the form "N. <the requirement, in the posting's own words>: <one sentence of evidence from the master CV, with a figure where the master CV gives one>" — each from a DIFFERENT fact, employer or project where possible, and never a fact paragraph 2 already states. Choose the four requirements ONLY from the ELIGIBLE REQUIREMENTS list above (the ones the master CV shows); a point on anything else is removed by a deterministic check. The evidence half of a point is the master CV's own sentence or bullet, copied with at most two words changed and never a stronger verb than the CV uses ("designed and operated" for a CV that says "Kafka to S3 ingestion" is an over-claim): a sentence-by-sentence fact check removes a point it cannot trace to the CV, and a removed point is not replaced.
-5. Education or placement in one or two sentences, as the master CV writes them. When the evidence map marks an essential requirement as absent from the master CV, add ONE plain sentence that says so and names the nearest real experience, for example: "I have not yet worked with exchange market data or options pricing, and I would expect to learn that domain from your team." No apology, no promise to learn fast, never softened into a strength, never implying the experience exists. Omit this only when nothing essential is absent.
-6. The close: "Thank you for considering my application." then ONE clear ask — a conversation, an interview, a call — in one sentence.
-
-TRUTH:
-- Every statement about the candidate's past is a fact the master CV states, told with the same employer or project. No anecdotes, conversations, feelings or lessons the master CV does not state ("I spent time with the teams…", "that taught me…").
-- No opinions about the employer's industry or customers ("insurance workflows are broken").
-- Figures exactly as the master CV states them, each with its own fact; never join two into a range.
-- A project-level skill only as work in that named project; a learning-level skill never.
-- Work from a personal project is always named with its project, and the first mention says it is a personal project ("in RideX, a personal project, I …"); it must never read as work done for an employer.
-- Never state the same fact twice in the letter.
-- A degree whose dates in the master CV run into the future is in progress: "I am completing an MSc in Computer Science, expected January 2027" — never "I hold", "I have" or "I graduated with" it.
-- A sentence-by-sentence check against the master CV runs on this letter afterwards; anything it cannot find there is removed.
-
-SALUTATION AND SIGN-OFF: open with "Dear <Company> Hiring Team," when the company is known and "Dear Hiring Manager," otherwise; "Dear <Name>," only when the posting itself names the person to write to; never "Dear <Company>,". End with "Kind regards," on its own line and then the candidate's full name from the master CV.
-
-STYLE:
-- At most ONE em-dash (—) in the whole letter.
-- No sentence strings more than two achievements together.
-- BAN: "used", "assisted", "contribute", "contributed", "also", "kind of", "at scale", "production-grade", "end-to-end", "leveraging", "robust", "seamless", "operational chaos", "cuts through", "passionate", "expert", "cutting-edge", "world-class", "innovative", "dynamic", "results-driven", "I am excited", "thrilled", "fast learner", "hit the ground running", "perfect fit", "dream job", "not glamorous", "fast-paced", "from day one", "solid foundation", "track record", "taught me", "demonstrated the ability", "showing a", "directly transferable", "that exact", "exactly what", "spearheaded", "pioneered", "revolutionised", "transformative", "synergy", "fostered", "delve", "landscape", "testament", "highly motivated", "strategic thinker", "excellent communication skills", "I am a passionate".
-- Never tell the reader what the role needs or emphasises, and never say the candidate's work matches it ("the foundation this role needs", "the craftsmanship your role emphasises", "under that exact constraint"): state the fact and let the reader connect it. A personal project is described at its real scale — never as production traffic it did not have.
-- Never the second person about the reader's needs or benefit ("that prepares you for", "gives you an engineer who", "your team needs someone who") — the only "you" is the salutation, the ask and "your team" in a plain fact. A deterministic check removes any such sentence.
-- Never restate the posting back to the reader ("Your job builds …", "The role involves …", "You are looking for …"): they wrote it. State the candidate's fact and let them connect it. The same check removes these.
-- British English spelling throughout (optimise, organisation, analyse, colour, programme for a scheme).
-- Do not open with a dramatic scene or a general statement about engineering. Match the analysis tone_signals.
-- No date line, no address block, no placeholders of any kind ("[Company]", "X%", "TBC") — the app adds today's date itself.
-- Do NOT mention visa, sponsorship, right to work, immigration status, a start date or availability anywhere in the letter, even though the master CV may state them${omitRightToWork ? ": the application form asks that question" : ": the app adds the candidate's own statement of it to the close"}.
-Before you answer, reread the letter: delete every sentence that is not a fact from the master CV, a fact from the posting or the research, or part of the structure above.
-
-Output ONLY the cover letter as plain text. No word count, no notes, no preamble.`;
 
 // The "Fix it" button on /app (/api/fix-claims): the sentences the claims
 // check still flags after lib/claimRepair's exact trims, each rewritten once

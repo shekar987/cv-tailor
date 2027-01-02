@@ -13,11 +13,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   applyRetired,
-  applyRetiredToBullets,
   parseRetiredClaims,
   locateRetired,
-  neverSayNotice,
-  normalizeRetiredLocations,
 } from "../src/lib/retiredClaims.ts";
 
 const neverSay = () => parseRetiredClaims("OpenAI API\nJava");
@@ -62,13 +59,6 @@ test("a never-say item removes the sentence from the cover letter", () => {
   assert.ok(/Dear Hiring Manager/.test(r.text) && /Kind regards/.test(r.text), "furniture kept");
 });
 
-test("a never-say item removes a project bullet that says it", () => {
-  const projects = { "0": ["Designed a REST API in Python.", "Ported the service to Java for the client."] };
-  const r = applyRetiredToBullets(projects, parseRetiredClaims("Java"));
-  assert.deepEqual(r.projects["0"], ["Designed a REST API in Python."]);
-  assert.deepEqual(r.report.removed, ["Java"]);
-});
-
 test("matching is whole-phrase: 'Java' never hits 'JavaScript', 'OpenAI API' never hits 'OpenAI-compatible'", () => {
   const skills = "Languages: JavaScript, TypeScript";
   assert.equal(applyRetired(skills, parseRetiredClaims("Java")).text, skills, "JavaScript survives");
@@ -108,36 +98,3 @@ test("locateRetired tags each removal with its section", () => {
   assert.deepEqual(located, [{ where: "Skills", phrase: "OpenAI API", kind: "removed" }]);
 });
 
-test("neverSayNotice names each phrase and where it went, on one line", () => {
-  const located = [
-    { where: "Skills" as const, phrase: "OpenAI API", kind: "removed" as const },
-    { where: "Headline" as const, phrase: "Java", kind: "removed" as const },
-    { where: "Skills" as const, phrase: "Java", kind: "removed" as const },
-  ];
-  const line = neverSayNotice(located);
-  assert.match(line, /^Removed because you asked us never to say it: /);
-  assert.match(line, /OpenAI API \(Skills\)/);
-  assert.match(line, /Java \(Headline, Skills\)/);
-  assert.ok(!line.includes("\n"), "one line");
-});
-
-test("neverSayNotice is empty when nothing was removed (replacements keep their own line)", () => {
-  assert.equal(neverSayNotice([]), "");
-  assert.equal(neverSayNotice([{ where: "Summary", phrase: "X => Y", kind: "replaced", to: "Y" }]), "");
-});
-
-test("normalizeRetiredLocations drops anything malformed", () => {
-  const raw = [
-    { where: "Skills", phrase: "OpenAI API", kind: "removed" },
-    { where: "Nowhere", phrase: "X", kind: "removed" }, // bad where
-    { where: "Headline", phrase: "", kind: "removed" }, // empty phrase
-    { where: "Summary", phrase: "Java", kind: "banana" }, // unknown kind → removed
-    "not an object",
-  ];
-  const out = normalizeRetiredLocations(raw);
-  assert.deepEqual(out, [
-    { where: "Skills", phrase: "OpenAI API", kind: "removed" },
-    { where: "Summary", phrase: "Java", kind: "removed" },
-  ]);
-  assert.deepEqual(normalizeRetiredLocations("nope"), []);
-});

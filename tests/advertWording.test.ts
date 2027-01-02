@@ -5,7 +5,7 @@ import { bestOfThree } from "./support/timing.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { compareGates, detectGates, EMPTY_ELIGIBILITY, gateLine, normalizeEligibility, openLanguage, readVerdict, summarizeGates } from "../src/lib/knockouts.ts";
-import { extractSeniority, extractYears } from "../src/lib/jd/rules.ts";
+import { extractYears } from "../src/lib/jd/rules.ts";
 import { requiredLanguages, spokenLanguages } from "../src/lib/spokenLanguage.ts";
 import { yearsLimit } from "../src/lib/yearsLimit.ts";
 import { classifySeniority } from "../src/lib/seniority.ts";
@@ -170,8 +170,6 @@ test("a maximum does not make a job mid-level, or a Skip", () => {
   assert.equal(triageJd(text).verdict, "apply");
   assert.equal(classifySeniority("You have up to 4 years of experience.").level, "unknown");
   assert.equal(classifySeniority("You have at least 4 years of experience.").level, "mid");
-  assert.equal(extractSeniority("You have no more than 3 years of experience.", null), "unknown");
-  assert.equal(extractSeniority("You have 3+ years of experience.", 3), "mid");
 });
 
 test("a pasted link and the Jobs list ask before anything is made or sent", async () => {

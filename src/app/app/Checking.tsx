@@ -124,7 +124,7 @@ export default function Checking({ receipt, choose, proceed, busy, idle, questio
         <div className="job-verdict">
           {receipt.stamp && <strong data-stamp={receipt.stamp}>{receipt.stamp === "Apply" ? "FITS" : receipt.stamp}</strong>}
           <p>{receipt.reason}{"missingTool" in receipt && receipt.missingTool && <>{" "}
-            <small><Link className="inlineLink" href="/profile" target="_blank" rel="noopener noreferrer">Used it? Add it</Link></small>
+            <small><Link className="inlineLink" href="/customize#claims" target="_blank" rel="noopener noreferrer">Used it? Add it</Link></small>
           </>}</p>
         </div>
         {"formNote" in receipt && receipt.formNote && <p className="gateNote" data-form-note>{receipt.formNote}</p>}

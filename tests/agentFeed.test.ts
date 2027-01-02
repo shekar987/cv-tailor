@@ -727,7 +727,7 @@ test("board POST uses the signed-in user's cap, accepts the selected stretch and
       called++;
       assert.equal(user,"me");
       assert.equal(jobs[0].user_id,"me");
-      assert.equal(jobs[0].mode,"dry_run");
+      assert.equal(jobs[0].mode,undefined);
       assert.equal(feed[0].url,rows[0].url);
       assert.equal(accepted,true);
     },

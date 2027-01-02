@@ -6,9 +6,6 @@
 .ad-practice { margin: 8px 0 0; color: var(--jh-stamp-text); font-weight: 700; }
 .ad-setup-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 8px 16px; border: 1px solid var(--jh-ink); border-radius: 4px; background: var(--jh-paper-2); color: var(--jh-ink); font: inherit; font-weight: 700; cursor: pointer; }
 .ad-setup-btn:disabled { border-color: var(--jh-skip-line); color: var(--jh-skip); cursor: not-allowed; }
-.ad-connect { margin: 20px 0 0; padding: 16px; border: 1px solid var(--jh-ink); border-radius: 4px; background: var(--jh-paper-2); }
-.ad-connect p { margin: 0; font-weight: 700; }
-.ad-connect .ad-main { margin-top: 12px; }
 /* On a touch screen, not before we know if an extension can run: nothing is shown and taken away again. */
 @media (hover: none) and (pointer: coarse) { .ad-shell .ad-wait { display: none; } }
 .ad-desk { display: grid; gap: 40px; margin: 28px 0 44px; min-width: 0; }

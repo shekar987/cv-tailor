@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  endOfTurn, clampPause, createVad, createBargeIn, onDeviceRecognitionAvailable,
+  endOfTurn, clampPause, createVad, createBargeIn,
   PAUSE_DEFAULT_MS, PAUSE_MIN_MS, PAUSE_MAX_MS, FINISHING_MS, MIN_AUTO_WORDS, BARGE_IN_MIN_MS,
 } from "../src/lib/interview/turnTaking.ts";
 
@@ -78,10 +78,3 @@ test("barge-in fires once after ~250 ms of continuous speech", () => {
   assert.equal(gate.update(true, 1200 + BARGE_IN_MIN_MS), true);
 });
 
-test("on-device recognition needs a real WebGPU adapter on a desktop", () => {
-  assert.equal(onDeviceRecognitionAvailable({ webgpu: true, coarsePointer: false, deviceMemory: 8 }), true);
-  assert.equal(onDeviceRecognitionAvailable({ webgpu: false, coarsePointer: false, deviceMemory: 16 }), false);
-  assert.equal(onDeviceRecognitionAvailable({ webgpu: true, coarsePointer: true, deviceMemory: 8 }), false);
-  assert.equal(onDeviceRecognitionAvailable({ webgpu: true, coarsePointer: false, deviceMemory: 2 }), false);
-  assert.equal(onDeviceRecognitionAvailable({ webgpu: true, coarsePointer: false, deviceMemory: null }), true);
-});

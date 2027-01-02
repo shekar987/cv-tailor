@@ -29,7 +29,6 @@ export const EVENT_KIND_LABELS: Record<EventKind, string> = {
 export const STANDALONE_KINDS: ReadonlySet<EventKind> = new Set(["networking", "chore", "call"]);
 export const EVENT_STATUSES = ["scheduled", "to_book", "done", "cancelled", "missed"] as const;
 export type EventStatus = (typeof EVENT_STATUSES)[number];
-export const EVENT_SOURCES = ["manual", "gmail", "calendar", "aiapply"] as const;
 // What a request may say: which inbox holds the email, nothing more. A body can never
 // claim an event came from a calendar import.
 const CHOOSABLE_SOURCES: readonly string[] = ["manual", "gmail", "aiapply"];
@@ -112,10 +111,6 @@ export function activeApplications<A extends Pick<PlanApplication, "status">>(ap
 export function eventMs(e: Pick<PlanEvent, "starts_at" | "due_at">): number | null {
   const at = Date.parse(e.starts_at ?? e.due_at ?? "");
   return Number.isFinite(at) ? at : null;
-}
-
-export function isDeadline(e: Pick<PlanEvent, "starts_at" | "due_at">): boolean {
-  return !e.starts_at && !!e.due_at;
 }
 
 // A date-only deadline belongs to the day it was given in, wherever it is read: at
@@ -757,24 +752,3 @@ export function eventDays(events: readonly PlanEvent[], tz: string = DEFAULT_TIM
   return days;
 }
 
-/**
- * For the stage tabs' columns: the next open event per application (the soonest ahead,
- * else the latest one past, which the plan still shows as overdue) and its earliest
- * open deadline, overdue included.
- */
-export function nextEventByApplication(events: readonly PlanEvent[], now: number): Map<string, { next: PlanEvent | null; deadline: PlanEvent | null }> {
-  const out = new Map<string, { next: PlanEvent | null; deadline: PlanEvent | null }>();
-  const sorted = events
-    .filter((e) => e.application_id && OPEN_EVENT.has(e.status))
-    .sort((a, b) => (eventMs(a) ?? Infinity) - (eventMs(b) ?? Infinity));
-  for (const e of sorted) {
-    const entry = out.get(e.application_id!) ?? { next: null, deadline: null };
-    const at = eventMs(e);
-    const ahead = at === null || at >= now;
-    const nextIsAhead = !!entry.next && (eventMs(entry.next) ?? Infinity) >= now;
-    if (!nextIsAhead && (ahead || !entry.next || (eventMs(entry.next) ?? 0) <= (at ?? 0))) entry.next = e;
-    if (!entry.deadline && e.due_at) entry.deadline = e;
-    out.set(e.application_id!, entry);
-  }
-  return out;
-}

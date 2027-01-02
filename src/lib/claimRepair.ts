@@ -71,14 +71,6 @@ export type RepairChange = {
   added?: string[];
 };
 
-export const REPAIR_SECTION_LABEL: Record<RepairSection, string> = {
-  summary: "Summary",
-  skills: "Skills",
-  experience: "Experience",
-  projects: "Projects",
-  coverLetter: "Cover letter",
-};
-
 const CV_SECTIONS: RepairSection[] = ["summary", "skills", "experience", "projects"];
 const BULLET_RE = /^\s*[•▪●◦\-*]\s+/;
 const stripBold = (t: string) => t.replace(/\*\*/g, "");

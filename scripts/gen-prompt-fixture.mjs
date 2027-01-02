@@ -43,9 +43,6 @@ add("projects.min", "projectsPrompt", [cv]);
 add("projects.full", "projectsPrompt", [cv, ["Alpha", "Beta"], budget, claims, steps.rejectedBulletsBlock(flags), evidence]);
 add("pool.min", "poolProjectsPrompt", [cv, pool]);
 add("pool.full", "poolProjectsPrompt", [cv, pool, claims, steps.rejectedBulletsBlock(flags), evidence, coverage]);
-add("letter.min", "coverLetterPrompt", [cv]);
-add("letter.omitRtw", "coverLetterPrompt", [cv, claims, true, evidence]);
-add("letter.withRtw", "coverLetterPrompt", [cv, claims, false, evidence]);
 add("repair", "claimsRepairPrompt", [cv, claims, { title: "Backend Engineer", keywords: ["Java", "Kafka"], required: ["Java"] }]);
 add("support.noPool", "supportCheckPrompt", [cv]);
 add("support.pool", "supportCheckPrompt", [cv, pool]);
@@ -56,7 +53,7 @@ add("roleTitleRule.appliedFor", "roleTitleRule", ["Backend Engineer", false]);
 add("rejectedBullets", "rejectedBulletsBlock", [flags]);
 
 const constants = {};
-for (const k of ["JD_ANALYZER_PROMPT", "LENGTH_BUDGET", "HUMAN_VOICE_RULE", "BULLET_SHAPE_RULE", "COMPANY_RESEARCH_PROMPT"]) constants[k] = steps[k];
+for (const k of ["JD_ANALYZER_PROMPT", "LENGTH_BUDGET", "HUMAN_VOICE_RULE", "BULLET_SHAPE_RULE"]) constants[k] = steps[k];
 
 const out = { generatedAt: "2026-10-16", note: "Built by scripts/gen-prompt-fixture.mjs from the pre-style steps.ts. Do not regenerate.", inputs: { cv, claims, variant, retry, evidence, idBlock, budget, pool, coverage, flags }, cases, constants };
 writeFileSync(join(PROJ, "tests", "fixtures", "ukji-prompts.json"), JSON.stringify(out, null, 1) + "\n");

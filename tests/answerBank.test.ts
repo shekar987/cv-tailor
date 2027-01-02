@@ -4,7 +4,7 @@
 import { rightToWorkStatement } from "../src/lib/rightToWorkText.ts";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildAnswerBank, matchQuestion, answerNote, answerFor, answersByQuestion, normaliseQuestion, QUESTION_BANK, type AnswerFacts } from "../src/lib/answerBank.ts";
+import { buildAnswerBank, matchQuestion, answerNote, answerFor, normaliseQuestion, QUESTION_BANK, type AnswerFacts } from "../src/lib/answerBank.ts";
 
 const CAN_WORK_NOW: AnswerFacts = {
   rightToWork: { status: "time_limited", permissionEnds: "2027-12" },
@@ -116,15 +116,6 @@ test("matcher 12: fuzzy — Workday and People First wording close to a bank que
 test("normaliseQuestion folds case, punctuation, asides and spelling", () => {
   assert.equal(normaliseQuestion("Are you legally AUTHORISED to work in the UK? (Yes/No)"), "are you legally authorized to work in the uk");
   assert.equal(normaliseQuestion("Will you now, or in the future, require sponsorship for employment visa status (e.g. H-1B)?"), "will you now or in the future require sponsorship for employment visa status");
-});
-
-test("answersByQuestion: every bank question keyed to the user's own answer", () => {
-  const byQ = answersByQuestion(CAN_WORK_NOW);
-  assert.equal(byQ[normaliseQuestion("Do you require visa sponsorship?")], "No");
-  assert.equal(byQ[normaliseQuestion("Do you have the right to work in the UK?")], "Yes");
-  assert.equal(byQ[normaliseQuestion("What is your current immigration status?")], "I currently hold a visa that allows me to work in the UK without sponsorship until December 2027, and would require sponsorship to continue beyond that.");
-  assert.ok(Object.values(answersByQuestion(null)).every((a) => a === null), "nothing until the Eligibility answers are given");
-  assert.ok(!Object.keys(QUESTION_BANK).some((q) => /consent|convict|criminal|agree/.test(q.replace(/scope and change agreed$/, ""))), "no consent or convictions question in the bank");
 });
 
 test("a consent or convictions question never gets an answer, even close to a bank question", () => {

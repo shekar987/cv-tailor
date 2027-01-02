@@ -27,8 +27,6 @@ import { traceSentence } from "../honestyTrace.ts";
 import { showsAJob } from "../cvLines.ts";
 import { jdCopyHits, jdCopyTerms } from "../jdCopyGuard.ts";
 import { buildLetterFromEvidence, letterFrame, roleNames, type EvidenceSource } from "../letterFromEvidence.ts";
-import { DAILY_TAILOR_LIMIT } from "../limits.ts";
-import { normalizeStructuredProfile } from "../profile/schema.ts";
 import { findRetired, type RetiredClaim } from "../retiredClaims.ts";
 import { parseJdKeywords, smartMatch, type Project } from "../smartMatch.ts";
 
@@ -253,12 +251,11 @@ export function reviewJobCv(input: {
   const inMaster = (line: string) => masterLines.has(fold(line)) || (fold(line).length > 40 && fold(input.masterCv).includes(fold(line)));
   const retired = input.retiredClaims ?? [];
   // Our own rewording of a true line can fail the checks below. The user's line, word for word, goes in its place.
-  const profile = normalizeStructuredProfile(null);
   // "I am applying for the X role at Y": the job's own names are known, nothing else is.
   const known = input.masterCv + "\n" + input.role + "\n" + (input.company ?? "");
   const untraced = (line: string) => sentencesOf(line).map((s) => s.replace(/^[•\-*]\s+/, "").trim())
     .filter((s) => s.length >= 8 && !inMaster(s)).filter((s) => {
-      const traced = traceSentence(s, profile, known);
+      const traced = traceSentence(s, known);
       return !traced.traced && (traced.reason.startsWith("unknown proper noun") || traced.reason.startsWith("unknown number"));
     });
   const masterRoles = parseMasterExperience(input.masterCv);
@@ -546,5 +543,3 @@ export async function preparePerJobCv(input: PerJobCvInput): Promise<PerJobCvRes
   };
 }
 
-/** The daily cap /app enforces. Re-exported so the queue and the tests share one number. */
-export const AGENT_DAILY_TAILOR_LIMIT = DAILY_TAILOR_LIMIT;

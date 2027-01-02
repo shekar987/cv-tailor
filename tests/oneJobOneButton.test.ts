@@ -216,7 +216,7 @@ function read(html: string) {
 const card = async (job: ListedJob, more: object = {}) => {
   const { JobCard } = await import("../src/app/agent/JobCard.tsx");
   return renderToStaticMarkup(createElement(JobCard, { job: { ats: "lever", last_error: null, ...job } as never, step: nextStep(job, now), main: false, now, oneClick: true,
-    off: false, busy: false, held: false, fieldsOpen: false, on: {} as never, ...more }));
+    off: false, busy: false, held: false, on: {} as never, ...more }));
 };
 
 test("each job card has one button and one More", async () => {

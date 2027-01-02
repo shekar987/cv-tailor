@@ -289,7 +289,7 @@ for (const { rule, text, title, against, fine, open, openCv } of RULES) {
     const no = read(against[0], text, PYTHON_CV, title);
     assert.equal(no.verdict, against[1], JSON.stringify(no));
     assert.match(no.reasons[0], against[2]);
-    if (fine[1] !== "skip") assert.deepEqual(read(fine[0], text, fine[1] === "java" ? JAVA_CV : PYTHON_CV, title), { verdict: "strong", reasons: [], matched: 0, total: no.total });
+    if (fine[1] !== "skip") assert.deepEqual(read(fine[0], text, fine[1] === "java" ? JAVA_CV : PYTHON_CV, title), { verdict: "strong", reasons: [] });
     if (!open) return;
     // Not answered: never Apply, and never a silent no.
     const asked = read({}, text, openCv ?? PYTHON_CV, title);

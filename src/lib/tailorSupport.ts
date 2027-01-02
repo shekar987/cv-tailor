@@ -91,14 +91,6 @@ export function confirmSkill(registry: ClaimsRegistry, name: string, level: Clai
   return {...registry, skills:[{name,level,confirmed:true,manual:true},...rest]};
 }
 
-export function plainLetterPrompt(prompt: string, projects: string[]) {
-  return prompt.replace(/STRUCTURE — [^\n]*\n[\s\S]*?\nTRUTH:/,
-    "STRUCTURE — Write 3 to 4 plain paragraphs, without headings, lists or a template introduction. "+
-    "Open with the role, employer and strongest supported result. Give concrete evidence in the middle. "+
-    "State an essential gap honestly if needed. Close with a short request and thanks. "+
-    "Only mention projects in this CV list: "+JSON.stringify(projects)+".\n\nTRUTH:");
-}
-
 export function plainLetter(text: string, known: string[], selected: string[]) {
   const excluded = known.filter(n => n && !selected.some(s => skillKey(s) === skillKey(n)));
   return text.split(/\r?\n/).map(line => {

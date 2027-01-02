@@ -16,7 +16,6 @@ import {
 import { tabOfRow } from "../src/lib/applicationStage.ts";
 import { dailyTargets, trackerCounts } from "../src/lib/trackerCounts.ts";
 import { isConfirmedApplication, isSubmitted } from "../src/lib/tracker.ts";
-import { coldLeadDecision } from "../src/lib/coldLeads.ts";
 
 const TODAY = "2026-11-28";
 
@@ -240,21 +239,6 @@ test("follow-ups sent today are the stamped lines, and a cleared date is not one
   const daily = dailyTargets(rows, TODAY);
   assert.equal(daily.followups_sent_today, 1);
   assert.equal(daily.followups_due, 1);
-});
-
-test("a catch-all address and a company contacted in 90 days are not emailed", () => {
-  const catchAll = coldLeadDecision({ company: "Northwind", verify: "CATCHALL" }, [], TODAY);
-  assert.equal(catchAll.mayEmail, false);
-  assert.match(catchAll.reasons[0], /Catch-all/);
-  const failed = coldLeadDecision({ company: "Northwind", verify: "FAIL" }, [], TODAY);
-  assert.equal(failed.mayEmail, false);
-  const recent = coldLeadDecision({ company: "Northwind Apps", verify: "VERIFIED_MAILBOX" }, [{ company: "Northwind Apps Ltd", on: "2026-11-01" }], TODAY);
-  assert.equal(recent.mayEmail, false);
-  assert.match(recent.reasons.join(" "), /90 days/);
-  const other = coldLeadDecision({ company: "Northwind", verify: "VERIFIED_MAILBOX" }, [{ company: "Contoso", on: "2026-11-01" }], TODAY);
-  assert.equal(other.mayEmail, true);
-  const old = coldLeadDecision({ company: "Northwind", verify: "VERIFIED_MAILBOX" }, [{ company: "Northwind", on: "2026-01-01" }], TODAY);
-  assert.equal(old.mayEmail, true);
 });
 
 test("shared inbox reviews do not create follow-up sends", () => {

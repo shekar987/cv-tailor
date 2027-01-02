@@ -235,15 +235,6 @@ export function matchQuestion(question: string): QuestionMatch {
   return none;
 }
 
-/**
- * The answers keyed by the bank's normalised question text, from the user's
- * Eligibility answers (null where the answer is not given yet).
- */
-export function answersByQuestion(f: AnswerFacts | null | undefined): Record<string, string | null> {
-  const bank = buildAnswerBank(f);
-  return Object.fromEntries(Object.entries(QUESTION_BANK).map(([q, key]) => [q, bank.find((e) => e.key === key)?.answer ?? null]));
-}
-
 /** A pasted question's answer: the stored one, a block, or none. */
 export function answerFor(question: string, f: AnswerFacts | null | undefined): { answer: string | null; key: AnswerKey | null; blocked: BlockedKind | null; note: string | null } {
   const match = matchQuestion(question);

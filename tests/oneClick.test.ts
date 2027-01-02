@@ -638,11 +638,11 @@ test("JH-112: the link box is on the page, Setup keeps only what a user needs, a
   assert.deepEqual([undefined, "", "0.4.1", "0.5.0", "0.5.1", "0.10.0"].map(sendsInOneClick), [false, false, false, true, true, true]);
   const page = readFileSync("src/app/agent/page.tsx", "utf8");
   assert.ok(page.indexOf("data-queue-form") > 0 && page.indexOf("data-queue-form") < page.indexOf("<SetupDrawer"), "pasting a link needs no drawer");
-  assert.match(page, /For testers: PC worker and devices/);
+  assert.doesNotMatch(page, /PC worker/);
   const { createElement } = await import("react");
   const { renderToStaticMarkup } = await import("react-dom/server");
   const { JobCard } = await import("../src/app/agent/JobCard.tsx");
-  const card = (source: string) => renderToStaticMarkup(createElement(JobCard, { step: "send", main: true, now: 0, oneClick: true, off: false, busy: false, held: false, fieldsOpen: false, on: {} as never,
+  const card = (source: string) => renderToStaticMarkup(createElement(JobCard, { step: "send", main: true, now: 0, oneClick: true, off: false, busy: false, held: false, on: {} as never,
     job: { ...job, id: "a b", company: "Oak", role: "Dev", created_at: "", tailored_cv: { stored: true, source, cvFileName: "Alex_CV.pdf", letterFileName: "Letter.pdf" } } as never }));
   // Which CV goes out is said on the card. What can be done about it is behind its "More" (JH-127).
   assert.match(card("own"), /Your own CV goes with this one: Alex_CV\.pdf.*<details.*Read the CV.*Read the letter.*Change the CV.*Take it off this list/);

@@ -5,44 +5,17 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import mammoth from "mammoth";
 import { diffAgainstMaster, diffProjects, parseMasterExperience } from "../src/lib/bulletIds.ts";
 import {
   whatChangedCounts,
   whatChangedLine,
   whatChangedGroups,
   headersMatchNote,
-  putBackBullet,
-  undoPutBack,
   pageLimitNote,
   type WhatChangedSource,
 } from "../src/lib/whatChanged.ts";
 import WhatChanged from "../src/app/app/WhatChanged.tsx";
-import { buildCvPdf } from "../src/lib/buildCvPdf.ts";
-import { buildCvDocx } from "../src/lib/buildCvDocx.ts";
-import { extractPdfText } from "../src/lib/pdfTextCheck.ts";
 import type { TailorView } from "../src/app/app/useTailor.tsx";
-
-const HEADER_LINE = /^[^•\-*\s].*\|.*\|/;
-const BULLET_LINE = /^\s*[-•*]\s+/;
-// Preview downloads send @@JOB@@ headers. Pipe headers from the tailor are
-// split the same way the preview does, so Word and PDF print the role line.
-function experienceForDownload(experience: string): string {
-  return experience
-    .split("\n")
-    .map((line) => {
-      const t = line.trim();
-      if (!t || t.startsWith("@@JOB@@") || BULLET_LINE.test(t) || !HEADER_LINE.test(t)) return line;
-      const parts = t.split("|").map((p) => p.trim());
-      for (let j = parts.length - 1; j >= 0; j--) {
-        if (/\b(19|20)\d{2}\b/.test(parts[j])) {
-          return `@@JOB@@${parts.slice(0, j).join(" | ")}@@${parts[j]}`;
-        }
-      }
-      return line;
-    })
-    .join("\n");
-}
 
 const master = `ALEX TESTER
 Software Engineer
@@ -91,8 +64,6 @@ function sourceFromMaster(): WhatChangedSource {
   };
 }
 
-const squash = (s: string) => s.replace(/\s+/g, "").toLowerCase();
-
 test("counts add experience and projects: kept, reworded, left out", () => {
   const src = sourceFromMaster();
   const counts = whatChangedCounts(src);
@@ -129,85 +100,6 @@ test("groups are Left out, then Reworded, then Kept", () => {
     assert.match(reworded.newWords, /front-end/);
   }
   assert.ok(groups[2].items.length >= 3);
-});
-
-test("put back lands in the right role when two roles share a bullet start", () => {
-  const src = sourceFromMaster();
-  const groups = whatChangedGroups(src)!;
-  const hartwellDrop = groups[0].items.find((i) => i.kind === "leftOut" && /Vercel/.test(i.text));
-  assert.ok(hartwellDrop && hartwellDrop.kind === "leftOut");
-  const next = putBackBullet(
-    { experience: tailoredExperience, projects: { ...tailoredProjects } },
-    hartwellDrop,
-  );
-  const lines = next.experience.split("\n").map((l) => l.trim()).filter(Boolean);
-  const hartwellAt = lines.findIndex((l) => l.includes("Hartwell Labs"));
-  const northgateAt = lines.findIndex((l) => l.includes("Northgate Systems"));
-  const vercelAt = lines.findIndex((l) => l.includes("Deployed the staging site on Vercel."));
-  assert.ok(hartwellAt >= 0 && vercelAt > hartwellAt, "the restored line sits under Hartwell Labs");
-  assert.ok(vercelAt > northgateAt);
-  const northgateBlock = lines.slice(northgateAt, hartwellAt).join("\n");
-  assert.doesNotMatch(northgateBlock, /Vercel/, "must not land under the other role that also starts with Built APIs");
-  assert.match(lines[lines.length - 1], /Vercel/);
-  // Exact main-CV text, not a rewrite.
-  assert.ok(next.experience.includes("Deployed the staging site on Vercel."));
-});
-
-test("undo removes the restored line and leaves the rest", () => {
-  const src = sourceFromMaster();
-  const item = whatChangedGroups(src)![0].items.find((i) => i.kind === "leftOut" && /Jest/.test(i.text));
-  assert.ok(item && item.kind === "leftOut");
-  const put = putBackBullet({ experience: tailoredExperience, projects: { ...tailoredProjects } }, item);
-  assert.match(put.experience, /Wrote 90\+ Jest tests covering the checkout flow/);
-  const undone = undoPutBack(put, item);
-  assert.equal(undone.experience, tailoredExperience);
-  assert.deepEqual(undone.projects, tailoredProjects);
-});
-
-test("a project bullet is put back on its own project", () => {
-  const src = sourceFromMaster();
-  const item = whatChangedGroups(src)![0].items.find((i) => i.kind === "leftOut" && /Wrote 90\+ tests/.test(i.text));
-  assert.ok(item && item.kind === "leftOut");
-  assert.equal(item.where, "project");
-  const next = putBackBullet({ experience: tailoredExperience, projects: { ...tailoredProjects } }, item);
-  assert.deepEqual(next.projects["0"], [
-    "Built a CV tool with a real PDF text layer.",
-    "Wrote 90+ tests.",
-  ]);
-  assert.equal(next.experience, tailoredExperience);
-  const undone = undoPutBack(next, item);
-  assert.deepEqual(undone.projects["0"], ["Built a CV tool with a real PDF text layer."]);
-});
-
-test("the restored line is in the Word and PDF text", async () => {
-  const src = sourceFromMaster();
-  const item = whatChangedGroups(src)![0].items.find((i) => i.kind === "leftOut" && /Jest/.test(i.text));
-  assert.ok(item && item.kind === "leftOut");
-  const restored = putBackBullet({ experience: tailoredExperience, projects: { ...tailoredProjects } }, item);
-  const payload = {
-    summary: "Software engineer with two years building APIs and React interfaces.",
-    skills: "Technical Tools: TypeScript | React | Jest",
-    experience: experienceForDownload(restored.experience),
-    projects: restored.projects,
-    projectsMeta: projectMeta,
-    profile: {
-      name: "Alex Tester",
-      tagline: "Software Engineer",
-      location: "London, UK",
-      phone: "+44 7700 900123",
-      email: "alex.tester@example.com",
-      education: [{ degree: "BSc Computer Science", dates: "2019 – 2022", institution: "University of Testing", note: "" }],
-      certifications: [],
-      projects: projectMeta,
-      rightToWork: [],
-    },
-    targetPages: 2,
-  };
-  const pdf = await extractPdfText(buildCvPdf(payload));
-  const docx = (await mammoth.extractRawText({ buffer: Buffer.from(await buildCvDocx(payload)) })).value;
-  const want = "Wrote 90+ Jest tests covering the checkout flow.";
-  assert.ok(squash(pdf).includes(squash(want)), `PDF missing restored line: ${pdf}`);
-  assert.ok(squash(docx).includes(squash(want)), `DOCX missing restored line: ${docx}`);
 });
 
 test("dates, titles and employers line only when the check ran and corrected something", () => {

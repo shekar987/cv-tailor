@@ -5,7 +5,6 @@ import { MAX_APPLICATIONS, readApplicationPages, type OrderableQuery } from "@/l
 import { coldEmailKey, coldEmailRecord, findRecentColdEmailMatches, MAX_BULK_ROWS, planBulkUpsert, readColdEmails, type ExistingRow } from "@/lib/coldEmails";
 import { apiStatus, oldStatusLabel } from "@/lib/tracker";
 import { guardNewApplication, readForce, readForceReason, type LoggedRow } from "@/lib/applicationLog";
-import { coldLeadDecision, type ColdLeadResult } from "@/lib/coldLeads";
 
 // POST /api/applications/bulk-upsert (6 Nov 2026, Chunk 18): cold emails a
 // Gmail Sent sweep found, logged on the tracker. Body: an array of
@@ -85,15 +84,6 @@ export async function POST(req: NextRequest) {
     if ("error" in forceReason) return NextResponse.json({ error: forceReason.error, field: "force_reason" }, { status: 400 });
     const force = !Array.isArray(body) && body && typeof body === "object" ? readForce((body as { force?: unknown }).force) : false;
 
-    // Verified leads, when the table exists. A missing table does not stop the
-    // sync: the company cap below still applies. A catch-all or a company
-    // contacted in 90 days is not inserted.
-    type LeadRow = { email: string; company: string; verify_result: string; last_contact_on: string | null };
-    const leadsRead = await supabase.from("cold_leads").select("email, company, verify_result, last_contact_on").eq("user_id", userId).limit(2000);
-    const leadsMissing = !!leadsRead.error && (leadsRead.error.code === "PGRST205" || leadsRead.error.code === "42P01" || leadsRead.error.code === "42703");
-    const leads = leadsMissing ? null : ((leadsRead.data ?? []) as LeadRow[]);
-    if (leadsRead.error && !leadsMissing) console.error("bulk-upsert leads read error:", leadsRead.error.message);
-
     const today = todayInLondon();
     const override = { force, reason: forceReason.reason };
     const applyCreateGuards = (existing: (ExistingRow & { date_applied?: string | null })[], planned: ReturnType<typeof planBulkUpsert>) => {
@@ -104,23 +94,10 @@ export async function POST(req: NextRequest) {
         status: r.status ?? "applied",
         date_applied: r.date_applied ?? null,
       }));
-      const contacts = existing.map((r) => ({ company: r.company_name ?? "", on: r.date_applied ?? null }));
       const refused: { index: number; error: string; errorType?: string; message?: string; matches?: unknown }[] = [];
       const companyWarnings: { index: number; message: string; matches: unknown }[] = [];
       const insert: typeof planned.insert = [];
       for (const item of planned.insert) {
-        const lead = leads?.find((l) => l.email.toLowerCase() === item.row.contact_email.toLowerCase());
-        if (lead && (lead.verify_result === "CATCHALL" || lead.verify_result === "FAIL" || lead.verify_result === "VERIFIED_MAILBOX")) {
-          const decision = coldLeadDecision(
-            { company: item.row.company_name, verify: lead.verify_result as ColdLeadResult },
-            [...contacts, { company: lead.company, on: lead.last_contact_on }],
-            today
-          );
-          if (!decision.mayEmail) {
-            refused.push({ index: item.index, error: "cold_lead_blocked", errorType: "cold_lead_blocked", message: decision.reasons.join(" ") });
-            continue;
-          }
-        }
         const guard = guardNewApplication(pool, { company_name: item.row.company_name, role: item.row.role, date_applied: item.row.date_sent }, today, override);
         if (!guard.ok) {
           refused.push({ index: item.index, error: String(guard.body.error), errorType: String(guard.body.errorType ?? guard.body.error), message: String(guard.body.message ?? ""), matches: guard.body.matches });
@@ -129,7 +106,6 @@ export async function POST(req: NextRequest) {
         if (guard.warning) companyWarnings.push({ index: item.index, message: guard.warning.message, matches: guard.warning.matches });
         insert.push(item);
         pool.push({ id: `new-${item.index}`, company_name: item.row.company_name, role: item.row.role, status: "applied", date_applied: item.row.date_sent });
-        contacts.push({ company: item.row.company_name, on: item.row.date_sent });
       }
       return { plan: { ...planned, insert }, refused, companyWarnings };
     };

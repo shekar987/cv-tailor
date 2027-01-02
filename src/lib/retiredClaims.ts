@@ -209,26 +209,6 @@ export function applyRetired(text: string, rules: readonly RetiredClaim[]): { te
   return { text: out, report };
 }
 
-/** Project bullets, keyed by index: a bullet that says nothing else goes. */
-export function applyRetiredToBullets(projects: Record<string, unknown> | null | undefined, rules: readonly RetiredClaim[]): { projects: Record<string, unknown>; report: RetiredReport } {
-  const report: RetiredReport = { replaced: [], removed: [] };
-  const out: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(projects ?? {})) {
-    if (!Array.isArray(value)) {
-      out[key] = value;
-      continue;
-    }
-    out[key] = value.flatMap((bullet) => {
-      if (typeof bullet !== "string") return [bullet];
-      const r = applyRetired(bullet, rules);
-      report.replaced.push(...r.report.replaced);
-      report.removed.push(...r.report.removed);
-      return r.text.trim() ? [r.text] : [];
-    });
-  }
-  return { projects: out, report };
-}
-
 // Addresses and names are never rewritten, and a project's name is the user's to edit in
 // the preview, where the check holds it.
 const NOT_DOCUMENT_TEXT: ReadonlySet<string> = new Set(["name", "title", "employer", "dates", "date", "email", "phone", "linkedin", "github", "website", "location", "links", "url", "version"]);
@@ -269,39 +249,6 @@ export function locateRetired(where: RetiredWhere, report: RetiredReport): Retir
     ...report.removed.map((phrase): RetiredLocation => ({ where, phrase, kind: "removed" })),
     ...report.replaced.map((r): RetiredLocation => ({ where, phrase: r.from, kind: "replaced", to: r.to })),
   ];
-}
-
-/** A stored `locations` value re-bounded on read (the user can write their own row). */
-export function normalizeRetiredLocations(value: unknown): RetiredLocation[] {
-  const WHERES: ReadonlySet<string> = new Set(["Headline", "Summary", "Skills", "Experience", "Projects", "Cover letter"]);
-  if (!Array.isArray(value)) return [];
-  const out: RetiredLocation[] = [];
-  for (const v of value) {
-    if (!v || typeof v !== "object") continue;
-    const r = v as Record<string, unknown>;
-    if (typeof r.where !== "string" || !WHERES.has(r.where) || typeof r.phrase !== "string" || !r.phrase.trim()) continue;
-    const kind = r.kind === "replaced" ? "replaced" : "removed";
-    out.push({ where: r.where as RetiredWhere, phrase: r.phrase.trim().slice(0, 200), kind, ...(kind === "replaced" && typeof r.to === "string" ? { to: r.to.slice(0, 200) } : {}) });
-    if (out.length >= 40) break;
-  }
-  return out;
-}
-
-/**
- * The one-line result-page notice: each phrase the never-say list removed, with the
- * section(s) it was taken from. "" when nothing was removed (replacements keep their own
- * "now reads" line in the notice). One line, no new panel.
- */
-export function neverSayNotice(located: readonly RetiredLocation[]): string {
-  const wheres = new Map<string, Set<string>>();
-  for (const l of located) {
-    if (l.kind !== "removed") continue;
-    if (!wheres.has(l.phrase)) wheres.set(l.phrase, new Set());
-    wheres.get(l.phrase)!.add(l.where);
-  }
-  if (wheres.size === 0) return "";
-  const parts = [...wheres].map(([phrase, where]) => `${phrase} (${[...where].join(", ")})`);
-  return `Removed because you asked us never to say it: ${parts.join("; ")}.`;
 }
 
 export function mergeReports(...reports: RetiredReport[]): RetiredReport {

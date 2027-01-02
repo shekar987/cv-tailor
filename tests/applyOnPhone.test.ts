@@ -103,7 +103,7 @@ test("where no extension can run, a job with a complete CV is sent by hand. In C
 
 const draw = async (item: ListedJob, byHand: boolean, more: object = {}) => {
   const { JobCard } = await import("../src/app/agent/JobCard.tsx");
-  return renderToStaticMarkup(createElement(JobCard, { job: item as never, step: nextStep(item, now, byHand), main: true, now, oneClick: false, off: false, busy: false, held: false, fieldsOpen: false, on: {} as never, ...more }));
+  return renderToStaticMarkup(createElement(JobCard, { job: item as never, step: nextStep(item, now, byHand), main: true, now, oneClick: false, off: false, busy: false, held: false, on: {} as never, ...more }));
 };
 const labels = (html: string) => [...html.matchAll(/<(?:button|a|label) [^>]*class="(?:ad-main|ad-setup-btn|ad-quiet)[^"]*"[^>]*>([^<]+)/g)].map(match => match[1]);
 

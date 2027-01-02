@@ -29,13 +29,12 @@ import ApplicationLabels from "@/components/ApplicationLabels";
 import { flagLabels, plainNotes, readFlags, writeFlags, type ApplicationFlags } from "@/lib/applicationFlags";
 import { trackerNoteFields as notesListFields, listTriageFields } from "@/lib/applicationRows";
 import RowFlags from "./RowFlags";
-import { coldEmailNeedsFollowup, isColdOutreach } from "@/lib/coldEmails";
+import { coldEmailNeedsFollowup } from "@/lib/coldEmails";
 import { localIsoDate, addDays } from "@/lib/applicationSnapshot";
 import { saveBlob } from "@/lib/saveBlob";
 import { matchesSearch, MAX_SEARCH_CHARS } from "@/lib/trackerSearch";
 import { MAX_JD_CHARS as JD_LIMIT, MAX_NOTES_CHARS, JD_TOO_LONG } from "@/lib/limits";
-import { MIN_DECIDED, MIN_FOR_VERDICT, insightsClosedLine, insightsOpenByDefault, seniorityOf, type Insights, type Bucket, type ScoreOutcome, type ScoreVerdict, type Seniority } from "@/lib/insights";
-import { bandFor, type VisibilityBand } from "@/lib/visibilityVerdict";
+import { type Insights, type ScoreOutcome } from "@/lib/insights";
 import { gateLine, type GatesSummary } from "@/lib/knockouts";
 import { rowStyle, isFormatStyleId, normalizeFormatStyle, ROW_STYLE_LABELS, type RowStyle } from "@/lib/formatStyles/ids";
 import { normalizeStyleCheck, summarizeStyleCheck } from "@/lib/styleCheck";
@@ -69,16 +68,13 @@ import { eventMs, feedbackRequest, type AvailabilityWindow, type PlanEvent } fro
 import { snoozeUntil } from "@/lib/actionCentre";
 import {
   STAGE_LABELS, TAB_LABELS, attentionCounts, defaultTab, deriveStage, eventsByApplication, isDataToFix, isDueSoon, nextStepFor,
-  dueSoonCutoff, primaryAction, reachedTab, referralCard, roleLine, stageEvent, statusForNewRow, statusToMatch, tabCounts, tabForStatus, tabOfRow, visibleTabs,
+  dueSoonCutoff, primaryAction, reachedTab, referralCard, roleLine, stageEvent, statusForNewRow, tabCounts, tabForStatus, tabOfRow, visibleTabs,
 } from "@/lib/applicationStage";
 import {
   STATUSES,
-  STATUS_LABELS,
   stagesAfterMove,
   normalizeStatus,
   rowStatusLabel,
-  hasProgressed,
-  endedWithoutProgress,
   READY_TO_SUBMIT,
   isFollowupDue,
   findDuplicateApplication,
@@ -2217,7 +2213,7 @@ export default function ApplicationsBoard() {
     if (yes) await confirmDelete(row.id);
   }
 
-  function rowMenu(row: Application, step: ReturnType<typeof nextStepFor>, toMatch: Status | null): RowMenuItem[] {
+  function rowMenu(row: Application, step: ReturnType<typeof nextStepFor>): RowMenuItem[] {
     const event = step?.event ?? null;
     const check = rowCheck(row);
     const status = isReferralStatus(row.referral_status) ? row.referral_status : "offered";
@@ -2238,8 +2234,7 @@ export default function ApplicationsBoard() {
       const pending = banner?.kind === "close" ? banner.pending : undefined;
       items.push({ key: "move-closed", label: "Move to Closed", onSelect: () => openClose(row, pending ? reasonForStatus(pending.outcome) : "rejected", pending?.date) });
     }
-    if (toMatch) items.push({ key: "match-status", label: `Update status to ${rowStatusLabel(toMatch, hasCvDoc(row))}`, onSelect: () => void changeStatus(row, toMatch) });
-    else items.push({
+    items.push({
       key: "update-status",
       label: "Update status",
       onSelect: () => {
@@ -2382,9 +2377,8 @@ export default function ApplicationsBoard() {
               <Link href={`/applications/${row.id}/interview`} className="appsActionBtn primary" aria-label={`Prep for ${row.company_name}`} data-row-primary="prep">Prep</Link>
             )}
             {action?.kind === "test" && (link ? <a href={link} target="_blank" rel="noopener noreferrer" className="appsActionBtn primary" data-row-primary="test">Open test</a> : addLink("Add test link"))}
-            {action?.kind === "record" && (link ? <a href={link} target="_blank" rel="noopener noreferrer" className="appsActionBtn primary" data-row-primary="record">Record</a> : addLink("Add video link"))}
             {action?.kind === "submit" && <button type="button" className="appsActionBtn primary" disabled={row.applicationFlags?.referralPending} onClick={() => void submitRow(row)} data-row-primary="submit">{row.applicationFlags?.referralPending ? "Referral pending" : "Submit"}</button>}
-            <RowMenu label={`Actions for ${row.company_name}`} items={rowMenu(row, step, statusToMatch(row.status, stage))} />
+            <RowMenu label={`Actions for ${row.company_name}`} items={rowMenu(row, step)} />
           </td>
         </tr>
         {deadlineRow(row, 4)}

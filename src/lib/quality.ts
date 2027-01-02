@@ -363,31 +363,6 @@ export { INFLATION_WORDS, inflationHits } from "./bulletShape.ts";
 
 // ── Ordering signature (for the evaluation harness) ──────────────────────────
 
-// Per role, the first three bullets normalized: two tailorings of the same
-// CV against different JDs should differ here, or tailoring is not doing
-// its job.
-export function orderingSignature(experience: unknown): string[][] {
-  const out: string[][] = [];
-  let current: string[] | null = null;
-  for (const raw of str(experience).split("\n")) {
-    const line = raw.trim();
-    if (!line) continue;
-    if (/^[•\-*]\s+/.test(line)) {
-      if (current && current.length < 3) current.push(norm(line.replace(/^[•\-*]\s+/, "")).slice(0, 80));
-    } else if (line.includes("|")) {
-      current = [];
-      out.push(current);
-    }
-  }
-  return out;
-}
-
-export function orderingDiffers(a: unknown, b: unknown): boolean {
-  const sa = orderingSignature(a), sb = orderingSignature(b);
-  if (sa.length === 0 || sb.length === 0) return false;
-  return JSON.stringify(sa) !== JSON.stringify(sb);
-}
-
 // ── One report for the UI ────────────────────────────────────────────────────
 
 export type QualityReport = {

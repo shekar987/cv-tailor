@@ -403,7 +403,7 @@ test("speech text: sentences, fillers and short requests", () => {
   assert.ok(!isNoQuestions("No worries. What does the team work on day to day?"));
 });
 
-import { flow, initialFlow, answerText, silenceDecision, type FlowState } from "../src/lib/interviewFlow.ts";
+import { flow, initialFlow, answerText, type FlowState } from "../src/lib/interviewFlow.ts";
 
 test("flow: speak → listen → think → speak; the microphone is never on while the interviewer speaks", () => {
   let s: FlowState = flow(initialFlow, { type: "START" });
@@ -437,11 +437,3 @@ test("flow: pause and resume, a failed turn returns to listening, the goodbye le
   assert.equal(flow(s, { type: "FEEDBACK" }).phase, "feedback");
 });
 
-test("silence: short fragments never auto-send; the countdown starts after a second and sends when full", () => {
-  assert.deepEqual(silenceDecision(9000, 3, 3000), { action: "wait" });
-  assert.deepEqual(silenceDecision(800, 20, 3000), { action: "wait" });
-  const c = silenceDecision(2500, 20, 3000);
-  assert.equal(c.action, "countdown");
-  assert.ok(c.action === "countdown" && Math.abs(c.progress - 0.5) < 1e-9);
-  assert.deepEqual(silenceDecision(4000, 20, 3000), { action: "submit" });
-});

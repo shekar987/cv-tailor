@@ -50,8 +50,6 @@ async function clearPress(db: SignedIn["supabase"], userId: string, jobId: strin
     await db.from("apply_events").insert({ user_id: userId, job_id: jobId, step: "one_click_off", message: "Apply needs a new press" }).throwOnError();
 }
 
-type QueueMode = "dry_run" | "submit";
-
 function splitUrls(input: unknown): string[] {
   if (Array.isArray(input)) return input.filter((u): u is string => typeof u === "string");
   if (typeof input === "string") return input.split(/[\r\n]+/);
@@ -77,7 +75,6 @@ export async function POST(req: NextRequest) {
     if (!body) return invalidBody();
 
     const board = body.board === true;
-    const mode: QueueMode = !board && body.feed !== true && body.mode === "submit" ? "submit" : "dry_run";
     const pasted = splitUrls(body.urls).map((l) => l.trim()).filter(Boolean);
     const lines = board || body.feed === true ? pasted : await onGreenhouse(pasted.slice(0, MAX_URLS_PER_REQUEST + 1));
     if (lines.length === 0) {
@@ -162,7 +159,7 @@ export async function POST(req: NextRequest) {
           supabase.from("master_cvs").select("text").eq("user_id", userId).maybeSingle().throwOnError(),
         ]) : [];
         const person = fitPerson(answers?.data?.eligibility, mainCv?.data?.text);
-        type GateResult = { verdict: string; reasons: string[]; matched: number; total: number };
+        type GateResult = { verdict: string; reasons: string[] };
         const gateResults = new Map<string, GateResult>();
         const rows = toInsert.map((c) => {
           const posting = batch?.find(item => item.url === c.job_url);
@@ -179,7 +176,6 @@ export async function POST(req: NextRequest) {
             job_url: c.job_url,
             job_url_norm: c.job_url_norm,
             ats: atsForQueue(c.ats as Ats),
-            mode,
             status: posting && status === "queued" ? "needs_review" : status,
             ...(posting ? { company: posting.company, role: posting.title } : {}),
           };
@@ -203,7 +199,7 @@ export async function POST(req: NextRequest) {
         // writes a newer fit_gate once the posting has been read.
         if (Array.isArray(data) && data.length > 0) {
           const eventRows = (data as Array<{ id: string; job_url_norm: string }>).map((row) => {
-            const gate = gateResults.get(row.job_url_norm) ?? { verdict: "strong", reasons: [], matched: 0, total: 0 };
+            const gate = gateResults.get(row.job_url_norm) ?? { verdict: "strong", reasons: [] };
             return {
               user_id: userId,
               job_id: row.id,
@@ -285,18 +281,6 @@ export async function GET(request: NextRequest) {
         saved: Object.entries(savedAnswers(saved.data)).filter(([, value]) => value.trim()).map(([key, value]) => ({ key, value })) },
         { headers: { "Cache-Control": "private, no-store" } });
     }
-    const timeline = request.nextUrl.searchParams.get("timeline");
-    if (timeline) {
-      const events = [];
-      for (let offset = 0; ; offset += 200) {
-        const { data } = await supabase.from("apply_events").select("ts,step,message")
-          .eq("user_id", userId).eq("job_id", timeline).order("ts").order("id")
-          .range(offset, offset + 199).throwOnError();
-        events.push(...data);
-        if (data.length < 200) break;
-      }
-      return NextResponse.json({ events }, { headers: { "Cache-Control": "private, no-store" } });
-    }
     try {
       await releaseExpiredCvWaits(supabase, userId);
     } catch (err) {
@@ -317,9 +301,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ error: "Failed to load jobs" }, { status: 500 });
     }
 
-    // The newest event per job, attached for the "last event" column, plus the
-    // newest "observed" event's data (the numbered field list the Fields drawer
-    // renders — it travels in the event, no storage round-trip needed).
+    // The newest event per job, attached for the "last event" column.
     const { data: events } = await supabase
       .from("apply_events")
       .select("job_id, ts, level, step, message, data")
@@ -337,7 +319,6 @@ export async function GET(request: NextRequest) {
     const pressed = new Map<string, string>();
     const reported = new Map<string, string>();
     const lastEvent = new Map<string, unknown>();
-    const observer = new Map<string, unknown>();
     const fitGate = new Map<string, unknown>();
     const cvHold = new Map<string, unknown>();
     const tailoredCv = new Map<string, unknown>();
@@ -359,7 +340,6 @@ export async function GET(request: NextRequest) {
         // The "last event" column shouldn't carry the big observer payload.
         lastEvent.set(jid, { ts: e.ts, level: e.level, step: e.step, message: e.message });
       }
-      if (e.step === "observed" && !observer.has(jid) && e.data) observer.set(jid, e.data);
       if (e.step === "fit_gate" && !fitGate.has(jid) && e.data) fitGate.set(jid, e.data);
       if ((e.step === "honesty_hold" || e.step === "cv_wait") && !cvHold.has(jid) && e.data) {
         const data = e.data as { flaggedLines?: unknown; waitUntil?: unknown };
@@ -380,21 +360,6 @@ export async function GET(request: NextRequest) {
           old: typeof data.cvPath === "string" && data.cvPath.length > 0 && data.whole !== true,
           unchecked: Array.isArray(data.flaggedLines) && data.flaggedLines.length > 0 && !accepted.get(jid),
         });
-      }
-    }
-
-    // A short-lived signed URL for each job's screenshot (read as the owner
-    // under the bucket's SELECT policy). Missing bucket / column → no thumbnail.
-    const screenshotUrl = new Map<string, string>();
-    const paths = (jobs ?? [])
-      .map((j) => (typeof j.screenshot_path === "string" ? j.screenshot_path : ""))
-      .filter(Boolean);
-    if (paths.length > 0) {
-      const { data: signed } = await supabase.storage
-        .from("agent-artifacts")
-        .createSignedUrls(paths, 3600);
-      for (const s of signed ?? []) {
-        if (s.signedUrl && s.path) screenshotUrl.set(s.path, s.signedUrl);
       }
     }
 
@@ -465,14 +430,9 @@ export async function GET(request: NextRequest) {
         ? oneClickStops((results.get(j.id as string) as ApplyStatus | undefined)?.review, policy)[0] ?? null : null,
       // Only for a form that we saw go out: "It was sent" says nothing about when.
       took: j.status === "submitted" && (results.get(j.id as string) as ApplyStatus | undefined)?.status === "submitted" ? tookText(pressed.get(j.id as string), reported.get(j.id as string)) : null,
-      observer: observer.get(j.id as string) ?? null,
       fit_gate: fitGate.get(j.id as string) ?? null,
       cv_hold: j.status === "needs_review" ? cvHold.get(j.id as string) ?? null : null,
       tailored_cv: tailoredCv.get(j.id as string) ?? null,
-      screenshot_url:
-        typeof j.screenshot_path === "string" && j.screenshot_path
-          ? screenshotUrl.get(j.screenshot_path) ?? null
-          : null,
     }));
     async function savedCv() {
       if (withEvents.some(job => job.status !== "submitted")) return null;
@@ -623,9 +583,6 @@ export async function PATCH(req: NextRequest) {
       // Back to the queue; keep the attempt count, clear the last run's marks.
       // A job cancelled while its CV waited for a check goes back to that check, not past it.
       patch = { status: kind === "needs_check" || kind === "stretch" || kind === "waiting" ? "needs_review" : "queued", last_error: null, claimed_by: null, claimed_at: null, heartbeat_at: null };
-    } else if (action === "set_mode") {
-      const mode: QueueMode = body.mode === "submit" ? "submit" : "dry_run";
-      patch = { mode };
     } else if (action === "confirm") {
       const { data: held, error: heldErr } = await supabase
         .from("apply_jobs")

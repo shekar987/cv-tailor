@@ -4,7 +4,6 @@ import AnswersByForm from "./AnswersByForm";
 import Card from "@/components/ui/Card";
 import { normalizeStatus, hasProgressed, endedWithoutProgress } from "@/lib/tracker";
 import { isColdOutreach } from "@/lib/coldEmails";
-import { ROW_STYLE_LABELS } from "@/lib/formatStyles/ids";
 import { useState } from "react";
 
 // Does the score predict the outcome? Decided applications with a stored

@@ -335,31 +335,6 @@ export function buildEvidenceMap(
   return { items };
 }
 
-// Coerce a map that came back from the client (the pre-check's, forwarded
-// to the tailor) before it may enter a prompt.
-export function normalizeEvidenceMap(v: unknown): EvidenceMap | null {
-  const items = v && typeof v === "object" && Array.isArray((v as { items?: unknown }).items) ? (v as { items: unknown[] }).items : null;
-  if (!items) return null;
-  const STATUS: EvidenceStatus[] = ["experience", "project", "listed", "learning", "gap"];
-  const KIND: RequirementKind[] = ["technical", "domain", "soft", "qualification"];
-  const IMP: Importance[] = ["required", "preferred", "keyword"];
-  const out: EvidenceItem[] = [];
-  for (const raw of items.slice(0, MAX_EVIDENCE_ITEMS)) {
-    const r = (raw && typeof raw === "object" ? raw : {}) as Record<string, unknown>;
-    if (typeof r.term !== "string" || !r.term.trim()) continue;
-    const pick = <T extends string>(x: unknown, allowed: T[], fallback: T): T => (typeof x === "string" && (allowed as string[]).includes(x) ? (x as T) : fallback);
-    out.push({
-      term: r.term.trim().slice(0, 80),
-      importance: pick(r.importance, IMP, "keyword"),
-      kind: pick(r.kind, KIND, "technical"),
-      status: pick(r.status, STATUS, "gap"),
-      evidence: typeof r.evidence === "string" ? clip(r.evidence) : null,
-      where: typeof r.where === "string" ? r.where.slice(0, 80) : null,
-    });
-  }
-  return { items: out };
-}
-
 // ── For the prompts ──────────────────────────────────────────────────────────
 
 const byStatus = (m: EvidenceMap, s: EvidenceStatus[], kinds?: RequirementKind[]) =>

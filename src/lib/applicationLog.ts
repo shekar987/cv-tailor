@@ -17,8 +17,6 @@ import { STATUS_LABELS, apiStatus, isLiveCompanyApplication, normalizeStatus } f
 import { formatDate } from "./formatDate.ts";
 
 export const LOG_DUPLICATE_DAYS = 90;
-// No longer applied. logged_by is optional; a missing one is stored as unnamed.
-export const LOG_DEFAULT_LOGGED_BY = "assistant";
 
 // The text fields the form may carry; anything else is refused, so a typo
 // ("company" for "company_name") is an error rather than a silently empty field.

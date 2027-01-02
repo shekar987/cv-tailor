@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   STAGE_LABELS, attentionCounts, defaultTab, deriveStage, dueSoonCutoff, stageAfterEvent, stageEvent, isDataToFix, nextStepFor, nextStepIcon,
-  primaryAction, reachedTab, reqIdOf, referralCard, roleLine, shortRole, statusForNewRow, statusToMatch, tabCounts, tabForStatus, tabOfRow, urgencyOf, visibleTabs,
+  primaryAction, reachedTab, reqIdOf, referralCard, roleLine, shortRole, statusForNewRow, tabCounts, tabForStatus, tabOfRow, urgencyOf, visibleTabs,
 } from "../src/lib/applicationStage.ts";
 import type { PlanEvent } from "../src/lib/plan.ts";
 
@@ -98,13 +98,6 @@ test("past stages, and where a new row starts", () => {
   assert.equal(statusForNewRow("won"), "accepted");
   assert.equal(statusForNewRow("closed"), "applied");
   assert.equal(statusForNewRow("all"), "applied");
-});
-
-test("the one-click update is offered only when the status and the stage disagree", () => {
-  assert.equal(statusToMatch("Interview", "take_home"), "assessment");
-  assert.equal(statusToMatch("Screening", "video"), "assessment");
-  assert.equal(statusToMatch("assessment", "take_home"), null, "already there");
-  assert.equal(statusToMatch("Interview", "interview"), null);
 });
 
 test("due soon runs to the end of tomorrow where the user is", () => {

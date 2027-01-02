@@ -51,12 +51,6 @@ for (const [name, text] of Object.entries(fixture.constants)) {
   });
 }
 
-test("the UKJI style's letter function is the UKJI letter prompt", () => {
-  const c = fixture.cases.find((x) => x.name === "letter.omitRtw")!;
-  const [cv, claims, omit, evidence] = baseArgs(c) as [string, string, boolean, string];
-  assert.equal(UKJI.prompts.coverLetter(cv, claims, omit, evidence, "IGNORED"), c.text);
-});
-
 test("a prompt built without its style block is NOT the UKJI prompt (no silent default)", () => {
   const c = fixture.cases.find((x) => x.name === "summary.min")!;
   assert.notEqual(steps.summaryPrompt(fixture.inputs.cv), c.text);
@@ -76,11 +70,4 @@ test("the CareerSet prompts carry their own rules and none of UKJI's shape", () 
   assert.doesNotMatch(exp, /Bold quantified wins/);
   assert.doesNotMatch(exp, /output it as that role's FIRST bullet/);
   assert.match(exp, /No full stop at the end of a bullet/);
-  const letter = CAREERSET.prompts.coverLetter(cv, undefined, true, "", "ELIGIBLE REQUIREMENTS:\n- Java");
-  assert.match(letter, /300 to 420 words/);
-  assert.ok(letter.includes("Having read the job description, these are the four areas where I can add value from the start:"));
-  assert.ok(letter.includes("Thank you for considering my application."));
-  assert.ok(letter.includes("Hiring Team"));
-  assert.ok(letter.includes("ELIGIBLE REQUIREMENTS:\n- Java"));
-  assert.doesNotMatch(letter, /great fit due to the following reasons/);
 });
