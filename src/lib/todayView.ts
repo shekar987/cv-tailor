@@ -153,7 +153,9 @@ function boardName(ats: unknown): string {
   return noPercent(name);
 }
 
-export function todaySummary(total: number, skipped: number) {
+/** `before`: the jobs whose employer has an application already. With nothing else on the list, a count would promise a choice. */
+export function todaySummary(total: number, skipped: number, before = 0) {
+  if (before > 0 && total - skipped <= before) return "No new job today.";
   return `${total} ${total === 1 ? "job" : "jobs"} checked, ${skipped} skipped.`;
 }
 

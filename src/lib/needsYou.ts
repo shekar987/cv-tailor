@@ -49,6 +49,12 @@ export function needsYou(rows: readonly NeedRow[], radar: readonly DueItem[], up
   const cutoff = Date.parse(today) - 14 * DAY_MS;
   const booked = new Set<string>();
   const byEvent = new Map(events.map(event => [event.id, event]));
+  // Two reminders for one job: the one that is due stands for it, never the one planned for tomorrow.
+  const ahead = (n: Need) => (n.date.length > 10 ? dayKey(Date.parse(n.date), DEFAULT_TIMEZONE) : n.date) > ukToday;
+  function rank(a: Need, b: Need) {
+    if (a.stamp !== "FOLLOW UP" || b.stamp !== "FOLLOW UP" || (!ahead(a) && !ahead(b))) return compare(a, b);
+    return Number(ahead(a)) - Number(ahead(b)) || Date.parse(a.date) - Date.parse(b.date);
+  }
   function offer(id: string, date: string | null | undefined, stamp: Need["stamp"], eventId?: string, prepHref?: string, kind?: string) {
     const row = byId.get(id);
     if (!row || isClosed(row) || !date) return;
@@ -79,7 +85,7 @@ export function needsYou(rows: readonly NeedRow[], radar: readonly DueItem[], up
       kind === "screening_call" || kind === "call" || kind === "networking" ? "Call" : "Interview";
     const item = { id, date, priority, test, booking, stamp, eventId, prepHref, urgent, older, company: row.company_name, role: row.role };
     const prior = first.get(id);
-    if (!prior || compare(item, prior) < 0) first.set(id, item);
+    if (!prior || rank(item, prior) < 0) first.set(id, item);
   }
 
   for (const item of upcoming) offer(item.application_id, item.at, "PREPARE", item.event_id, item.prepHref, item.kind);

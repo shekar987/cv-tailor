@@ -10,8 +10,11 @@
 // Order (highest first), the chunk's own: a row past the screen (interview / screening /
 // assessment) > a human replied > a named contact or referrer > a referral in flight >
 // ATS-only. The weights are spread far apart so the order is exactly that precedence even
-// when a row ticks several boxes, and a later tie breaks on the oldest follow-up date, so
-// the most overdue of an equal band comes first.
+// when a row ticks several boxes.
+//
+// Within a band the follow-up that fell due last comes first (2 Jan 2027). Until then the
+// oldest led, so three interviews nobody chased in November kept the three places on Today
+// for 40 days, and a recruiter who was due that morning never showed.
 //
 // Relative .ts imports only, so it runs under node:test (tests/followupPriority).
 import { isAutomatedOrParserEmail } from "./contactCheck.ts";
@@ -55,10 +58,10 @@ export function followupPriority(row: PriorityRow): number {
 
 export type RankedFollowup<T extends PriorityRow> = { row: T; priority: number };
 
-/** Every row, by priority then by the oldest follow-up date first. Pure sort, no filter. */
+/** Every row, by priority, then the one that fell due last. A row with no date comes last in its band. Pure sort, no filter. */
 export function byFollowupPriority<T extends PriorityRow>(rows: readonly T[]): RankedFollowup<T>[] {
   return rows
     .map((row) => ({ row, priority: followupPriority(row) }))
-    .sort((a, b) => b.priority - a.priority || (a.row.followup_date ?? "9999").localeCompare(b.row.followup_date ?? "9999"));
+    .sort((a, b) => b.priority - a.priority || (b.row.followup_date ?? "").localeCompare(a.row.followup_date ?? ""));
 }
 

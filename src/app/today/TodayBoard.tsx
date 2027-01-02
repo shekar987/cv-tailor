@@ -166,6 +166,8 @@ export default function TodayBoard({ jobs, hasApplications: initialHistory = fal
   const [tasks, setTasks] = useState<Need[] | null | undefined>(jobs ? initialTasks : undefined);
   const [hasApplications, setHasApplications] = useState(initialHistory);
   const [checkingFeed, setCheckingFeed] = useState(!jobs);
+  // "No new job" is said only once the list of new jobs has answered.
+  const [feedRead, setFeedRead] = useState(false);
   const [suggestions, setSuggestions] = useState<BoardPage | null>(null);
   const [view, setView] = useState<TodayView>(seeded);
   const [phase, setPhase] = useState<"loading" | "ready" | "empty" | "error">(
@@ -210,7 +212,9 @@ export default function TodayBoard({ jobs, hasApplications: initialHistory = fal
           fetch("/api/jobs?today=1", {cache:"no-store"}).then(async response => {
             if (!response.ok) return;
             const page:BoardPage = await response.json();
-            if (!cancel && page.total) setSuggestions(page);
+            if (cancel) return;
+            setFeedRead(true);
+            if (page.total) setSuggestions(page);
           }).catch(() => { /* Keep the ordinary empty state if the feed is unavailable. */ })
             .finally(() => { if (!cancel) setCheckingFeed(false); });
         } else setCheckingFeed(false);
@@ -328,7 +332,7 @@ export default function TodayBoard({ jobs, hasApplications: initialHistory = fal
             <section>
               {suggestions ? <h2 className="td-more-head">Jobs you added</h2> : <>
                 <p className="td-date jh-meta">{todayDateLine()}</p>
-                <h1 className="td-h1">{todaySummary(total, skippedCount)}</h1>
+                <h1 className="td-h1">{todaySummary(total, skippedCount, feedRead ? rows.filter(({ row }) => row.appliedOn && !applied[row.id]).length : 0)}</h1>
               </>}
               <ul className="td-list">
                 {rows.map(({ row, stretch }, index) => (

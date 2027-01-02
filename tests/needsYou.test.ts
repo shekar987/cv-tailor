@@ -87,7 +87,9 @@ test("bookings win over 583 old reminders, then deadlines, replies and recent re
   assert.match(html,/<details[^>]*><summary>Later \(578\)/);
   assert.match(html,/aria-label="Prepare for Oak">Open/);
   assert.match(html,/aria-label="Open Oak — Engineer">Open/);
-  assert.equal(html.match(/data-urgent="true"/g)?.length,4);
+  // Three bookings, the deadline, and the reminder due today, which leads the old ones.
+  assert.equal(html.match(/data-urgent="true"/g)?.length,5);
+  assert.deepEqual(todayList(items).today.slice(-3).map(i=>i.id).slice(0,2),["recent","edge"]);
 });
 
 test("a summer call displays British Summer Time and never a reminder", () => {
@@ -347,6 +349,33 @@ test("both pages pick the same three when priority and date are equal", () => {
   const ids = (list:typeof rows) => todayList(collect(list)).today.map(n=>n.id);
   assert.deepEqual(ids(rows),["a","b","c"]);
   assert.deepEqual(ids([...rows].reverse()),["a","b","c"]);
+});
+
+test("what is due today comes before what is planned for tomorrow", () => {
+  const tomorrow = ["a","b","c"].map(id=>({...row,id,status:"interview",followup_date:""}));
+  const events: PlanEvent[] = tomorrow.map(({id})=>({id:"e"+id,application_id:id,kind:"follow_up",title:"Write",status:"scheduled",due_at:"2026-12-20T10:00:00Z"}));
+  const rows = [...tomorrow,{...row,id:"today"}];
+  const needs = needsYou(rows,dueWithin(rows,now,48,"Europe/London",events,new Set(PANEL_KINDS)),[],now,day,events);
+  assert.equal(needs.length,4);
+  assert.deepEqual(todayList(needs,now).today.map(n=>n.id),["today","a","b"]);
+});
+
+test("a job that is due today keeps its place when the plan has another reminder for tomorrow", () => {
+  const interview = {...row,id:"both",status:"interview"};
+  const old = ["x","y","z"].map(id=>({...row,id,status:"interview",followup_date:"2026-11-02"}));
+  const events: PlanEvent[] = [{id:"e",application_id:"both",kind:"follow_up",title:"Write",status:"scheduled",due_at:"2026-12-20T10:00:00Z"}];
+  const rows = [...old,interview];
+  const needs = needsYou(rows,dueWithin(rows,now,48,"Europe/London",events,new Set(PANEL_KINDS)),[],now,day,events);
+  assert.equal(needs.find(n=>n.id==="both")?.date,day);
+  assert.deepEqual(todayList(needs,now).today.map(n=>n.id),["both","x","y"]);
+});
+
+test("a chase left for weeks gives its place on Today to the one that fell due last", () => {
+  const due = (id:string,followup_date:string,status="interview") => ({...row,id,status,company_name:"Fiction "+id,followup_date});
+  const rows = [due("old1","2026-11-02"),due("old2","2026-11-03"),due("old3","2026-11-04"),due("new",day,"screening"),due("plain",day,"applied")];
+  const {today,later} = todayList(collect(rows));
+  assert.deepEqual(today.map(n=>n.id),["new","old3","old2"]);
+  assert.deepEqual(later.map(n=>n.id),["old1","plain"]);
 });
 
 import { applicationTasks } from "../src/lib/todayList.ts";

@@ -9,7 +9,7 @@ import { compareGates, detectGates, EMPTY_ELIGIBILITY, type Eligibility } from "
 import { runRules } from "../src/lib/jd/rules.ts";
 import { triageJd, buildTriageProfile } from "../src/lib/triage/jdTriage.ts";
 import { theirYears } from "../src/lib/yearsLimit.ts";
-import { normalizeClaims, raiseGuesses, seedClaimsFromCv } from "../src/lib/claims.ts";
+import { mergeClaims, normalizeClaims, raiseGuesses, seedClaimsFromCv } from "../src/lib/claims.ts";
 import { buildEvidenceMap } from "../src/lib/evidenceMap.ts";
 
 const MASTER = `Software Engineer | Acme Systems | Jul 2022 – Oct 2024
@@ -161,6 +161,60 @@ describe("the Experience section of a CV", () => {
       assert.equal(level(skill, line), "project", `${skill}: ${line}`);
     }
   });
+  it("counts a name that is also an everyday word only where it is written as a name", () => {
+    const level = (skill: string, line: string) => seedClaimsFromCv(`SKILLS\n${skill}, Typing\nEXPERIENCE\nAssistant | Acme | 2022 – 2024\n• ${line}`).skills[0]?.level;
+    const everyday: Record<string, string[]> = {
+      REST: ["Worked with the rest of the team to plan releases"],
+      Go: ["Helped the service go live in two weeks", "Go live support for forty shops", "Go and see customers each week"],
+      Make: ["Took care to make each release safe", "Make and receive calls each day"],
+      Spring: ["Joined the group in Spring 2024 and led the move", "Spring intake: planned the timetable"],
+      Swift: ["Gave swift answers to customers"], Rust: ["Removed rust from the machines"], Jest: ["Said it in jest at the start"],
+      Express: ["Wrote the express delivery guide", "Looked after American Express accounts"],
+      React: ["Trained staff to react to incidents", "React to incidents within the hour"], "React.js": ["Trained staff to react to incidents"],
+      Node: ["Added a node to the cluster"], "Node.js": ["Added a node to the cluster"], Notion: ["Challenged the notion that it was slow"],
+      Excel: ["Coached new starters to excel in their roles"], Word: ["Grew sales by word of mouth"], Outlook: ["Reviewed the outlook for the next quarter"],
+      Access: ["Managed access to the building", "Led Identity and Access Management for two sites", "Access and inclusion officer for the site"],
+      Teams: ["Worked with teams across two sites", "Led the Sales Teams", "Trained Sales, Support and Marketing Teams, then the board"],
+      Pages: ["Wrote Landing Pages"], Monday: ["Opened the shop on Monday, Friday and Sunday"], Next: ["Sold clothes at Next in Leeds"],
+    };
+    const named: Record<string, string[]> = {
+      REST: ["Built REST services for bookings", "Built restful APIs in Python"],
+      Go: ["Wrote Go services for payments", "Wrote payment services in golang", "Go, PostgreSQL, Docker", "Services in Go."],
+      Spring: ["Built booking services with Spring and Kafka", "Built services in spring boot"], Swift: ["iOS app (Swift)"], Jest: ["Covered it with Jest tests"],
+      Express: ["Built the API with Node and Express"], "Express.js": ["Built the API with express.js"], Spark: ["Ran daily jobs on Apache spark"],
+      React: ["Built the booking page in React", "React, TypeScript, Node.js", "Tech: React, TypeScript", "Built react components for the site", "React and Node for the booking site"],
+      "React.js": ["Built the booking page in React"], "Node.js": ["Built services in node.js", "Built services in Node"], "Next.js": ["Built the site in Next.js"],
+      Excel: ["Built reports in Excel each week", "Kept excel spreadsheets of stock", "Excel and PowerPoint reports for the board"], "Microsoft Excel": ["Built reports in Excel each week"],
+      Word: ["Wrote letters in Microsoft Word", "Used Word and Excel each day"], Access: ["Used Excel, Access and Word each day", "Databases (Access, MySQL)"],
+      Teams: ["Ran calls on Microsoft Teams", "Used Excel, Teams and Word", "Tools: Teams, Excel"], Monday: ["Ran the board on monday.com"],
+      Python: ["Wrote python scripts for the reports"], SQL: ["Wrote sql reports"],
+    };
+    for (const [skill, lines] of Object.entries(everyday)) for (const line of lines) assert.equal(level(skill, line), "project", `${skill}: ${line}`);
+    for (const [skill, lines] of Object.entries(named)) for (const line of lines) assert.equal(level(skill, line), "production", `${skill}: ${line}`);
+  });
+  it("does not take a skill from an employer, a job title or another thing of the same name", () => {
+    const level = (skill: string, job: string) => seedClaimsFromCv(`SKILLS\n${skill}, Typing\nEXPERIENCE\n${job}`).skills[0]?.level;
+    const atAcme = (line: string) => `Assistant | Acme | 2022 – 2024\n• ${line}`;
+    for (const [skill, job] of [
+      ["Next.js", "Sales Assistant | Next | Jun 2021 – Sep 2022\n• Served customers"], ["Next.js", "Sales Assistant, Next, Leeds\nJun 2021 – Sep 2022\n• Served customers"],
+      ["Express.js", "Shift Manager | Tesco Express | 2020 – 2022\n• Led a team"], ["Express.js", atAcme("Ran the Tesco Express in Leeds")],
+      ["Postman", "Postman | Royal Mail | 2019 – 2021\n• Delivered letters"], ["Go", "Assistant | GO Outdoors | 2019 – 2021\n• Sold tents"],
+      ["Go", atAcme("Led Go Live for 40 shops")], ["Go", "Assistant | Acme | 2022 – 2024\n● Go live support for 40 shops"], ["Go", atAcme("LED GO LIVE FOR 40 SHOPS")], ["Go programming", atAcme("Helped it go live")],
+      ["Node.js", atAcme("Watched the servers with Grafana and Node Exporter")], ["Node.js", atAcme("Added a Kubernetes Node each month")],
+      ["REST APIs", atAcme("Worked with the rest of the team")], ["REST", atAcme("TRAINED THE REST OF THE TEAM")], ["React JS", atAcme("Trained staff to react to incidents")],
+      ["Next.js", "Sales Assistant | Next | Summer 2021\n• Served customers"], ["Next.js", "Sales Assistant, Next, Leeds\n• Served customers"], ["Next.js", atAcme("Sold to Zara, Next and River Island")],
+      ["REST API integration", atAcme("Worked with the rest of the team")], ["REST/GraphQL", atAcme("Worked with the rest of the team")], ["REST Assured", atAcme("Built REST APIs in Python")],
+      ["Spring", atAcme("Completed a Spring Week at a bank")], ["Swift", atAcme("Processed SWIFT and CHAPS payments")],
+    ]) assert.equal(level(skill, job), "project", `${skill}: ${job}`);
+    for (const [skill, job] of [
+      ["Postman", atAcme("Tested APIs with Postman")], ["REST", atAcme("Built RESTful services")], ["REST APIs", atAcme("Built REST APIs in Python")], ["REST API design", atAcme("Delivered 20 API modules in FastAPI")],
+      ["Go", atAcme("Built Go-based services")], ["Go (Golang)", atAcme("Wrote services in Go")], ["React", atAcme("Tech: React 18, TypeScript")], ["Next.js", atAcme("Built the site in Next JS")],
+      ["Go", atAcme("Go microservices for payments")], ["React", atAcme("React front end for bookings")], ["Node.js", atAcme("Node backend for the app")],
+      ["React", atAcme("Used React to build dashboards")], ["Go", atAcme("Wrote scripts in Go to automate releases")], ["Spring", atAcme("Moved the service to Spring 5")], ["REST/GraphQL", atAcme("Built GraphQL APIs")], ["RESTful web services", atAcme("Built RESTful services")],
+      ["React", "Software Engineer | Acme | 2022 – 2024\nBuilt React and Node services for payments."], ["Node.js", "Software Engineer\nAcme\n2022 – 2024\nBuilt React and Node services for payments."],
+      ["React", "Software Engineer | Acme | 2022 – 2024\nTech: React, Node, PostgreSQL\n• Built services"], ["React", "Software Engineer | Acme | 2022 – 2024\nReact, Node.js, PostgreSQL\n• Built services"],
+    ]) assert.equal(level(skill, job), "production", `${skill}: ${job}`);
+  });
   it("puts a job's own work down as work in the evidence, not as a project", () => {
     const cv = `${SKILLS}EXPERIENCE\nSoftware Engineer\nAcme Systems\nJan 2022 – Present\n${WORK}`;
     const items = buildEvidenceMap({ required_skills: ["Python"] }, cv, null, seedClaimsFromCv(cv)).items;
@@ -178,5 +232,15 @@ describe("the Experience section of a CV", () => {
     assert.equal(raiseGuesses(raised, cv), raised);
     assert.equal(raiseGuesses(stored, ""), stored);
     assert.equal(raiseGuesses(null, cv), null);
+  });
+  it("takes back a work level whose only evidence was an everyday word", () => {
+    const cv = "SKILLS\nGo, Rust, Python\nEXPERIENCE\nAssistant | Acme | 2022 – 2024\n• Helped the service go live and kept rust off the machines";
+    const stored = normalizeClaims({ skills: [
+      { name: "Go", level: "production", confirmed: false }, { name: "Rust", level: "production", confirmed: true }, { name: "Python", level: "production", confirmed: false },
+    ], confirmedAt: null, seededFrom: "x" })!;
+    const expected = [["Go", "project"], ["Rust", "production"], ["Python", "production"]];
+    assert.deepEqual(raiseGuesses(stored, cv).skills.map((s) => [s.name, s.level]), expected);
+    assert.deepEqual(mergeClaims(stored, seedClaimsFromCv(cv)).skills.map((s) => [s.name, s.level]), expected);
+    assert.equal(raiseGuesses(stored, ""), stored);
   });
 });

@@ -118,7 +118,7 @@ describe("todayLayout (JH-25)", () => {
 });
 
 it("counts checked jobs including stretches and hides sending details under More", () => {
-  assert.match(board, /todaySummary\(total, skippedCount\)/);
+  assert.match(board, /todaySummary\(total, skippedCount, /);
   assert.match(board, /<details[^>]*>\s*<summary>More<\/summary>[^]*Before anything is sent[^]*See your applications[^]*<\/details>/);
   assert.doesNotMatch(board, /jobs you can win today/);
   assert.match(board, /className="td-where"[^]*row.age[^]*className="td-meta"/);
