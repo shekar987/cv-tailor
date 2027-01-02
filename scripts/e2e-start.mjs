@@ -95,7 +95,9 @@ async function visit(width, height, cv, matching, device = {}) {
     if (path === "/api/check") {
       const body = route.request().postDataJSON();
       assert.deepEqual(Object.keys(body), ["job"]);
+      state.publicChecks = (state.publicChecks ?? 0) + 1;
       state.publicJob = body.job;
+      await state.checkDelay;
       return json(checkAdvert({ text: body.job }));
     }
     if (path === "/try") return route.fulfill({ contentType: "text/html", body: startHtml.replace("/start.js", "/try.js") });
@@ -224,11 +226,20 @@ try {
     await tab.goto("https://jobhuntz.app/check?job=javascript:alert(1)");
     assert.equal(await box.inputValue(), "");
     await v.narrow(); await v.shot("check-empty");
-    await press("Show me an example");
+    await tab.getByText("See what it says about visas, clearance, years of experience and degrees.").waitFor();
+    const pending = Promise.withResolvers();
+    v.state.checkDelay = pending.promise;
+    await tab.getByRole("button", {name:"Show me an example"}).evaluate(button => {
+      button.click();
+      button.click();
+    });
     const example = await box.inputValue();
+    pending.resolve();
     assert.ok(example.includes("Oakline") && example.length >= 200);
-    await press("Check this job");
-    await tab.getByText("3 RULES", {exact:true}).waitFor();
+    await tab.getByText("2 RULES", {exact:true}).waitFor();
+    assert.equal(v.state.publicChecks, 1);
+    assert.equal(v.state.publicJob, example);
+    await tab.getByRole("heading",{name:"Nice to have"}).waitFor();
     await v.narrow(); await v.shot("check-example");
     await tab.evaluate(() => Object.defineProperty(navigator,"share",{value:({text})=>window.shared=text}));
     await press("Share");
@@ -239,11 +250,24 @@ try {
     await box.fill("Software Engineer\n" + "We help small shops keep track of orders and stock. ".repeat(5));
     await press("Check this job");
     await tab.getByText("NO RULES FOUND",{exact:true}).waitFor();
+    await tab.getByText("No visa, clearance or experience rule in this advert. The form can still ask.", {exact:true}).waitFor();
+    const neutral = await tab.locator(".tryStamp").evaluate(el => getComputedStyle(el).color);
     await v.narrow(); await v.shot("check-none");
+    await press("Check another");
+    await box.fill("Junior Web Developer at Fernhollow Studio, Bristol. A degree is preferred. Applications close on 12 May 2025. " + "We make tools for shops. ".repeat(6));
+    await press("Check this job");
+    await tab.getByRole("heading", {name:"Junior Web Developer"}).waitFor();
+    await tab.getByText("NO RULES FOUND",{exact:true}).waitFor();
+    assert.equal(await tab.locator(".tryStamp").evaluate(el => getComputedStyle(el).color),neutral);
+    await tab.getByText("Closes",{exact:true}).waitFor();
+    await tab.getByText("This date has passed.",{exact:true}).waitFor();
+    await tab.getByRole("heading",{name:"Nice to have"}).waitFor();
+    await v.narrow(); await v.shot("check-wishes");
     await press("Check another");
     await box.fill("Software Engineer\nYou must have 3 years of experience with <b>Python</b>.\n" + "Build services. ".repeat(12));
     await press("Check this job");
     await tab.getByText("<b>Python</b>",{exact:false}).waitFor();
+    assert.notEqual(await tab.locator(".tryStamp").evaluate(el => getComputedStyle(el).color),neutral);
     await press("Check another");
     await box.fill(example);
     await press("Check this job");

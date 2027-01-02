@@ -1,6 +1,7 @@
 import { detectGates, sponsorAnswer, type Gate } from "./knockouts.ts";
 import { theirYears } from "./yearsLimit.ts";
 import { titleIn, type Advert } from "./agent/visitorCheck.ts";
+import { advertClosing } from "./advertClosing.ts";
 import { advertEmployer } from "./advertEmployer.ts";
 
 const topics = ["sponsorship", "clearance", "language", "licence", "years", "degree"] as const;
@@ -34,7 +35,7 @@ const SHORT_NO = /^\W*(?:no|none|n\/a|unavailable|unfortunately\s+not|(?:no,?\s+
 function visaRow(gates: Gate[], text: string): Row | undefined {
   const found = gates.flatMap(g => {
     const label = visaLabel(g.requirement, g.value.kind === "sponsorship" && g.value.citizenship);
-    return label ? [{ topic: "sponsorship" as const, label, quote: g.requirement }] : [];
+    return label ? [{ topic: "sponsorship" as const, label, quote: g.requirement, optional: label !== VISA_LABELS[0] && onlyAWish(g) }] : [];
   });
   // The gates keep four lines for a topic, and read a heading without the answer below it. A refusal there still counts.
   if (!found.some(row => row.label === VISA_LABELS[0])) {
@@ -45,7 +46,7 @@ function visaRow(gates: Gate[], text: string): Row | undefined {
       // "Visa sponsorship: Yes" is answered already, whatever stands below it.
       const answered = TOPIC_ONLY.test(line) && SHORT_NO.test(next) && !/\byes\b/i.test(line) && sponsorAnswer(line) !== "yes";
       if (!answered && (line.length < 9 || visaLabel(line, false) !== VISA_LABELS[0])) continue;
-      found.push({ topic: "sponsorship", label: VISA_LABELS[0], quote: (answered ? line + (/[?:]$/.test(line) ? " " : ": ") + next : line).slice(0, 200) });
+      found.push({ topic: "sponsorship", optional: false, label: VISA_LABELS[0], quote: (answered ? line + (/[?:]$/.test(line) ? " " : ": ") + next : line).slice(0, 200) });
       break;
     }
   }
@@ -67,7 +68,7 @@ const companyYears = (t: string) => theirYears(t) || (COMPANY_YEARS.test(t) && !
 
 const SAYS_VISA = /\bsponsor|\bvisas?\b|\bwork permits?\b|\bskilled worker\b/i;
 const SAYS_YEARS = /\b(?:\d{1,2}|one|two|three|four|five|six|seven|eight|nine|ten|twelve|fifteen|several|multiple|few|many)\b\s*(?:\(\d{1,2}\)\s*)?(?:\+|plus|or more)?\s*(?:(?:-|\u2013|\u2014|to)\s*\d{1,2}\s*\+?\s*)?(?:full |solid |recent )?(?:years?|yrs?)\b|\bdecades?\b|\b\d{1,2}\s*\+?\s*months?\b|\b(?:a|one)\s+years?\b/i;
-type Row = { topic: Topic; label: string; quote: string };
+type Row = { topic: Topic; label: string; quote: string; optional?: boolean };
 
 function read(text: string, title?: string) {
   const gates = detectGates(title ? title + "\n" + text : text, { publicList: true });
@@ -79,9 +80,12 @@ function read(text: string, title?: string) {
       if (row) rows.push(row);
       continue;
     }
-    const gate = matches.find(g => !onlyAWish(g)) ?? matches[0];
-    if (!gate) continue;
-    rows.push({ topic, label: labels[topic] + (onlyAWish(gate) ? " (nice to have)" : ""), quote: gate.requirement });
+    const rule = matches.find(g => !onlyAWish(g));
+    const wish = matches.find(onlyAWish);
+    if (rule) rows.push({ topic, label: labels[topic], quote: rule.requirement });
+    if (wish && wish.requirement !== rule?.requirement) {
+      rows.push({ topic, label: labels[topic] + " (nice to have)", quote: wish.requirement, optional: true });
+    }
   }
   const silent: string[] = [];
   // "Does not mention" is a claim about the whole advert. In doubt, nothing is said.
@@ -94,9 +98,34 @@ export function advertRules(text: string, title?: string) {
   return read(text, title).rows;
 }
 
-export function checkAdvert({ text, title, company }: Advert) {
-  const role = title || titleIn(text);
-  const employer = company || advertEmployer("", "", text, role);
-  return { title: role || "Job advert", ...(employer ? { company: employer } : {}), ...read(text, title) };
+// Prose often mentions another job. Only trust a self-contained heading at
+// the start of a paragraph. Keep the usual board and multi-line readers.
+function pastedHeading(text: string) {
+  const first = text.trim().split(/\r?\n/, 1)[0];
+  const sentence = first.split(/(?<=[.!?])\s+/, 1)[0];
+  if (sentence === first && text.trim().includes("\n")) {
+    const role = titleIn(text);
+    return { role, employer: advertEmployer("", "", text, role) };
+  }
+  const heading = /^([^,;:!?]{2,80}) at ([^,;:!?]{2,80})(?:, [^,;:!?]{2,45})?$/i.exec(sentence.replace(/\.$/, ""));
+  if (heading) {
+    const [, role, name] = heading;
+    const plain = !/\b(?:we|you|our|your|i|as|looking|seeking|hiring|recruiting|join|are|is|will|for|an?)\b/i.test(role);
+    const company = /^[\p{Lu}\d][\p{L}\d&'’.+-]*(?: (?:[\p{Lu}\d][\p{L}\d&'’.+-]*|&|of|and|the)){0,7}$/u.test(name);
+    if (plain && company && titleIn(role) === role) {
+      const employer = advertEmployer("", "", role + " at " + name, role);
+      if (employer) return {role, employer};
+    }
+  }
+  return {role:"", employer:""};
+}
+
+export function checkAdvert({ text, title, company }: Advert, now = Date.now()) {
+  const {role, employer} = title ? {role:title, employer: company || advertEmployer("", "", text, title)} : pastedHeading(text);
+  const result = read(text, title);
+  const ruleCount = result.rows.filter(row => !row.optional && row.label !== "They can sponsor a visa"
+    && row.label !== "Sponsorship may be possible" && row.label !== "About visa sponsorship").length;
+  return { title: role || "Job advert", ...((company || employer) ? { company: company || employer } : {}),
+    ...result, ruleCount, closing: advertClosing(text, now) };
 }
 export type PublicCheck = ReturnType<typeof checkAdvert>;
